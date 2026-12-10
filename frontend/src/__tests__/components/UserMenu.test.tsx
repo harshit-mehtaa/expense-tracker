@@ -1,6 +1,6 @@
 /**
- * Account menu under the header avatar: identity, Settings, Log out. Settings moved
- * here from the sidebar. Rendered with the real AuthProvider (renderPage), so every
+ * Account menu at the header's top-right corner: identity, Settings, Log out. Settings
+ * moved here from the sidebar. Rendered with the real AuthProvider (renderPage), so every
  * test first waits for the session restore to produce a user.
  */
 import { describe, it, expect } from 'vitest';

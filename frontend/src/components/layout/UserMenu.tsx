@@ -1,5 +1,5 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { ChevronsUpDown, LogOut, Settings } from 'lucide-react';
+import { ChevronDown, LogOut, Settings } from 'lucide-react';
 import { Link, useMatch } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLogout } from '@/hooks/useLogout';
@@ -10,9 +10,9 @@ import { destructiveMenuItemClass, menuContentClass, menuItemClass } from '@/com
 const ROLE_LABEL = { ADMIN: 'Admin', MEMBER: 'Member' } as const;
 
 /**
- * Account menu: the user block at the foot of the sidebar (who is signed in, Settings,
- * Log out). While on any Settings tab the trigger is highlighted and the item is marked
- * current, standing in for a sidebar link to Settings.
+ * Account menu: the avatar at the top-right corner of the header (who is signed in,
+ * Settings, Log out). While on any Settings tab the trigger is highlighted and the item
+ * is marked current, standing in for a nav link to Settings.
  */
 export function UserMenu() {
   const { user } = useAuth();
@@ -31,29 +31,26 @@ export function UserMenu() {
           aria-label={`Account menu for ${user.name}`}
           data-active={onSettings || undefined}
           className={cn(
-            'flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-muted',
+            'flex h-11 shrink-0 items-center gap-2 rounded-xl border border-border bg-card pl-1.5 pr-2.5 text-left transition-colors hover:border-border-strong',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            onSettings && 'bg-primary/[0.08]',
+            onSettings && 'border-primary/40 bg-primary/[0.08]',
           )}
         >
           <span
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[13px] font-bold text-white"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[13px] font-bold text-white"
             style={{ backgroundColor: resolveAvatarColor(user.colorTag, '#2343D0') }}
             aria-hidden="true"
           >
             {avatarInitial(user.name ?? '') || 'U'}
           </span>
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-sm font-semibold text-foreground">{user.name}</span>
-            <span className="truncate text-xs text-muted-foreground">{ROLE_LABEL[user.role]}</span>
-          </span>
-          <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="hidden max-w-32 truncate text-sm font-semibold text-foreground xl:block">{user.name}</span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
-          side="top"
-          align="start"
+          side="bottom"
+          align="end"
           sideOffset={8}
           className={cn(menuContentClass, 'w-64')}
         >

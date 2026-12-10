@@ -66,9 +66,10 @@ describe('Sidebar', () => {
     expect(await screen.findByRole('link', { name: /import statement/i })).toHaveAttribute('href', '/transactions?import=1');
   });
 
-  it('ends with the account menu (Settings and Log out live there)', async () => {
+  it('has no account menu (it lives in the header top-right corner)', async () => {
     renderPage(<Sidebar />, { user: ADMIN_USER });
-    expect(await screen.findByRole('button', { name: /account menu for asha/i })).toBeInTheDocument();
+    await screen.findByRole('link', { name: /^home$/i });
+    expect(screen.queryByRole('button', { name: /account menu/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /^logout$/i })).toBeNull();
   });
 
@@ -88,7 +89,6 @@ describe('Sidebar', () => {
 
       const hrefs = screen.queryAllByRole('link').map((l) => l.getAttribute('href'));
       for (const moved of ['/reminders', '/subscriptions', '/family']) expect(hrefs).not.toContain(moved);
-      // Scoped to the nav: the account block below it legitimately shows the role "Admin".
       expect(within(screen.getByRole('navigation', { name: 'Main' })).queryByText(/^admin$/i)).toBeNull();
 
       unmount();

@@ -10,6 +10,7 @@ import { fetchUpcomingAlerts } from '@/api/dashboard';
 import { formatINR } from '@/lib/indianFormat';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useOutsideDismiss } from '@/hooks/useOutsideDismiss';
+import { UserMenu } from './UserMenu';
 
 interface HeaderProps {
   /** Opens the ⌘K search palette (owned by AppShell, which also binds the shortcut). */
@@ -145,6 +146,9 @@ export function Header({ onOpenSearch, onOpenMenu }: HeaderProps = {}) {
           <span className="hidden sm:inline">Add</span>
           <span className="sr-only sm:hidden">Add Transaction</span>
         </Button>
+
+        {/* Account menu (Settings, Log out): the top-right corner. */}
+        <UserMenu />
       </div>
     </header>
   );

@@ -15,7 +15,6 @@ import {
   IndianRupee,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { UserMenu } from './UserMenu';
 import { BUILD_INFO, builtAtLabel, versionLabel } from '@/lib/appVersion';
 
 interface NavEntry { to: string; icon: ElementType; label: string; exact?: boolean }
@@ -24,7 +23,7 @@ interface NavEntry { to: string; icon: ElementType; label: string; exact?: boole
 // Reports) so nothing becomes unreachable. Moved out of the sidebar earlier (old URLs
 // redirect in App.tsx): Reminders → the header bell's "View all"; Subscriptions → a
 // Transactions tab; Categories and Family Members (admin-only) → Settings tabs.
-// Settings itself lives in the account menu at the foot of this rail (UserMenu).
+// Settings itself lives in the account menu at the header's top-right corner (UserMenu).
 export const NAV_ITEMS: NavEntry[] = [
   { to: '/', icon: Home, label: 'Home', exact: true },
   { to: '/transactions', icon: ArrowDownUp, label: 'Transactions' },
@@ -97,7 +96,6 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
           <Upload className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
           Import statement
         </Link>
-        <UserMenu />
         <p
           className="px-2 text-[11px] text-muted-foreground tabular-nums"
           title={builtAtLabel(BUILD_INFO)}

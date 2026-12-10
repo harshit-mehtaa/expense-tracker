@@ -9,16 +9,17 @@
  * destination exists.
  *
  * Also: the search field (opens the ⌘K palette), the mobile navigation button, Add, and
- * the dark-mode toggle. The account menu moved to the foot of the sidebar.
+ * the dark-mode toggle, and the account menu (Settings, Log out) in the top-right corner.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { useLocation } from 'react-router-dom';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { Header } from '@/components/layout/Header';
 import { renderPage, failOnConsoleError } from './support/renderPage';
 import { url } from './support/handlers';
+import { ADMIN_USER } from './support/fixtures';
 
 failOnConsoleError();
 
@@ -109,5 +110,27 @@ describe('Header — dark mode toggle', () => {
     await user.click(toggle);
     expect(document.documentElement).not.toHaveClass('dark');
     expect(localStorage.getItem('theme')).toBe('light');
+  });
+});
+
+const noAlerts = http.get(url('/dashboard/upcoming-alerts'), () => HttpResponse.json({ data: [] }));
+
+describe('Header — account menu', () => {
+  it('sits in the top-right corner: the last control in the header', async () => {
+    renderPage(<Header />, { route: '/', user: ADMIN_USER, handlers: [noAlerts] });
+    const trigger = await screen.findByRole('button', { name: 'Account menu for Asha' });
+    const controls = within(screen.getByRole('banner')).getAllByRole('button');
+    expect(controls[controls.length - 1]).toBe(trigger);
+  });
+
+  it('opens below the avatar with Settings first, then Log out', async () => {
+    const user = userEvent.setup();
+    renderPage(<><Header /><LocationProbe /></>, { route: '/transactions', user: ADMIN_USER, handlers: [noAlerts] });
+    await user.click(await screen.findByRole('button', { name: 'Account menu for Asha' }));
+
+    const items = (await screen.findAllByRole('menuitem')).map((el) => el.textContent?.trim());
+    expect(items).toEqual(['Settings', 'Log out']);
+    await user.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/settings');
   });
 });
