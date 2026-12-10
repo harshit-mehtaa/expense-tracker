@@ -141,19 +141,19 @@ export default function GoldPage({ viewUserId }: { viewUserId?: string }) {
 
       {goldSummary && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="rounded-lg border bg-card p-4">
+          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
             <p className="text-sm text-muted-foreground">Total Grams</p>
             <p className="text-2xl font-bold">{goldSummary.totalGrams.toFixed(2)}g</p>
           </div>
-          <div className="rounded-lg border bg-card p-4">
+          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
             <p className="text-sm text-muted-foreground">Current Value</p>
             <INRDisplay amount={goldSummary.totalCurrentValue} short className="text-2xl font-bold" />
           </div>
-          <div className="rounded-lg border bg-card p-4">
+          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
             <p className="text-sm text-muted-foreground">Invested</p>
             <INRDisplay amount={goldSummary.totalPurchaseValue} className="text-2xl font-bold" />
           </div>
-          <div className="rounded-lg border bg-card p-4">
+          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
             <p className="text-sm text-muted-foreground">P&L</p>
             <INRDisplay amount={goldSummary.gain} colorCode className="text-2xl font-bold" />
             <p className="text-sm text-muted-foreground">{goldSummary.gainPct.toFixed(2)}%</p>
@@ -163,7 +163,7 @@ export default function GoldPage({ viewUserId }: { viewUserId?: string }) {
 
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
         {gold.map((h) => (
-          <div key={h.id} className="rounded-lg border bg-card p-4 space-y-2">
+          <div key={h.id} data-card="" className="rounded-[18px] border border-border bg-card p-4 space-y-2">
             <div className="flex justify-between items-start">
               <div>
                 <div className="flex items-center gap-1.5">
@@ -171,7 +171,7 @@ export default function GoldPage({ viewUserId }: { viewUserId?: string }) {
                     {GOLD_TYPES[h.type] ?? h.type}
                   </span>
                   {h.soldAt && (
-                    <span className="text-xs font-medium bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 rounded-full">
+                    <span className="text-xs font-medium bg-track text-subtle px-2 py-0.5 rounded-full">
                       Sold {formatDate(h.soldAt)}
                     </span>
                   )}
@@ -227,7 +227,7 @@ export default function GoldPage({ viewUserId }: { viewUserId?: string }) {
                           }}
                         />
                         <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => { const p = Number(editGoldValue); if (p > 0) updateGoldPriceMutation.mutate({ id: h.id, price: p }); }}>
-                          <Check className="h-3 w-3 text-green-600" />
+                          <Check className="h-3 w-3 text-success-ink" />
                         </Button>
                         <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setEditingGoldId(null)}>
                           <X className="h-3 w-3" />
@@ -262,8 +262,8 @@ export default function GoldPage({ viewUserId }: { viewUserId?: string }) {
       </div>
 
       {sellingHolding && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-sm p-6 space-y-4">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm p-6 space-y-4">
             <h2 className="text-lg font-semibold">
               Record sale — {sellingHolding.description || GOLD_TYPES[sellingHolding.type] || sellingHolding.type}
             </h2>
@@ -300,8 +300,8 @@ export default function GoldPage({ viewUserId }: { viewUserId?: string }) {
       )}
 
       {showGoldForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-md p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6">
             <h2 className="text-xl font-semibold mb-4">Add Gold Holding</h2>
             <form onSubmit={goldForm.handleSubmit((data) => createGoldMutation.mutate(data))} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
@@ -333,8 +333,8 @@ export default function GoldPage({ viewUserId }: { viewUserId?: string }) {
       )}
 
       {editingGoldHolding && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-md p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6">
             <h2 className="text-xl font-semibold mb-4">Edit Gold Holding</h2>
             <form onSubmit={editGoldForm.handleSubmit((data) => updateGoldMutation.mutate({ id: editingGoldHolding.id, ...data }))} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">

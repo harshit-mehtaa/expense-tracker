@@ -33,22 +33,20 @@ function makeSummary(regime: 'OLD' | 'NEW') {
 }
 
 describe('ITR2Summary — regime chip color', () => {
-  it('renders the OLD regime matching FYHistoryTab\'s REGIME_COLORS.OLD (blue, dark-mode)', async () => {
+  it('renders the OLD regime matching FYHistoryTab\'s REGIME_COLORS.OLD (info token)', async () => {
     renderPage(<ITR2Summary fy="2025-26" />, {
       handlers: [http.get(url('/tax/itr2-summary'), () => HttpResponse.json({ data: makeSummary('OLD') }))],
     });
     const chip = await screen.findByText('OLD Regime');
-    expect(chip.className).toMatch(/bg-blue-100/);
-    expect(chip.className).toMatch(/dark:bg-blue-900/);
+    expect(chip.className).toMatch(/bg-info\/\[0\.12\] text-info-ink/);
   });
 
-  it('renders the NEW regime matching FYHistoryTab\'s REGIME_COLORS.NEW (purple, dark-mode) — previously amber here', async () => {
+  it('renders the NEW regime matching FYHistoryTab\'s REGIME_COLORS.NEW (violet token) — previously amber here', async () => {
     renderPage(<ITR2Summary fy="2025-26" />, {
       handlers: [http.get(url('/tax/itr2-summary'), () => HttpResponse.json({ data: makeSummary('NEW') }))],
     });
     const chip = await screen.findByText('NEW Regime');
-    expect(chip.className).toMatch(/bg-purple-100/);
-    expect(chip.className).toMatch(/dark:bg-purple-900/);
+    expect(chip.className).toMatch(/bg-violet\/\[0\.12\] text-violet-ink/);
     expect(chip.className).not.toMatch(/amber/);
   });
 });

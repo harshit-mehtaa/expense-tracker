@@ -230,19 +230,19 @@ export default function RealEstatePage({ viewUserId }: { viewUserId?: string }) 
 
       {reSummary && properties.length > 0 && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="rounded-lg border bg-card p-4">
+          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
             <p className="text-sm text-muted-foreground">Total Current Value</p>
             <INRDisplay amount={reSummary.totalCurrent} short className="text-2xl font-bold" />
           </div>
-          <div className="rounded-lg border bg-card p-4">
+          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
             <p className="text-sm text-muted-foreground">Unrealised Gain</p>
             <INRDisplay amount={reSummary.unrealisedGain} colorCode short className="text-2xl font-bold" />
           </div>
-          <div className="rounded-lg border bg-card p-4">
+          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
             <p className="text-sm text-muted-foreground">Monthly Rental</p>
-            <INRDisplay amount={reSummary.totalMonthlyRental} className="text-2xl font-bold text-green-600" />
+            <INRDisplay amount={reSummary.totalMonthlyRental} className="text-2xl font-bold text-success-ink" />
           </div>
-          <div className="rounded-lg border bg-card p-4">
+          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
             <p className="text-sm text-muted-foreground">Properties</p>
             <p className="text-2xl font-bold">{properties.length}</p>
           </div>
@@ -251,7 +251,7 @@ export default function RealEstatePage({ viewUserId }: { viewUserId?: string }) 
 
       <div className="grid md:grid-cols-2 gap-4">
         {properties.map((p: RealEstateProperty) => (
-          <div key={p.id} className="rounded-lg border bg-card p-5 space-y-3">
+          <div key={p.id} data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-3">
             <div className="flex justify-between items-start">
               <div>
                 <div className="flex items-center gap-1.5">
@@ -262,7 +262,7 @@ export default function RealEstatePage({ viewUserId }: { viewUserId?: string }) 
                       badge, and the Sell button below, are the property's first and only
                       lifecycle action. */}
                   {p.soldAt && (
-                    <span className="text-xs font-medium bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300 px-2 py-0.5 rounded-full">
+                    <span className="text-xs font-medium bg-track text-subtle px-2 py-0.5 rounded-full">
                       Sold {formatDate(p.soldAt)}
                     </span>
                   )}
@@ -337,7 +337,7 @@ export default function RealEstatePage({ viewUserId }: { viewUserId?: string }) 
                           }}
                         />
                         <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => { const v = Number(editREValue); if (v > 0) updateREValueMutation.mutate({ id: p.id, value: v }); }}>
-                          <Check className="h-3 w-3 text-green-600" />
+                          <Check className="h-3 w-3 text-success-ink" />
                         </Button>
                         <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setEditingREId(null)}>
                           <X className="h-3 w-3" />
@@ -345,7 +345,7 @@ export default function RealEstatePage({ viewUserId }: { viewUserId?: string }) 
                       </div>
                     ) : (
                       <div className="flex items-center gap-1 group">
-                        <INRDisplay amount={p.currentValue} className="text-green-600 font-semibold" />
+                        <INRDisplay amount={p.currentValue} className="text-success-ink font-semibold" />
                         <Button variant="ghost" size="icon" className="h-5 w-5 opacity-0 group-hover:opacity-100 transition-opacity" onClick={() => { setEditingREId(p.id); setEditREValue(String(p.currentValue)); }} title="Update value">
                           <Pencil className="h-3 w-3" />
                         </Button>
@@ -370,8 +370,8 @@ export default function RealEstatePage({ viewUserId }: { viewUserId?: string }) 
       </div>
 
       {sellingProperty && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-sm p-6 space-y-4">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm p-6 space-y-4">
             <h2 className="text-lg font-semibold">Record sale — {sellingProperty.propertyName}</h2>
             <p className="text-xs text-muted-foreground">
               This stays on the record — purchase price, date and location are kept, not
@@ -406,8 +406,8 @@ export default function RealEstatePage({ viewUserId }: { viewUserId?: string }) 
       )}
 
       {showPropertyForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
             <h2 className="text-xl font-semibold mb-4">{editingProperty ? 'Edit Property' : 'Add Property'}</h2>
             <form
               onSubmit={propertyForm.handleSubmit((data) => {
@@ -493,8 +493,8 @@ export default function RealEstatePage({ viewUserId }: { viewUserId?: string }) 
       )}
 
       {editingOwnersProperty && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-xl p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-xl p-6">
             <h2 className="text-xl font-semibold mb-1">Edit Owners</h2>
             <p className="text-sm text-muted-foreground mb-4">{editingOwnersProperty.propertyName}</p>
             <form

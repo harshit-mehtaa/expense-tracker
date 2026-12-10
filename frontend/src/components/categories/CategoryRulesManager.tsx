@@ -302,7 +302,7 @@ export function CategoryRulesManager({
         </p>
       )}
       {noCategories && (
-        <p className="text-xs text-amber-600">
+        <p className="text-xs text-caution-ink">
           Create at least one income or expense category before adding auto-categorization rules.
         </p>
       )}
@@ -370,7 +370,7 @@ export function StagedCategoryRules({ value, onChange, existingRules, rulesUnava
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">Rules are saved when you add the category.</p>
       {rulesUnavailable && (
-        <p className="text-xs text-amber-600">
+        <p className="text-xs text-caution-ink">
           Your existing rules aren&apos;t loaded, so a duplicate would only be caught when saving.
         </p>
       )}

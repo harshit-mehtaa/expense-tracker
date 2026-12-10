@@ -308,9 +308,7 @@ describe('Real Estate page — property-type chip color', () => {
 
     const residentialChip = screen.getByText('Residential');
     const commercialChip = screen.getByText('Commercial');
-    expect(residentialChip.className).toMatch(/bg-blue-100/);
-    expect(commercialChip.className).toMatch(/bg-purple-100/);
-    expect(residentialChip.className).toMatch(/dark:bg-blue-900/);
-    expect(commercialChip.className).toMatch(/dark:bg-purple-900/);
+    expect(residentialChip.className).toMatch(/bg-info\/\[0\.12\] text-info-ink/);
+    expect(commercialChip.className).toMatch(/bg-violet\/\[0\.12\] text-violet-ink/);
   });
 });

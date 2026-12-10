@@ -17,18 +17,18 @@ import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 
 
 const ACCOUNT_TYPE_COLORS: Record<string, string> = {
-  SAVINGS: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
-  CURRENT: 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200',
-  SALARY: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  NRE: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
-  CREDIT_CARD: 'bg-rose-100 text-rose-800 dark:bg-rose-900 dark:text-rose-200',
-  DEBIT_CARD: 'bg-sky-100 text-sky-800 dark:bg-sky-900 dark:text-sky-200',
-  PREPAID_CARD: 'bg-violet-100 text-violet-800 dark:bg-violet-900 dark:text-violet-200',
-  NRO: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200',
-  PPF: 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200',
-  EPF: 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200',
-  DEMAT: 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200',
-  CASH: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200',
+  SAVINGS: 'bg-info/[0.12] text-info-ink',
+  CURRENT: 'bg-muted text-foreground',
+  SALARY: 'bg-success/[0.12] text-success-ink',
+  NRE: 'bg-violet/[0.12] text-violet-ink',
+  CREDIT_CARD: 'bg-danger/[0.12] text-danger-ink',
+  DEBIT_CARD: 'bg-info/[0.12] text-info-ink',
+  PREPAID_CARD: 'bg-violet/[0.12] text-violet-ink',
+  NRO: 'bg-info/[0.12] text-info-ink',
+  PPF: 'bg-caution/[0.12] text-caution-ink',
+  EPF: 'bg-warning/[0.12] text-warning-ink',
+  DEMAT: 'bg-cyan/[0.12] text-cyan-ink',
+  CASH: 'bg-success/[0.12] text-success-ink',
 };
 
 const BANKS = ['HDFC Bank', 'SBI', 'ICICI Bank', 'Axis Bank', 'Kotak Bank', 'PNB', 'Bank of Baroda', 'Canara Bank', 'Yes Bank', 'IDFC First Bank', 'Other'];
@@ -493,7 +493,7 @@ export default function AccountsPage() {
             <BankLogo bankName={account.bankName} />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', ACCOUNT_TYPE_COLORS[account.accountType] ?? 'bg-gray-100 text-gray-800')}>
+                <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', ACCOUNT_TYPE_COLORS[account.accountType] ?? 'bg-muted text-foreground')}>
                   {ACCOUNT_TYPE_LABELS[account.accountType] ?? account.accountType}
                 </span>
                 {!account.isActive && (
@@ -699,9 +699,9 @@ export default function AccountsPage() {
             {maskedBalances ? (
               <p className="font-semibold">₹ ••••</p>
             ) : isCard && balance < 0 ? (
-              <INRDisplay amount={cardOutstanding} className="font-semibold text-rose-700 dark:text-rose-400" />
+              <INRDisplay amount={cardOutstanding} className="font-semibold text-danger-ink" />
             ) : isCard && balance > 0 ? (
-              <INRDisplay amount={cardCredit} className="font-semibold text-emerald-700 dark:text-emerald-400" />
+              <INRDisplay amount={cardCredit} className="font-semibold text-success-ink" />
             ) : (
               <INRDisplay amount={balance} className="font-semibold" />
             )}
@@ -777,7 +777,7 @@ export default function AccountsPage() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
-        <div className="rounded-lg border bg-card p-5">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-5">
           <p className="text-sm text-muted-foreground">
             {isViewingFamilyWide ? 'Bank Balance — All Family' : 'Bank & Savings Balance'}
           </p>
@@ -787,20 +787,20 @@ export default function AccountsPage() {
             <INRDisplay amount={bankBalance} className="text-2xl font-bold mt-1" />
           )}
         </div>
-        <div className="rounded-lg border bg-card p-5">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-5">
           <p className="text-sm text-muted-foreground">Credit Card Outstanding</p>
           {maskedBalances ? (
             <p className="text-2xl font-bold mt-1">₹ ••••••</p>
           ) : (
-            <INRDisplay amount={creditCardOutstanding} className="text-2xl font-bold mt-1 text-rose-700 dark:text-rose-400" />
+            <INRDisplay amount={creditCardOutstanding} className="text-2xl font-bold mt-1 text-danger-ink" />
           )}
           {!maskedBalances && creditCardCreditBalance > 0 && (
-            <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-1">
+            <p className="text-xs text-success-ink mt-1">
               Credit balance: <INRDisplay amount={creditCardCreditBalance} />
             </p>
           )}
         </div>
-        <div className="rounded-lg border bg-card p-5">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-5">
           <p className="text-sm text-muted-foreground">Net Position</p>
           {maskedBalances ? (
             <p className="text-2xl font-bold mt-1">₹ ••••••</p>
@@ -864,8 +864,8 @@ export default function AccountsPage() {
 
       {/* Reconcile Modal */}
       {reconciling && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-sm p-6 space-y-4">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm p-6 space-y-4">
             <h2 className="text-xl font-semibold">Reconcile Balance</h2>
             <p className="text-sm text-muted-foreground">
               {reconciling.bankName} {reconciling.accountNumberLast4 ? `•••• ${reconciling.accountNumberLast4}` : ''}
@@ -917,8 +917,8 @@ export default function AccountsPage() {
 
       {/* Opening Balance Modal */}
       {settingAnchor && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-sm p-6 space-y-4">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm p-6 space-y-4">
             <h2 className="text-xl font-semibold">Opening Balance</h2>
             <p className="text-sm text-muted-foreground">
               {settingAnchor.bankName} {settingAnchor.accountNumberLast4 ? `•••• ${settingAnchor.accountNumberLast4}` : ''}
@@ -1020,8 +1020,8 @@ export default function AccountsPage() {
 
       {/* Add/Edit Form */}
       {showForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
             <h2 className="text-xl font-semibold mb-4">{formTitle}</h2>
             <form onSubmit={handleSubmit(submitAccount)} className="space-y-4">
               <div className="space-y-1">

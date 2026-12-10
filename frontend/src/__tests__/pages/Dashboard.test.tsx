@@ -204,7 +204,7 @@ describe('Dashboard page — smoke', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await screen.findByText('Home loan EMI');
 
-    const widget = (await screen.findByText(/Upcoming This Month/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Upcoming This Month/i)).closest('[data-card]') as HTMLElement;
     expect(within(widget).getByRole('link', { name: /View all/i })).toHaveAttribute('href', '/reminders');
   });
 
@@ -241,8 +241,8 @@ describe('Dashboard page — smoke', () => {
     });
     await settled();
 
-    const widget = (await screen.findByText(/Budget Health/i)).closest('div.rounded-xl') as HTMLElement;
-    expect(within(widget).getByText('(100%)')).toHaveClass('text-red-600');
+    const widget = (await screen.findByText(/Budget Health/i)).closest('[data-card]') as HTMLElement;
+    expect(within(widget).getByText('(100%)')).toHaveClass('text-danger-ink');
     const bar = widget.querySelector('.h-2.rounded-full.transition-all') as HTMLElement;
     expect(bar.style.background).toContain('f43f5e');
   });
@@ -254,8 +254,8 @@ describe('Dashboard page — smoke', () => {
     });
     await settled();
 
-    const widget = (await screen.findByText(/Budget Health/i)).closest('div.rounded-xl') as HTMLElement;
-    expect(within(widget).getByText('(85%)')).toHaveClass('text-yellow-600');
+    const widget = (await screen.findByText(/Budget Health/i)).closest('[data-card]') as HTMLElement;
+    expect(within(widget).getByText('(85%)')).toHaveClass('text-caution-ink');
     const bar = widget.querySelector('.h-2.rounded-full.transition-all') as HTMLElement;
     expect(bar.style.background).toContain('f59e0b');
   });
@@ -270,7 +270,7 @@ describe('Dashboard page — smoke', () => {
     // "Net Worth" also labels the Assets-vs-Liabilities pie panel — the StatCard's
     // own title is the first match, and its own card is the nearest rounded-xl
     // ancestor from there.
-    const netWorthCard = screen.getAllByText('Net Worth')[0].closest('div.rounded-xl') as HTMLElement;
+    const netWorthCard = screen.getAllByText('Net Worth')[0].closest('[data-card]') as HTMLElement;
     expect(within(netWorthCard).getByText('vs last FY')).toBeInTheDocument();
     // change === undefined renders a plain subtitle (StatCard.tsx's
     // `{subtitle && change === undefined && ...}` branch) — no percentage, no
@@ -285,9 +285,9 @@ describe('Dashboard page — smoke', () => {
     });
     await settled();
 
-    const netWorthCard = screen.getAllByText('Net Worth')[0].closest('div.rounded-xl') as HTMLElement;
+    const netWorthCard = screen.getAllByText('Net Worth')[0].closest('[data-card]') as HTMLElement;
     const trendRow = within(netWorthCard).getByText(/3\.5% vs last FY/).closest('div') as HTMLElement;
-    expect(trendRow).toHaveClass('text-red-500');
+    expect(trendRow).toHaveClass('text-danger-ink');
     expect(trendRow.querySelector('.lucide-trending-down')).not.toBeNull();
     expect(trendRow.querySelector('.lucide-trending-up')).toBeNull();
   });
@@ -299,8 +299,8 @@ describe('Dashboard page — smoke', () => {
     });
     await settled();
 
-    const card = screen.getByText('Savings Rate').closest('div.rounded-xl') as HTMLElement;
-    expect(card).toHaveClass('bg-amber-50');
+    const card = screen.getByText('Savings Rate').closest('[data-card]') as HTMLElement;
+    expect(card).toHaveClass('bg-caution/[0.08]');
   });
 
   it('colors the Savings Rate card rose when the rate is 10% or below', async () => {
@@ -310,15 +310,15 @@ describe('Dashboard page — smoke', () => {
     });
     await settled();
 
-    const card = screen.getByText('Savings Rate').closest('div.rounded-xl') as HTMLElement;
-    expect(card).toHaveClass('bg-rose-50');
+    const card = screen.getByText('Savings Rate').closest('[data-card]') as HTMLElement;
+    expect(card).toHaveClass('bg-danger/[0.08]');
   });
 
   it('renders top spend-by-category rows sorted by spend descending', async () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Spend by Category/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Spend by Category/i)).closest('[data-card]') as HTMLElement;
     const rowNames = within(widget).getAllByText(/Food|Rent|Travel/).map((el) => el.textContent);
     // SPENDING_BY_CATEGORY: Food 50000 > Rent 30000 > Travel 10000.
     expect(rowNames).toEqual(['Food', 'Rent', 'Travel']);
@@ -333,7 +333,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Spend by Category/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Spend by Category/i)).closest('[data-card]') as HTMLElement;
     expect(within(widget).getByText('Uncategorized')).toBeInTheDocument();
   });
 
@@ -382,7 +382,7 @@ describe('Dashboard page — smoke', () => {
     // Positive assertion, not just absences — a regression that rendered nothing at
     // all while pending would otherwise still pass. Scoped to the widget's own card:
     // an unscoped /Loading/ match would also hit the cashflow chart's own skeleton.
-    const card = (await screen.findByText(/Spend by Category/i)).closest('div.rounded-xl') as HTMLElement;
+    const card = (await screen.findByText(/Spend by Category/i)).closest('[data-card]') as HTMLElement;
     expect(within(card).getByTestId('spend-category-loading')).toBeInTheDocument();
     expect(screen.queryByText(/No spending recorded for FY/i)).not.toBeInTheDocument();
     expect(screen.queryAllByTestId('spend-category-row')).toHaveLength(0);
@@ -424,7 +424,7 @@ describe('Dashboard page — smoke', () => {
 
     await user.click(await screen.findByRole('button', { name: /Add Expense/i }));
     const heading = await screen.findByRole('heading', { level: 2, name: 'Add Transaction' });
-    const modal = heading.closest('div.bg-background') as HTMLElement;
+    const modal = heading.closest('[role="dialog"]') as HTMLElement;
     await user.type(within(modal).getByPlaceholderText(/swiggy order/i), 'Groceries');
     const amountInput = modal.querySelector('input[name="amount"]') as HTMLInputElement;
     await user.type(amountInput, '250');
@@ -510,12 +510,12 @@ describe('Dashboard page — smoke', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
     // TRACKER_80C: utilized 90000 of limit 150000, pctUtilized 60 (< 75 -> red).
     expect(within(widget).getByText(/80C — FY/i)).toBeInTheDocument();
     // SUMMARY_80D: total 25000 of combined limit 50000 (25000 self + 25000 parents), 50% (< 75 -> red).
     expect(within(widget).getByText('80D')).toBeInTheDocument();
-    const bars = widget.querySelectorAll('.bg-red-500');
+    const bars = widget.querySelectorAll('.bg-danger');
     expect(bars).toHaveLength(2);
   });
 
@@ -528,8 +528,8 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('div.rounded-xl') as HTMLElement;
-    expect(widget.querySelectorAll('.bg-green-500')).toHaveLength(1);
+    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
+    expect(widget.querySelectorAll('.bg-success')).toHaveLength(1);
   });
 
   it('colors a bar yellow at exactly the 75% threshold, not red', async () => {
@@ -541,9 +541,9 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('div.rounded-xl') as HTMLElement;
-    expect(widget.querySelectorAll('.bg-yellow-500')).toHaveLength(1);
-    expect(widget.querySelectorAll('.bg-red-500')).toHaveLength(1); // 80D row is still 50%, unaffected
+    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
+    expect(widget.querySelectorAll('.bg-caution')).toHaveLength(1);
+    expect(widget.querySelectorAll('.bg-danger')).toHaveLength(1); // 80D row is still 50%, unaffected
   });
 
   it('a MEMBER (not just ADMIN) sees the Tax Deductions widget', async () => {
@@ -561,7 +561,7 @@ describe('Dashboard page — smoke', () => {
     await screen.findByText('55.5%');
 
     expect(await screen.findByTestId('tax-widget-new-regime-notice')).toBeInTheDocument();
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
     expect(within(widget).queryByText(/80C — FY/i)).toBeNull();
     expect(within(widget).queryByText('80D')).toBeNull();
   });
@@ -577,7 +577,7 @@ describe('Dashboard page — smoke', () => {
     await screen.findByText('55.5%');
 
     expect(await screen.findByTestId('tax-widget-regime-unknown')).toBeInTheDocument();
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
     // Not the New Regime notice either — a distinct third state.
     expect(within(widget).queryByTestId('tax-widget-new-regime-notice')).toBeNull();
     expect(within(widget).queryByText(/80C — FY/i)).toBeNull();
@@ -593,7 +593,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
     expect(await within(widget).findByText('Unable to load 80C data.')).toBeInTheDocument();
     // 80D, unaffected, still renders its real numbers.
     expect(within(widget).getByText('80D')).toBeInTheDocument();
@@ -610,7 +610,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
     expect(await within(widget).findByText('Unable to load 80D data.')).toBeInTheDocument();
     // 80C, unaffected, still renders its real numbers.
     expect(within(widget).getByText(/80C — FY/i)).toBeInTheDocument();
@@ -624,7 +624,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
     expect(within(widget).queryByTestId('tax-widget-regime-unknown')).toBeNull();
     expect(within(widget).queryByTestId('tax-widget-new-regime-notice')).toBeNull();
     expect(within(widget).getByText(/80C — FY/i)).toBeInTheDocument();
@@ -645,7 +645,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
     expect(within(widget).getByText('80D')).toBeInTheDocument();
     const bars = widget.querySelectorAll('.h-2.rounded-full.transition-all');
     // 80C's bar precedes 80D's in DOM order; 80D's bar (the last one) must be 0-width.
@@ -668,7 +668,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
     const bars = widget.querySelectorAll('.h-2.rounded-full.transition-all');
     expect(bars).toHaveLength(2);
     for (const bar of bars) {
@@ -702,7 +702,7 @@ describe('Dashboard page — smoke', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Investments & Loans/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Investments & Loans/i)).closest('[data-card]') as HTMLElement;
     // PORTFOLIO.totalCurrentValue = 350000.
     expect(within(widget).getByText('Portfolio Value')).toBeInTheDocument();
     expect(within(widget).getByText('₹3,50,000.00')).toBeInTheDocument();
@@ -721,7 +721,7 @@ describe('Dashboard page — smoke', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers({ loans: [] }) });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Investments & Loans/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Investments & Loans/i)).closest('[data-card]') as HTMLElement;
     expect(within(widget).getByText('Loan Outstanding')).toBeInTheDocument();
     expect(within(widget).getByText('₹0.00')).toBeInTheDocument();
     // ₹0 is a legitimate state here, not an "unconfigured" empty-state message or error.
@@ -738,7 +738,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Investments & Loans/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Investments & Loans/i)).closest('[data-card]') as HTMLElement;
     expect(within(widget).getByText('Portfolio Value')).toBeInTheDocument();
     expect(within(widget).getByText('₹0.00')).toBeInTheDocument();
   });
@@ -753,7 +753,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Investments & Loans/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Investments & Loans/i)).closest('[data-card]') as HTMLElement;
     await waitFor(() => expect(within(widget).getByText('Unable to load')).toBeInTheDocument());
     // The loan row, unaffected by the portfolio error, still renders its real value.
     expect(within(widget).getByText('₹2,00,000.00')).toBeInTheDocument();
@@ -769,7 +769,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Investments & Loans/i)).closest('div.rounded-xl') as HTMLElement;
+    const widget = (await screen.findByText(/Investments & Loans/i)).closest('[data-card]') as HTMLElement;
     // Scoped to the Loan Outstanding row specifically (not a bare widget-wide query) —
     // both rows can render this exact text, so an unscoped getByText would become
     // ambiguous the moment a test combines both a loans and a portfolio error.
@@ -967,7 +967,7 @@ describe('Dashboard page — smoke', () => {
     await user.click(incomeButton);
 
     const heading = await screen.findByRole('heading', { level: 2, name: 'Add Transaction' });
-    const modal = heading.closest('div.bg-background') as HTMLElement;
+    const modal = heading.closest('[role="dialog"]') as HTMLElement;
     const typeSelect = modal.querySelector('select[name="type"]') as HTMLSelectElement;
     expect(typeSelect.value).toBe('INCOME');
   });
@@ -992,7 +992,7 @@ describe('Dashboard page — smoke', () => {
     await user.click(expenseButton);
 
     const heading = await screen.findByRole('heading', { level: 2, name: 'Add Transaction' });
-    const modal = heading.closest('div.bg-background') as HTMLElement;
+    const modal = heading.closest('[role="dialog"]') as HTMLElement;
     const typeSelect = modal.querySelector('select[name="type"]') as HTMLSelectElement;
     expect(typeSelect.value).toBe('EXPENSE');
   });
@@ -1020,7 +1020,7 @@ describe('Dashboard page — smoke', () => {
 
     await user.click(await screen.findByRole('button', { name: /Add Expense/i }));
     const heading = await screen.findByRole('heading', { level: 2, name: 'Add Transaction' });
-    const modal = heading.closest('div.bg-background') as HTMLElement;
+    const modal = heading.closest('[role="dialog"]') as HTMLElement;
     await user.type(within(modal).getByPlaceholderText(/swiggy order/i), 'Groceries');
     const amountInput = modal.querySelector('input[name="amount"]') as HTMLInputElement;
     await user.type(amountInput, '250');
@@ -1062,7 +1062,7 @@ describe('Dashboard page — smoke', () => {
 
     await user.click(await screen.findByRole('button', { name: /Add Expense/i }));
     const heading = await screen.findByRole('heading', { level: 2, name: 'Add Transaction' });
-    const modal = heading.closest('div.bg-background') as HTMLElement;
+    const modal = heading.closest('[role="dialog"]') as HTMLElement;
     const typeSelect = modal.querySelector('select[name="type"]') as HTMLSelectElement;
     expect(typeSelect.value).toBe('EXPENSE');
 

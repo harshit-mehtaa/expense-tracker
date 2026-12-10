@@ -328,30 +328,30 @@ describe('BankLogo — sizing', () => {
 describe('INRDisplay — colour props', () => {
   it('forces green with the positive prop, regardless of sign', () => {
     const { container } = render(<INRDisplay amount={-500} positive />);
-    expect(container.querySelector('span')!.className).toContain('text-green-600');
+    expect(container.querySelector('span')!.className).toContain('text-success-ink');
   });
 
   it('forces red with the negative prop, regardless of sign', () => {
     const { container } = render(<INRDisplay amount={500} negative />);
-    expect(container.querySelector('span')!.className).toContain('text-red-600');
+    expect(container.querySelector('span')!.className).toContain('text-danger-ink');
   });
 
   it('colorCode renders zero as muted rather than green or red', () => {
     const { container } = render(<INRDisplay amount={0} colorCode />);
     const cls = container.querySelector('span')!.className;
     expect(cls).toContain('text-muted-foreground');
-    expect(cls).not.toContain('text-green-600');
-    expect(cls).not.toContain('text-red-600');
+    expect(cls).not.toContain('text-success-ink');
+    expect(cls).not.toContain('text-danger-ink');
   });
 
   it('colorCode renders a positive amount green', () => {
     const { container } = render(<INRDisplay amount={500} colorCode />);
-    expect(container.querySelector('span')!.className).toContain('text-green-600');
+    expect(container.querySelector('span')!.className).toContain('text-success-ink');
   });
 
   it('colorCode renders a negative amount red', () => {
     const { container } = render(<INRDisplay amount={-500} colorCode />);
-    expect(container.querySelector('span')!.className).toContain('text-red-600');
+    expect(container.querySelector('span')!.className).toContain('text-danger-ink');
   });
 
   it('uses a custom fallback for a null amount', () => {

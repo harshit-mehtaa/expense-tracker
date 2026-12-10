@@ -412,7 +412,7 @@ export default function CategoriesPage() {
 
       {/* ── Add modal ────────────────────────────────────────────────────────── */}
       {showAdd && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px] p-4">
           <div className="bg-background rounded-xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-5">
             <h2 className="text-lg font-semibold">Add Category</h2>
             <form
@@ -513,7 +513,7 @@ export default function CategoriesPage() {
                 />
               </RulesSection>
             ) : stagedRules.length > 0 && (
-              <p className="text-xs text-amber-600">
+              <p className="text-xs text-caution-ink">
                 {stagedRules.length} staged rule{stagedRules.length === 1 ? '' : 's'} won&apos;t be saved — rules can only
                 assign income or expense categories.
               </p>
@@ -541,7 +541,7 @@ export default function CategoriesPage() {
 
       {/* ── Edit modal ───────────────────────────────────────────────────────── */}
       {editCat && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px] p-4">
           <div className="bg-background rounded-xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-5">
             <h2 className="text-lg font-semibold">Edit Category</h2>
             <form
@@ -635,7 +635,7 @@ export default function CategoriesPage() {
                 {/* Only your own rules are known here; other blockers (transactions, budgets,
                     other members' rules) surface as the server's message on save. */}
                 {editType !== editCat.type && myRules.some((r) => r.categoryId === editCat.id) && (
-                  <p className="text-xs text-amber-600">
+                  <p className="text-xs text-caution-ink">
                     A category with auto-categorization rules can&apos;t change type — remove its rules first.
                   </p>
                 )}
@@ -658,7 +658,7 @@ export default function CategoriesPage() {
 
       {/* ── Delete confirmation modal ─────────────────────────────────────────── */}
       {mergeCat && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px] p-4">
           <div className="bg-background rounded-xl shadow-xl w-full max-w-sm p-6 space-y-4">
             <h2 className="text-lg font-semibold">Merge Category</h2>
             <p className="text-sm text-muted-foreground">
@@ -723,7 +723,7 @@ export default function CategoriesPage() {
       )}
 
       {deleteCat && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px]">
           <div className="bg-background rounded-xl shadow-xl w-full max-w-sm p-6 space-y-4">
             <h2 className="text-lg font-semibold">Delete Category</h2>
             <p className="text-sm text-muted-foreground">
@@ -859,10 +859,10 @@ interface CategoryGroupProps {
 }
 
 const TYPE_STYLES: Record<'INCOME' | 'EXPENSE' | 'ASSET' | 'LIABILITY', { color: string; badge: string }> = {
-  INCOME:    { color: 'text-green-600 dark:text-green-400',  badge: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' },
-  EXPENSE:   { color: 'text-rose-600 dark:text-rose-400',    badge: 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400' },
-  ASSET:     { color: 'text-blue-600 dark:text-blue-400',    badge: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' },
-  LIABILITY: { color: 'text-amber-600 dark:text-amber-400',  badge: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400' },
+  INCOME:    { color: 'text-success-ink',  badge: 'bg-success/[0.12] text-success-ink' },
+  EXPENSE:   { color: 'text-danger-ink',    badge: 'bg-danger/[0.12] text-danger-ink' },
+  ASSET:     { color: 'text-info-ink',    badge: 'bg-info/[0.12] text-info-ink' },
+  LIABILITY: { color: 'text-caution-ink',  badge: 'bg-caution/[0.12] text-caution-ink' },
 };
 
 /**
@@ -893,9 +893,9 @@ function CategoryRow({
   const hasChildren = children.length > 0;
 
   return (
-    <div
+    <div data-card=""
       className={cn(
-        'flex items-center gap-3 rounded-lg border bg-card p-3',
+        'flex items-center gap-3 rounded-xl border border-border bg-card p-3',
         // NOT dimmed when unused. Reduced opacity reads as "disabled", and an unused
         // category is fully manageable — it is the one most likely to need editing,
         // merging or deleting, so it should be the easiest to reach, not the hardest.
@@ -973,7 +973,7 @@ function CategoryRow({
             )}
             {!cat.isDefault && (
               <button
-                className="block w-full px-3 py-2 text-left text-sm text-red-600 hover:bg-muted"
+                className="block w-full px-3 py-2 text-left text-sm text-danger-ink hover:bg-muted"
                 onClick={() => { setActiveMenu(null); onDelete(cat); }}
               >
                 Delete

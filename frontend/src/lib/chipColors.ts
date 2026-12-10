@@ -1,99 +1,100 @@
 /**
  * Color maps for chips/badges that previously rendered every value in the same flat
  * color (no distinction between e.g. a HOME loan and a BUSINESS loan). Centralized here
- * so new pages/values follow one convention (`bg-{c}-100 text-{c}-700 dark:bg-{c}-900
- * dark:text-{c}-300`, matching the pre-existing PAYMENT_MODE_COLORS in Transactions.tsx)
- * instead of each page inventing its own.
+ * so new pages/values follow one convention instead of each page inventing its own:
+ * `bg-{token}/[0.12] text-{token}-ink`, where {token} is one of the semantic colours in
+ * index.css (info, success, danger, warning, caution, violet, pink, cyan). Tokens carry
+ * their own dark-mode values, so no `dark:` overrides. Note `info` is the brand accent hue.
  *
  * Hue-collision record (Q5): which maps render on the SAME page/card together, so their
  * hue families are deliberately kept disjoint rather than picked independently per map.
  * - Assets.tsx: a VEHICLE card shows ASSET_TYPE_COLORS + VEHICLE_TYPE_COLORS +
- *   FUEL_TYPE_COLORS all at once. Assigned: asset type -> slate/blue/amber/gray,
- *   vehicle type -> teal/indigo/gray, fuel type -> orange/stone/green/cyan/sky/gray.
- *   No hue is reused across the three maps.
+ *   FUEL_TYPE_COLORS all at once. Assigned: asset type -> info/muted/caution,
+ *   vehicle type -> violet/pink, fuel type -> warning/danger/success/cyan/info. A
+ *   vehicle card always shows asset type VEHICLE (muted), so no hue co-renders twice.
  * - Every other map here (loan type, property type, gold type, investment type, regime)
  *   is the only multi-value chip on its page, so no cross-map collision risk exists for
  * them — freely reused hues across pages are fine (different pages, never co-rendered).
  */
 
-const FALLBACK = 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200';
+const FALLBACK = 'bg-muted text-foreground';
 
 /** LoanType (schema.prisma) — Loans.tsx loan-type chip. */
 export const LOAN_TYPE_COLORS: Record<string, string> = {
-  HOME: 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300',
-  AUTO: 'bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300',
-  PERSONAL: 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300',
-  EDUCATION: 'bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300',
-  GOLD: 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300',
-  LAP: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-300',
-  BUSINESS: 'bg-rose-100 text-rose-700 dark:bg-rose-900 dark:text-rose-300',
+  HOME: 'bg-info/[0.12] text-info-ink',
+  AUTO: 'bg-warning/[0.12] text-warning-ink',
+  PERSONAL: 'bg-violet/[0.12] text-violet-ink',
+  EDUCATION: 'bg-cyan/[0.12] text-cyan-ink',
+  GOLD: 'bg-caution/[0.12] text-caution-ink',
+  LAP: 'bg-pink/[0.12] text-pink-ink',
+  BUSINESS: 'bg-danger/[0.12] text-danger-ink',
   OTHER: FALLBACK,
 };
 
 /** AssetType (schema.prisma) — Assets.tsx card's outer type chip. */
 export const ASSET_TYPE_COLORS: Record<string, string> = {
-  PROPERTY: 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300',
-  VEHICLE: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  GOLD: 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300',
+  PROPERTY: 'bg-info/[0.12] text-info-ink',
+  VEHICLE: 'bg-muted text-subtle',
+  GOLD: 'bg-caution/[0.12] text-caution-ink',
   OTHER: FALLBACK,
 };
 
 /** VehicleType (schema.prisma) — Assets.tsx, only rendered on VEHICLE cards, alongside
  *  ASSET_TYPE_COLORS and FUEL_TYPE_COLORS — kept in a disjoint hue family (see header). */
 export const VEHICLE_TYPE_COLORS: Record<string, string> = {
-  TWO_WHEELER: 'bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300',
-  FOUR_WHEELER: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-300',
+  TWO_WHEELER: 'bg-violet/[0.12] text-violet-ink',
+  FOUR_WHEELER: 'bg-pink/[0.12] text-pink-ink',
   OTHER: FALLBACK,
 };
 
 /** FuelType (schema.prisma) — Assets.tsx, same VEHICLE cards as above. Real-world fuel
  *  associations (petrol=amber/orange, electric=green) chosen where they don't collide. */
 export const FUEL_TYPE_COLORS: Record<string, string> = {
-  PETROL: 'bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300',
-  DIESEL: 'bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-300',
-  ELECTRIC: 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300',
-  HYBRID: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900 dark:text-cyan-300',
-  CNG: 'bg-sky-100 text-sky-700 dark:bg-sky-900 dark:text-sky-300',
+  PETROL: 'bg-warning/[0.12] text-warning-ink',
+  DIESEL: 'bg-danger/[0.12] text-danger-ink',
+  ELECTRIC: 'bg-success/[0.12] text-success-ink',
+  HYBRID: 'bg-cyan/[0.12] text-cyan-ink',
+  CNG: 'bg-info/[0.12] text-info-ink',
   OTHER: FALLBACK,
 };
 
 /** PropertyType (schema.prisma) — RealEstate.tsx card's type chip. */
 export const PROPERTY_TYPE_COLORS: Record<string, string> = {
-  RESIDENTIAL: 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300',
-  COMMERCIAL: 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300',
-  LAND: 'bg-lime-100 text-lime-700 dark:bg-lime-900 dark:text-lime-300',
-  PLOT: 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300',
+  RESIDENTIAL: 'bg-info/[0.12] text-info-ink',
+  COMMERCIAL: 'bg-violet/[0.12] text-violet-ink',
+  LAND: 'bg-success/[0.12] text-success-ink',
+  PLOT: 'bg-caution/[0.12] text-caution-ink',
 };
 
 /** GoldType (schema.prisma) — Gold.tsx holding's type chip. */
 export const GOLD_TYPE_COLORS: Record<string, string> = {
-  PHYSICAL: 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300',
-  SGB: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-300',
-  GOLD_ETF: 'bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300',
-  DIGITAL: 'bg-violet-100 text-violet-700 dark:bg-violet-900 dark:text-violet-300',
+  PHYSICAL: 'bg-caution/[0.12] text-caution-ink',
+  SGB: 'bg-info/[0.12] text-info-ink',
+  GOLD_ETF: 'bg-cyan/[0.12] text-cyan-ink',
+  DIGITAL: 'bg-violet/[0.12] text-violet-ink',
 };
 
 /** InvestmentType (schema.prisma) — Investments.tsx portfolio row's type chip. */
 export const INVESTMENT_TYPE_COLORS: Record<string, string> = {
-  STOCKS_INDIA: 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300',
-  STOCKS_FOREIGN: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-300',
-  MUTUAL_FUND: 'bg-violet-100 text-violet-700 dark:bg-violet-900 dark:text-violet-300',
-  ELSS: 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300',
-  PPF: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300',
-  NPS: 'bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300',
-  EPF: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900 dark:text-cyan-300',
-  SGB: 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300',
-  GOLD_ETF: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300',
-  BONDS: 'bg-lime-100 text-lime-700 dark:bg-lime-900 dark:text-lime-300',
-  CRYPTO: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-900 dark:text-fuchsia-300',
+  STOCKS_INDIA: 'bg-info/[0.12] text-info-ink',
+  STOCKS_FOREIGN: 'bg-info/[0.12] text-info-ink',
+  MUTUAL_FUND: 'bg-violet/[0.12] text-violet-ink',
+  ELSS: 'bg-violet/[0.12] text-violet-ink',
+  PPF: 'bg-success/[0.12] text-success-ink',
+  NPS: 'bg-cyan/[0.12] text-cyan-ink',
+  EPF: 'bg-cyan/[0.12] text-cyan-ink',
+  SGB: 'bg-caution/[0.12] text-caution-ink',
+  GOLD_ETF: 'bg-caution/[0.12] text-caution-ink',
+  BONDS: 'bg-success/[0.12] text-success-ink',
+  CRYPTO: 'bg-pink/[0.12] text-pink-ink',
   OTHER: FALLBACK,
 };
 
 /** Tax regime (OLD/NEW) — shared by FYHistoryTab.tsx and ITR2Summary.tsx, which
  *  previously disagreed on the color for the same value (blue/purple vs blue/amber). */
 export const REGIME_COLORS: Record<string, string> = {
-  OLD: 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300',
-  NEW: 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300',
+  OLD: 'bg-info/[0.12] text-info-ink',
+  NEW: 'bg-violet/[0.12] text-violet-ink',
 };
 
 export const CHIP_COLOR_FALLBACK = FALLBACK;

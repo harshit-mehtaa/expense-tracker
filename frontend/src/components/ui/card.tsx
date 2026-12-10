@@ -5,6 +5,9 @@ const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElemen
   ({ className, ...props }, ref) => (
     <div
       ref={ref}
+      // Stable hook for tests and styling-independent lookups; class names change with
+      // every visual refresh, this does not.
+      data-card=""
       className={cn(
         'rounded-3xl border border-border bg-card text-card-foreground',
         className,

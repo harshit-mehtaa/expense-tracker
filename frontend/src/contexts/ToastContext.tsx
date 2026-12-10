@@ -37,17 +37,17 @@ interface ToastContextValue {
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 const VARIANT_CLASSES: Record<ToastVariant, string> = {
-  default: 'bg-white border-gray-200 text-gray-900',
-  success: 'bg-white border-green-500 text-gray-900',
-  error: 'bg-white border-red-500 text-gray-900',
-  warning: 'bg-white border-yellow-500 text-gray-900',
+  default: 'bg-white border-border text-foreground',
+  success: 'bg-white border-success text-foreground',
+  error: 'bg-white border-danger text-foreground',
+  warning: 'bg-white border-caution text-foreground',
 };
 
 const VARIANT_TITLE_CLASSES: Record<ToastVariant, string> = {
-  default: 'text-gray-900',
-  success: 'text-green-700',
-  error: 'text-red-700',
-  warning: 'text-yellow-700',
+  default: 'text-foreground',
+  success: 'text-success-ink',
+  error: 'text-danger-ink',
+  warning: 'text-caution-ink',
 };
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
@@ -95,11 +95,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               {t.title}
             </Toast.Title>
             {t.description && (
-              <Toast.Description className="text-sm text-gray-600">
+              <Toast.Description className="text-sm text-muted-foreground">
                 {t.description}
               </Toast.Description>
             )}
-            <Toast.Close className="absolute right-2 top-2 text-gray-400 hover:text-gray-600 text-xs">
+            <Toast.Close className="absolute right-2 top-2 text-faint hover:text-muted-foreground text-xs">
               ✕
             </Toast.Close>
           </Toast.Root>

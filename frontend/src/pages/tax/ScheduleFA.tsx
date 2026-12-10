@@ -121,7 +121,7 @@ export default function ScheduleFA({ fy, viewUserId }: Props) {
   return (
     <div className="space-y-6">
       {/* Info banner */}
-      <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-800">
+      <div className="bg-info/[0.08] border border-info/25 rounded-lg p-4 text-sm text-info-ink">
         <p className="font-medium">Schedule FA — Foreign Asset Disclosure</p>
         <p className="mt-1">
           Residents must disclose foreign assets held at any time during the FY in Schedule FA of ITR-2.
@@ -134,17 +134,17 @@ export default function ScheduleFA({ fy, viewUserId }: Props) {
       {summary && summary.count > 0 && (
         <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
           <div className="bg-white border rounded-lg p-4">
-            <p className="text-xs text-gray-500">Total Assets</p>
-            <p className="text-2xl font-semibold text-gray-900 mt-1">{summary.count}</p>
+            <p className="text-xs text-muted-foreground">Total Assets</p>
+            <p className="text-2xl font-semibold text-foreground mt-1">{summary.count}</p>
           </div>
           <div className="bg-white border rounded-lg p-4">
-            <p className="text-xs text-gray-500">Total Closing Value</p>
-            <p className="text-lg font-semibold text-gray-900 mt-1">{formatCurrency(summary.totalClosingValueINR)}</p>
+            <p className="text-xs text-muted-foreground">Total Closing Value</p>
+            <p className="text-lg font-semibold text-foreground mt-1">{formatCurrency(summary.totalClosingValueINR)}</p>
           </div>
           {summary.totalIncomeAccruedINR > 0 && (
             <div className="bg-white border rounded-lg p-4">
-              <p className="text-xs text-gray-500">Total Income Accrued</p>
-              <p className="text-lg font-semibold text-gray-900 mt-1">{formatCurrency(summary.totalIncomeAccruedINR)}</p>
+              <p className="text-xs text-muted-foreground">Total Income Accrued</p>
+              <p className="text-lg font-semibold text-foreground mt-1">{formatCurrency(summary.totalIncomeAccruedINR)}</p>
             </div>
           )}
         </div>
@@ -152,10 +152,10 @@ export default function ScheduleFA({ fy, viewUserId }: Props) {
 
       {/* Add button */}
       <div className="flex justify-between items-center">
-        <h3 className="font-medium text-gray-700">Foreign Asset Disclosures</h3>
+        <h3 className="font-medium text-subtle">Foreign Asset Disclosures</h3>
         <button
           onClick={() => { setShowForm(!showForm); setEditId(null); reset({ fyYear: fy }); }}
-          className="text-sm bg-blue-600 text-white px-3 py-1.5 rounded hover:bg-blue-700"
+          className="text-sm font-semibold bg-primary text-primary-foreground px-3 py-1.5 rounded-lg hover:bg-primary-hover"
         >
           + Add Asset
         </button>
@@ -163,7 +163,7 @@ export default function ScheduleFA({ fy, viewUserId }: Props) {
 
       {/* Form */}
       {showForm && (
-        <form onSubmit={handleSubmit(onSubmit)} className="bg-gray-50 border rounded-lg p-4 space-y-4">
+        <form onSubmit={handleSubmit(onSubmit)} className="bg-muted/60 border rounded-lg p-4 space-y-4">
           <input type="hidden" {...register('fyYear')} />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -174,32 +174,32 @@ export default function ScheduleFA({ fy, viewUserId }: Props) {
                   <option key={v} value={v}>{l}</option>
                 ))}
               </select>
-              {errors.category && <p className="text-red-500 text-xs mt-1">{errors.category.message}</p>}
+              {errors.category && <p className="text-danger-ink text-xs mt-1">{errors.category.message}</p>}
             </div>
             <div>
               <label className="field-required block text-sm font-medium mb-1">Country</label>
               <input {...register('country')} className="input" placeholder="e.g. United States" />
-              {errors.country && <p className="text-red-500 text-xs mt-1">{errors.country.message}</p>}
+              {errors.country && <p className="text-danger-ink text-xs mt-1">{errors.country.message}</p>}
             </div>
             <div className="md:col-span-2">
               <label className="field-required block text-sm font-medium mb-1">Asset Description</label>
               <input {...register('assetDescription')} className="input" placeholder="e.g. Apple Inc. shares held in Schwab" />
-              {errors.assetDescription && <p className="text-red-500 text-xs mt-1">{errors.assetDescription.message}</p>}
+              {errors.assetDescription && <p className="text-danger-ink text-xs mt-1">{errors.assetDescription.message}</p>}
             </div>
             <div>
               <label className="field-required block text-sm font-medium mb-1">Acquisition Cost (₹)</label>
               <input type="number" step="0.01" {...register('acquisitionCostINR')} className="input" />
-              {errors.acquisitionCostINR && <p className="text-red-500 text-xs mt-1">{errors.acquisitionCostINR.message}</p>}
+              {errors.acquisitionCostINR && <p className="text-danger-ink text-xs mt-1">{errors.acquisitionCostINR.message}</p>}
             </div>
             <div>
               <label className="field-required block text-sm font-medium mb-1">Peak Value during FY (₹)</label>
               <input type="number" step="0.01" {...register('peakValueINR')} className="input" />
-              {errors.peakValueINR && <p className="text-red-500 text-xs mt-1">{errors.peakValueINR.message}</p>}
+              {errors.peakValueINR && <p className="text-danger-ink text-xs mt-1">{errors.peakValueINR.message}</p>}
             </div>
             <div>
               <label className="field-required block text-sm font-medium mb-1">Closing Value at 31 Mar (₹)</label>
               <input type="number" step="0.01" {...register('closingValueINR')} className="input" />
-              {errors.closingValueINR && <p className="text-red-500 text-xs mt-1">{errors.closingValueINR.message}</p>}
+              {errors.closingValueINR && <p className="text-danger-ink text-xs mt-1">{errors.closingValueINR.message}</p>}
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">Income Accrued (₹) — optional</label>
@@ -211,10 +211,10 @@ export default function ScheduleFA({ fy, viewUserId }: Props) {
             </div>
           </div>
           <div className="flex gap-2">
-            <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 text-sm">
+            <button type="submit" className="bg-primary text-primary-foreground px-4 py-2 rounded-xl font-semibold hover:bg-primary-hover text-sm">
               {editId ? 'Update' : 'Add Asset'}
             </button>
-            <button type="button" onClick={() => { setShowForm(false); setEditId(null); reset(); }} className="text-sm text-gray-600 hover:underline px-2">
+            <button type="button" onClick={() => { setShowForm(false); setEditId(null); reset(); }} className="text-sm text-muted-foreground hover:underline px-2">
               Cancel
             </button>
           </div>
@@ -223,12 +223,12 @@ export default function ScheduleFA({ fy, viewUserId }: Props) {
 
       {/* Entries table */}
       {entries.length === 0 ? (
-        <p className="text-gray-500 text-sm text-center py-8">No foreign assets disclosed for {fy}. Add your first asset above.</p>
+        <p className="text-muted-foreground text-sm text-center py-8">No foreign assets disclosed for {fy}. Add your first asset above.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-gray-500 border-b">
+              <tr className="text-left text-muted-foreground border-b">
                 <th className="pb-2 pr-3">Asset</th>
                 <th className="pb-2 pr-3">Category</th>
                 <th className="pb-2 pr-3">Country</th>
@@ -239,19 +239,19 @@ export default function ScheduleFA({ fy, viewUserId }: Props) {
             </thead>
             <tbody>
               {sortedEntries.map((e) => (
-                <tr key={e.id} className="border-b last:border-0 hover:bg-gray-50">
+                <tr key={e.id} className="border-b last:border-0 hover:bg-muted/60">
                   <td className="py-2 pr-3 font-medium">{e.assetDescription}</td>
-                  <td className="py-2 pr-3 text-gray-600">{CATEGORY_LABELS[e.category]}</td>
-                  <td className="py-2 pr-3 text-gray-600">{e.country}</td>
+                  <td className="py-2 pr-3 text-muted-foreground">{CATEGORY_LABELS[e.category]}</td>
+                  <td className="py-2 pr-3 text-muted-foreground">{e.country}</td>
                   <td className="py-2 pr-3 text-right">{formatCurrency(Number(e.closingValueINR))}</td>
-                  <td className="py-2 pr-3 text-right text-gray-500">
+                  <td className="py-2 pr-3 text-right text-muted-foreground">
                     {e.incomeAccruedINR ? formatCurrency(Number(e.incomeAccruedINR)) : '—'}
                   </td>
                   <td className="py-2 flex gap-2">
                     {(
                       <>
-                        <button onClick={() => startEdit(e)} className="text-blue-600 hover:underline text-xs">Edit</button>
-                        <button onClick={() => deleteMutation.mutate(e.id)} className="text-red-500 hover:underline text-xs">Delete</button>
+                        <button onClick={() => startEdit(e)} className="text-info-ink hover:underline text-xs">Edit</button>
+                        <button onClick={() => deleteMutation.mutate(e.id)} className="text-danger-ink hover:underline text-xs">Delete</button>
                       </>
                     )}
                   </td>

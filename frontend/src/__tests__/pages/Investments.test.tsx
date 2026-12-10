@@ -215,9 +215,7 @@ describe('Investments page — investment-type chip color', () => {
 
     const mutualFundChip = screen.getByText('Mutual Fund');
     const cryptoChip = screen.getByText('Crypto');
-    expect(mutualFundChip.className).toMatch(/bg-violet-100/);
-    expect(cryptoChip.className).toMatch(/bg-fuchsia-100/);
-    expect(mutualFundChip.className).toMatch(/dark:bg-violet-900/);
-    expect(cryptoChip.className).toMatch(/dark:bg-fuchsia-900/);
+    expect(mutualFundChip.className).toMatch(/bg-violet\/\[0\.12\] text-violet-ink/);
+    expect(cryptoChip.className).toMatch(/bg-pink\/\[0\.12\] text-pink-ink/);
   });
 });

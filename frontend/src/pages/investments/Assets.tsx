@@ -254,7 +254,7 @@ export default function AssetsPage() {
 
   function renderAssetCard(a: Asset) {
     return (
-      <div key={a.id} className="rounded-lg border bg-card p-4 space-y-2">
+      <div key={a.id} data-card="" className="rounded-[18px] border border-border bg-card p-4 space-y-2">
         <div className="flex justify-between items-start">
           <div>
             <div className="flex items-center gap-1.5">
@@ -272,7 +272,7 @@ export default function AssetsPage() {
                 </span>
               )}
               {a.soldAt && (
-                <span className="text-xs font-medium bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300 px-2 py-0.5 rounded-full">
+                <span className="text-xs font-medium bg-track text-subtle px-2 py-0.5 rounded-full">
                   Sold {formatDate(a.soldAt)}
                 </span>
               )}
@@ -419,8 +419,8 @@ export default function AssetsPage() {
       </div>
 
       {sellingAsset && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-sm p-6 space-y-4">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm p-6 space-y-4">
             <h2 className="text-lg font-semibold">Record sale — {sellingAsset.name}</h2>
             <p className="text-xs text-muted-foreground">
               This stays on the record, not erased. The item stops counting toward net
@@ -448,8 +448,8 @@ export default function AssetsPage() {
       )}
 
       {showForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
             <h2 className="text-xl font-semibold mb-4">{editingAsset ? 'Edit Item' : 'Add Item'}</h2>
             <form
               onSubmit={form.handleSubmit((data) =>

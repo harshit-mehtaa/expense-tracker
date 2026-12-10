@@ -70,7 +70,7 @@ export function Header({ onOpenSearch, onOpenMenu }: HeaderProps = {}) {
           >
             <Bell className="h-[18px] w-[18px]" strokeWidth={1.8} />
             {alerts.length > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold leading-none text-white">
+              <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-none text-destructive-foreground">
                 {alerts.length > 9 ? '9+' : alerts.length}
               </span>
             )}

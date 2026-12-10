@@ -233,9 +233,7 @@ describe('Gold page — gold-type chip color', () => {
 
     const physicalChip = screen.getByText('Physical Gold');
     const sgbChip = screen.getByText('Sovereign Gold Bond');
-    expect(physicalChip.className).toMatch(/bg-amber-100/);
-    expect(sgbChip.className).toMatch(/bg-indigo-100/);
-    expect(physicalChip.className).toMatch(/dark:bg-amber-900/);
-    expect(sgbChip.className).toMatch(/dark:bg-indigo-900/);
+    expect(physicalChip.className).toMatch(/bg-caution\/\[0\.12\] text-caution-ink/);
+    expect(sgbChip.className).toMatch(/bg-info\/\[0\.12\] text-info-ink/);
   });
 });

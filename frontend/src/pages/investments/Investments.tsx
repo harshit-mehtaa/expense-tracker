@@ -502,15 +502,15 @@ export default function InvestmentsPage() {
   function statusClasses(status: string) {
     switch (status) {
       case 'ACTIVE':
-        return 'bg-emerald-100 text-emerald-700';
+        return 'bg-success/[0.12] text-success-ink';
       case 'PAUSED':
-        return 'bg-amber-100 text-amber-700';
+        return 'bg-caution/[0.12] text-caution-ink';
       case 'MATURED':
       case 'CLOSED':
       case 'STOPPED':
-        return 'bg-slate-100 text-slate-600';
+        return 'bg-muted text-muted-foreground';
       case 'BROKEN':
-        return 'bg-rose-100 text-rose-700';
+        return 'bg-danger/[0.12] text-danger-ink';
       default:
         return 'bg-muted text-muted-foreground';
     }
@@ -591,7 +591,7 @@ export default function InvestmentsPage() {
             const p = Number(editInvValue);
             if (p > 0) updateInvPriceMutation.mutate({ id: inv.id, price: p });
           }}>
-            <Check className="h-3 w-3 text-green-600" />
+            <Check className="h-3 w-3 text-success-ink" />
           </Button>
           <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" onClick={() => setEditingInvId(null)}>
             <X className="h-3 w-3" />
@@ -634,9 +634,9 @@ export default function InvestmentsPage() {
             <div className="flex flex-wrap items-center gap-2">
               <p className="truncate font-semibold">{inv.name}</p>
               <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', INVESTMENT_TYPE_COLORS[inv.type] ?? CHIP_COLOR_FALLBACK)}>{INV_TYPES[inv.type] ?? inv.type}</span>
-              {inv.isTaxSaving && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700">80C</span>}
+              {inv.isTaxSaving && <span className="rounded-full bg-success/[0.12] px-2 py-0.5 text-xs font-medium text-success-ink">80C</span>}
               {linkedSip && (
-                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                <span className="rounded-full bg-success/[0.12] px-2 py-0.5 text-xs font-medium text-success-ink">
                   SIP <INRDisplay amount={linkedSip.monthlyAmount} />
                 </span>
               )}
@@ -661,7 +661,7 @@ export default function InvestmentsPage() {
           <div className="min-w-0 rounded-md border bg-muted/30 p-2.5">
             <p className="text-xs text-muted-foreground">P&L</p>
             <INRDisplay amount={inv.gainINR} short colorCode className="font-semibold" />
-            <p className={cn('text-xs', inv.gainPct >= 0 ? 'text-green-600' : 'text-red-600')}>
+            <p className={cn('text-xs', inv.gainPct >= 0 ? 'text-success-ink' : 'text-danger-ink')}>
               {inv.gainPct >= 0 ? '+' : ''}{inv.gainPct.toFixed(2)}%
             </p>
           </div>
@@ -701,7 +701,7 @@ export default function InvestmentsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-lg border bg-card shadow-sm">
+      <div data-card="" className="rounded-[18px] border border-border bg-card">
         <div className="flex flex-col gap-4 border-b bg-muted/20 p-5 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-3">
             <div className="flex items-start gap-3">
@@ -771,14 +771,14 @@ export default function InvestmentsPage() {
               value: <INRDisplay amount={portfolio.totalCurrentValue} short />,
               helper: 'Marked-to-market value',
               icon: WalletCards,
-              accentClass: 'bg-sky-500',
+              accentClass: 'bg-info',
             })}
             {renderMetricCard({
               label: 'Invested',
               value: <INRDisplay amount={portfolio.totalInvested} short />,
               helper: 'Original cost basis',
               icon: IndianRupee,
-              accentClass: 'bg-amber-500',
+              accentClass: 'bg-caution',
             })}
             {renderMetricCard({
               label: 'P&L',
@@ -787,23 +787,23 @@ export default function InvestmentsPage() {
                   amount={portfolio.absoluteGain}
                   short
                   colorCode
-                  className={cn(portfolio.absoluteGain >= 0 ? 'text-green-600' : 'text-red-600')}
+                  className={cn(portfolio.absoluteGain >= 0 ? 'text-success-ink' : 'text-danger-ink')}
                 />
               ),
               helper: (
-                <span className={portfolio.absoluteReturnPct >= 0 ? 'text-green-600' : 'text-red-600'}>
+                <span className={portfolio.absoluteReturnPct >= 0 ? 'text-success-ink' : 'text-danger-ink'}>
                   {portfolio.absoluteReturnPct >= 0 ? '+' : ''}{portfolio.absoluteReturnPct.toFixed(2)}% absolute return
                 </span>
               ),
               icon: ArrowUpRight,
-              accentClass: portfolio.absoluteGain >= 0 ? 'bg-emerald-500' : 'bg-rose-500',
+              accentClass: portfolio.absoluteGain >= 0 ? 'bg-success' : 'bg-danger',
             })}
             {renderMetricCard({
               label: 'Monthly SIP',
               value: <INRDisplay amount={monthlySIPTotal} short />,
               helper: `${activeSIPs.length} active mandate${activeSIPs.length === 1 ? '' : 's'}`,
               icon: Repeat,
-              accentClass: 'bg-violet-500',
+              accentClass: 'bg-violet',
             })}
           </div>
         )}
@@ -860,7 +860,7 @@ export default function InvestmentsPage() {
           </div>
 
           <aside className="space-y-4">
-            <div className="rounded-lg border bg-card p-4 shadow-sm">
+            <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <h3 className="flex items-center gap-2 font-semibold"><Layers className="h-4 w-4" /> Asset Allocation</h3>
                 <span className="rounded-full border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
@@ -897,7 +897,7 @@ export default function InvestmentsPage() {
             </div>
 
             {tracker80C && (
-              <div className="rounded-lg border bg-card p-4 shadow-sm">
+              <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <h3 className="flex items-center gap-2 font-semibold"><ShieldCheck className="h-4 w-4" /> 80C Utilization</h3>
@@ -906,10 +906,10 @@ export default function InvestmentsPage() {
                   <span className={cn(
                     'rounded-full px-2 py-0.5 text-xs font-semibold',
                     tracker80CPct >= 100
-                      ? 'bg-rose-100 text-rose-700'
+                      ? 'bg-danger/[0.12] text-danger-ink'
                       : tracker80CPct >= 80
-                      ? 'bg-amber-100 text-amber-700'
-                      : 'bg-emerald-100 text-emerald-700',
+                      ? 'bg-caution/[0.12] text-caution-ink'
+                      : 'bg-success/[0.12] text-success-ink',
                   )}>
                     {Math.min(tracker80CPct, 100).toFixed(0)}%
                   </span>
@@ -918,7 +918,7 @@ export default function InvestmentsPage() {
                   <div
                     className={cn(
                       'h-full rounded-full',
-                      tracker80CPct >= 100 ? 'bg-rose-500' : tracker80CPct >= 80 ? 'bg-amber-500' : 'bg-emerald-500',
+                      tracker80CPct >= 100 ? 'bg-danger' : tracker80CPct >= 80 ? 'bg-caution' : 'bg-success',
                     )}
                     style={{ width: `${Math.min(tracker80CPct, 100)}%` }}
                   />
@@ -927,12 +927,12 @@ export default function InvestmentsPage() {
                   <INRDisplay amount={tracker80CTotal} /> used of <INRDisplay amount={tracker80CLimit} />.
                 </p>
                 {tracker80CRemaining > 0 && (
-                  <p className="mt-1 text-xs text-orange-600"><INRDisplay amount={tracker80CRemaining} /> still available.</p>
+                  <p className="mt-1 text-xs text-warning-ink"><INRDisplay amount={tracker80CRemaining} /> still available.</p>
                 )}
               </div>
             )}
 
-            <div className="rounded-lg border bg-card p-4 shadow-sm">
+            <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <h3 className="font-semibold">Action Items</h3>
                 <span className="rounded-full border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
@@ -967,10 +967,10 @@ export default function InvestmentsPage() {
             const fdDaysToMaturity = daysUntil(fd.maturityDate);
             const progress = dateProgress(fd.startDate, fd.maturityDate);
             return (
-              <div key={fd.id} className="rounded-lg border bg-card p-4 shadow-sm">
+              <div key={fd.id} data-card="" className="rounded-[18px] border border-border bg-card p-4">
                 <div className="flex items-start justify-between">
                   <div className="flex min-w-0 gap-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-info/[0.12] text-info-ink">
                       <Landmark className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
@@ -993,17 +993,17 @@ export default function InvestmentsPage() {
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
                   <div><p className="text-muted-foreground">Principal</p><INRDisplay amount={fd.principalAmount} className="font-semibold" /></div>
-                  <div><p className="text-muted-foreground">At Maturity</p><INRDisplay amount={fd.maturityAmount} className="font-semibold text-green-600" /></div>
+                  <div><p className="text-muted-foreground">At Maturity</p><INRDisplay amount={fd.maturityAmount} className="font-semibold text-success-ink" /></div>
                   <div><p className="text-muted-foreground">Start</p><p>{formatDate(fd.startDate)}</p></div>
                   <div><p className="text-muted-foreground">Maturity</p><p>{formatDate(fd.maturityDate)}</p></div>
                 </div>
                 <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full rounded-full bg-blue-500" style={{ width: `${progress}%` }} />
+                  <div className="h-full rounded-full bg-info" style={{ width: `${progress}%` }} />
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {fd.isTaxSaver && <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">80C</span>}
-                  {fd.tdsApplicable && <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">TDS</span>}
-                  {fdDaysToMaturity !== null && fdDaysToMaturity > 0 && fdDaysToMaturity <= 30 && <span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full">Maturing soon</span>}
+                  {fd.isTaxSaver && <span className="text-xs bg-success/[0.12] text-success-ink px-2 py-0.5 rounded-full">80C</span>}
+                  {fd.tdsApplicable && <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">TDS</span>}
+                  {fdDaysToMaturity !== null && fdDaysToMaturity > 0 && fdDaysToMaturity <= 30 && <span className="text-xs bg-caution/[0.12] text-caution-ink px-2 py-0.5 rounded-full">Maturing soon</span>}
                 </div>
               </div>
             );
@@ -1020,10 +1020,10 @@ export default function InvestmentsPage() {
           ) : rds.map((rd) => {
             const progress = Math.min((rd.installmentsPaid / rd.tenureMonths) * 100, 100);
             return (
-              <div key={rd.id} className="rounded-lg border bg-card p-4 shadow-sm">
+              <div key={rd.id} data-card="" className="rounded-[18px] border border-border bg-card p-4">
                 <div className="flex items-start justify-between">
                   <div className="flex min-w-0 gap-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-violet/[0.12] text-violet-ink">
                       <CalendarDays className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
@@ -1047,11 +1047,11 @@ export default function InvestmentsPage() {
                 <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
                   <div><p className="text-muted-foreground">Monthly</p><INRDisplay amount={rd.monthlyInstallment} className="font-semibold" /></div>
                   <div><p className="text-muted-foreground">Deposited</p><INRDisplay amount={rd.totalDeposited} /></div>
-                  <div><p className="text-muted-foreground">At Maturity</p><INRDisplay amount={rd.maturityAmount} className="text-green-600 font-semibold" /></div>
+                  <div><p className="text-muted-foreground">At Maturity</p><INRDisplay amount={rd.maturityAmount} className="text-success-ink font-semibold" /></div>
                   <div><p className="text-muted-foreground">Maturity</p><p>{formatDate(rd.maturityDate)}</p></div>
                 </div>
                 <div className="mt-4 h-1.5 bg-muted rounded-full overflow-hidden">
-                  <div className="h-full rounded-full bg-violet-500" style={{ width: `${progress}%` }} />
+                  <div className="h-full rounded-full bg-violet" style={{ width: `${progress}%` }} />
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">Started {formatDate(rd.startDate)}</p>
               </div>
@@ -1097,7 +1097,7 @@ export default function InvestmentsPage() {
                     className="grid gap-4 p-4 lg:grid-cols-[minmax(240px,1.2fr)_minmax(360px,1.6fr)_auto] lg:items-center"
                   >
                     <div className="flex min-w-0 gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success/[0.12] text-success-ink">
                         <Repeat className="h-4 w-4" />
                       </span>
                       <div className="min-w-0">
@@ -1156,8 +1156,8 @@ export default function InvestmentsPage() {
 
       {/* Add/Edit FD Form */}
       {showFDForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
             <h2 className="text-xl font-semibold mb-4">{editingFD ? 'Edit Fixed Deposit' : 'Add Fixed Deposit'}</h2>
             <form
               onSubmit={fdForm.handleSubmit((data) => {
@@ -1208,8 +1208,8 @@ export default function InvestmentsPage() {
 
       {/* Add/Edit RD Form */}
       {showRDForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
             <h2 className="text-xl font-semibold mb-4">{editingRD ? 'Edit Recurring Deposit' : 'Add Recurring Deposit'}</h2>
             <form
               onSubmit={rdForm.handleSubmit((data) => {
@@ -1248,8 +1248,8 @@ export default function InvestmentsPage() {
 
       {/* Add/Edit SIP Form */}
       {showSIPForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
             <h2 className="text-xl font-semibold mb-4">{editingSIP ? 'Edit SIP' : 'Add SIP'}</h2>
             <form
               onSubmit={sipForm.handleSubmit((data) => {
@@ -1299,8 +1299,8 @@ export default function InvestmentsPage() {
 
       {/* Add Investment Form */}
       {showInvForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
             <h2 className="text-xl font-semibold mb-4">{editingInvestment ? 'Edit Investment' : 'Add Investment'}</h2>
             <form
               onSubmit={invForm.handleSubmit((data) => {

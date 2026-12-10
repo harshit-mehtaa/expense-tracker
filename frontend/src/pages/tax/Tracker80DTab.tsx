@@ -4,7 +4,7 @@ import { INRDisplay } from '@/components/shared/INRDisplay';
 import { insuranceApi } from '@/api/insurance';
 import { cn } from '@/lib/utils';
 
-function ProgressBar({ value, max, color = 'bg-green-500' }: { value: number; max: number; color?: string }) {
+function ProgressBar({ value, max, color = 'bg-success' }: { value: number; max: number; color?: string }) {
   const pct = Math.min((value / max) * 100, 100);
   return (
     <div className="h-3 bg-muted rounded-full overflow-hidden">
@@ -27,7 +27,7 @@ export default function Tracker80DTab({ viewUserId, selectedRegime }: Tracker80D
 
   if (selectedRegime === 'NEW') {
     return (
-      <div className="rounded-lg border border-amber-400 bg-amber-50 dark:bg-amber-950 p-4 text-sm text-amber-800 dark:text-amber-200">
+      <div className="rounded-lg border border-caution/50 bg-caution/[0.08] p-4 text-sm text-caution-ink">
         <strong>Not applicable in New Regime.</strong> Section 80D deductions are not available under the New Tax Regime.
         Switch to Old Regime in your tax profile to benefit from health insurance deductions.
       </div>
@@ -58,7 +58,7 @@ export default function Tracker80DTab({ viewUserId, selectedRegime }: Tracker80D
   return (
     <div className="space-y-6">
       {/* Combined total summary */}
-      <div className="rounded-lg border bg-card p-6">
+      <div data-card="" className="rounded-3xl border border-border bg-card p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-semibold">80D Health Insurance Tracker</h2>
           <div className="text-right">
@@ -69,23 +69,23 @@ export default function Tracker80DTab({ viewUserId, selectedRegime }: Tracker80D
         <ProgressBar
           value={data.total}
           max={combinedLimit}
-          color={totalPct >= 100 ? 'bg-green-500' : totalPct >= 75 ? 'bg-yellow-500' : 'bg-red-500'}
+          color={totalPct >= 100 ? 'bg-success' : totalPct >= 75 ? 'bg-caution' : 'bg-danger'}
         />
         <p className="text-sm text-muted-foreground mt-2">
           {data.total < combinedLimit ? (
             <>
-              <INRDisplay amount={combinedLimit - data.total} className="text-orange-600 font-medium" />
+              <INRDisplay amount={combinedLimit - data.total} className="text-warning-ink font-medium" />
               {' '}still available — pay premiums to save more tax!
             </>
           ) : (
-            <span className="text-green-600 font-medium">80D limit fully utilized ✓</span>
+            <span className="text-success-ink font-medium">80D limit fully utilized ✓</span>
           )}
         </p>
       </div>
 
       {/* Self & Family + Parents breakdown */}
       <div className="grid md:grid-cols-2 gap-4">
-        <div className="rounded-lg border bg-card p-5 space-y-3">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-3">
           <div className="flex justify-between items-center">
             <div>
               <p className="font-medium text-sm">Self &amp; Family</p>
@@ -99,14 +99,14 @@ export default function Tracker80DTab({ viewUserId, selectedRegime }: Tracker80D
           <ProgressBar
             value={data.selfFamily.paid}
             max={data.selfFamily.limit}
-            color={selfFamilyPct >= 100 ? 'bg-green-500' : selfFamilyPct >= 50 ? 'bg-yellow-500' : 'bg-red-500'}
+            color={selfFamilyPct >= 100 ? 'bg-success' : selfFamilyPct >= 50 ? 'bg-caution' : 'bg-danger'}
           />
           <p className="text-xs text-muted-foreground">
             Deductible: <INRDisplay amount={data.selfFamily.deductible} className="font-medium text-foreground text-xs" />
           </p>
         </div>
 
-        <div className="rounded-lg border bg-card p-5 space-y-3">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-3">
           <div className="flex justify-between items-center">
             <div>
               <p className="font-medium text-sm">Parents</p>
@@ -120,7 +120,7 @@ export default function Tracker80DTab({ viewUserId, selectedRegime }: Tracker80D
           <ProgressBar
             value={data.parents.paid}
             max={data.parents.limit}
-            color={parentsPct >= 100 ? 'bg-green-500' : parentsPct >= 50 ? 'bg-yellow-500' : 'bg-red-500'}
+            color={parentsPct >= 100 ? 'bg-success' : parentsPct >= 50 ? 'bg-caution' : 'bg-danger'}
           />
           <p className="text-xs text-muted-foreground">
             Deductible: <INRDisplay amount={data.parents.deductible} className="font-medium text-foreground text-xs" />
@@ -130,7 +130,7 @@ export default function Tracker80DTab({ viewUserId, selectedRegime }: Tracker80D
 
       {/* Policy list */}
       {data.policies && data.policies.length > 0 ? (
-        <div className="rounded-lg border bg-card">
+        <div data-card="" className="rounded-[18px] border border-border bg-card">
           <div className="px-4 py-3 border-b">
             <h3 className="font-medium text-sm">Eligible Policies</h3>
           </div>
@@ -157,8 +157,8 @@ export default function Tracker80DTab({ viewUserId, selectedRegime }: Tracker80D
                       <span className={cn(
                         'inline-block rounded-full px-2 py-0.5 text-xs font-medium',
                         policy.isForParents
-                          ? 'bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300'
-                          : 'bg-purple-100 dark:bg-purple-900 text-purple-700 dark:text-purple-300',
+                          ? 'bg-info/[0.12] text-info-ink'
+                          : 'bg-violet/[0.12] text-violet-ink',
                       )}>
                         {policy.isForParents ? 'Parents' : 'Self/Family'}
                       </span>

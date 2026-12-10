@@ -243,7 +243,8 @@ describe('Transactions page — category chip color (mobile card) and Refunded c
     expect(refundedChips.length).toBeGreaterThanOrEqual(2);
     refundedChips.forEach((chip) => {
       expect(chip.className).toMatch(/rounded-full/);
-      expect(chip.className).toMatch(/dark:/);
+      // Semantic tokens carry their own dark-mode values; no dark: override needed.
+      expect(chip.className).toMatch(/bg-caution\/\[0\.08\] text-caution-ink/);
     });
   });
 });

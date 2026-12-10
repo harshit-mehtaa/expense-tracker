@@ -33,7 +33,7 @@ export default function FYHistoryTab({ fyOptions, viewUserId }: FYHistoryTabProp
         Year-over-year comparison of your tax position across the last {fyOptions.length} financial years.
       </p>
 
-      <div className="rounded-lg border bg-card overflow-x-auto">
+      <div data-card="" className="rounded-[18px] border border-border bg-card overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/30">
@@ -121,7 +121,7 @@ export default function FYHistoryTab({ fyOptions, viewUserId }: FYHistoryTabProp
                       {taxDelta !== null && taxDelta !== 0 && (
                         <span className={cn(
                           'flex items-center gap-0.5 text-xs',
-                          taxDelta > 0 ? 'text-red-500' : 'text-green-600',
+                          taxDelta > 0 ? 'text-danger-ink' : 'text-success-ink',
                         )}>
                           {taxDelta > 0
                             ? <TrendingUp className="h-3 w-3" />
@@ -135,9 +135,9 @@ export default function FYHistoryTab({ fyOptions, viewUserId }: FYHistoryTabProp
                   <td className="px-4 py-3 text-right text-muted-foreground">{effectiveRate}%</td>
                   <td className="px-4 py-3 text-right">
                     {electedData.refund > 0 ? (
-                      <INRDisplay amount={electedData.refund} className="text-green-600 font-medium" />
+                      <INRDisplay amount={electedData.refund} className="text-success-ink font-medium" />
                     ) : (
-                      <INRDisplay amount={electedData.taxAfterPaid} className="text-orange-600 font-medium" />
+                      <INRDisplay amount={electedData.taxAfterPaid} className="text-warning-ink font-medium" />
                     )}
                   </td>
                 </tr>

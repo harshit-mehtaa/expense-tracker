@@ -256,12 +256,12 @@ export default function RecurringRulesPage({ viewUserId }: { viewUserId: string 
               <div>
                 <Label htmlFor="description" required>Description</Label>
                 <Input id="description" {...register('description')} disabled={!!editingRule} />
-                {errors.description && <p className="text-xs text-red-500 mt-1">{errors.description.message}</p>}
+                {errors.description && <p className="text-xs text-danger-ink mt-1">{errors.description.message}</p>}
               </div>
               <div>
                 <Label htmlFor="amount" required>Amount (₹)</Label>
                 <Input id="amount" type="number" step="0.01" {...register('amount')} disabled={!!editingRule} />
-                {errors.amount && <p className="text-xs text-red-500 mt-1">{errors.amount.message}</p>}
+                {errors.amount && <p className="text-xs text-danger-ink mt-1">{errors.amount.message}</p>}
               </div>
               <div>
                 <Label htmlFor="type" required>Type</Label>
@@ -284,7 +284,7 @@ export default function RecurringRulesPage({ viewUserId }: { viewUserId: string 
               <div>
                 <Label htmlFor="nextRunDate" required>Next Run Date</Label>
                 <Input id="nextRunDate" type="date" {...register('nextRunDate')} />
-                {errors.nextRunDate && <p className="text-xs text-red-500 mt-1">{errors.nextRunDate.message}</p>}
+                {errors.nextRunDate && <p className="text-xs text-danger-ink mt-1">{errors.nextRunDate.message}</p>}
               </div>
               {!editingRule && (
                 <div>
@@ -384,7 +384,7 @@ export default function RecurringRulesPage({ viewUserId }: { viewUserId: string 
                   className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
                   title={rule.isActive ? 'Pause' : 'Resume'}
                 >
-                  {rule.isActive ? <ToggleRight className="h-4 w-4 text-green-600" /> : <ToggleLeft className="h-4 w-4" />}
+                  {rule.isActive ? <ToggleRight className="h-4 w-4 text-success-ink" /> : <ToggleLeft className="h-4 w-4" />}
                 </button>
                 <button
                   onClick={() => startEdit(rule)}
@@ -397,7 +397,7 @@ export default function RecurringRulesPage({ viewUserId }: { viewUserId: string 
                   <div className="flex items-center gap-1">
                     <button
                       onClick={() => deleteMutation.mutate(rule.id)}
-                      className="text-xs text-red-600 hover:underline px-1"
+                      className="text-xs text-danger-ink hover:underline px-1"
                     >
                       Confirm
                     </button>
@@ -411,7 +411,7 @@ export default function RecurringRulesPage({ viewUserId }: { viewUserId: string 
                 ) : (
                   <button
                     onClick={() => setDeleteConfirmId(rule.id)}
-                    className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-red-500"
+                    className="p-1.5 rounded hover:bg-muted text-muted-foreground hover:text-danger-ink"
                     title="Delete"
                   >
                     <Trash2 className="h-4 w-4" />

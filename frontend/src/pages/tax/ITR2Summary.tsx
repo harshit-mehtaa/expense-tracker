@@ -16,7 +16,7 @@ export default function ITR2Summary({ fy, viewUserId }: Props) {
     queryFn: () => taxApi.getITR2Summary(fy, viewUserId),
   });
 
-  if (isLoading) return <div className="text-center py-8 text-gray-400">Loading ITR-2 summary...</div>;
+  if (isLoading) return <div className="text-center py-8 text-faint">Loading ITR-2 summary...</div>;
   if (!summary) return null;
 
   const rows = [
@@ -55,7 +55,7 @@ export default function ITR2Summary({ fy, viewUserId }: Props) {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h3 className="font-medium text-gray-700">ITR-2 Schedule Overview</h3>
+        <h3 className="font-medium text-subtle">ITR-2 Schedule Overview</h3>
         <span className={`text-xs px-2 py-1 rounded-full font-medium ${REGIME_COLORS[summary.regime] ?? CHIP_COLOR_FALLBACK}`}>
           {summary.regime} Regime
         </span>
@@ -64,43 +64,43 @@ export default function ITR2Summary({ fy, viewUserId }: Props) {
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-gray-500 border-b bg-gray-50">
+            <tr className="text-left text-muted-foreground border-b bg-muted/60">
               <th className="px-3 py-2">Schedule</th>
               <th className="px-3 py-2">Income Head</th>
               <th className="px-3 py-2 text-right">STCG</th>
               <th className="px-3 py-2 text-right">LTCG</th>
               <th className="px-3 py-2 text-right">Taxable Amount</th>
-              <th className="px-3 py-2 text-right text-gray-400">Notes</th>
+              <th className="px-3 py-2 text-right text-faint">Notes</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.schedule} className="border-b hover:bg-gray-50">
-                <td className="px-3 py-3 font-medium text-gray-800">{r.schedule}</td>
-                <td className="px-3 py-3 text-gray-600">{r.label}</td>
+              <tr key={r.schedule} className="border-b hover:bg-muted/60">
+                <td className="px-3 py-3 font-medium text-foreground">{r.schedule}</td>
+                <td className="px-3 py-3 text-muted-foreground">{r.label}</td>
                 <td className="px-3 py-3 text-right">
                   {r.stcg !== null ? formatCurrency(r.stcg) : '—'}
                 </td>
                 <td className="px-3 py-3 text-right">
                   {r.ltcg !== null ? formatCurrency(r.ltcg) : '—'}
                 </td>
-                <td className={`px-3 py-3 text-right font-medium ${(r.taxable ?? 0) < 0 ? 'text-red-600' : 'text-gray-900'}`}>
+                <td className={`px-3 py-3 text-right font-medium ${(r.taxable ?? 0) < 0 ? 'text-danger-ink' : 'text-foreground'}`}>
                   {formatCurrency(Math.abs(r.taxable ?? 0))}
                   {(r.taxable ?? 0) < 0 ? ' (loss)' : ''}
                 </td>
-                <td className="px-3 py-3 text-right text-xs text-gray-400">{r.notes}</td>
+                <td className="px-3 py-3 text-right text-xs text-faint">{r.notes}</td>
               </tr>
             ))}
           </tbody>
           <tfoot>
-            <tr className="bg-blue-50 font-semibold">
-              <td className="px-3 py-3 text-blue-800" colSpan={4}>
+            <tr className="bg-info/[0.08] font-semibold">
+              <td className="px-3 py-3 text-info-ink" colSpan={4}>
                 Total Additional Taxable Income
                 {totalTaxable < 0 && (
-                  <span className="ml-2 text-xs font-normal text-amber-700">(CG/HP losses cannot offset salary — add to salary separately)</span>
+                  <span className="ml-2 text-xs font-normal text-caution-ink">(CG/HP losses cannot offset salary — add to salary separately)</span>
                 )}
               </td>
-              <td className="px-3 py-3 text-right text-blue-800">{formatCurrency(Math.max(totalTaxable, 0))}</td>
+              <td className="px-3 py-3 text-right text-info-ink">{formatCurrency(Math.max(totalTaxable, 0))}</td>
               <td></td>
             </tr>
           </tfoot>
@@ -110,7 +110,7 @@ export default function ITR2Summary({ fy, viewUserId }: Props) {
       {/* CG breakdown detail */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-white border rounded-lg p-4">
-          <p className="text-sm font-medium text-gray-700 mb-3">Capital Gains Breakdown</p>
+          <p className="text-sm font-medium text-subtle mb-3">Capital Gains Breakdown</p>
           <div className="space-y-2 text-sm">
             <BreakdownRow label="STCG on Equity (15%)" value={summary.scheduleCG.stcg.equity15Pct} />
             <BreakdownRow label="STCG Other (Slab)" value={summary.scheduleCG.stcg.other} />
@@ -126,7 +126,7 @@ export default function ITR2Summary({ fy, viewUserId }: Props) {
         </div>
 
         <div className="bg-white border rounded-lg p-4">
-          <p className="text-sm font-medium text-gray-700 mb-3">Other Sources Breakdown</p>
+          <p className="text-sm font-medium text-subtle mb-3">Other Sources Breakdown</p>
           <div className="space-y-2 text-sm">
             <BreakdownRow label="FD Interest" value={summary.scheduleOS.breakdown.fdInterest} />
             <BreakdownRow label="RD Interest" value={summary.scheduleOS.breakdown.rdInterest} />
@@ -151,11 +151,11 @@ function BreakdownRow({ label, value, note }: { label: string; value: number; no
   if (value === 0) return null;
   return (
     <div className="flex justify-between items-center">
-      <span className="text-gray-600">
+      <span className="text-muted-foreground">
         {label}
-        {note && <span className="text-xs text-gray-400 ml-1">({note})</span>}
+        {note && <span className="text-xs text-faint ml-1">({note})</span>}
       </span>
-      <span className={`font-medium ${value < 0 ? 'text-green-600' : 'text-gray-900'}`}>
+      <span className={`font-medium ${value < 0 ? 'text-success-ink' : 'text-foreground'}`}>
         {value < 0 ? '−' : ''}{formatCurrency(Math.abs(value))}
       </span>
     </div>

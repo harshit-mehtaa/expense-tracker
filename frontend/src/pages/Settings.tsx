@@ -46,7 +46,7 @@ function ExchangeRateSettings() {
   });
 
   return (
-    <div className="rounded-lg border bg-card p-6 space-y-4">
+    <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-4">
       <h2 className="font-semibold flex items-center gap-2"><Globe className="h-4 w-4" /> Exchange Rates (₹ per 1 unit)</h2>
       <p className="text-sm text-muted-foreground">Used for foreign equity INR valuation. Update periodically for accurate portfolio values.</p>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
@@ -179,7 +179,7 @@ function GeneralSettings() {
   return (
     <div className="space-y-6 max-w-2xl">
       {/* Profile */}
-      <div className="rounded-lg border bg-card p-6 space-y-4">
+      <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-4">
         <h2 className="font-semibold flex items-center gap-2"><User className="h-4 w-4" /> Profile</h2>
         <form onSubmit={profileForm.handleSubmit((data) => updateProfileMutation.mutate(data))} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
@@ -202,9 +202,9 @@ function GeneralSettings() {
       </div>
 
       {/* Change Password */}
-      <div className="rounded-lg border bg-card p-6 space-y-4">
+      <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-4">
         <h2 className="font-semibold">Change Password</h2>
-        {pwdSuccess && <p className="text-sm text-green-600">Password changed successfully.</p>}
+        {pwdSuccess && <p className="text-sm text-success-ink">Password changed successfully.</p>}
         <form onSubmit={pwdForm.handleSubmit((data) => changePwdMutation.mutate(data))} className="space-y-4">
           <div className="space-y-1">
             <Label required>Current Password</Label>
@@ -225,7 +225,7 @@ function GeneralSettings() {
       <ExchangeRateSettings />
 
       {/* Logout */}
-      <div className="rounded-lg border bg-card p-6">
+      <div data-card="" className="rounded-3xl border border-border bg-card p-6">
         <h2 className="font-semibold mb-3">Session</h2>
         <Button variant="destructive" onClick={() => { void logout(); }} className="flex items-center gap-2">
           <LogOut className="h-4 w-4" /> Log Out

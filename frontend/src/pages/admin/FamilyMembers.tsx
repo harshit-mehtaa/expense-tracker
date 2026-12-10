@@ -217,11 +217,11 @@ export default function FamilyMembersPage() {
               <div className="flex gap-2">
                 <span className={cn(
                   'text-xs font-medium px-2 py-0.5 rounded-full',
-                  user.role === 'ADMIN' ? 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200' : 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
+                  user.role === 'ADMIN' ? 'bg-warning/[0.12] text-warning-ink' : 'bg-info/[0.12] text-info-ink',
                 )}>
                   {user.role}
                 </span>
-                {!user.isActive && <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">Inactive</span>}
+                {!user.isActive && <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">Inactive</span>}
               </div>
 
               {user._count && (
@@ -254,8 +254,8 @@ export default function FamilyMembersPage() {
 
       {/* ── Add Member Modal ──────────────────────────────────────────────── */}
       {showForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-md p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6">
             <h2 className="text-xl font-semibold mb-4">Add Family Member</h2>
             <form onSubmit={handleSubmit((data) => createMutation.mutate(data))} className="space-y-4">
               <div className="space-y-1"><Label required>Name</Label><Input {...register('name')} /></div>
@@ -309,8 +309,8 @@ export default function FamilyMembersPage() {
 
       {/* ── Edit Member Modal ─────────────────────────────────────────────── */}
       {editUser && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-md p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6">
             <h2 className="text-xl font-semibold mb-4">Edit Member Details</h2>
             <form onSubmit={editHandleSubmit((data) => editMutation.mutate({ ...data, id: editUser.id }))} className="space-y-4">
               <div className="space-y-1">
@@ -374,8 +374,8 @@ export default function FamilyMembersPage() {
 
       {/* ── Delete Confirmation Dialog ────────────────────────────────────── */}
       {deleteUser && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-sm p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm p-6">
             <h2 className="text-xl font-semibold mb-2">Delete Member</h2>
             <p className="text-sm text-muted-foreground mb-4">
               Are you sure you want to remove <strong>{deleteUser.name}</strong>? This will deactivate their account and they will lose access.
@@ -401,8 +401,8 @@ export default function FamilyMembersPage() {
 
       {/* ── Reset Password Dialog ─────────────────────────────────────────── */}
       {resetPwdUser && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-sm p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm p-6">
             <h2 className="text-xl font-semibold mb-2">Reset Password</h2>
             <p className="text-sm text-muted-foreground mb-4">Set a new temporary password for {resetPwdUser.name}</p>
             <Input

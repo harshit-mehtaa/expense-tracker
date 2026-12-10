@@ -23,21 +23,19 @@ function makeSummary(regime: 'OLD' | 'NEW') {
 }
 
 describe('FYHistoryTab — regime chip color', () => {
-  it('renders the OLD regime with REGIME_COLORS.OLD (blue, with dark-mode classes)', async () => {
+  it('renders the OLD regime with REGIME_COLORS.OLD (info token)', async () => {
     renderPage(<FYHistoryTab fyOptions={['2025-26']} />, {
       handlers: [http.get(url('/tax/summary'), () => HttpResponse.json({ data: makeSummary('OLD') }))],
     });
     const chip = await screen.findByText('Old');
-    expect(chip.className).toMatch(/bg-blue-100/);
-    expect(chip.className).toMatch(/dark:bg-blue-900/);
+    expect(chip.className).toMatch(/bg-info\/\[0\.12\] text-info-ink/);
   });
 
-  it('renders the NEW regime with REGIME_COLORS.NEW (purple, with dark-mode classes)', async () => {
+  it('renders the NEW regime with REGIME_COLORS.NEW (violet token)', async () => {
     renderPage(<FYHistoryTab fyOptions={['2025-26']} />, {
       handlers: [http.get(url('/tax/summary'), () => HttpResponse.json({ data: makeSummary('NEW') }))],
     });
     const chip = await screen.findByText('New');
-    expect(chip.className).toMatch(/bg-purple-100/);
-    expect(chip.className).toMatch(/dark:bg-purple-900/);
+    expect(chip.className).toMatch(/bg-violet\/\[0\.12\] text-violet-ink/);
   });
 });

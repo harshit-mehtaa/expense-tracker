@@ -81,8 +81,8 @@ describe('ToastProvider — rendering toasts', () => {
     await user.click(screen.getByRole('button', { name: 'fire-0' }));
     await screen.findByText('Bare');
 
-    // The description span carries text-gray-600; with no description it must not exist.
-    expect(container.querySelector('.text-gray-600')).toBeNull();
+    // The description span carries text-muted-foreground; with no description it must not exist.
+    expect(container.querySelector('.text-muted-foreground')).toBeNull();
   });
 
   it('renders multiple distinct toasts simultaneously', async () => {
@@ -101,10 +101,10 @@ describe('ToastProvider — rendering toasts', () => {
 
 describe('ToastProvider — variants', () => {
   const cases: Array<{ variant: ToastVariant; border: string; title: string }> = [
-    { variant: 'default', border: 'border-gray-200', title: 'text-gray-900' },
-    { variant: 'success', border: 'border-green-500', title: 'text-green-700' },
-    { variant: 'error', border: 'border-red-500', title: 'text-red-700' },
-    { variant: 'warning', border: 'border-yellow-500', title: 'text-yellow-700' },
+    { variant: 'default', border: 'border-border', title: 'text-foreground' },
+    { variant: 'success', border: 'border-success', title: 'text-success-ink' },
+    { variant: 'error', border: 'border-danger', title: 'text-danger-ink' },
+    { variant: 'warning', border: 'border-caution', title: 'text-caution-ink' },
   ];
 
   it.each(cases)(
@@ -130,7 +130,7 @@ describe('ToastProvider — variants', () => {
     await user.click(screen.getByRole('button', { name: 'fire-0' }));
     await screen.findByText('Plain');
 
-    expect(container.querySelector('.border-gray-200')).not.toBeNull();
+    expect(container.querySelector('.border-border')).not.toBeNull();
   });
 });
 
@@ -250,7 +250,7 @@ describe('ToastProvider — api:error window event', () => {
     });
     await screen.findByText('Boom');
 
-    expect(container.querySelector('.border-red-500')).not.toBeNull();
+    expect(container.querySelector('.border-danger')).not.toBeNull();
   });
 
   it('unsubscribes on unmount so a later event cannot toast into a dead tree', async () => {

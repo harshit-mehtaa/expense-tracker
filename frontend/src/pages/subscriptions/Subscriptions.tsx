@@ -46,8 +46,8 @@ const priceSchema = z.object({
 type PriceForm = z.infer<typeof priceSchema>;
 
 const STATUS_STYLE: Record<SubscriptionStatus, string> = {
-  TRIALING: 'bg-blue-100 text-blue-700',
-  ACTIVE: 'bg-green-100 text-green-700',
+  TRIALING: 'bg-info/[0.12] text-info-ink',
+  ACTIVE: 'bg-success/[0.12] text-success-ink',
   CANCELLED: 'bg-muted text-muted-foreground',
 };
 
@@ -79,7 +79,7 @@ function SubscriptionCard({
   const isCancelled = subscription.status === 'CANCELLED';
 
   return (
-    <div className="rounded-lg border bg-card p-4 space-y-3">
+    <div data-card="" className="rounded-[18px] border border-border bg-card p-4 space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -103,7 +103,7 @@ function SubscriptionCard({
             <div className="flex items-center gap-1">
               <button
                 onClick={onDelete}
-                className="text-xs text-red-600 hover:underline px-1"
+                className="text-xs text-danger-ink hover:underline px-1"
               >
                 Confirm
               </button>
@@ -171,7 +171,7 @@ function SubscriptionCard({
       {/* The honest use of transaction data: it cannot say whether you used the service,
           but it can say the vendor charged more than you have on record. */}
       {usage.priceMismatch && (
-        <div className="flex items-start gap-2 rounded-md bg-amber-50 p-2 text-xs text-amber-900">
+        <div className="flex items-start gap-2 rounded-md bg-caution/[0.08] p-2 text-xs text-caution-ink">
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
           <div>
             <p className="font-medium">Charged more than expected</p>
@@ -448,7 +448,7 @@ export default function SubscriptionsPage({ viewUserId }: { viewUserId: string |
       )}
 
       {showForm && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4 z-50">
           <div className="bg-background rounded-lg p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold">
@@ -623,7 +623,7 @@ export default function SubscriptionsPage({ viewUserId }: { viewUserId: string |
       )}
 
       {pricingFor && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4 z-50">
           <div className="bg-background rounded-lg p-6 w-full max-w-md">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold">Price change — {pricingFor.name}</h2>

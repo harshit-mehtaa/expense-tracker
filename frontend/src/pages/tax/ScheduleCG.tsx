@@ -143,10 +143,10 @@ export default function ScheduleCG({ fy, viewUserId }: Props) {
 
       {/* Add button */}
       <div className="flex justify-between items-center">
-        <h3 className="font-medium text-gray-700">Capital Gain Entries</h3>
+        <h3 className="font-medium text-subtle">Capital Gain Entries</h3>
         <button
           onClick={() => { setShowForm(!showForm); setEditId(null); reset({ fyYear: fy }); }}
-          className="text-sm bg-blue-600 text-white px-3 py-1.5 rounded hover:bg-blue-700"
+          className="text-sm font-semibold bg-primary text-primary-foreground px-3 py-1.5 rounded-lg hover:bg-primary-hover"
         >
           + Add Entry
         </button>
@@ -154,13 +154,13 @@ export default function ScheduleCG({ fy, viewUserId }: Props) {
 
       {/* Form */}
       {showForm && (
-        <form onSubmit={handleSubmit(onSubmit)} className="bg-gray-50 border rounded-lg p-4 space-y-4">
+        <form onSubmit={handleSubmit(onSubmit)} className="bg-muted/60 border rounded-lg p-4 space-y-4">
           <input type="hidden" {...register('fyYear')} />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="field-required block text-sm font-medium mb-1">Asset Name</label>
               <input {...register('assetName')} className="input" placeholder="e.g. Reliance Industries" />
-              {errors.assetName && <p className="text-red-500 text-xs mt-1">{errors.assetName.message}</p>}
+              {errors.assetName && <p className="text-danger-ink text-xs mt-1">{errors.assetName.message}</p>}
             </div>
             <div>
               <label className="field-required block text-sm font-medium mb-1">Asset Type</label>
@@ -170,27 +170,27 @@ export default function ScheduleCG({ fy, viewUserId }: Props) {
                   <option key={v} value={v}>{l}</option>
                 ))}
               </select>
-              {errors.assetType && <p className="text-red-500 text-xs mt-1">{errors.assetType.message}</p>}
+              {errors.assetType && <p className="text-danger-ink text-xs mt-1">{errors.assetType.message}</p>}
             </div>
             <div>
               <label className="field-required block text-sm font-medium mb-1">Purchase Date</label>
               <input type="date" {...register('purchaseDate')} className="input" />
-              {errors.purchaseDate && <p className="text-red-500 text-xs mt-1">{errors.purchaseDate.message}</p>}
+              {errors.purchaseDate && <p className="text-danger-ink text-xs mt-1">{errors.purchaseDate.message}</p>}
             </div>
             <div>
               <label className="field-required block text-sm font-medium mb-1">Sale Date</label>
               <input type="date" {...register('saleDate')} className="input" />
-              {errors.saleDate && <p className="text-red-500 text-xs mt-1">{errors.saleDate.message}</p>}
+              {errors.saleDate && <p className="text-danger-ink text-xs mt-1">{errors.saleDate.message}</p>}
             </div>
             <div>
               <label className="field-required block text-sm font-medium mb-1">Purchase Price (₹)</label>
               <input type="number" step="0.01" {...register('purchasePrice')} className="input" />
-              {errors.purchasePrice && <p className="text-red-500 text-xs mt-1">{errors.purchasePrice.message}</p>}
+              {errors.purchasePrice && <p className="text-danger-ink text-xs mt-1">{errors.purchasePrice.message}</p>}
             </div>
             <div>
               <label className="field-required block text-sm font-medium mb-1">Sale Price (₹)</label>
               <input type="number" step="0.01" {...register('salePrice')} className="input" />
-              {errors.salePrice && <p className="text-red-500 text-xs mt-1">{errors.salePrice.message}</p>}
+              {errors.salePrice && <p className="text-danger-ink text-xs mt-1">{errors.salePrice.message}</p>}
             </div>
             {(assetType === 'PROPERTY' || assetType === 'GOLD' || assetType === 'BONDS') && (
               <div>
@@ -201,8 +201,8 @@ export default function ScheduleCG({ fy, viewUserId }: Props) {
           </div>
 
           {assetType === 'FOREIGN_EQUITY' && (
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm space-y-3">
-              <p className="text-amber-800 font-medium">RSU/ESOP note: Enter FMV at vest/exercise as Purchase Price. Only the sale leg is tracked here — perquisite income at vest/exercise should appear in your Form 16.</p>
+            <div className="bg-caution/[0.08] border border-caution/25 rounded-lg p-3 text-sm space-y-3">
+              <p className="text-caution-ink font-medium">RSU/ESOP note: Enter FMV at vest/exercise as Purchase Price. Only the sale leg is tracked here — perquisite income at vest/exercise should appear in your Form 16.</p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium mb-1">Foreign Tax Paid (₹ equivalent) — optional</label>
@@ -237,10 +237,10 @@ export default function ScheduleCG({ fy, viewUserId }: Props) {
           </div>
 
           <div className="flex gap-2">
-            <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 text-sm">
+            <button type="submit" className="bg-primary text-primary-foreground px-4 py-2 rounded-xl font-semibold hover:bg-primary-hover text-sm">
               {editId ? 'Update' : 'Add Entry'}
             </button>
-            <button type="button" onClick={() => { setShowForm(false); setEditId(null); reset(); }} className="text-sm text-gray-600 hover:underline px-2">
+            <button type="button" onClick={() => { setShowForm(false); setEditId(null); reset(); }} className="text-sm text-muted-foreground hover:underline px-2">
               Cancel
             </button>
           </div>
@@ -249,12 +249,12 @@ export default function ScheduleCG({ fy, viewUserId }: Props) {
 
       {/* Entries table */}
       {entries.length === 0 ? (
-        <p className="text-gray-500 text-sm text-center py-8">No capital gain entries for {fy}. Add your first entry above.</p>
+        <p className="text-muted-foreground text-sm text-center py-8">No capital gain entries for {fy}. Add your first entry above.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-gray-500 border-b">
+              <tr className="text-left text-muted-foreground border-b">
                 <th className="pb-2 pr-3">Asset</th>
                 <th className="pb-2 pr-3">Type</th>
                 <th className="pb-2 pr-3">Sale Date</th>
@@ -268,19 +268,19 @@ export default function ScheduleCG({ fy, viewUserId }: Props) {
                 const raw = entries.find((r) => r.id === e.id);
                 const gain = e.gain;
                 return (
-                  <tr key={e.id} className="border-b last:border-0 hover:bg-gray-50">
+                  <tr key={e.id} className="border-b last:border-0 hover:bg-muted/60">
                     <td className="py-2 pr-3 font-medium">{e.assetName}</td>
-                    <td className="py-2 pr-3 text-gray-600">{ASSET_TYPE_LABELS[e.assetType]}</td>
-                    <td className="py-2 pr-3 text-gray-600">{raw?.saleDate?.slice(0, 10)}</td>
-                    <td className={`py-2 pr-3 text-right font-medium ${gain >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                    <td className="py-2 pr-3 text-muted-foreground">{ASSET_TYPE_LABELS[e.assetType]}</td>
+                    <td className="py-2 pr-3 text-muted-foreground">{raw?.saleDate?.slice(0, 10)}</td>
+                    <td className={`py-2 pr-3 text-right font-medium ${gain >= 0 ? 'text-success-ink' : 'text-danger-ink'}`}>
                       {formatCurrency(Math.abs(gain))} {gain < 0 ? '(loss)' : ''}
                     </td>
-                    <td className="py-2 pr-3 text-xs text-gray-500">{e.taxRate}</td>
+                    <td className="py-2 pr-3 text-xs text-muted-foreground">{e.taxRate}</td>
                     <td className="py-2 flex gap-2">
                     {raw && (
                         <>
-                          <button onClick={() => startEdit(raw)} className="text-blue-600 hover:underline text-xs">Edit</button>
-                          <button onClick={() => deleteMutation.mutate(e.id)} className="text-red-500 hover:underline text-xs">Delete</button>
+                          <button onClick={() => startEdit(raw)} className="text-info-ink hover:underline text-xs">Edit</button>
+                          <button onClick={() => deleteMutation.mutate(e.id)} className="text-danger-ink hover:underline text-xs">Delete</button>
                         </>
                       )}
                     </td>
@@ -297,10 +297,10 @@ export default function ScheduleCG({ fy, viewUserId }: Props) {
 
 function SummaryCard({ label, value, note, highlight }: { label: string; value: number; note?: string; highlight?: boolean }) {
   return (
-    <div className={`rounded-lg p-4 border ${highlight ? 'bg-blue-50 border-blue-200' : 'bg-white'}`}>
-      <p className="text-xs text-gray-500">{label}</p>
-      {note && <p className="text-xs text-gray-400">{note}</p>}
-      <p className={`text-lg font-semibold mt-1 ${value < 0 ? 'text-red-600' : highlight ? 'text-blue-700' : 'text-gray-900'}`}>
+    <div className={`rounded-lg p-4 border ${highlight ? 'bg-info/[0.08] border-info/25' : 'bg-white'}`}>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      {note && <p className="text-xs text-faint">{note}</p>}
+      <p className={`text-lg font-semibold mt-1 ${value < 0 ? 'text-danger-ink' : highlight ? 'text-info-ink' : 'text-foreground'}`}>
         {formatCurrency(Math.abs(value))}
         {value < 0 ? ' (loss)' : ''}
       </p>

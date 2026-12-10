@@ -79,9 +79,9 @@ export default function TaxCalendarTab({ fyYear, advanceTax }: TaxCalendarTabPro
   today.setHours(0, 0, 0, 0);
 
   const badgeColors: Record<EventType, string> = {
-    'advance-tax': 'bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300',
-    'filing': 'bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-300',
-    'form': 'bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300',
+    'advance-tax': 'bg-info/[0.12] text-info-ink',
+    'filing': 'bg-danger/[0.12] text-danger-ink',
+    'form': 'bg-success/[0.12] text-success-ink',
   };
 
   return (
@@ -105,7 +105,7 @@ export default function TaxCalendarTab({ fyYear, advanceTax }: TaxCalendarTabPro
                 isPast
                   ? 'border-muted opacity-60 bg-muted/10'
                   : isUrgent
-                    ? 'border-orange-400 bg-orange-50 dark:bg-orange-950'
+                    ? 'border-warning/50 bg-warning/[0.08]'
                     : 'bg-card',
               )}
             >
@@ -125,7 +125,7 @@ export default function TaxCalendarTab({ fyYear, advanceTax }: TaxCalendarTabPro
                       <CheckCircle className="h-3.5 w-3.5" /> Past
                     </span>
                   ) : isUrgent ? (
-                    <span className="flex items-center gap-1 text-orange-600 font-medium">
+                    <span className="flex items-center gap-1 text-warning-ink font-medium">
                       <AlertCircle className="h-3.5 w-3.5" /> {daysLeft}d left
                     </span>
                   ) : (

@@ -27,7 +27,7 @@ import ScheduleHP from './ScheduleHP';
 import ScheduleFA from './ScheduleFA';
 import ITR2Summary from './ITR2Summary';
 
-function ProgressBar({ value, max, color = 'bg-green-500', label }: { value: number; max: number; color?: string; label?: string }) {
+function ProgressBar({ value, max, color = 'bg-success', label }: { value: number; max: number; color?: string; label?: string }) {
   const pct = Math.min((value / max) * 100, 100);
   return (
     <div className="space-y-1">
@@ -373,17 +373,17 @@ export default function TaxCentrePage() {
               </div>
               <div className={cn(
                 'flex-1 min-w-[140px] rounded-lg border px-4 py-3 flex items-center gap-3',
-                bannerRegime.refund > 0 ? 'border-green-400 bg-green-50 dark:bg-green-950' : 'border-orange-400 bg-orange-50 dark:bg-orange-950',
+                bannerRegime.refund > 0 ? 'border-success/50 bg-success/[0.08]' : 'border-warning/50 bg-warning/[0.08]',
               )}>
                 {bannerRegime.refund > 0
-                  ? <CheckCircle className="h-5 w-5 text-green-600 shrink-0" />
-                  : <AlertCircle className="h-5 w-5 text-orange-600 shrink-0" />
+                  ? <CheckCircle className="h-5 w-5 text-success-ink shrink-0" />
+                  : <AlertCircle className="h-5 w-5 text-warning-ink shrink-0" />
                 }
                 <div>
                   <p className="text-xs text-muted-foreground">{bannerRegime.refund > 0 ? 'Refund Due' : 'Tax Due'}</p>
                   <INRDisplay
                     amount={bannerRegime.refund > 0 ? bannerRegime.refund : bannerRegime.taxAfterPaid}
-                    className={cn('text-xl font-bold', bannerRegime.refund > 0 ? 'text-green-600' : 'text-orange-600')}
+                    className={cn('text-xl font-bold', bannerRegime.refund > 0 ? 'text-success-ink' : 'text-warning-ink')}
                   />
                 </div>
               </div>
@@ -391,7 +391,7 @@ export default function TaxCentrePage() {
           )}
 
           {/* Profile Form */}
-          <div className="rounded-lg border bg-card p-6">
+          <div data-card="" className="rounded-3xl border border-border bg-card p-6">
             <h2 className="font-semibold mb-4">
               {isViewingOther ? `${selectedMemberName}'s Income & Tax Profile` : 'Income & Tax Profile'}
             </h2>
@@ -405,7 +405,7 @@ export default function TaxCentrePage() {
                     </select>
                   </div>
                   {selectedRegime === 'NEW' && (
-                    <div className="col-span-full rounded-md border border-amber-400 bg-amber-50 dark:bg-amber-950 px-4 py-2.5 text-sm text-amber-800 dark:text-amber-200">
+                    <div className="col-span-full rounded-md border border-caution/50 bg-caution/[0.08] px-4 py-2.5 text-sm text-caution-ink">
                       <strong>New Regime:</strong> Only ₹75,000 standard deduction applies. Deductions like 80C, 80D, HRA, Section 24(b), and NPS are <strong>not available</strong>.
                     </div>
                   )}
@@ -513,7 +513,7 @@ export default function TaxCentrePage() {
                 )}
                 <div className="flex items-center justify-end gap-3">
                   {saveMutation.isSuccess && (
-                    <span className="flex items-center gap-1 text-sm text-green-600">
+                    <span className="flex items-center gap-1 text-sm text-success-ink">
                       <CheckCircle className="h-4 w-4" /> Saved
                     </span>
                   )}
@@ -534,63 +534,63 @@ export default function TaxCentrePage() {
             <div className="grid md:grid-cols-2 gap-6">
               <div className={cn(
                 'rounded-lg border p-6 space-y-4',
-                summary.recommendedRegime === 'OLD' ? 'border-green-500 bg-green-50 dark:bg-green-950' : 'bg-card',
+                summary.recommendedRegime === 'OLD' ? 'border-success bg-success/[0.08]' : 'bg-card',
               )}>
                 <div className="flex items-center justify-between">
                   <h3 className="font-semibold text-lg">Old Regime</h3>
                   {summary.recommendedRegime === 'OLD' && (
-                    <span className="text-xs bg-green-500 text-white px-2 py-0.5 rounded-full flex items-center gap-1">
+                    <span className="text-xs font-semibold bg-success/[0.12] text-success-ink px-2 py-0.5 rounded-full flex items-center gap-1">
                       <CheckCircle className="h-3 w-3" /> Recommended
                     </span>
                   )}
                 </div>
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between"><span>Gross Salary</span><INRDisplay amount={summary.grossSalary} /></div>
-                  <div className="flex justify-between"><span>Standard Deduction</span><INRDisplay amount={summary.deductions.standardDeduction} className="text-green-600" /></div>
-                  <div className="flex justify-between"><span>HRA Exempt</span><INRDisplay amount={summary.deductions.hraExempt} className="text-green-600" /></div>
-                  <div className="flex justify-between"><span>80C</span><INRDisplay amount={summary.deductions.s80C} className="text-green-600" /></div>
-                  <div className="flex justify-between"><span>80D</span><INRDisplay amount={summary.deductions.s80D} className="text-green-600" /></div>
-                  <div className="flex justify-between"><span>Section 24(b)</span><INRDisplay amount={summary.deductions.section24B} className="text-green-600" /></div>
+                  <div className="flex justify-between"><span>Standard Deduction</span><INRDisplay amount={summary.deductions.standardDeduction} className="text-success-ink" /></div>
+                  <div className="flex justify-between"><span>HRA Exempt</span><INRDisplay amount={summary.deductions.hraExempt} className="text-success-ink" /></div>
+                  <div className="flex justify-between"><span>80C</span><INRDisplay amount={summary.deductions.s80C} className="text-success-ink" /></div>
+                  <div className="flex justify-between"><span>80D</span><INRDisplay amount={summary.deductions.s80D} className="text-success-ink" /></div>
+                  <div className="flex justify-between"><span>Section 24(b)</span><INRDisplay amount={summary.deductions.section24B} className="text-success-ink" /></div>
                   {summary.deductions.other > 0 && (
-                    <div className="flex justify-between"><span>Other (80TTA/TTB)</span><INRDisplay amount={summary.deductions.other} className="text-green-600" /></div>
+                    <div className="flex justify-between"><span>Other (80TTA/TTB)</span><INRDisplay amount={summary.deductions.other} className="text-success-ink" /></div>
                   )}
                   <div className="border-t pt-2 flex justify-between font-medium"><span>Taxable Income</span><INRDisplay amount={summary.oldRegime.taxableIncome} /></div>
-                  <div className="flex justify-between font-bold text-lg border-t pt-2"><span>Tax + Cess</span><INRDisplay amount={summary.oldRegime.tax} className="text-red-600" /></div>
+                  <div className="flex justify-between font-bold text-lg border-t pt-2"><span>Tax + Cess</span><INRDisplay amount={summary.oldRegime.tax} className="text-danger-ink" /></div>
                   {summary.oldRegime.refund > 0
-                    ? <div className="flex justify-between text-green-600 font-medium"><span>Refund Due</span><INRDisplay amount={summary.oldRegime.refund} positive /></div>
-                    : <div className="flex justify-between text-orange-600 font-medium"><span>Tax Due</span><INRDisplay amount={summary.oldRegime.taxAfterPaid} /></div>
+                    ? <div className="flex justify-between text-success-ink font-medium"><span>Refund Due</span><INRDisplay amount={summary.oldRegime.refund} positive /></div>
+                    : <div className="flex justify-between text-warning-ink font-medium"><span>Tax Due</span><INRDisplay amount={summary.oldRegime.taxAfterPaid} /></div>
                   }
                 </div>
               </div>
 
               <div className={cn(
                 'rounded-lg border p-6 space-y-4',
-                summary.recommendedRegime === 'NEW' ? 'border-green-500 bg-green-50 dark:bg-green-950' : 'bg-card',
+                summary.recommendedRegime === 'NEW' ? 'border-success bg-success/[0.08]' : 'bg-card',
               )}>
                 <div className="flex items-center justify-between">
                   <h3 className="font-semibold text-lg">New Regime</h3>
                   {summary.recommendedRegime === 'NEW' && (
-                    <span className="text-xs bg-green-500 text-white px-2 py-0.5 rounded-full flex items-center gap-1">
+                    <span className="text-xs font-semibold bg-success/[0.12] text-success-ink px-2 py-0.5 rounded-full flex items-center gap-1">
                       <CheckCircle className="h-3 w-3" /> Recommended
                     </span>
                   )}
                 </div>
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between"><span>Gross Salary</span><INRDisplay amount={summary.grossSalary} /></div>
-                  <div className="flex justify-between"><span>Standard Deduction</span><INRDisplay amount={75000} className="text-green-600" /></div>
+                  <div className="flex justify-between"><span>Standard Deduction</span><INRDisplay amount={75000} className="text-success-ink" /></div>
                   <p className="text-xs text-muted-foreground">Most deductions not available in new regime</p>
                   <div className="border-t pt-2 flex justify-between font-medium"><span>Taxable Income</span><INRDisplay amount={summary.newRegime.taxableIncome} /></div>
-                  <div className="flex justify-between font-bold text-lg border-t pt-2"><span>Tax + Cess</span><INRDisplay amount={summary.newRegime.tax} className="text-red-600" /></div>
+                  <div className="flex justify-between font-bold text-lg border-t pt-2"><span>Tax + Cess</span><INRDisplay amount={summary.newRegime.tax} className="text-danger-ink" /></div>
                   {summary.newRegime.refund > 0
-                    ? <div className="flex justify-between text-green-600 font-medium"><span>Refund Due</span><INRDisplay amount={summary.newRegime.refund} positive /></div>
-                    : <div className="flex justify-between text-orange-600 font-medium"><span>Tax Due</span><INRDisplay amount={summary.newRegime.taxAfterPaid} /></div>
+                    ? <div className="flex justify-between text-success-ink font-medium"><span>Refund Due</span><INRDisplay amount={summary.newRegime.refund} positive /></div>
+                    : <div className="flex justify-between text-warning-ink font-medium"><span>Tax Due</span><INRDisplay amount={summary.newRegime.taxAfterPaid} /></div>
                   }
                 </div>
               </div>
 
               <div className="md:col-span-2 rounded-lg border bg-card p-4 text-center">
                 <p className="text-sm text-muted-foreground">You save</p>
-                <INRDisplay amount={summary.savings} className="text-3xl font-bold text-green-600" />
+                <INRDisplay amount={summary.savings} className="text-3xl font-bold text-success-ink" />
                 <p className="text-sm text-muted-foreground mt-1">by choosing the {summary.recommendedRegime === 'OLD' ? 'Old' : 'New'} Regime</p>
               </div>
             </div>
@@ -598,7 +598,7 @@ export default function TaxCentrePage() {
 
           {/* Gross Income Components chart — rendered when at least one income source is loaded */}
           {incomeSegments.length > 0 && (
-            <div className="rounded-lg border bg-card p-6 space-y-4">
+            <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-4">
               <h2 className="font-semibold">Gross Income Components</h2>
               <div className="flex flex-col md:flex-row items-center gap-6">
                 <div className="w-full md:w-52 h-52 shrink-0 min-w-0 overflow-hidden">
@@ -642,12 +642,12 @@ export default function TaxCentrePage() {
       {activeTab === '80c' && tracker80C && (
         <div className="space-y-6">
           {selectedRegime === 'NEW' && (
-            <div className="rounded-lg border border-amber-400 bg-amber-50 dark:bg-amber-950 p-4 text-sm text-amber-800 dark:text-amber-200">
+            <div className="rounded-lg border border-caution/50 bg-caution/[0.08] p-4 text-sm text-caution-ink">
               <strong>Not applicable in New Regime.</strong> Section 80C deductions are not available under the New Tax Regime.
               Switch to Old Regime in your tax profile to benefit from these deductions.
             </div>
           )}
-          <div className="rounded-lg border bg-card p-6">
+          <div data-card="" className="rounded-3xl border border-border bg-card p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="font-semibold">80C Deduction Tracker</h2>
               <div className="text-right">
@@ -658,12 +658,12 @@ export default function TaxCentrePage() {
             <ProgressBar
               value={tracker80C.utilized}
               max={tracker80C.limit}
-              color={tracker80C.pctUtilized >= 100 ? 'bg-green-500' : tracker80C.pctUtilized >= 75 ? 'bg-yellow-500' : 'bg-red-500'}
+              color={tracker80C.pctUtilized >= 100 ? 'bg-success' : tracker80C.pctUtilized >= 75 ? 'bg-caution' : 'bg-danger'}
             />
             <p className="text-sm text-muted-foreground mt-2">
               {tracker80C.remaining > 0
-                ? <><INRDisplay amount={tracker80C.remaining} className="text-orange-600 font-medium" /> still available — invest to save more tax!</>
-                : <span className="text-green-600 font-medium">80C limit fully utilized ✓</span>
+                ? <><INRDisplay amount={tracker80C.remaining} className="text-warning-ink font-medium" /> still available — invest to save more tax!</>
+                : <span className="text-success-ink font-medium">80C limit fully utilized ✓</span>
               }
             </p>
           </div>
@@ -675,12 +675,12 @@ export default function TaxCentrePage() {
                 epf: 'EPF (Employee)', fdTaxSaver: '5-Year Tax Saver FD', licPremiums: 'LIC / Insurance Premiums', others: 'Others',
               };
               return (
-                <div key={key} className="rounded-lg border bg-card p-4">
+                <div key={key} data-card="" className="rounded-[18px] border border-border bg-card p-4">
                   <div className="flex justify-between items-center mb-2">
                     <span className="text-sm font-medium">{labels[key] ?? key}</span>
                     <INRDisplay amount={amount as number} className="font-semibold" />
                   </div>
-                  <ProgressBar value={amount as number} max={150000} color="bg-blue-500" />
+                  <ProgressBar value={amount as number} max={150000} color="bg-info" />
                 </div>
               );
             })}
@@ -699,7 +699,7 @@ export default function TaxCentrePage() {
           <p className="text-sm text-muted-foreground">Advance tax installments for FY {selectedFY}. Pay on time to avoid interest under Sec 234B/234C.</p>
 
           {/* Projected tax override — useful for mid-year income changes */}
-          <div className="rounded-lg border bg-card p-4 flex flex-wrap items-end gap-4">
+          <div data-card="" className="rounded-[18px] border border-border bg-card p-4 flex flex-wrap items-end gap-4">
             <div className="space-y-1 flex-1 min-w-[200px]">
               <Label>Projected Annual Tax (₹)</Label>
               <Input
@@ -728,14 +728,14 @@ export default function TaxCentrePage() {
               return (
                 <div key={event.id} className={cn(
                   'rounded-lg border p-5 space-y-2',
-                  isPast ? 'border-muted opacity-60' : daysLeft <= 30 ? 'border-orange-400 bg-orange-50 dark:bg-orange-950' : 'bg-card',
+                  isPast ? 'border-muted opacity-60' : daysLeft <= 30 ? 'border-warning/50 bg-warning/[0.08]' : 'bg-card',
                 )}>
                   <div className="flex items-center justify-between">
                     <h3 className="font-semibold">{event.description}</h3>
                     {isPast
                       ? <span className="text-xs text-muted-foreground flex items-center gap-1"><CheckCircle className="h-3 w-3" /> Past</span>
                       : daysLeft <= 30
-                        ? <span className="text-xs text-orange-600 flex items-center gap-1"><AlertCircle className="h-3 w-3" /> {daysLeft}d left</span>
+                        ? <span className="text-xs text-warning-ink flex items-center gap-1"><AlertCircle className="h-3 w-3" /> {daysLeft}d left</span>
                         : <span className="text-xs text-muted-foreground flex items-center gap-1"><Calendar className="h-3 w-3" /> {daysLeft}d</span>
                     }
                   </div>
@@ -764,7 +764,7 @@ export default function TaxCentrePage() {
       {/* HRA Calculator Tab */}
       {activeTab === 'hra' && (
         <div className="space-y-6">
-          <div className="rounded-lg border bg-card p-6 space-y-4">
+          <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-4">
             <h2 className="font-semibold">HRA Exemption Calculator</h2>
             <p className="text-sm text-muted-foreground">Minimum of: (a) Actual HRA received, (b) Rent paid − 10% of basic, (c) 50%/40% of basic (metro/non-metro)</p>
             <div className="grid grid-cols-2 gap-4">
@@ -814,10 +814,10 @@ export default function TaxCentrePage() {
             )}
 
             {hraResult && !hraError && (
-              <div className="rounded-lg bg-green-50 dark:bg-green-950 p-4 space-y-2">
+              <div className="rounded-lg bg-success/[0.08] p-4 space-y-2">
                 <div className="flex justify-between font-semibold">
                   <span>HRA Exempt (tax-free)</span>
-                  <INRDisplay amount={hraResult.exempt} className="text-green-600 text-xl" />
+                  <INRDisplay amount={hraResult.exempt} className="text-success-ink text-xl" />
                 </div>
                 <div className="flex justify-between text-sm text-muted-foreground">
                   <span>Taxable HRA</span>
@@ -831,7 +831,7 @@ export default function TaxCentrePage() {
 
       {/* Capital Gains Tab */}
       {activeTab === 'cg' && (
-        <div className="rounded-lg border bg-card p-6">
+        <div data-card="" className="rounded-3xl border border-border bg-card p-6">
           <h2 className="font-semibold mb-4">Schedule CG — Capital Gains</h2>
           <ScheduleCG fy={selectedFY} viewUserId={viewUserId} />
         </div>
@@ -839,7 +839,7 @@ export default function TaxCentrePage() {
 
       {/* Other Sources Tab */}
       {activeTab === 'os' && (
-        <div className="rounded-lg border bg-card p-6">
+        <div data-card="" className="rounded-3xl border border-border bg-card p-6">
           <h2 className="font-semibold mb-4">Schedule OS — Income from Other Sources</h2>
           <ScheduleOS fy={selectedFY} viewUserId={viewUserId} />
         </div>
@@ -847,7 +847,7 @@ export default function TaxCentrePage() {
 
       {/* House Property Tab */}
       {activeTab === 'hp' && (
-        <div className="rounded-lg border bg-card p-6">
+        <div data-card="" className="rounded-3xl border border-border bg-card p-6">
           <h2 className="font-semibold mb-4">Schedule HP — House Property</h2>
           <ScheduleHP fy={selectedFY} viewUserId={viewUserId} />
         </div>
@@ -855,7 +855,7 @@ export default function TaxCentrePage() {
 
       {/* Foreign Assets Tab */}
       {activeTab === 'fa' && (
-        <div className="rounded-lg border bg-card p-6">
+        <div data-card="" className="rounded-3xl border border-border bg-card p-6">
           <h2 className="font-semibold mb-4">Schedule FA — Foreign Assets</h2>
           <ScheduleFA fy={selectedFY} viewUserId={viewUserId} />
         </div>
@@ -873,7 +873,7 @@ export default function TaxCentrePage() {
 
       {/* ITR-2 Overview Tab */}
       {activeTab === 'itr2' && (
-        <div className="rounded-lg border bg-card p-6 print:border-0 print:p-0">
+        <div data-card="" className="rounded-3xl border border-border bg-card p-6 print:border-0 print:p-0">
           <div className="flex items-center justify-between mb-4 print:hidden">
             <h2 className="font-semibold">ITR-2 Schedule Overview</h2>
             <Button variant="outline" size="sm" onClick={() => window.print()}>

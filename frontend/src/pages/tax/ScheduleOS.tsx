@@ -112,45 +112,45 @@ export default function ScheduleOS({ fy, viewUserId }: Props) {
             {(Object.entries(summary.breakdown) as [keyof OtherIncomeSummary['breakdown'], number][]).map(([key, val]) => (
               val > 0 && (
                 <div key={key} className="bg-white border rounded-lg p-4">
-                  <p className="text-xs text-gray-500">{SOURCE_LABELS[key as OtherSourceType] ?? key}</p>
-                  <p className="text-lg font-semibold text-gray-900 mt-1">{formatCurrency(val)}</p>
+                  <p className="text-xs text-muted-foreground">{SOURCE_LABELS[key as OtherSourceType] ?? key}</p>
+                  <p className="text-lg font-semibold text-foreground mt-1">{formatCurrency(val)}</p>
                 </div>
               )
             ))}
             {summary.foreignDividend > 0 && (
               <div className="bg-white border rounded-lg p-4">
-                <p className="text-xs text-gray-500">Foreign Dividend</p>
-                <p className="text-lg font-semibold text-gray-900 mt-1">{formatCurrency(summary.foreignDividend)}</p>
+                <p className="text-xs text-muted-foreground">Foreign Dividend</p>
+                <p className="text-lg font-semibold text-foreground mt-1">{formatCurrency(summary.foreignDividend)}</p>
               </div>
             )}
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="bg-white border rounded-lg p-4">
-              <p className="text-xs text-gray-500">Gross Total</p>
-              <p className="text-lg font-semibold text-gray-900 mt-1">{formatCurrency(summary.grossTotal)}</p>
+              <p className="text-xs text-muted-foreground">Gross Total</p>
+              <p className="text-lg font-semibold text-foreground mt-1">{formatCurrency(summary.grossTotal)}</p>
             </div>
             {summary.deduction80TTA > 0 && (
-              <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-                <p className="text-xs text-gray-500">Deduction 80TTA</p>
-                <p className="text-xs text-gray-400">Savings interest up to ₹10K</p>
-                <p className="text-lg font-semibold text-green-700 mt-1">−{formatCurrency(summary.deduction80TTA)}</p>
+              <div className="bg-success/[0.08] border border-success/25 rounded-lg p-4">
+                <p className="text-xs text-muted-foreground">Deduction 80TTA</p>
+                <p className="text-xs text-faint">Savings interest up to ₹10K</p>
+                <p className="text-lg font-semibold text-success-ink mt-1">−{formatCurrency(summary.deduction80TTA)}</p>
               </div>
             )}
-            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-              <p className="text-xs text-gray-500">Taxable Total</p>
-              <p className="text-lg font-semibold text-blue-700 mt-1">{formatCurrency(summary.taxableTotal)}</p>
+            <div className="bg-info/[0.08] border border-info/25 rounded-lg p-4">
+              <p className="text-xs text-muted-foreground">Taxable Total</p>
+              <p className="text-lg font-semibold text-info-ink mt-1">{formatCurrency(summary.taxableTotal)}</p>
             </div>
             {summary.totalTdsDeducted > 0 && (
               <div className="bg-white border rounded-lg p-4">
-                <p className="text-xs text-gray-500">TDS Deducted (Domestic)</p>
-                <p className="text-lg font-semibold text-gray-700 mt-1">{formatCurrency(summary.totalTdsDeducted)}</p>
+                <p className="text-xs text-muted-foreground">TDS Deducted (Domestic)</p>
+                <p className="text-lg font-semibold text-subtle mt-1">{formatCurrency(summary.totalTdsDeducted)}</p>
               </div>
             )}
           </div>
           {summary.totalForeignWithholdingTax > 0 && (
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm">
-              <p className="font-medium text-amber-800">DTAA Credit Note</p>
-              <p className="text-amber-700 mt-1">
+            <div className="bg-caution/[0.08] border border-caution/25 rounded-lg p-4 text-sm">
+              <p className="font-medium text-caution-ink">DTAA Credit Note</p>
+              <p className="text-caution-ink mt-1">
                 Foreign withholding tax paid: <strong>{formatCurrency(summary.totalForeignWithholdingTax)}</strong>.
                 You may claim DTAA relief on foreign dividend income. Report this in Schedule FSI / Schedule TR in ITR-2 to avoid double taxation. This system does not compute the credit — consult a CA or your ITR filing software.
               </p>
@@ -161,10 +161,10 @@ export default function ScheduleOS({ fy, viewUserId }: Props) {
 
       {/* Add button */}
       <div className="flex justify-between items-center">
-        <h3 className="font-medium text-gray-700">Income from Other Sources</h3>
+        <h3 className="font-medium text-subtle">Income from Other Sources</h3>
         <button
           onClick={() => { setShowForm(!showForm); setEditId(null); reset({ fyYear: fy }); }}
-          className="text-sm bg-blue-600 text-white px-3 py-1.5 rounded hover:bg-blue-700"
+          className="text-sm font-semibold bg-primary text-primary-foreground px-3 py-1.5 rounded-lg hover:bg-primary-hover"
         >
           + Add Entry
         </button>
@@ -172,7 +172,7 @@ export default function ScheduleOS({ fy, viewUserId }: Props) {
 
       {/* Form */}
       {showForm && (
-        <form onSubmit={handleSubmit(onSubmit)} className="bg-gray-50 border rounded-lg p-4 space-y-4">
+        <form onSubmit={handleSubmit(onSubmit)} className="bg-muted/60 border rounded-lg p-4 space-y-4">
           <input type="hidden" {...register('fyYear')} />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -183,17 +183,17 @@ export default function ScheduleOS({ fy, viewUserId }: Props) {
                   <option key={v} value={v}>{l}</option>
                 ))}
               </select>
-              {errors.sourceType && <p className="text-red-500 text-xs mt-1">{errors.sourceType.message}</p>}
+              {errors.sourceType && <p className="text-danger-ink text-xs mt-1">{errors.sourceType.message}</p>}
             </div>
             <div>
               <label className="field-required block text-sm font-medium mb-1">Description</label>
               <input {...register('description')} className="input" placeholder="e.g. SBI FD Interest" />
-              {errors.description && <p className="text-red-500 text-xs mt-1">{errors.description.message}</p>}
+              {errors.description && <p className="text-danger-ink text-xs mt-1">{errors.description.message}</p>}
             </div>
             <div>
               <label className="field-required block text-sm font-medium mb-1">Amount (₹)</label>
               <input type="number" step="0.01" {...register('amount')} className="input" />
-              {errors.amount && <p className="text-red-500 text-xs mt-1">{errors.amount.message}</p>}
+              {errors.amount && <p className="text-danger-ink text-xs mt-1">{errors.amount.message}</p>}
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">
@@ -201,7 +201,7 @@ export default function ScheduleOS({ fy, viewUserId }: Props) {
               </label>
               <input type="number" step="0.01" {...register('tdsDeducted')} className="input" placeholder="0" />
               {sourceType === 'FOREIGN_DIVIDEND' && (
-                <p className="text-xs text-amber-700 mt-1">Stored for DTAA credit reference. Taxed at slab rate.</p>
+                <p className="text-xs text-caution-ink mt-1">Stored for DTAA credit reference. Taxed at slab rate.</p>
               )}
             </div>
             <div className="md:col-span-2">
@@ -210,10 +210,10 @@ export default function ScheduleOS({ fy, viewUserId }: Props) {
             </div>
           </div>
           <div className="flex gap-2">
-            <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 text-sm">
+            <button type="submit" className="bg-primary text-primary-foreground px-4 py-2 rounded-xl font-semibold hover:bg-primary-hover text-sm">
               {editId ? 'Update' : 'Add Entry'}
             </button>
-            <button type="button" onClick={() => { setShowForm(false); setEditId(null); reset(); }} className="text-sm text-gray-600 hover:underline px-2">
+            <button type="button" onClick={() => { setShowForm(false); setEditId(null); reset(); }} className="text-sm text-muted-foreground hover:underline px-2">
               Cancel
             </button>
           </div>
@@ -222,12 +222,12 @@ export default function ScheduleOS({ fy, viewUserId }: Props) {
 
       {/* Entries table */}
       {entries.length === 0 ? (
-        <p className="text-gray-500 text-sm text-center py-8">No other income entries for {fy}. Add your first entry above.</p>
+        <p className="text-muted-foreground text-sm text-center py-8">No other income entries for {fy}. Add your first entry above.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-gray-500 border-b">
+              <tr className="text-left text-muted-foreground border-b">
                 <th className="pb-2 pr-3">Description</th>
                 <th className="pb-2 pr-3">Type</th>
                 <th className="pb-2 pr-3 text-right">Amount</th>
@@ -237,16 +237,16 @@ export default function ScheduleOS({ fy, viewUserId }: Props) {
             </thead>
             <tbody>
               {entries.map((e) => (
-                <tr key={e.id} className="border-b last:border-0 hover:bg-gray-50">
+                <tr key={e.id} className="border-b last:border-0 hover:bg-muted/60">
                   <td className="py-2 pr-3 font-medium">{e.description}</td>
-                  <td className="py-2 pr-3 text-gray-600">{SOURCE_LABELS[e.sourceType]}</td>
+                  <td className="py-2 pr-3 text-muted-foreground">{SOURCE_LABELS[e.sourceType]}</td>
                   <td className="py-2 pr-3 text-right">{formatCurrency(Number(e.amount))}</td>
-                  <td className="py-2 pr-3 text-right text-gray-500">{e.tdsDeducted ? formatCurrency(Number(e.tdsDeducted)) : '—'}</td>
+                  <td className="py-2 pr-3 text-right text-muted-foreground">{e.tdsDeducted ? formatCurrency(Number(e.tdsDeducted)) : '—'}</td>
                   <td className="py-2 flex gap-2">
                     {(
                       <>
-                        <button onClick={() => startEdit(e)} className="text-blue-600 hover:underline text-xs">Edit</button>
-                        <button onClick={() => deleteMutation.mutate(e.id)} className="text-red-500 hover:underline text-xs">Delete</button>
+                        <button onClick={() => startEdit(e)} className="text-info-ink hover:underline text-xs">Edit</button>
+                        <button onClick={() => deleteMutation.mutate(e.id)} className="text-danger-ink hover:underline text-xs">Delete</button>
                       </>
                     )}
                   </td>

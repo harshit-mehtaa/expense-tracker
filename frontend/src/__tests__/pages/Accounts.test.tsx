@@ -42,10 +42,10 @@ describe('Accounts page — smoke', () => {
     ).toBeInTheDocument();
   });
 
-  it('gives the account-type chip dark-mode classes (previously the one map with none)', async () => {
+  it('gives the account-type chip a semantic token colour, which carries its own dark-mode value', async () => {
     renderPage(<AccountsPage />, { route: '/accounts', handlers: accountHandlers() });
     const chip = await screen.findByText('Savings');
-    expect(chip.className).toMatch(/dark:/);
+    expect(chip.className).toMatch(/bg-info\/\[0\.12\] text-info-ink/);
   });
 
   it('masks balances by default and reveals Indian-formatted money on toggle', async () => {

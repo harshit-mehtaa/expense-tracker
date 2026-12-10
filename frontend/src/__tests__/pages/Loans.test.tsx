@@ -1231,9 +1231,7 @@ describe('Loans page — loan-type chip color', () => {
     const businessChip = screen.getByText('Business Loan');
     // Assert the exact hue, not just "different" — a swap between two colors in
     // LOAN_TYPE_COLORS would still pass a mere inequality check.
-    expect(homeChip.className).toMatch(/bg-blue-100/);
-    expect(businessChip.className).toMatch(/bg-rose-100/);
-    expect(homeChip.className).toMatch(/dark:bg-blue-900/);
-    expect(businessChip.className).toMatch(/dark:bg-rose-900/);
+    expect(homeChip.className).toMatch(/bg-info\/\[0\.12\] text-info-ink/);
+    expect(businessChip.className).toMatch(/bg-danger\/\[0\.12\] text-danger-ink/);
   });
 });

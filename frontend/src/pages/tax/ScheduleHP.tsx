@@ -117,48 +117,48 @@ export default function ScheduleHP({ fy, viewUserId }: Props) {
             <div key={p.id} className="bg-white border rounded-lg p-4">
               <div className="flex justify-between items-start">
                 <div>
-                  <p className="font-medium text-gray-900">{p.propertyName}</p>
-                  <p className="text-xs text-gray-500">{USAGE_LABELS[p.usage as HousePropertyUsage]}</p>
+                  <p className="font-medium text-foreground">{p.propertyName}</p>
+                  <p className="text-xs text-muted-foreground">{USAGE_LABELS[p.usage as HousePropertyUsage]}</p>
                 </div>
                 <div className="flex items-center gap-3">
-                  <p className={`text-lg font-semibold ${p.incomeFromHP < 0 ? 'text-red-600' : 'text-green-700'}`}>
+                  <p className={`text-lg font-semibold ${p.incomeFromHP < 0 ? 'text-danger-ink' : 'text-success-ink'}`}>
                     {p.incomeFromHP < 0 ? '−' : ''}{formatCurrency(Math.abs(p.incomeFromHP))}
-                    <span className="text-xs font-normal text-gray-400 ml-1">{p.incomeFromHP < 0 ? 'loss' : 'income'}</span>
+                    <span className="text-xs font-normal text-faint ml-1">{p.incomeFromHP < 0 ? 'loss' : 'income'}</span>
                   </p>
                   {raw && (
                     <div className="flex gap-2 text-xs">
-                      <button onClick={() => startEdit(raw)} className="text-blue-600 hover:underline">Edit</button>
-                      <button onClick={() => deleteMutation.mutate(p.id)} className="text-red-500 hover:underline">Delete</button>
+                      <button onClick={() => startEdit(raw)} className="text-info-ink hover:underline">Edit</button>
+                      <button onClick={() => deleteMutation.mutate(p.id)} className="text-danger-ink hover:underline">Delete</button>
                     </div>
                   )}
                 </div>
               </div>
-              <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-2 text-sm text-gray-600">
-                <div><span className="text-xs text-gray-400 block">Gross Annual Value</span>{formatCurrency(p.grossAnnualValue)}</div>
-                <div><span className="text-xs text-gray-400 block">Municipal Taxes</span>{formatCurrency(p.municipalTaxes)}</div>
-                <div><span className="text-xs text-gray-400 block">30% Std Deduction</span>{formatCurrency(p.standardDeduction30Pct)}</div>
-                <div><span className="text-xs text-gray-400 block">Loan Interest</span>{formatCurrency(p.interestOnLoan)}</div>
+              <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-2 text-sm text-muted-foreground">
+                <div><span className="text-xs text-faint block">Gross Annual Value</span>{formatCurrency(p.grossAnnualValue)}</div>
+                <div><span className="text-xs text-faint block">Municipal Taxes</span>{formatCurrency(p.municipalTaxes)}</div>
+                <div><span className="text-xs text-faint block">30% Std Deduction</span>{formatCurrency(p.standardDeduction30Pct)}</div>
+                <div><span className="text-xs text-faint block">Loan Interest</span>{formatCurrency(p.interestOnLoan)}</div>
               </div>
             </div>
           );})}
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className={`rounded-lg p-4 border ${summary.totalHPIncome < 0 ? 'bg-red-50 border-red-200' : 'bg-blue-50 border-blue-200'}`}>
-              <p className="text-xs text-gray-500">Total HP Income</p>
-              <p className={`text-lg font-semibold mt-1 ${summary.totalHPIncome < 0 ? 'text-red-700' : 'text-blue-700'}`}>
+            <div className={`rounded-lg p-4 border ${summary.totalHPIncome < 0 ? 'bg-danger/[0.08] border-danger/25' : 'bg-info/[0.08] border-info/25'}`}>
+              <p className="text-xs text-muted-foreground">Total HP Income</p>
+              <p className={`text-lg font-semibold mt-1 ${summary.totalHPIncome < 0 ? 'text-danger-ink' : 'text-info-ink'}`}>
                 {summary.totalHPIncome < 0 ? '−' : ''}{formatCurrency(Math.abs(summary.totalHPIncome))}
               </p>
             </div>
             {summary.hpLossSetOff > 0 && (
-              <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-                <p className="text-xs text-gray-500">Loss Set-Off (Sec 71)</p>
-                <p className="text-xs text-gray-400">Capped at ₹2L against salary</p>
-                <p className="text-lg font-semibold text-green-700 mt-1">−{formatCurrency(summary.hpLossSetOff)}</p>
+              <div className="bg-success/[0.08] border border-success/25 rounded-lg p-4">
+                <p className="text-xs text-muted-foreground">Loss Set-Off (Sec 71)</p>
+                <p className="text-xs text-faint">Capped at ₹2L against salary</p>
+                <p className="text-lg font-semibold text-success-ink mt-1">−{formatCurrency(summary.hpLossSetOff)}</p>
               </div>
             )}
-            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-              <p className="text-xs text-gray-500">Taxable HP Income</p>
-              <p className="text-lg font-semibold text-blue-700 mt-1">{formatCurrency(summary.taxableHPIncome)}</p>
+            <div className="bg-info/[0.08] border border-info/25 rounded-lg p-4">
+              <p className="text-xs text-muted-foreground">Taxable HP Income</p>
+              <p className="text-lg font-semibold text-info-ink mt-1">{formatCurrency(summary.taxableHPIncome)}</p>
             </div>
           </div>
         </div>
@@ -166,10 +166,10 @@ export default function ScheduleHP({ fy, viewUserId }: Props) {
 
       {/* Add button */}
       <div className="flex justify-between items-center">
-        <h3 className="font-medium text-gray-700">House Properties</h3>
+        <h3 className="font-medium text-subtle">House Properties</h3>
         <button
           onClick={() => { setShowForm(!showForm); setEditId(null); reset({ fyYear: fy }); }}
-          className="text-sm bg-blue-600 text-white px-3 py-1.5 rounded hover:bg-blue-700"
+          className="text-sm font-semibold bg-primary text-primary-foreground px-3 py-1.5 rounded-lg hover:bg-primary-hover"
         >
           + Add Property
         </button>
@@ -177,13 +177,13 @@ export default function ScheduleHP({ fy, viewUserId }: Props) {
 
       {/* Form */}
       {showForm && (
-        <form onSubmit={handleSubmit(onSubmit)} className="bg-gray-50 border rounded-lg p-4 space-y-4">
+        <form onSubmit={handleSubmit(onSubmit)} className="bg-muted/60 border rounded-lg p-4 space-y-4">
           <input type="hidden" {...register('fyYear')} />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="field-required block text-sm font-medium mb-1">Property Name</label>
               <input {...register('propertyName')} className="input" placeholder="e.g. Flat in Mumbai" />
-              {errors.propertyName && <p className="text-red-500 text-xs mt-1">{errors.propertyName.message}</p>}
+              {errors.propertyName && <p className="text-danger-ink text-xs mt-1">{errors.propertyName.message}</p>}
             </div>
             <div>
               <label className="field-required block text-sm font-medium mb-1">Usage</label>
@@ -193,7 +193,7 @@ export default function ScheduleHP({ fy, viewUserId }: Props) {
                   <option key={v} value={v}>{l}</option>
                 ))}
               </select>
-              {errors.usage && <p className="text-red-500 text-xs mt-1">{errors.usage.message}</p>}
+              {errors.usage && <p className="text-danger-ink text-xs mt-1">{errors.usage.message}</p>}
             </div>
 
             {usage !== 'SELF_OCCUPIED' && (
@@ -213,7 +213,7 @@ export default function ScheduleHP({ fy, viewUserId }: Props) {
               <label className="block text-sm font-medium mb-1">Home Loan Interest (₹, optional) — Sec 24(b)</label>
               <input type="number" step="0.01" {...register('homeLoanInterest')} className="input" />
               {usage === 'SELF_OCCUPIED' && (
-                <p className="text-xs text-gray-400 mt-1">Capped at ₹2L for self-occupied (old regime only)</p>
+                <p className="text-xs text-faint mt-1">Capped at ₹2L for self-occupied (old regime only)</p>
               )}
             </div>
 
@@ -223,7 +223,7 @@ export default function ScheduleHP({ fy, viewUserId }: Props) {
                 Pre-construction property (interest spread over 5 years)
               </label>
               {watch('isPreConstruction') && (
-                <p className="text-xs text-amber-600 mt-1">
+                <p className="text-xs text-caution-ink mt-1">
                   Pre-construction interest is deductible at 1/5th per year for 5 years after construction. Enter only the current-year portion in the Home Loan Interest field above.
                 </p>
               )}
@@ -235,10 +235,10 @@ export default function ScheduleHP({ fy, viewUserId }: Props) {
             </div>
           </div>
           <div className="flex gap-2">
-            <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 text-sm">
+            <button type="submit" className="bg-primary text-primary-foreground px-4 py-2 rounded-xl font-semibold hover:bg-primary-hover text-sm">
               {editId ? 'Update' : 'Add Property'}
             </button>
-            <button type="button" onClick={() => { setShowForm(false); setEditId(null); reset(); }} className="text-sm text-gray-600 hover:underline px-2">
+            <button type="button" onClick={() => { setShowForm(false); setEditId(null); reset(); }} className="text-sm text-muted-foreground hover:underline px-2">
               Cancel
             </button>
           </div>
@@ -246,7 +246,7 @@ export default function ScheduleHP({ fy, viewUserId }: Props) {
       )}
 
       {entries.length === 0 && !showForm && (
-        <p className="text-gray-500 text-sm text-center py-8">No house property entries for {fy}. Add your first property above.</p>
+        <p className="text-muted-foreground text-sm text-center py-8">No house property entries for {fy}. Add your first property above.</p>
       )}
     </div>
   );

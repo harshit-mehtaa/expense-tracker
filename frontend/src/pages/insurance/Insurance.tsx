@@ -71,13 +71,13 @@ function getAnnualPremium(policy: InsurancePolicy): number {
 
 function policyColor(type: string): string {
   const map: Record<string, string> = {
-    TERM_LIFE: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
-    HEALTH: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-    SUPER_TOP_UP: 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200',
-    VEHICLE: 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200',
-    ULIP: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
+    TERM_LIFE: 'bg-info/[0.12] text-info-ink',
+    HEALTH: 'bg-success/[0.12] text-success-ink',
+    SUPER_TOP_UP: 'bg-cyan/[0.12] text-cyan-ink',
+    VEHICLE: 'bg-warning/[0.12] text-warning-ink',
+    ULIP: 'bg-violet/[0.12] text-violet-ink',
   };
-  return map[type] ?? 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200';
+  return map[type] ?? 'bg-muted text-foreground';
 }
 
 export default function InsurancePage() {
@@ -283,28 +283,28 @@ export default function InsurancePage() {
 
       {/* Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-        <div className="rounded-lg border bg-card p-4">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
           <p className="text-sm text-muted-foreground">Total Sum Assured</p>
           <INRDisplay amount={totalSumAssured} short className="text-2xl font-bold" />
         </div>
-        <div className="rounded-lg border bg-card p-4">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
           <p className="text-sm text-muted-foreground">Annual Premium</p>
           <INRDisplay amount={totalAnnualPremium} className="text-2xl font-bold" />
         </div>
-        <div className="rounded-lg border bg-card p-4">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
           <p className="text-sm text-muted-foreground">80C Eligible</p>
           <INRDisplay
             amount={policies.filter((p) => p.is80cEligible).reduce((s, p) => s + getAnnualPremium(p), 0)}
-            className="text-2xl font-bold text-green-600"
+            className="text-2xl font-bold text-success-ink"
           />
         </div>
-        <div className="rounded-lg border bg-card p-4">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
           <p className="text-sm text-muted-foreground">Paid Policies</p>
-          <p className="text-2xl font-bold text-green-600">{paidPolicies}/{policies.length}</p>
+          <p className="text-2xl font-bold text-success-ink">{paidPolicies}/{policies.length}</p>
         </div>
-        <div className="rounded-lg border bg-card p-4">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
           <p className="text-sm text-muted-foreground">80D Deduction</p>
-          <INRDisplay amount={deduction80D?.total} className="text-2xl font-bold text-green-600" fallback="—" />
+          <INRDisplay amount={deduction80D?.total} className="text-2xl font-bold text-success-ink" fallback="—" />
         </div>
       </div>
 
@@ -320,7 +320,7 @@ export default function InsurancePage() {
       ) : (
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
           {policies.map((policy) => (
-            <div key={policy.id} className="rounded-lg border bg-card p-5 space-y-3">
+            <div key={policy.id} data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-3">
               <div className="flex items-start justify-between">
                 <div>
                   <span className={cn('text-xs font-medium px-2 py-0.5 rounded-full', policyColor(policy.policyType))}>
@@ -387,7 +387,7 @@ export default function InsurancePage() {
                           {a.name}
                           {a.registrationNumber && <span className="text-xs">({a.registrationNumber})</span>}
                           {a.soldAt && (
-                            <span className="text-xs font-medium bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300 px-2 py-0.5 rounded-full">
+                            <span className="text-xs font-medium bg-track text-subtle px-2 py-0.5 rounded-full">
                               Sold {formatDate(a.soldAt)}
                             </span>
                           )}
@@ -401,19 +401,19 @@ export default function InsurancePage() {
 
               <div className="flex gap-2 pt-1">
                 {policy.isPaid && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-800 dark:bg-green-900 dark:text-green-200">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-success/[0.12] px-2 py-0.5 text-xs text-success-ink">
                     <CheckCircle2 className="h-3 w-3" /> Paid
                   </span>
                 )}
                 {policy.is80cEligible && (
-                  <span className="text-xs bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 px-2 py-0.5 rounded-full">80C</span>
+                  <span className="text-xs bg-success/[0.12] text-success-ink px-2 py-0.5 rounded-full">80C</span>
                 )}
                 {policy.is80dEligible && (
-                  <span className="text-xs bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200 px-2 py-0.5 rounded-full">80D</span>
+                  <span className="text-xs bg-info/[0.12] text-info-ink px-2 py-0.5 rounded-full">80D</span>
                 )}
               </div>
               {policy.isPaid && (
-                <div className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-800 dark:border-green-900 dark:bg-green-950 dark:text-green-200">
+                <div className="rounded-md border border-success/25 bg-success/[0.08] px-3 py-2 text-xs text-success-ink">
                   Paid via linked transaction
                   {policy.lastPaidDate && <> on {formatDate(policy.lastPaidDate)}</>}
                   {policy.lastPaidAmount != null && <> for <INRDisplay amount={policy.lastPaidAmount} /></>}
@@ -426,8 +426,8 @@ export default function InsurancePage() {
 
       {/* Add/Edit Form Modal */}
       {showForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
             <h2 className="text-xl font-semibold mb-4">{editing ? 'Edit Policy' : 'Add Insurance Policy'}</h2>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">

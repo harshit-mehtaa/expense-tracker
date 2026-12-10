@@ -96,7 +96,7 @@ export default function InsightsTab({ summary, tracker80C, profile }: InsightsTa
     <div className="space-y-6">
 
       {/* Section A: Regime Optimizer */}
-      <div className="rounded-lg border bg-card p-6 space-y-4">
+      <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-4">
         <h2 className="font-semibold text-lg">Regime Optimizer</h2>
         <div className="grid md:grid-cols-2 gap-4 text-sm">
           <div className={cn(
@@ -107,8 +107,8 @@ export default function InsightsTab({ summary, tracker80C, profile }: InsightsTa
             <p className="text-muted-foreground">Tax + Cess</p>
             <INRDisplay amount={summary.oldRegime.tax} className="text-xl font-bold" />
             {summary.oldRegime.refund > 0
-              ? <p className="text-green-600 text-xs">Refund: {formatINR(summary.oldRegime.refund)}</p>
-              : <p className="text-orange-600 text-xs">Due: {formatINR(summary.oldRegime.taxAfterPaid)}</p>
+              ? <p className="text-success-ink text-xs">Refund: {formatINR(summary.oldRegime.refund)}</p>
+              : <p className="text-warning-ink text-xs">Due: {formatINR(summary.oldRegime.taxAfterPaid)}</p>
             }
             {summary.electedRegime === 'OLD' && <p className="text-xs text-primary font-medium">✓ Currently elected</p>}
           </div>
@@ -120,20 +120,20 @@ export default function InsightsTab({ summary, tracker80C, profile }: InsightsTa
             <p className="text-muted-foreground">Tax + Cess</p>
             <INRDisplay amount={summary.newRegime.tax} className="text-xl font-bold" />
             {summary.newRegime.refund > 0
-              ? <p className="text-green-600 text-xs">Refund: {formatINR(summary.newRegime.refund)}</p>
-              : <p className="text-orange-600 text-xs">Due: {formatINR(summary.newRegime.taxAfterPaid)}</p>
+              ? <p className="text-success-ink text-xs">Refund: {formatINR(summary.newRegime.refund)}</p>
+              : <p className="text-warning-ink text-xs">Due: {formatINR(summary.newRegime.taxAfterPaid)}</p>
             }
             {summary.electedRegime === 'NEW' && <p className="text-xs text-primary font-medium">✓ Currently elected</p>}
           </div>
         </div>
 
         {isOptimal ? (
-          <div className="flex items-center gap-2 text-sm text-green-700 dark:text-green-400">
+          <div className="flex items-center gap-2 text-sm text-success-ink">
             <CheckCircle className="h-4 w-4" />
             <span>You are on the optimal regime. No action needed.</span>
           </div>
         ) : (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-400 bg-amber-50 dark:bg-amber-950 p-3 text-sm text-amber-800 dark:text-amber-200">
+          <div className="flex items-start gap-2 rounded-lg border border-caution/50 bg-caution/[0.08] p-3 text-sm text-caution-ink">
             <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
             <span>
               Switching to the <strong>{betterRegime} Regime</strong> would save{' '}
@@ -146,11 +146,11 @@ export default function InsightsTab({ summary, tracker80C, profile }: InsightsTa
 
       {/* Section B + C: Deduction Headroom (Old Regime only) */}
       {isOldRegime ? (
-        <div className="rounded-lg border bg-card p-6 space-y-5">
+        <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-5">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <h2 className="font-semibold text-lg">Deduction Headroom</h2>
             {totalPotentialSavings > 0 && (
-              <div className="flex items-center gap-1 text-sm text-green-700 dark:text-green-400 font-medium">
+              <div className="flex items-center gap-1 text-sm text-success-ink font-medium">
                 <TrendingDown className="h-4 w-4" />
                 Max additional savings: {formatINR(totalPotentialSavings)}
                 <span className="text-xs font-normal text-muted-foreground ml-1">(approx.)</span>
@@ -159,7 +159,7 @@ export default function InsightsTab({ summary, tracker80C, profile }: InsightsTa
           </div>
 
           {rebateApplied ? (
-            <div className="flex items-center gap-2 text-sm text-green-700 dark:text-green-400">
+            <div className="flex items-center gap-2 text-sm text-success-ink">
               <CheckCircle className="h-4 w-4" />
               <span>
                 Your Old Regime tax is <strong>₹0</strong> — the Sec 87A rebate already applies. No further
@@ -167,7 +167,7 @@ export default function InsightsTab({ summary, tracker80C, profile }: InsightsTa
               </span>
             </div>
           ) : deductionRows.length === 0 ? (
-            <div className="flex items-center gap-2 text-sm text-green-700 dark:text-green-400">
+            <div className="flex items-center gap-2 text-sm text-success-ink">
               <CheckCircle className="h-4 w-4" />
               <span>All major deduction limits are fully utilised. Great work!</span>
             </div>
@@ -198,11 +198,11 @@ export default function InsightsTab({ summary, tracker80C, profile }: InsightsTa
                         <td className="text-right py-3 pr-4 text-muted-foreground">
                           <INRDisplay amount={row.limit} />
                         </td>
-                        <td className="text-right py-3 pr-4 text-orange-600 font-medium">
+                        <td className="text-right py-3 pr-4 text-warning-ink font-medium">
                           <INRDisplay amount={row.remaining} />
                         </td>
                         <td className="text-right py-3">
-                          <span className="inline-flex items-center gap-1 rounded-full bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300 px-2 py-0.5 text-xs font-semibold">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-success/[0.12] text-success-ink px-2 py-0.5 text-xs font-semibold">
                             <TrendingDown className="h-3 w-3" />
                             {formatINR(row.savings)}
                           </span>
@@ -222,7 +222,7 @@ export default function InsightsTab({ summary, tracker80C, profile }: InsightsTa
                       <TrendingUp className="h-4 w-4 text-primary mt-0.5 shrink-0" />
                       <span>
                         {row.action} — saves approximately{' '}
-                        <span className="text-green-600 font-medium">{formatINR(row.savings)}</span> in tax
+                        <span className="text-success-ink font-medium">{formatINR(row.savings)}</span> in tax
                         at ~{marginalRate}% marginal rate.
                       </span>
                     </li>
@@ -238,10 +238,10 @@ export default function InsightsTab({ summary, tracker80C, profile }: InsightsTa
           )}
         </div>
       ) : (
-        <div className="rounded-lg border bg-card p-6 space-y-2">
+        <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-2">
           <h2 className="font-semibold text-lg">Deduction Headroom</h2>
           <div className="flex items-start gap-2 text-sm text-muted-foreground">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0 text-amber-500" />
+            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0 text-caution-ink" />
             <span>
               You are on the <strong>New Regime</strong>. Deductions under 80C, 80D, and NPS are{' '}
               <strong>not available</strong> in this regime. Only the ₹75,000 standard deduction applies.

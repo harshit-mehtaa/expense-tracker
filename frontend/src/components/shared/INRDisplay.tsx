@@ -33,10 +33,10 @@ export function INRDisplay({
   const formatted = short ? formatINRShort(amount) : formatINR(amount, forcePaise);
 
   const colorClass = cn(
-    positive && 'text-green-600 dark:text-green-400',
-    negative && 'text-red-600 dark:text-red-400',
-    colorCode && amount > 0 && 'text-green-600 dark:text-green-400',
-    colorCode && amount < 0 && 'text-red-600 dark:text-red-400',
+    positive && 'text-success-ink',
+    negative && 'text-danger-ink',
+    colorCode && amount > 0 && 'text-success-ink',
+    colorCode && amount < 0 && 'text-danger-ink',
     colorCode && amount === 0 && 'text-muted-foreground',
   );
 

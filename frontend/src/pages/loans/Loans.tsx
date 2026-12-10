@@ -162,10 +162,10 @@ function AmortizationModal({ loan, amortData, prepayments, onClose }: { loan: Lo
 
   return (
     <div
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="bg-background rounded-lg border shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 space-y-6">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
@@ -177,15 +177,15 @@ function AmortizationModal({ loan, amortData, prepayments, onClose }: { loan: Lo
 
         {/* Summary stat cards */}
         <div className="grid grid-cols-3 gap-4">
-          <div className="rounded-lg border bg-card p-4">
+          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
             <p className="text-xs text-muted-foreground mb-1">Total Interest Payable</p>
-            <INRDisplay amount={summary.totalInterest} className="font-bold text-base text-red-500" />
+            <INRDisplay amount={summary.totalInterest} className="font-bold text-base text-danger-ink" />
           </div>
-          <div className="rounded-lg border bg-card p-4">
+          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
             <p className="text-xs text-muted-foreground mb-1">Months Remaining</p>
             <p className="font-bold text-base">{summary.remainingMonths}</p>
           </div>
-          <div className="rounded-lg border bg-card p-4">
+          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
             <p className="text-xs text-muted-foreground mb-1">Total EMI Cost</p>
             <INRDisplay amount={totalEmiCost} className="font-bold text-base" />
           </div>
@@ -292,8 +292,8 @@ function AmortizationModal({ loan, amortData, prepayments, onClose }: { loan: Lo
                   <tr key={row.month} className="border-b border-muted last:border-0 hover:bg-muted/20">
                     <td className="px-3 py-1.5">{new Date(row.date).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' })}</td>
                     <td className="text-right px-3 py-1.5"><INRDisplay amount={row.emi} /></td>
-                    <td className="text-right px-3 py-1.5 text-green-600"><INRDisplay amount={row.principal} /></td>
-                    <td className="text-right px-3 py-1.5 text-red-500"><INRDisplay amount={row.interest} /></td>
+                    <td className="text-right px-3 py-1.5 text-success-ink"><INRDisplay amount={row.principal} /></td>
+                    <td className="text-right px-3 py-1.5 text-danger-ink"><INRDisplay amount={row.interest} /></td>
                     <td className="text-right px-3 py-1.5"><INRDisplay amount={row.closingBalance} /></td>
                   </tr>
                 ))}
@@ -399,7 +399,7 @@ function LoanCard({ loan, onEdit, onDelete, readOnly = false }: { loan: Loan; on
   const early = isClosed && loan.closedAt ? monthsEarly(loan.closedAt, loan.endDate) : 0;
 
   return (
-    <div className="rounded-lg border bg-card p-5 space-y-4">
+    <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-4">
       <div className="flex items-start justify-between">
         <div>
           <div className="flex items-center gap-2">
@@ -407,10 +407,10 @@ function LoanCard({ loan, onEdit, onDelete, readOnly = false }: { loan: Loan; on
               {LOAN_TYPES[loan.loanType] ?? loan.loanType}
             </span>
             {loan.section24bEligible && (
-              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">Sec 24(b)</span>
+              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-success/[0.12] text-success-ink">Sec 24(b)</span>
             )}
             {isClosed && (
-              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-track text-subtle">
                 Closed{early > 0 ? ` · ${early} month${early === 1 ? '' : 's'} early` : ''}
               </span>
             )}
@@ -490,7 +490,7 @@ function LoanCard({ loan, onEdit, onDelete, readOnly = false }: { loan: Loan; on
           <span><INRDisplay amount={loan.principalAmount - loan.outstandingBalance} /> of <INRDisplay amount={loan.principalAmount} /></span>
         </div>
         <div className="h-2 bg-muted rounded-full overflow-hidden">
-          <div className="h-full bg-orange-500 rounded-full transition-all" style={{ width: `${paidPct}%` }} />
+          <div className="h-full bg-warning rounded-full transition-all" style={{ width: `${paidPct}%` }} />
         </div>
       </div>
 
@@ -530,8 +530,8 @@ function LoanCard({ loan, onEdit, onDelete, readOnly = false }: { loan: Loan; on
           </Button>
         </div>
         {prepayResult && (
-          <div className="rounded-md bg-green-50 dark:bg-green-950 p-3 text-sm space-y-2">
-            <p className="font-medium text-green-700 dark:text-green-300">Savings with prepayment:</p>
+          <div className="rounded-md bg-success/[0.08] p-3 text-sm space-y-2">
+            <p className="font-medium text-success-ink">Savings with prepayment:</p>
             <p>Interest saved: <INRDisplay amount={prepayResult.savings.interestSaved} className="font-semibold" /></p>
             <p>Months saved: <span className="font-semibold">{prepayResult.savings.monthsSaved}</span></p>
             <p>New tenure: <span className="font-semibold">{prepayResult.after.months} months</span></p>
@@ -630,7 +630,7 @@ function LoanCard({ loan, onEdit, onDelete, readOnly = false }: { loan: Loan; on
       {showModal && (
         amortLoading
           ? (
-            <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+            <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50">
               <div className="bg-background rounded-lg border p-8 text-sm text-muted-foreground">Loading schedule…</div>
             </div>
           )
@@ -987,20 +987,20 @@ export default function LoansPage() {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-        <div className="rounded-lg border bg-card p-4">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
           <p className="text-sm text-muted-foreground">Total Outstanding</p>
-          <INRDisplay amount={totalOutstanding} short className="text-2xl font-bold text-red-600" />
+          <INRDisplay amount={totalOutstanding} short className="text-2xl font-bold text-danger-ink" />
         </div>
-        <div className="rounded-lg border bg-card p-4">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
           <p className="text-sm text-muted-foreground">Monthly EMI Burden</p>
           <INRDisplay amount={totalEMI} className="text-2xl font-bold" />
         </div>
-        <div className="rounded-lg border bg-card p-4">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
           <p className="text-sm text-muted-foreground">Sec 24(b) Home Loans</p>
           <INRDisplay
             amount={loans.filter((l) => l.section24bEligible)
               .reduce((s, l) => s + (l.outstandingBalanceShare ?? l.outstandingBalance), 0)}
-            short className="text-2xl font-bold text-green-600"
+            short className="text-2xl font-bold text-success-ink"
           />
         </div>
       </div>
@@ -1027,8 +1027,8 @@ export default function LoansPage() {
       )}
 
       {showForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
             <h2 className="text-xl font-semibold mb-4">{editing ? 'Edit Loan' : 'Add Loan'}</h2>
             <form onSubmit={handleSubmit((data) => editing ? updateMutation.mutate({ id: editing.id, data }) : createMutation.mutate(data))} className="space-y-4">
               <div className="pt-2">

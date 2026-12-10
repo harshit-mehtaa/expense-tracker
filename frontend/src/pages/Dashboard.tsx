@@ -241,11 +241,11 @@ export default function DashboardPage() {
         {!isViewingFamilyWide && (
           <div className="flex gap-2 shrink-0">
             <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setQuickAddType('EXPENSE')}>
-              <TrendingDown className="h-3.5 w-3.5 text-rose-600" />
+              <TrendingDown className="h-3.5 w-3.5 text-danger-ink" />
               Add Expense
             </Button>
             <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setQuickAddType('INCOME')}>
-              <TrendingUp className="h-3.5 w-3.5 text-emerald-600" />
+              <TrendingUp className="h-3.5 w-3.5 text-success-ink" />
               Add Income
             </Button>
           </div>
@@ -350,7 +350,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Asset split (simplified placeholder) */}
-        <div className="rounded-xl border border-border/60 bg-card shadow-card p-4 min-w-0 overflow-hidden">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4 min-w-0 overflow-hidden">
           <h2 className="mb-4 text-base font-semibold">Assets vs Liabilities</h2>
           <ResponsiveContainer width="100%" height={200}>
             <PieChart>
@@ -382,7 +382,7 @@ export default function DashboardPage() {
 
       {/* Upcoming alerts */}
       {alerts && alerts.length > 0 && (
-        <div className="rounded-xl border border-border/60 bg-card shadow-card p-4">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <Bell className="h-4 w-4 text-muted-foreground" />
@@ -418,7 +418,7 @@ export default function DashboardPage() {
       )}
 
       {/* Budget Health */}
-      <div className="rounded-xl border border-border/60 bg-card shadow-card p-4">
+      <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <Target className="h-4 w-4 text-muted-foreground" />
@@ -462,7 +462,7 @@ export default function DashboardPage() {
                       <span
                         className={cn(
                           'ml-1 font-semibold',
-                          b.pctUsed >= 100 ? 'text-red-600' : b.pctUsed >= 75 ? 'text-yellow-600' : 'text-green-600',
+                          b.pctUsed >= 100 ? 'text-danger-ink' : b.pctUsed >= 75 ? 'text-caution-ink' : 'text-success-ink',
                         )}
                       >
                         ({b.pctUsed.toFixed(0)}%)
@@ -484,7 +484,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Spend by Category */}
-      <div className="rounded-xl border border-border/60 bg-card shadow-card p-4">
+      <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <Tags className="h-4 w-4 text-muted-foreground" />
@@ -554,7 +554,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Tax Deductions (80C/80D) */}
-      <div className="rounded-xl border border-border/60 bg-card shadow-card p-4">
+      <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <IndianRupee className="h-4 w-4 text-muted-foreground" />
@@ -592,7 +592,7 @@ export default function DashboardPage() {
             // this to match the 80C tab; the two source tabs disagree with each other.
             return (
               <div
-                className="rounded-lg border border-amber-400 bg-amber-50 dark:bg-amber-950 p-3 text-xs text-amber-800 dark:text-amber-200"
+                className="rounded-lg border border-caution/50 bg-caution/[0.08] p-3 text-xs text-caution-ink"
                 data-testid="tax-widget-new-regime-notice"
               >
                 <strong>Not applicable in New Regime.</strong> 80C/80D deductions don&apos;t reduce tax under the New
@@ -601,7 +601,7 @@ export default function DashboardPage() {
             );
           }
 
-          const colorFor = (pct: number) => (pct >= 100 ? 'bg-green-500' : pct >= 75 ? 'bg-yellow-500' : 'bg-red-500');
+          const colorFor = (pct: number) => (pct >= 100 ? 'bg-success' : pct >= 75 ? 'bg-caution' : 'bg-danger');
 
           return (
             <div className="space-y-3">
@@ -661,7 +661,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Investments & Loans */}
-      <div className="rounded-xl border border-border/60 bg-card shadow-card p-4">
+      <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <Landmark className="h-4 w-4 text-muted-foreground" />
@@ -715,7 +715,7 @@ export default function DashboardPage() {
 
       {/* Net Worth Trend */}
       {netWorthChartData.length > 0 && (
-        <div className="rounded-xl border border-border/60 bg-card shadow-card p-4 min-w-0 overflow-hidden">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4 min-w-0 overflow-hidden">
           <div className="mb-3">
             <h2 className="text-base font-semibold">Net Worth Trend</h2>
             <p className="text-xs text-muted-foreground mt-0.5">Monthly snapshots — based on data at time of capture</p>
@@ -744,7 +744,7 @@ export default function DashboardPage() {
 
       {/* Family spending breakdown — admin only */}
       {user?.role === 'ADMIN' && familyOverview && familyOverview.members.length > 1 && (
-        <div className="rounded-xl border border-border/60 bg-card shadow-card p-4 min-w-0 overflow-hidden">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4 min-w-0 overflow-hidden">
           <div className="flex items-center gap-2 mb-3">
             <Users className="h-4 w-4 text-muted-foreground" />
             <h2 className="text-base font-semibold">Family Spending — FY {selectedFY}</h2>
@@ -795,36 +795,36 @@ export default function DashboardPage() {
 
 const COLOR_SCHEMES = {
   indigo: {
-    bg: 'bg-indigo-50 dark:bg-indigo-950/40',
-    border: 'border-indigo-100 dark:border-indigo-900/50',
-    icon: 'bg-indigo-500',
-    value: 'text-indigo-700 dark:text-indigo-300',
-    label: 'text-indigo-600/80 dark:text-indigo-400/80',
-    trend: { up: 'text-emerald-600', down: 'text-red-500' },
+    bg: 'bg-info/[0.08]',
+    border: 'border-info/25',
+    icon: 'bg-info',
+    value: 'text-info-ink',
+    label: 'text-info-ink/80',
+    trend: { up: 'text-success-ink', down: 'text-danger-ink' },
   },
   emerald: {
-    bg: 'bg-emerald-50 dark:bg-emerald-950/40',
-    border: 'border-emerald-100 dark:border-emerald-900/50',
-    icon: 'bg-emerald-500',
-    value: 'text-emerald-700 dark:text-emerald-300',
-    label: 'text-emerald-600/80 dark:text-emerald-400/80',
-    trend: { up: 'text-emerald-600', down: 'text-red-500' },
+    bg: 'bg-success/[0.08]',
+    border: 'border-success/25',
+    icon: 'bg-success',
+    value: 'text-success-ink',
+    label: 'text-success-ink/80',
+    trend: { up: 'text-success-ink', down: 'text-danger-ink' },
   },
   rose: {
-    bg: 'bg-rose-50 dark:bg-rose-950/40',
-    border: 'border-rose-100 dark:border-rose-900/50',
-    icon: 'bg-rose-500',
-    value: 'text-rose-700 dark:text-rose-300',
-    label: 'text-rose-600/80 dark:text-rose-400/80',
-    trend: { up: 'text-green-600', down: 'text-rose-600' },
+    bg: 'bg-danger/[0.08]',
+    border: 'border-danger/25',
+    icon: 'bg-danger',
+    value: 'text-danger-ink',
+    label: 'text-danger-ink/80',
+    trend: { up: 'text-success-ink', down: 'text-danger-ink' },
   },
   amber: {
-    bg: 'bg-amber-50 dark:bg-amber-950/40',
-    border: 'border-amber-100 dark:border-amber-900/50',
-    icon: 'bg-amber-500',
-    value: 'text-amber-700 dark:text-amber-300',
-    label: 'text-amber-600/80 dark:text-amber-400/80',
-    trend: { up: 'text-amber-600', down: 'text-amber-600' },
+    bg: 'bg-caution/[0.08]',
+    border: 'border-caution/25',
+    icon: 'bg-caution',
+    value: 'text-caution-ink',
+    label: 'text-caution-ink/80',
+    trend: { up: 'text-caution-ink', down: 'text-caution-ink' },
   },
 } as const;
 
@@ -849,7 +849,7 @@ function StatCard({
   const isPositive = change !== undefined && change >= 0;
 
   return (
-    <div className={cn('rounded-xl border p-5 transition-shadow hover:shadow-card', c.bg, c.border)}>
+    <div data-card="" className={cn('rounded-[18px] border p-5', c.bg, c.border)}>
       <p className={cn('text-xs font-semibold uppercase tracking-wider', c.label)}>{title}</p>
       {value !== undefined ? (
         <INRDisplay

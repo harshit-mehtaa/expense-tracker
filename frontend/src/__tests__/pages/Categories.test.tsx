@@ -341,7 +341,7 @@ describe('Categories page — an unused category is still fully manageable', () 
     renderPage(<CategoriesPage />, { route: '/categories', handlers: categoryHandlers(TREE) });
 
     const label = await screen.findByText(/never used/i);
-    const row = label.closest('div.rounded-lg')!;
+    const row = label.closest('[data-card]')!;
     expect(row.className).not.toContain('opacity');
   });
 });

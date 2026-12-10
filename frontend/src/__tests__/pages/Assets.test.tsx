@@ -531,12 +531,11 @@ describe('Assets page — smoke', () => {
     const assetTypeChip = screen.getAllByText('Vehicle').find((el) => el.tagName === 'SPAN')!;
     const vehicleTypeChip = screen.getByText('4-Wheeler');
     const fuelTypeChip = screen.getByText('Electric');
-    expect(assetTypeChip.className).toMatch(/bg-slate-100/);
-    expect(vehicleTypeChip.className).toMatch(/bg-indigo-100/);
-    expect(fuelTypeChip.className).toMatch(/bg-green-100/);
+    expect(assetTypeChip.className).toMatch(/bg-muted text-subtle/);
+    expect(vehicleTypeChip.className).toMatch(/bg-pink\/\[0\.12\] text-pink-ink/);
+    expect(fuelTypeChip.className).toMatch(/bg-success\/\[0\.12\] text-success-ink/);
     const classNames = [assetTypeChip.className, vehicleTypeChip.className, fuelTypeChip.className];
     expect(new Set(classNames).size).toBe(3);
-    classNames.forEach((c) => expect(c).toMatch(/dark:/));
   });
 
   it('edit form repopulates purchase date and vehicle type, and saves changes to both', async () => {

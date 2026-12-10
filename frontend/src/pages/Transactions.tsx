@@ -261,15 +261,15 @@ async function fetchTransactions(fy: string, filters: TxFilters, cursor?: string
 }
 
 const PAYMENT_MODE_COLORS: Record<string, string> = {
-  UPI: 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300',
-  NEFT: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300',
-  RTGS: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300',
-  IMPS: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300',
-  CASH: 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300',
-  CHEQUE: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
-  CARD: 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300',
-  EMI: 'bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300',
-  AUTO_DEBIT: 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300',
+  UPI: 'bg-info/[0.12] text-info-ink',
+  NEFT: 'bg-caution/[0.12] text-caution-ink',
+  RTGS: 'bg-caution/[0.12] text-caution-ink',
+  IMPS: 'bg-caution/[0.12] text-caution-ink',
+  CASH: 'bg-success/[0.12] text-success-ink',
+  CHEQUE: 'bg-muted text-subtle',
+  CARD: 'bg-danger/[0.12] text-danger-ink',
+  EMI: 'bg-warning/[0.12] text-warning-ink',
+  AUTO_DEBIT: 'bg-violet/[0.12] text-violet-ink',
 };
 
 const PAYMENT_MODE_ICONS: Record<string, string> = {
@@ -374,10 +374,10 @@ function TransferCategoryInfo({ tx, compact = false }: { tx: Transaction; compac
         className={cn(
           'inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium',
           tx.isCreditCardBillPayment
-            ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300'
+            ? 'bg-info/[0.12] text-info-ink'
             : tx.isCashLeg
-            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
-            : 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
+            ? 'bg-success/[0.12] text-success-ink'
+            : 'bg-info/[0.12] text-info-ink',
         )}
       >
         <Icon className="h-2.5 w-2.5 shrink-0" />
@@ -423,7 +423,7 @@ function SIPCategoryInfo({ tx, compact = false }: { tx: Transaction; compact?: b
   return (
     <div className={cn('space-y-1 min-w-0', compact ? 'basis-full max-w-full' : 'max-w-[280px]')}>
       <span
-        className="inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
+        className="inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium bg-success/[0.12] text-success-ink"
         title={tx.sipName ? `SIP: ${tx.sipName}` : 'SIP'}
       >
         <TrendingUp className="h-2.5 w-2.5 shrink-0" />
@@ -748,8 +748,8 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
   });
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-background rounded-lg border shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
+    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-semibold">Edit Transaction</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
@@ -962,8 +962,8 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
   });
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-background rounded-lg border shadow-xl w-full max-w-md p-6 space-y-4">
+    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">Import Bank Statement</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
@@ -995,7 +995,7 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
               {bankAccountId === AUTO_DETECT && file && (
                 <p className="text-xs mt-1">
                   {autoDetectResult.ambiguous
-                    ? <span className="text-amber-600">Multiple {filenameBankHint} accounts found — please select one manually</span>
+                    ? <span className="text-caution-ink">Multiple {filenameBankHint} accounts found — please select one manually</span>
                     : autoDetectResult.account
                       ? <span className="text-muted-foreground">→ will link to {autoDetectResult.account.bankName} ····{autoDetectResult.account.accountNumberLast4 ?? ''}</span>
                       : filenameBankHint
@@ -1026,7 +1026,7 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
             <div
               className={cn(
                 'border-2 border-dashed rounded-lg p-6 text-center cursor-pointer hover:bg-muted/50 transition-colors',
-                file && 'border-green-500 bg-green-50 dark:bg-green-950',
+                file && 'border-success bg-success/[0.08]',
                 isDragging && !file && 'border-primary bg-primary/5',
               )}
               onClick={() => fileRef.current?.click()}
@@ -1046,7 +1046,7 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
             >
               <Upload className="h-8 w-8 mx-auto text-muted-foreground mb-2" />
               {file ? (
-                <p className="text-sm font-medium text-green-600">{file.name}</p>
+                <p className="text-sm font-medium text-success-ink">{file.name}</p>
               ) : (
                 <>
                   <p className="text-sm font-medium">Drop CSV or PDF here, or click to browse</p>
@@ -1106,24 +1106,24 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
           </>
         ) : (
           <div className="space-y-4">
-            <div className="rounded-lg bg-green-50 dark:bg-green-950 p-4 space-y-2">
-              <div className="flex items-center gap-2 text-green-700 dark:text-green-300">
+            <div className="rounded-lg bg-success/[0.08] p-4 space-y-2">
+              <div className="flex items-center gap-2 text-success-ink">
                 <CheckCircle className="h-5 w-5" />
                 <span className="font-semibold">Import Complete</span>
               </div>
               <div className="text-sm space-y-1">
                 <p>Bank detected: <span className="font-medium">{result.bank}</span></p>
                 <p>Rows parsed: <span className="font-medium">{result.total}</span></p>
-                <p>Imported: <span className="font-medium text-green-600">{result.imported}</span></p>
+                <p>Imported: <span className="font-medium text-success-ink">{result.imported}</span></p>
                 <p>Duplicates skipped: <span className="font-medium text-muted-foreground">{result.duplicatesSkipped}</span></p>
                 <p>Categorized by rules: <span className="font-medium">{result.categorized ?? 0}</span></p>
                 {(result.categorized ?? 0) === 0 && (
                   <p className="text-xs text-muted-foreground">No saved category rules matched this import.</p>
                 )}
-                {result.errors?.length > 0 && <p className="text-orange-600">Errors: {result.errors.length}</p>}
+                {result.errors?.length > 0 && <p className="text-warning-ink">Errors: {result.errors.length}</p>}
               </div>
               {result.warnings?.length > 0 && (
-                <div className="flex items-start gap-2 text-orange-600 text-xs mt-2">
+                <div className="flex items-start gap-2 text-warning-ink text-xs mt-2">
                   <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
                   <span>{result.warnings.join(' ')}</span>
                 </div>
@@ -1197,8 +1197,8 @@ function DeleteConfirmModal({ tx, onClose }: { tx: Transaction; onClose: () => v
   });
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-background rounded-lg border shadow-xl w-full max-w-sm p-6 space-y-4">
+    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm p-6 space-y-4">
         <h2 className="text-lg font-semibold">Delete Transaction</h2>
         <p className="text-sm text-muted-foreground">
           Delete <span className="font-medium text-foreground">"{tx.description}"</span>? This cannot be undone.
@@ -1293,8 +1293,8 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-background rounded-lg border shadow-xl w-full max-w-md p-6 space-y-4">
+    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">{isIncomingPayment ? 'Mark as Card Payment' : 'Mark as Transfer'}</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
@@ -1353,12 +1353,12 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
                 No matching imported transaction found. The app will create the missing transfer leg.
               </p>
             ) : counterpartCandidates.length === 1 ? (
-              <p className="text-xs text-green-700 dark:text-green-400">
+              <p className="text-xs text-success-ink">
                 Found one matching imported transaction. The app will link it instead of creating a duplicate.
               </p>
             ) : (
               <div className="space-y-1">
-                <p className="text-xs text-amber-700 dark:text-amber-400">
+                <p className="text-xs text-caution-ink">
                   Multiple matching imported transactions found. Choose the correct one to link.
                 </p>
                 <select
@@ -1467,8 +1467,8 @@ function ConvertToSIPModal({ tx, onClose }: { tx: Transaction; onClose: () => vo
   const canSubmit = !!sipId && !hasPartialUnits && !convertMutation.isPending && !removeMutation.isPending;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-background rounded-lg border shadow-xl w-full max-w-md p-6 space-y-4">
+    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">{isEditing ? 'Change SIP Link' : 'Mark as SIP'}</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
@@ -1613,8 +1613,8 @@ function LinkPolicyModal({ tx, onClose }: { tx: Transaction; onClose: () => void
     `${policy.providerName} · ${policy.policyName} · ${formatINR(Number(policy.premiumAmount))}`;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-background rounded-lg border shadow-xl w-full max-w-md p-6 space-y-4">
+    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">{isEditing ? 'Change Policy Link' : 'Link Policy'}</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
@@ -1765,8 +1765,8 @@ function LinkRefundModal({ tx, onClose }: { tx: Transaction; onClose: () => void
     `${formatDate(refund.date)} · ${refund.description} · ${formatINR(refund.amount)}`;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-background rounded-lg border shadow-xl w-full max-w-md p-6 space-y-4">
+    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">
             {isOriginalExpense ? 'Link Refund Credit' : isEditing ? 'Change Refund Link' : 'Mark as Refund'}
@@ -1967,8 +1967,8 @@ function TransactionDocumentsModal({ tx, onClose }: { tx: Transaction; onClose: 
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-background rounded-lg border shadow-xl w-full max-w-lg p-6 space-y-4">
+    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-xl font-semibold">Documents</h2>
@@ -2709,7 +2709,7 @@ export default function TransactionsPage() {
                       <TransferCategoryInfo tx={tx} />
                     ) : tx.refundForTransactionId ? (
                       <div className="space-y-1">
-                        <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                        <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-caution/[0.12] text-caution-ink">
                           <Undo2 className="h-3 w-3" />
                           Refund
                         </span>
@@ -2721,7 +2721,7 @@ export default function TransactionsPage() {
                       <SIPCategoryInfo tx={tx} />
                     ) : tx.insurancePolicyId ? (
                       <div className="space-y-1">
-                        <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300">
+                        <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-cyan/[0.12] text-cyan-ink">
                           <Shield className="h-3 w-3" />
                           Policy{tx.insurancePolicyName ? ` · ${tx.insurancePolicyName}` : ''}
                         </span>
@@ -2735,7 +2735,7 @@ export default function TransactionsPage() {
                         )}
                       </div>
                     ) : tx.transferPairId ? (
-                      <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                      <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-info/[0.12] text-info-ink">
                         Transfer
                       </span>
                     ) : (
@@ -2746,7 +2746,7 @@ export default function TransactionsPage() {
                         {tx.categoryName ?? '—'}
                         {(tx.refundedAmount ?? 0) > 0 && (
                           <div>
-                            <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                            <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-caution/[0.08] text-caution-ink">
                               Refunded <INRDisplay amount={tx.refundedAmount} />
                             </span>
                           </div>
@@ -2756,7 +2756,7 @@ export default function TransactionsPage() {
                   </td>
                   <td className="px-2 py-3 align-top">
                     {tx.paymentMode && (
-                      <span className={cn('inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium', PAYMENT_MODE_COLORS[tx.paymentMode] ?? 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300')}>
+                      <span className={cn('inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium', PAYMENT_MODE_COLORS[tx.paymentMode] ?? 'bg-muted text-subtle')}>
                         {PAYMENT_MODE_ICONS[tx.paymentMode]}
                         <span className="truncate">{tx.paymentMode}</span>
                       </span>
@@ -2832,19 +2832,19 @@ export default function TransactionsPage() {
                   {isTransfer && <TransferCategoryInfo tx={tx} compact />}
                   {isSIP && <SIPCategoryInfo tx={tx} compact />}
                   {isPolicy && (
-                    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300">
+                    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-cyan/[0.12] text-cyan-ink">
                       <Shield className="h-3 w-3" />
                       Policy{tx.insurancePolicyName ? ` · ${tx.insurancePolicyName}` : ''}
                     </span>
                   )}
                   {isRefund && (
-                    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-caution/[0.12] text-caution-ink">
                       <Undo2 className="h-3 w-3" />
                       Refund{tx.refundForDescription ? ` · ${tx.refundForDescription}` : ''}
                     </span>
                   )}
                   {!isRefund && (tx.refundedAmount ?? 0) > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-caution/[0.08] text-caution-ink">
                       Refunded <INRDisplay amount={tx.refundedAmount} />
                     </span>
                   )}
@@ -2865,7 +2865,7 @@ export default function TransactionsPage() {
                     <span className="text-xs text-muted-foreground">—</span>
                   )}
                   {tx.paymentMode && (
-                    <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium', PAYMENT_MODE_COLORS[tx.paymentMode] ?? 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300')}>
+                    <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium', PAYMENT_MODE_COLORS[tx.paymentMode] ?? 'bg-muted text-subtle')}>
                       {PAYMENT_MODE_ICONS[tx.paymentMode]}
                       {tx.paymentMode}
                     </span>

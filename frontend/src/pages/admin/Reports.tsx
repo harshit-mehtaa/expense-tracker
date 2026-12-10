@@ -286,21 +286,21 @@ export default function ReportsPage() {
               {/* Summary cards */}
               {summary && (
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 [&>*]:min-w-0">
-                  <div className="rounded-xl border bg-card p-5 space-y-1">
+                  <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-1">
                     <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Total Income</p>
-                    <INRDisplay amount={summary.totalIncome} short className="text-2xl font-bold text-green-600 dark:text-green-400" />
+                    <INRDisplay amount={summary.totalIncome} short className="text-2xl font-bold text-success-ink" />
                   </div>
-                  <div className="rounded-xl border bg-card p-5 space-y-1">
+                  <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-1">
                     <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Total Expenses</p>
-                    <INRDisplay amount={summary.totalExpense} short className="text-2xl font-bold text-rose-600 dark:text-rose-400" />
+                    <INRDisplay amount={summary.totalExpense} short className="text-2xl font-bold text-danger-ink" />
                   </div>
-                  <div className="rounded-xl border bg-card p-5 space-y-1">
+                  <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-1">
                     <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Net Savings</p>
                     <INRDisplay amount={summary.netSavings} short colorCode className="text-2xl font-bold" />
                   </div>
-                  <div className="rounded-xl border bg-card p-5 space-y-1">
+                  <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-1">
                     <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Savings Rate</p>
-                    <p className={`text-2xl font-bold tabular-nums ${summary.savingsRate >= 0 ? 'text-green-600 dark:text-green-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                    <p className={`text-2xl font-bold tabular-nums ${summary.savingsRate >= 0 ? 'text-success-ink' : 'text-danger-ink'}`}>
                       {summary.savingsRate.toFixed(1)}%
                     </p>
                   </div>
@@ -310,7 +310,7 @@ export default function ReportsPage() {
               {/* Monthly trend */}
               <section className="space-y-3 min-w-0">
                 <h2 className="text-lg font-semibold">Monthly Trend</h2>
-                <div className="rounded-xl border bg-card p-4 min-w-0 overflow-hidden">
+                <div data-card="" className="rounded-[18px] border border-border bg-card p-4 min-w-0 overflow-hidden">
                   {!hasMonthlyData ? (
                     <div className="flex items-center justify-center h-48 text-muted-foreground text-sm">
                       No data for this financial year
@@ -341,7 +341,7 @@ export default function ReportsPage() {
                   </div>
                 ) : (
                   <div className="grid lg:grid-cols-2 gap-6 [&>*]:min-w-0">
-                    <div className="rounded-xl border bg-card p-4 min-w-0 overflow-hidden">
+                    <div data-card="" className="rounded-[18px] border border-border bg-card p-4 min-w-0 overflow-hidden">
                       <ResponsiveContainer width="100%" height={300}>
                         <BarChart data={expenseBarData} layout="vertical" margin={{ left: 80, top: 4, right: 8, bottom: 0 }}>
                           <CartesianGrid {...GRID_STYLE} horizontal={false} />
@@ -388,7 +388,7 @@ export default function ReportsPage() {
                   </div>
                 ) : (
                   <div className="grid lg:grid-cols-2 gap-6 [&>*]:min-w-0">
-                    <div className="rounded-xl border bg-card p-4 min-w-0 overflow-hidden">
+                    <div data-card="" className="rounded-[18px] border border-border bg-card p-4 min-w-0 overflow-hidden">
                       <ResponsiveContainer width="100%" height={300}>
                         <BarChart data={incomeBarData} layout="vertical" margin={{ left: 80, top: 4, right: 8, bottom: 0 }}>
                           <CartesianGrid {...GRID_STYLE} horizontal={false} />
@@ -453,7 +453,7 @@ export default function ReportsPage() {
             <div className="text-center py-8 border rounded-lg text-muted-foreground">No spending data for this FY</div>
           ) : (
             <div className="grid lg:grid-cols-2 gap-6 [&>*]:min-w-0">
-              <div className="rounded-lg border bg-card p-4 min-w-0 overflow-hidden">
+              <div data-card="" className="rounded-[18px] border border-border bg-card p-4 min-w-0 overflow-hidden">
                 <ResponsiveContainer width="100%" height={300}>
                   <BarChart data={spendingBarData} layout="vertical" margin={{ left: 80, top: 4, right: 8, bottom: 0 }}>
                     <CartesianGrid {...GRID_STYLE} horizontal={false} />
@@ -523,22 +523,22 @@ export default function ReportsPage() {
             <>
               {/* Summary cards */}
               <div className="grid grid-cols-3 gap-4">
-                <div className="rounded-xl border bg-card p-5 space-y-1">
+                <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-1">
                   <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Total Income</p>
-                  <INRDisplay amount={trialBalance.totals.rawTotalIncome} short className="text-2xl font-bold text-green-600 dark:text-green-400" />
+                  <INRDisplay amount={trialBalance.totals.rawTotalIncome} short className="text-2xl font-bold text-success-ink" />
                 </div>
-                <div className="rounded-xl border bg-card p-5 space-y-1">
+                <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-1">
                   <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Total Expenses</p>
-                  <INRDisplay amount={trialBalance.totals.rawTotalExpenses} short className="text-2xl font-bold text-rose-600 dark:text-rose-400" />
+                  <INRDisplay amount={trialBalance.totals.rawTotalExpenses} short className="text-2xl font-bold text-danger-ink" />
                 </div>
-                <div className="rounded-xl border bg-card p-5 space-y-1">
+                <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-1">
                   <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Net Savings</p>
                   <INRDisplay amount={trialBalance.totals.netSavings} short colorCode className="text-2xl font-bold" />
                 </div>
               </div>
 
               {/* Trial balance table */}
-              <div className="rounded-xl border bg-card overflow-hidden">
+              <div data-card="" className="rounded-[18px] border border-border bg-card overflow-hidden">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b bg-muted/50">
@@ -711,7 +711,7 @@ export default function ReportsPage() {
                   <INRDisplay amount={netWorth.totalAssets} />
                 </div>
               </div>
-              <div className="rounded-lg border bg-card p-5 space-y-4">
+              <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-4">
                 <h3 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">Liabilities</h3>
                 {Object.keys(netWorth.liabilities).length === 0 && !netWorth.creditCardDebt ? (
                   <p className="text-sm text-muted-foreground">No active loans or card debt</p>
@@ -753,7 +753,7 @@ export default function ReportsPage() {
                   <INRDisplay amount={netWorth.totalLiabilities} />
                 </div>
               </div>
-              <div className="rounded-lg border bg-card p-5 flex flex-col items-center justify-center text-center">
+              <div data-card="" className="rounded-[18px] border border-border bg-card p-5 flex flex-col items-center justify-center text-center">
                 <p className="text-sm text-muted-foreground">Net Worth</p>
                 <INRDisplay amount={netWorth.netWorth} short className="text-4xl font-bold mt-2" />
                 <p className="text-sm text-muted-foreground mt-2">Assets − Liabilities</p>

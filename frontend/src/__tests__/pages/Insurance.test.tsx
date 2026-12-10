@@ -54,7 +54,7 @@ const assetHandlers = (assets: unknown[] = [VEHICLE_A, VEHICLE_B]) => [
  *  card's two icon buttons (Edit2 before Trash2 in Insurance.tsx's JSX). */
 async function openEditForm(user: ReturnType<typeof userEvent.setup>, policyName: string) {
   await screen.findByText(policyName);
-  const card = screen.getByText(policyName).closest('div.rounded-lg') as HTMLElement;
+  const card = screen.getByText(policyName).closest('[data-card]') as HTMLElement;
   await user.click(within(card).getAllByRole('button')[0]);
 }
 

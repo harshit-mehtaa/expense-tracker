@@ -121,15 +121,15 @@ export default function BudgetsPage() {
 
       {/* Summary */}
       <div className="grid grid-cols-3 gap-4">
-        <div className="rounded-lg border bg-card p-4">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
           <p className="text-sm text-muted-foreground">Total Budgeted</p>
           <INRDisplay amount={totalBudgeted} className="text-2xl font-bold" />
         </div>
-        <div className="rounded-lg border bg-card p-4">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
           <p className="text-sm text-muted-foreground">Total Spent</p>
           <INRDisplay amount={totalActual} className="text-2xl font-bold" />
         </div>
-        <div className="rounded-lg border bg-card p-4">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
           <p className="text-sm text-muted-foreground">Remaining</p>
           <INRDisplay
             amount={totalBudgeted - totalActual}
@@ -156,7 +156,7 @@ export default function BudgetsPage() {
             return (
               <div key={budget.id} className={cn(
                 'rounded-lg border bg-card p-5 space-y-3',
-                isOver && 'border-red-400',
+                isOver && 'border-danger/50',
               )}>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -183,16 +183,16 @@ export default function BudgetsPage() {
                   </div>
                   <div className="h-3 bg-muted rounded-full overflow-hidden">
                     <div
-                      className={cn('h-full rounded-full transition-all', isOver ? 'bg-red-500' : pct > 75 ? 'bg-yellow-500' : 'bg-green-500')}
+                      className={cn('h-full rounded-full transition-all', isOver ? 'bg-danger' : pct > 75 ? 'bg-caution' : 'bg-success')}
                       style={{ width: `${Math.min(pct, 100)}%` }}
                     />
                   </div>
                   <div className="flex justify-between mt-1 text-xs">
-                    <span className={cn(isOver ? 'text-red-600 font-medium' : 'text-muted-foreground')}>
+                    <span className={cn(isOver ? 'text-danger-ink font-medium' : 'text-muted-foreground')}>
                       {pct.toFixed(0)}% used
                     </span>
-                    {!isOver && <span className="text-green-600"><INRDisplay amount={budget.remaining} className="text-xs" /> left</span>}
-                    {isOver && <span className="text-red-600"><INRDisplay amount={budget.actual - Number(budget.amount)} className="text-xs" /> over</span>}
+                    {!isOver && <span className="text-success-ink"><INRDisplay amount={budget.remaining} className="text-xs" /> left</span>}
+                    {isOver && <span className="text-danger-ink"><INRDisplay amount={budget.actual - Number(budget.amount)} className="text-xs" /> over</span>}
                   </div>
                 </div>
 
@@ -205,8 +205,8 @@ export default function BudgetsPage() {
 
       {/* Add Budget Form */}
       {showForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg border shadow-xl w-full max-w-sm p-6">
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm p-6">
             <h2 className="text-xl font-semibold mb-4">Add Budget</h2>
             <form onSubmit={handleSubmit((data) => createMutation.mutate({ ...data, fyYear: selectedFY }))} className="space-y-4">
               <div className="space-y-1">
