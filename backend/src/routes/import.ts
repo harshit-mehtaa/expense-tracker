@@ -168,7 +168,16 @@ router.post('/:id/undo', requireAuth, asyncHandler(async (req, res) => {
     entityId: id,
     newValue: result,
   });
-  sendSuccess(res, { removed: result.removed, partnersRemoved: result.partnersRemoved });
+  sendSuccess(res, {
+    removed: result.removed,
+    partnersRemoved: result.partnersRemoved,
+    statementBalancesKept: result.statementBalancesKept.map((k) => ({
+      bankName: k.bankName,
+      statementBalance: k.statementBalance,
+      statementBalanceDate: k.statementBalanceDate,
+      currentBalance: k.currentBalance,
+    })),
+  });
 }));
 
 export default router;

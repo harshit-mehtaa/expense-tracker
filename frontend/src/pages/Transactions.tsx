@@ -32,6 +32,7 @@ import { CategoryIcon } from '@/components/shared/CategoryIcon';
 import { getCategoryPath, type CategoryLike, toCategoryTreeOptions, getCategoryTreeOptionLabel } from '@/lib/categoryUtils';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { describeKeptBalances, keptBalanceToast } from '@/api/imports';
 import { useBudgetsVsActuals } from '@/hooks/useBudgetsVsActuals';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import RecurringRulesPage from '@/pages/transactions/RecurringRules';
@@ -773,9 +774,11 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
         // user has seen it and kept it, so it now counts as their own habit.
         confirmLearned: true,
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
       invalidateTransactionMutationCaches(qc);
       toast({ title: 'Transaction updated', variant: 'success' });
+      const kept = keptBalanceToast(res.data?.data?.statementBalancesKept);
+      if (kept) toast(kept);
       onClose();
     },
     onError: (err: any) => {
@@ -927,10 +930,6 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
   const [result, setResult] = useState<any>(null);
   const [undone, setUndone] = useState<UndoImportResult | null>(null);
   const [showRules, setShowRules] = useState(false);
-  // Once the balance is tied to the statement, undoing here would take away rows the
-  // derived opening balance assumed, so the dialog stops offering undo (Settings still
-  // lists the import).
-  const [balanceSaved, setBalanceSaved] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -1209,7 +1208,7 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
                 {undone.partnersRemoved > 0 ? `, plus ${undone.partnersRemoved} linked transfer leg${undone.partnersRemoved === 1 ? '' : 's'}` : ''}.
               </p>
             ) : (
-              result.importId && result.imported > 0 && !balanceSaved && (
+              result.importId && result.imported > 0 && (
                 // linkedCount includes the synthetic cash legs undo also removes.
                 <UndoImportButton
                   importId={result.importId}
@@ -1225,7 +1224,6 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
               <BalanceFromStatement
                 account={linkedAccount}
                 defaultAsOf={result.statementEnd ? getISTDateKey(result.statementEnd) : undefined}
-                onSaved={() => setBalanceSaved(true)}
               />
             )}
             <div className="flex gap-3">
@@ -1244,9 +1242,11 @@ function DeleteConfirmModal({ tx, onClose }: { tx: Transaction; onClose: () => v
 
   const deleteMutation = useMutation({
     mutationFn: () => api.delete(`/transactions/${tx.id}`),
-    onSuccess: () => {
+    onSuccess: (res) => {
       invalidateTransactionMutationCaches(qc);
       toast({ title: 'Transaction deleted', variant: 'success' });
+      const kept = keptBalanceToast(res.data?.data?.statementBalancesKept);
+      if (kept) toast(kept);
       onClose();
     },
     onError: (err: any) => {
@@ -1366,7 +1366,7 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
         // account's balance won't move, and the user should know why.
         setAssignNote(result.supersededByAnchor > 0
           ? "Dated on or before this account's opening balance, which already includes it, so its balance doesn't change."
-          : null);
+          : describeKeptBalances(result.statementBalancesKept));
         invalidateTransactionMutationCaches(qc);
       } else {
         setAssignNote(describeAssignResult(result, '').description ?? 'The account could not be set.');
@@ -1450,9 +1450,11 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
         : { transferToAccountId: counterpartyAccountId, counterpartTransactionId: counterpartTransactionId || undefined, adjustDestinationBalance: adjustCounterpartyBalance };
       return api.post(`/transactions/${tx.id}/convert-to-transfer`, payload);
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       invalidateTransactionMutationCaches(qc);
       toast({ title: 'Transaction marked as transfer', variant: 'success' });
+      const kept = keptBalanceToast(res.data?.data?.statementBalancesKept);
+      if (kept) toast(kept);
       onClose();
     },
     onError: (err: any) => {
@@ -2477,6 +2479,10 @@ export default function TransactionsPage() {
       } else {
         toast({ title: `Deleted ${succeeded}/${ids.length} — ${failed} failed`, variant: 'warning' });
       }
+      const kept = keptBalanceToast(results.flatMap((r) => (
+        r.status === 'fulfilled' ? r.value.data?.data?.statementBalancesKept ?? [] : []
+      )));
+      if (kept) toast(kept);
       setSelectedIds(new Set());
       setBulkConfirmDelete(false);
     } finally {

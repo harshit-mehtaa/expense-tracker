@@ -43,6 +43,13 @@ vi.mock('../config/prisma', () => {
   return { default: mockPrisma, prisma: mockPrisma };
 });
 
+vi.mock('../services/accountService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/accountService')>()),
+  lockAccountsForBalanceWrite: vi.fn().mockResolvedValue(undefined),
+  // Statement figures are tested in accountService.test; here only that generation calls it.
+  reapplyStatementBalances: vi.fn().mockResolvedValue([]),
+}));
+
 vi.mock('../services/categoryRuleService', () => ({
   resolveCategoryForTransaction: vi.fn(),
 }));
@@ -52,6 +59,7 @@ vi.mock('../services/categoryService', () => ({
 }));
 
 import prisma from '../config/prisma';
+import { lockAccountsForBalanceWrite, reapplyStatementBalances } from '../services/accountService';
 import { resolveCategoryForTransaction } from '../services/categoryRuleService';
 import { assertCategoryMatchesTransactionType } from '../services/categoryService';
 import { AppError } from '../utils/AppError';
@@ -762,6 +770,26 @@ describe('generateDueRecurringTransactions — opening-balance anchor', () => {
     expect(result).toEqual({ generated: 0 });
     expect(ruleMock.updateMany).not.toHaveBeenCalled();
     expect(txMock.create).not.toHaveBeenCalled();
+  });
+
+  it('generates a charge dated before a statement-figure account\'s opening date, under the lock, and re-derives', async () => {
+    vi.setSystemTime(new Date('2024-03-01T12:00:00Z'));
+    ruleMock.findMany.mockResolvedValue([MOCK_RULE]); // nextRunDate: 2024-03-01
+    ruleMock.updateMany.mockResolvedValue({ count: 1 });
+    txMock.create.mockResolvedValue({});
+    acctMock.findUnique.mockResolvedValue({
+      openingBalanceDate: new Date('2024-06-01'), statementBalanceDate: new Date('2024-06-30'),
+    });
+
+    const result = await generateDueRecurringTransactions('u1');
+
+    expect(result).toEqual({ generated: 1 });
+    const lock = lockAccountsForBalanceWrite as unknown as ReturnType<typeof vi.fn>;
+    const reapply = reapplyStatementBalances as unknown as ReturnType<typeof vi.fn>;
+    expect(lock).toHaveBeenCalledWith(prisma, [MOCK_RULE.bankAccountId]);
+    expect(reapply).toHaveBeenCalledWith(prisma, [{ accountId: MOCK_RULE.bankAccountId, date: MOCK_RULE.nextRunDate }]);
+    expect(lock.mock.invocationCallOrder[0]).toBeLessThan(txMock.create.mock.invocationCallOrder[0]);
+    expect(reapply.mock.invocationCallOrder[0]).toBeGreaterThan(txMock.create.mock.invocationCallOrder[0]);
   });
 
   it('generates normally when the account has no anchor', async () => {

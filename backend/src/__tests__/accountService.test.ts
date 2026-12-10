@@ -44,6 +44,8 @@ import {
   ensureCashAccount,
   applyAnchor,
   setBalanceAsOf,
+  reapplyStatementBalance,
+  reapplyStatementBalances,
 } from '../services/accountService';
 
 const acctMock = (prisma as any).bankAccount;
@@ -680,6 +682,26 @@ describe('reconcileAccount', () => {
   // ALSO covers today, that correction lands in the superseded window — inserted as
   // non-superseded (wrong), then silently reverted on the next applyAnchor recompute.
   // Reject rather than corrupt the invariant.
+  // The same tension with a statement figure dated today: the correction row would be on
+  // the statement day, so the next write would fold it into the opening balance.
+  it('rejects reconciling an account whose statement figure is for today', async () => {
+    const yesterday = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    acctMock.findUniqueOrThrow.mockResolvedValue({
+      ...MOCK_ACCOUNT, openingBalanceDate: yesterday, statementBalance: new Prisma.Decimal('900'), statementBalanceDate: new Date(),
+    });
+    await expect(reconcileAccount('acct-1', 'u1', 'MEMBER', 110000)).rejects.toThrow(/statement dated today/i);
+    expect(txMock.create).not.toHaveBeenCalled();
+  });
+
+  it('reconciles an account whose statement figure is for an earlier day', async () => {
+    const days = (n: number) => new Date(Date.now() - n * 24 * 60 * 60 * 1000);
+    acctMock.findUniqueOrThrow.mockResolvedValue({
+      ...MOCK_ACCOUNT, openingBalanceDate: days(10), statementBalance: new Prisma.Decimal('900'), statementBalanceDate: days(3),
+    });
+    await reconcileAccount('acct-1', 'u1', 'MEMBER', 110000);
+    expect(acctMock.update).toHaveBeenCalledWith({ where: { id: 'acct-1' }, data: { currentBalance: 110000 } });
+  });
+
   it('rejects reconciling an account whose opening-balance anchor covers today', async () => {
     acctMock.findUniqueOrThrow.mockResolvedValue({ ...MOCK_ACCOUNT, openingBalanceDate: new Date() });
     await expect(reconcileAccount('acct-1', 'u1', 'MEMBER', 110000)).rejects.toThrow(/opening-balance anchor covering today/i);
@@ -892,6 +914,28 @@ describe('setBalanceAsOf', () => {
     }));
   });
 
+  it('remembers the statement figure and day alongside the derived opening balance', async () => {
+    txMock.groupBy.mockResolvedValue([]);
+    await setBalanceAsOf('acct-1', 'u1', 'MEMBER', 900, '2026-11-30');
+    const data = acctMock.update.mock.calls[0][0].data;
+    expect(data.statementBalance.toString()).toBe('900');
+    expect(data.statementBalanceDate).toEqual(NOV30_IST_START);
+  });
+
+  it('lets a newer statement replace an earlier statement figure', async () => {
+    acctMock.findUniqueOrThrow.mockResolvedValue({
+      ...MOCK_ACCOUNT,
+      openingBalance: new Prisma.Decimal('157177.13'),
+      openingBalanceDate: APR1_IST_START,
+      statementBalance: new Prisma.Decimal('37177.13'),
+      statementBalanceDate: new Date('2026-10-30T18:30:00.000Z'),
+    });
+    txMock.groupBy.mockResolvedValue([]);
+    const result = await setBalanceAsOf('acct-1', 'u1', 'MEMBER', 900, '2026-11-30');
+    expect(acctMock.update.mock.calls[0][0].data.statementBalanceDate).toEqual(NOV30_IST_START);
+    expect(result.openingBalanceDate).toEqual(APR1_IST_START);
+  });
+
   it('rounds the statement balance to paise before deriving', async () => {
     txMock.groupBy.mockResolvedValue([]);
     txMock.findFirst.mockResolvedValue(null);
@@ -997,5 +1041,124 @@ describe('setBalanceAsOf', () => {
     });
     await expect(setBalanceAsOf('acct-1', 'u1', 'MEMBER', 900, '2026-11-30')).resolves.toBeDefined();
     expect(attempt).toBe(2);
+  });
+});
+
+describe('applyAnchor — hand-set opening balance', () => {
+  it('drops any statement figure, since the user has taken over', async () => {
+    acctMock.update.mockImplementation(async ({ data }: any) => ({ ...MOCK_ACCOUNT, ...data }));
+    await applyAnchor('acct-1', 'u1', 'MEMBER', 50000, '2026-01-01');
+    expect(acctMock.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ statementBalance: null, statementBalanceDate: null }),
+    }));
+  });
+});
+
+describe('reapplyStatementBalance', () => {
+  const NOV30_IST_START = new Date('2026-11-29T18:30:00.000Z');
+  const NOV30_IST_END = new Date('2026-11-30T18:29:59.999Z');
+
+  beforeEach(() => {
+    acctMock.update.mockImplementation(async ({ data }: any) => ({ ...MOCK_ACCOUNT, ...data }));
+  });
+
+  it('does nothing for an account whose opening balance was set by hand', async () => {
+    acctMock.findUniqueOrThrow.mockResolvedValue({ ...MOCK_ACCOUNT, openingBalanceDate: new Date(), statementBalance: null, statementBalanceDate: null });
+    expect(await reapplyStatementBalance(prisma as any, 'acct-1')).toBeNull();
+    expect(acctMock.update).not.toHaveBeenCalled();
+  });
+
+  it('re-derives from the remaining rows so the balance on the statement day stays the stated figure', async () => {
+    acctMock.findUniqueOrThrow.mockResolvedValue({
+      ...MOCK_ACCOUNT,
+      bankName: 'ICICI',
+      statementBalance: new Prisma.Decimal('900'),
+      statementBalanceDate: NOV30_IST_START,
+    });
+    // One row left, on 10 Jun; it spent 100 before the statement day and 50 after it.
+    txMock.findFirst.mockResolvedValue({ date: new Date('2026-06-10T05:00:00.000Z') });
+    txMock.groupBy
+      .mockResolvedValueOnce([{ type: 'EXPENSE', _sum: { amount: new Prisma.Decimal('100') } }])
+      .mockResolvedValueOnce([{ type: 'EXPENSE', _sum: { amount: new Prisma.Decimal('150') } }]);
+
+    const kept = await reapplyStatementBalance(prisma as any, 'acct-1');
+
+    expect(txMock.groupBy).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      where: expect.objectContaining({ date: { gt: new Date('2026-06-09T18:29:59.999Z'), lte: NOV30_IST_END } }),
+    }));
+    const data = acctMock.update.mock.calls[0][0].data;
+    expect(data.openingBalance.toString()).toBe('1000');
+    expect(data.openingBalanceDate).toEqual(new Date('2026-06-08T18:30:00.000Z'));
+    expect(data.statementBalance.toString()).toBe('900');
+    expect(kept).toEqual({
+      accountId: 'acct-1',
+      bankName: 'ICICI',
+      statementBalance: new Prisma.Decimal('900'),
+      statementBalanceDate: NOV30_IST_START,
+      currentBalance: new Prisma.Decimal('850'),
+    });
+  });
+
+  it('with every row gone, the opening balance is the stated figure on the statement day', async () => {
+    acctMock.findUniqueOrThrow.mockResolvedValue({
+      ...MOCK_ACCOUNT, statementBalance: new Prisma.Decimal('900'), statementBalanceDate: NOV30_IST_START,
+    });
+    txMock.findFirst.mockResolvedValue(null);
+    txMock.groupBy.mockResolvedValue([]);
+    const kept = await reapplyStatementBalance(prisma as any, 'acct-1');
+    const data = acctMock.update.mock.calls[0][0].data;
+    expect(data.openingBalanceDate).toEqual(NOV30_IST_START);
+    expect(data.openingBalance.toString()).toBe('900');
+    expect(kept!.currentBalance.toString()).toBe('900');
+  });
+});
+
+describe('reapplyStatementBalances', () => {
+  const NOV30_IST_START = new Date('2026-11-29T18:30:00.000Z');
+  const withFigure = (id: string) => ({
+    ...MOCK_ACCOUNT, id, bankName: id, statementBalance: new Prisma.Decimal('900'), statementBalanceDate: NOV30_IST_START,
+  });
+
+  beforeEach(() => {
+    acctMock.update.mockImplementation(async ({ data }: any) => ({ ...MOCK_ACCOUNT, ...data }));
+    txMock.findFirst.mockResolvedValue(null);
+    txMock.groupBy.mockResolvedValue([]);
+  });
+
+  it('re-derives each touched account once, in id order, and skips rows with no account', async () => {
+    acctMock.findUniqueOrThrow.mockImplementation(async ({ where }: any) => (
+      where.id === 'hand' ? { ...MOCK_ACCOUNT, id: 'hand', statementBalance: null, statementBalanceDate: null } : withFigure(where.id)
+    ));
+    const kept = await reapplyStatementBalances(prisma as any, [
+      { accountId: 'b', date: new Date('2026-11-20T00:00:00.000Z') },
+      { accountId: null, date: new Date('2026-11-20T00:00:00.000Z') },
+      { accountId: 'hand', date: new Date('2026-11-20T00:00:00.000Z') },
+      { accountId: 'a', date: new Date('2026-11-20T00:00:00.000Z') },
+      { accountId: 'b', date: new Date('2026-11-21T00:00:00.000Z') },
+    ]);
+    expect(acctMock.findUniqueOrThrow.mock.calls.map(([args]: any) => args.where.id)).toEqual(['a', 'b', 'hand']);
+    expect(kept.map((k) => k.accountId)).toEqual(['a', 'b']);
+  });
+
+  it('re-derives but does not report an account whose touched rows are all after the statement day', async () => {
+    acctMock.findUniqueOrThrow.mockResolvedValue(withFigure('a'));
+    const kept = await reapplyStatementBalances(prisma as any, [
+      { accountId: 'a', date: new Date('2026-11-30T18:30:00.000Z') },
+    ]);
+    expect(acctMock.update).toHaveBeenCalledTimes(1);
+    expect(kept).toEqual([]);
+  });
+
+  it('reports a row on the last moment of the statement day', async () => {
+    acctMock.findUniqueOrThrow.mockResolvedValue(withFigure('a'));
+    const kept = await reapplyStatementBalances(prisma as any, [
+      { accountId: 'a', date: new Date('2026-11-30T18:29:59.999Z') },
+    ]);
+    expect(kept.map((k) => k.accountId)).toEqual(['a']);
+  });
+
+  it('does nothing for no touches', async () => {
+    expect(await reapplyStatementBalances(prisma as any, [])).toEqual([]);
+    expect(acctMock.findUniqueOrThrow).not.toHaveBeenCalled();
   });
 });

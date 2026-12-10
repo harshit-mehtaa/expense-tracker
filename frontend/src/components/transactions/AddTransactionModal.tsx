@@ -21,6 +21,7 @@ import type { QuickAddDraft } from '@/lib/quickAdd';
 import { useDebounced } from '@/hooks/useDebounced';
 import { fetchTransactionSuggestion } from '@/api/transactions';
 import { parseTagInput } from '@/lib/tags';
+import { keptBalanceToast, type StatementBalanceKept } from '@/api/imports';
 
 /** Fields the app may fill from the merchant's history, while the user has not set them. */
 type FillableField = 'categoryId' | 'paymentMode' | 'tags';
@@ -177,7 +178,7 @@ export function AddTransactionModal({
 
   const createMutation = useMutation({
     mutationFn: (data: TxForm) => api.post<{
-      data: { categoryId?: string | null; category?: { name: string } | null };
+      data: { categoryId?: string | null; category?: { name: string } | null; statementBalancesKept?: StatementBalanceKept[] };
     }>('/transactions', {
       ...data,
       remark: data.remark?.trim() || undefined,
@@ -218,6 +219,10 @@ export function AddTransactionModal({
         description: autoCategoryName ? `Auto-categorized as ${autoCategoryName}` : undefined,
         variant: 'success',
       });
+      // Dated on or before the day a statement balance was entered for: the statement
+      // already includes it, so the opening balance moved instead of the balance.
+      const kept = keptBalanceToast(created?.statementBalancesKept);
+      if (kept) toast(kept);
       // Check if this EXPENSE pushes a budget over 80% or 100%
       if (submittedData.type === 'EXPENSE' && categoryId) {
         const budget = budgetActuals.find((b) => b.categoryId === categoryId);

@@ -752,7 +752,7 @@ describe('Transactions page — import result reports merchant memory', () => {
     expect(screen.getByText(/skipped rows as duplicates of these/i)).toBeInTheDocument();
   });
 
-  it('ties the balance to the statement instead of overwriting it, then stops offering undo', async () => {
+  it('ties the balance to the statement instead of overwriting it, and still offers undo', async () => {
     const bodies: unknown[] = [];
     const overwrite = vi.fn();
     server.use(
@@ -779,7 +779,8 @@ describe('Transactions page — import result reports merchant memory', () => {
     expect(await screen.findByRole('status', { name: 'Statement balance' })).toHaveTextContent('Opening balance set to ₹50,000.00 on 01/06/2026');
     expect(bodies).toEqual([{ balance: 45230.5, asOf: '2026-07-01' }]);
     expect(overwrite).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByRole('button', { name: /undo import/i })).toBeNull());
+    // Undo stays safe: the server keeps the statement figure by adjusting the opening balance.
+    expect(screen.getByRole('button', { name: /undo import/i })).toBeInTheDocument();
   });
 
   it('offers no statement balance when no account was linked', async () => {
@@ -1576,6 +1577,42 @@ describe('Transactions page — edit/delete/import/bulk/convert cache invalidati
     await waitFor(() => {
       for (const key of FULL_INVALIDATION_KEYS) expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [key] });
     });
+  });
+
+  const KEPT = [{
+    accountId: 'acc-1', bankName: 'ICICI', statementBalance: '900', statementBalanceDate: '2026-11-29T18:30:00.000Z', currentBalance: '900',
+  }];
+
+  it('a delete inside a statement balance says the figure was kept', async () => {
+    const user = userEvent.setup();
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [...txHandlers(), http.delete(url('/transactions/tx-1'), () => HttpResponse.json({ data: { statementBalancesKept: KEPT } }))],
+    });
+    await screen.findAllByText('Grocery run');
+
+    await user.click(screen.getAllByTitle('Transaction actions')[0]);
+    await user.click(await screen.findByText('Delete transaction'));
+    await screen.findByRole('heading', { name: 'Delete Transaction' });
+    await user.click(screen.getByRole('button', { name: /^delete$/i }));
+
+    expect(await screen.findByText('Statement balance kept')).toBeInTheDocument();
+    expect(screen.getByText(/ICICI still shows the ₹900\.00 you entered for 30\/11\/2026/)).toBeInTheDocument();
+  });
+
+  it('a bulk delete inside a statement balance says the figure was kept', async () => {
+    const user = userEvent.setup();
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [...txHandlers(), http.delete(url('/transactions/tx-1'), () => HttpResponse.json({ data: { statementBalancesKept: KEPT } }))],
+    });
+    await screen.findAllByText('Grocery run');
+
+    await user.click(within(screen.getAllByRole('row')[1]).getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: /^delete$/i }));
+    await user.click(screen.getByRole('button', { name: /^confirm$/i }));
+
+    expect(await screen.findByText('Statement balance kept')).toBeInTheDocument();
   });
 
   it('importMutation invalidates the full key set on success', async () => {

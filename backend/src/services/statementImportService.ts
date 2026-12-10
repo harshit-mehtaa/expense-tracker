@@ -4,8 +4,9 @@ import { prisma } from '../config/prisma';
 import { AppError } from '../utils/AppError';
 import { sanitizeFilename } from '../utils/sanitizeFilename';
 import { makeImportHash, type ParsedTransaction } from './importService';
-import { ensureCashAccount, lockAccountsForBalanceWrite } from './accountService';
-import { anchorCutoff } from '../utils/financialYear';
+import { ensureCashAccount, lockAccountsForBalanceWrite, reapplyStatementBalances, type StatementBalanceKept } from './accountService';
+import { anchorCutoff, formatISTDate } from '../utils/financialYear';
+import { formatINR } from '../utils/indianFormat';
 
 /**
  * Persistence half of a bank-statement import. The route owns parsing and the audit log;
@@ -253,7 +254,11 @@ export async function persistParsedStatement(args: PersistArgs) {
   }
 
   let syntheticCashLegsCreated = 0;
-  let supersededByAnchorCount = 0;
+  // Counted per account, because an account whose balance was set from a statement has
+  // its opening balance re-derived at the end and supersedes nothing after all.
+  let supersededOnLinked = 0;
+  let supersededOnCash = 0;
+  let statementBalancesKept: StatementBalanceKept[] = [];
   const cashDeltas: number[] = [];
   const linkedAccountSupersededHashes = new Set<string>();
   const imported = toCreate.length;
@@ -355,8 +360,12 @@ export async function persistParsedStatement(args: PersistArgs) {
         const normalRowCutoff = isCashRow && !accountId ? cashAnchorCutoff : linkedAccountAnchorCutoff;
         const normalRowSuperseded = normalRowCutoff !== null && t.date <= normalRowCutoff;
         if (normalRowSuperseded) {
-          supersededByAnchorCount += 1;
-          if (accountId) linkedAccountSupersededHashes.add(t.hash);
+          if (accountId) {
+            supersededOnLinked += 1;
+            linkedAccountSupersededHashes.add(t.hash);
+          } else {
+            supersededOnCash += 1;
+          }
         }
 
         // Accumulated at the exact point the routing decision is made, rather than
@@ -413,7 +422,7 @@ export async function persistParsedStatement(args: PersistArgs) {
           // account's anchor, not the cash account's) — a linked-CASH row writes to two
           // separate accounts, each with its own anchor.
           const syntheticSuperseded = cashAnchorCutoff !== null && t.date <= cashAnchorCutoff;
-          if (syntheticSuperseded) supersededByAnchorCount += 1;
+          if (syntheticSuperseded) supersededOnCash += 1;
           syntheticRows.push({
             userId: ownerUserId,
             bankAccountId: cashAccount!.id,
@@ -489,6 +498,16 @@ export async function persistParsedStatement(args: PersistArgs) {
           });
         }
       }
+
+      // An account whose balance was set from a statement: the rows just added that are
+      // dated on or before that statement's day were already inside the figure the user
+      // read off it, so derive the opening balance again rather than let them move the
+      // balance on that day. Only the accounts these rows went to; both possible ones
+      // were locked at the top of this transaction.
+      statementBalancesKept = await reapplyStatementBalances(
+        tx,
+        allRows.map((row) => ({ accountId: row.bankAccountId, date: new Date(row.date) })),
+      );
     }, { timeout: 30_000, maxWait: 10_000 });
   } catch (err) {
     // $transaction is atomic, so this always means "nothing was written". Log the real
@@ -539,6 +558,16 @@ export async function persistParsedStatement(args: PersistArgs) {
       'The duplicate check was limited to the first '
       + `${FUZZY_CANDIDATE_LIMIT} matching existing transactions — for a very large `
       + 'account history, some duplicates may not have been caught.',
+    );
+  }
+  const keptIds = new Set(statementBalancesKept.map((k) => k.accountId));
+  const supersededByAnchorCount = (accountId && keptIds.has(accountId) ? 0 : supersededOnLinked)
+    + (cashAccountId && keptIds.has(cashAccountId) ? 0 : supersededOnCash);
+  for (const kept of statementBalancesKept) {
+    warnings.push(
+      `${kept.bankName}'s balance on ${formatISTDate(kept.statementBalanceDate)} stays at the `
+      + `${formatINR(Number(kept.statementBalance))} you entered from a statement: rows dated on or before that day `
+      + 'were already part of it, so its opening balance was adjusted instead.',
     );
   }
   if (supersededByAnchorCount > 0) {

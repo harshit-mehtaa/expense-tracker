@@ -31,4 +31,10 @@
 - [x] IMPLEMENT: balance-as-of endpoint (runAnchorTransaction + recomputeFromAnchor shared w/ applyAnchor), BalanceFromStatement form, import box, hasImportedRows + card warnings. be 3008/100%, fe 1473.
 - [x] REVIEW (compliance COMPLIANT, quality PASS_WITH_NOTES, adversarial BRUISED). Fixed: import locks + re-reads anchors under lock (race), statementEnd default date, cash wallet no warning, refresh on 409 + inline error, 'earlier rows won't count' note, balance max, real-date check, 2dp rounding, filter-match test. be 3016/100%, fe 1476.
 - Deferred: undo of an import after tying the balance leaves opening balance off (Settings undo); unconfirmed transfer legs excluded from derivation (same as anchors).
-- [ ] COMMIT
+- [x] COMMIT 3bceca0 (import lock race), 126e7be (feature); app restarted (126e7be, health 200). DONE 2026-12-10
+
+## Task 2026-12-10: undo keeps a balance set from a statement
+- [x] ANALYZE/PLAN/APPROVE (user chose: keep the statement figure; store statementBalance/statementBalanceDate; undo + import re-derive opening; newer statement replaces; hand-set anchor clears it)
+- [x] IMPLEMENT: migration 20261210200000_statement_balance, deriveFromStatement + reapplyStatementBalance, undo/import re-apply under lock, undo toast, import undo no longer hidden after setting balance. be 3028/100%, fe 1480.
+- [x] REVIEW (compliance PARTIAL, quality FAIL, adversarial BRUISED). User chose 'statement wins': every balance writer (create/update/delete/assign/convert/recurring/import/undo) calls reapplyStatementBalances under lock; anchor guards skip statement accounts; reconcile refuses statement-today; re-apply only touched accounts; CHECK constraint; 'another statement replaces it' wording; kept toasts. be 3045/100%, fe 1486.
+- [x] COMMIT (1 commit, restart)

@@ -62,6 +62,12 @@ vi.mock('../config/prisma', () => {
 
 // Auto-categorization is unit-tested in categoryRuleService.test.ts; here we only
 // assert when createTransaction consults it and what it does with the answer.
+vi.mock('../services/accountService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/accountService')>()),
+  // Statement figures are tested in accountService.test; here only that each write calls it.
+  reapplyStatementBalances: vi.fn().mockResolvedValue([]),
+}));
+
 vi.mock('../services/categoryRuleService', () => ({
   resolveCategoryForTransaction: vi.fn(),
 }));
@@ -75,6 +81,7 @@ import prisma from '../config/prisma';
 import { resolveCategoryForTransaction } from '../services/categoryRuleService';
 import { assertCategoryMatchesTransactionType } from '../services/categoryService';
 import { AppError } from '../utils/AppError';
+import { reapplyStatementBalances } from '../services/accountService';
 import {
   getTransactions,
   getTransactionById,
@@ -3309,6 +3316,102 @@ describe('opening-balance anchor guards', () => {
       expect(acctMock.update).toHaveBeenCalledTimes(1);
       expect(acctMock.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'acct-2' } }));
     });
+  });
+});
+
+describe('an account whose balance follows a statement figure', () => {
+  // Derived opening date 1 Jan; the statement says ₹X at the end of 30 Nov.
+  const STATEMENT_ACCOUNT = {
+    ...MOCK_ACCOUNT, isCashAccount: false, openingBalanceDate: new Date('2026-01-01'),
+    statementBalance: 900, statementBalanceDate: new Date('2026-11-29T18:30:00.000Z'),
+  };
+  const reapply = reapplyStatementBalances as unknown as ReturnType<typeof vi.fn>;
+  const KEPT = [{ accountId: 'acct-1', bankName: 'ICICI' }];
+  /** The rows the write handed over, as [accountId, ISO date] pairs. */
+  const touched = () => {
+    expect(reapply).toHaveBeenCalledTimes(1);
+    expect(reapply.mock.calls[0][0]).toBe(prisma);
+    return reapply.mock.calls[0][1].map((t: any) => [t.accountId ?? null, t.date.toISOString()]);
+  };
+
+  beforeEach(() => {
+    acctMock.findUnique.mockResolvedValue(STATEMENT_ACCOUNT);
+  });
+
+  it('takes a manual row dated before its opening date, and re-derives around it', async () => {
+    reapply.mockResolvedValueOnce(KEPT);
+    const out = await createTransaction('u1', {
+      bankAccountId: 'acct-1', amount: 500, type: 'EXPENSE', description: 'missed', date: '2025-12-15T00:00:00.000Z',
+    } as never);
+    expect(txMock.create).toHaveBeenCalled();
+    expect(touched()).toEqual([['acct-1', '2025-12-15T00:00:00.000Z']]);
+    expect((out as any).statementBalancesKept).toEqual(KEPT);
+    // After the row and its balance update, so the re-derive sees both.
+    expect(reapply.mock.invocationCallOrder[0]).toBeGreaterThan(acctMock.update.mock.invocationCallOrder[0]);
+  });
+
+  it('re-derives both sides of a new transfer', async () => {
+    acctMock.findFirst.mockImplementation(async ({ where }: any) => ({ ...MOCK_ACCOUNT, id: where.id }));
+    const out = await createTransaction('u1', {
+      bankAccountId: 'acct-1', transferToAccountId: 'acct-2', amount: 500, type: 'TRANSFER',
+      description: 'xfer', date: '2025-12-15T00:00:00.000Z',
+    } as never);
+    expect(touched()).toEqual([['acct-1', '2025-12-15T00:00:00.000Z'], ['acct-2', '2025-12-15T00:00:00.000Z']]);
+    expect((out as any).statementBalancesKept).toEqual([]);
+  });
+
+  it('lets an edit move a row across the opening date, and re-derives for both dates', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, date: new Date('2026-02-01T00:00:00.000Z'), balanceSupersededByAnchor: false });
+    txMock.update.mockResolvedValue({ ...MOCK_TX, date: new Date('2025-12-01T00:00:00.000Z') });
+    reapply.mockResolvedValueOnce(KEPT);
+    const out = await updateTransaction('tx-1', 'u1', 'MEMBER', { date: '2025-12-01T00:00:00.000Z' });
+    expect(touched()).toEqual([['acct-1', '2026-02-01T00:00:00.000Z'], ['acct-1', '2025-12-01T00:00:00.000Z']]);
+    expect((out as any).statementBalancesKept).toEqual(KEPT);
+  });
+
+  it('re-derives after an amount edit', async () => {
+    txMock.update.mockResolvedValue(MOCK_TX);
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { amount: 5000 });
+    expect(touched()).toHaveLength(2);
+  });
+
+  it('leaves balances alone for an edit that cannot move one', async () => {
+    const out = await updateTransaction('tx-1', 'u1', 'MEMBER', {
+      description: 'renamed', date: MOCK_TX.date.toISOString(), amount: MOCK_TX.amount, type: MOCK_TX.type,
+    });
+    expect(reapply).not.toHaveBeenCalled();
+    expect((out as any).statementBalancesKept).toEqual([]);
+  });
+
+  it('re-derives both accounts of a deleted transfer', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, transferPairId: 'pair-1' });
+    txMock.findFirst.mockResolvedValue({ ...MOCK_TX, id: 'tx-2', bankAccountId: 'acct-2', type: 'INCOME', balanceSupersededByAnchor: false, importHash: null });
+    reapply.mockResolvedValueOnce(KEPT);
+    const out = await softDeleteTransaction('tx-1', 'u1', 'MEMBER');
+    expect(touched()).toEqual([['acct-1', '2025-01-15T00:00:00.000Z'], ['acct-2', '2025-01-15T00:00:00.000Z']]);
+    expect((out as any).statementBalancesKept).toEqual(KEPT);
+  });
+
+  it('re-derives a deleted single row on its own account', async () => {
+    await softDeleteTransaction('tx-1', 'u1', 'MEMBER');
+    expect(touched()).toEqual([['acct-1', '2025-01-15T00:00:00.000Z'], [null, '2025-01-15T00:00:00.000Z']]);
+  });
+
+  it('converts an expense dated before the destination\'s opening date into a transfer, re-deriving both', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, type: 'EXPENSE', transferPairId: null, date: new Date('2025-12-01T00:00:00.000Z') });
+    acctMock.findFirst.mockResolvedValue({ id: 'acct-2', userId: 'u1' });
+    txMock.update.mockResolvedValue({ ...MOCK_TX, transferPairId: 'p' });
+    const out = await convertTransactionToTransfer('tx-1', 'u1', 'MEMBER', { transferToAccountId: 'acct-2' });
+    expect(touched()).toEqual([['acct-1', '2025-12-01T00:00:00.000Z'], ['acct-2', '2025-12-01T00:00:00.000Z']]);
+    expect((out as any).statementBalancesKept).toEqual([]);
+  });
+
+  it('converts an income into a transfer from another account, re-deriving both', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, type: 'INCOME', transferPairId: null, date: new Date('2025-12-01T00:00:00.000Z') });
+    acctMock.findFirst.mockResolvedValue({ id: 'acct-2', userId: 'u1' });
+    txMock.update.mockResolvedValue({ ...MOCK_TX, transferPairId: 'p' });
+    await convertTransactionToTransfer('tx-1', 'u1', 'MEMBER', { transferFromAccountId: 'acct-2' });
+    expect(touched()).toEqual([['acct-1', '2025-12-01T00:00:00.000Z'], ['acct-2', '2025-12-01T00:00:00.000Z']]);
   });
 });
 

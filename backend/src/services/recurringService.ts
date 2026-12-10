@@ -2,7 +2,7 @@ import dayjs from 'dayjs';
 import { PaymentMode, Prisma, RecurringFrequency, TransactionType } from '@prisma/client';
 import prisma from '../config/prisma';
 import { AppError } from '../utils/AppError';
-import { ensureCashAccount } from './accountService';
+import { ensureCashAccount, lockAccountsForBalanceWrite, reapplyStatementBalances } from './accountService';
 import { resolveCategoryForTransaction } from './categoryRuleService';
 import { assertCategoryMatchesTransactionType } from './categoryService';
 import { ownerScopedWhere } from '../utils/resolveTargetUserId';
@@ -204,9 +204,11 @@ async function generateRuleCatchUp(rule: DueRecurringRule, now: Date): Promise<n
       if (resolvedBankAccountId) {
         const acct = await prisma.bankAccount.findUnique({
           where: { id: resolvedBankAccountId },
-          select: { openingBalanceDate: true },
+          select: { openingBalanceDate: true, statementBalanceDate: true },
         });
-        cachedAnchorCutoff = anchorCutoff(acct?.openingBalanceDate ?? null);
+        // An account whose opening balance follows a statement figure takes an earlier
+        // charge too: the generation below re-derives the opening balance around it.
+        cachedAnchorCutoff = acct?.statementBalanceDate ? null : anchorCutoff(acct?.openingBalanceDate ?? null);
       }
     }
     // Same reasoning as the missing-price and cash-resolve-failure breaks above: a due
@@ -245,6 +247,8 @@ async function generateRuleCatchUp(rule: DueRecurringRule, now: Date): Promise<n
     }
 
     const created = await prisma.$transaction(async (tx) => {
+      // Same lock-first rule as every other balance write.
+      await lockAccountsForBalanceWrite(tx, [resolvedBankAccountId]);
       const { count } = await tx.recurringRule.updateMany({
         where: {
           id: rule.id,
@@ -290,6 +294,9 @@ async function generateRuleCatchUp(rule: DueRecurringRule, now: Date): Promise<n
           data: { currentBalance: { increment: transactionBalanceDelta(rule.type, amount) } },
         });
       }
+      // A charge dated on or before the statement day is already inside the figure the
+      // user entered; this keeps the balance on that day at that figure.
+      await reapplyStatementBalances(tx, [{ accountId: resolvedBankAccountId, date: dueDate }]);
 
       return true;
     });

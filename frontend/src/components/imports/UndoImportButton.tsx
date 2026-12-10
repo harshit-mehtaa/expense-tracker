@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { IMPORT_HISTORY_KEY, undoImport, type UndoImportResult } from '@/api/imports';
+import { IMPORT_HISTORY_KEY, keptBalanceToast, undoImport, type UndoImportResult } from '@/api/imports';
+import { useToast } from '@/contexts/ToastContext';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 
 /**
@@ -17,6 +18,7 @@ export function UndoImportButton({ importId, rowCount, onUndone }: {
   onUndone?: (result: UndoImportResult) => void;
 }) {
   const qc = useQueryClient();
+  const { toast } = useToast();
   const [confirming, setConfirming] = useState(false);
   const mutation = useMutation({
     mutationFn: () => undoImport(importId),
@@ -24,6 +26,9 @@ export function UndoImportButton({ importId, rowCount, onUndone }: {
       // Also refreshes the import history (its "Undone" status).
       invalidateTransactionMutationCaches(qc);
       setConfirming(false);
+      // A balance set from a statement is not reversed: say so, wherever undo was used.
+      const kept = keptBalanceToast(result.statementBalancesKept);
+      if (kept) toast(kept);
       onUndone?.(result);
     },
     // A refusal can mean the history was stale (already undone elsewhere, rows deleted
@@ -47,7 +52,8 @@ export function UndoImportButton({ importId, rowCount, onUndone }: {
     <div role="group" aria-label="Confirm undo import" className="space-y-2 rounded-lg border border-border p-3">
       <p className="text-xs">
         This removes the {rows} from this import, including any you have edited since, and reverses their
-        effect on account balances. You can import the statement again afterwards. A later import that
+        effect on account balances. An account whose balance you set from a statement keeps that figure: its
+        opening balance is adjusted instead. You can import the statement again afterwards. A later import that
         skipped rows as duplicates of these will not bring them back: import that statement again too.
       </p>
       <div className="flex gap-2">

@@ -223,6 +223,23 @@ describe('AddTransactionModal', () => {
       expect(await screen.findByText('Auto-categorized as Food')).toBeInTheDocument();
     });
 
+    it('says so when the row fell inside a statement balance, which kept its figure', async () => {
+      const user = userEvent.setup();
+      const { container } = renderWithServerCategory({
+        categoryId: null,
+        statementBalancesKept: [{
+          accountId: 'acc-1', bankName: 'ICICI', statementBalance: '900', statementBalanceDate: '2026-11-29T18:30:00.000Z', currentBalance: '900',
+        }],
+      });
+      await screen.findByPlaceholderText(/swiggy order/i);
+
+      await fillMinimalForm(user, container);
+      await user.click(screen.getByRole('button', { name: 'Add Transaction' }));
+
+      expect(await screen.findByText('Statement balance kept')).toBeInTheDocument();
+      expect(screen.getByText(/ICICI still shows the ₹900\.00 you entered for 30\/11\/2026/)).toBeInTheDocument();
+    });
+
     it('runs the budget check against the auto-assigned category (the server response, not the empty form value)', async () => {
       const user = userEvent.setup();
       const { container } = renderWithServerCategory(

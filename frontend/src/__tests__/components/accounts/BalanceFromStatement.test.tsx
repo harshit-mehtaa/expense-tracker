@@ -11,6 +11,7 @@ const RESULT = {
   currentBalance: '37177.13',
   derivedOpeningBalance: '12056172.57',
   derivedOpeningBalanceDate: '2026-03-31T18:30:00.000Z',
+  statementBalanceDate: '2026-11-29T18:30:00.000Z',
 };
 
 function capture() {
@@ -34,7 +35,7 @@ describe('BalanceFromStatement', () => {
     const status = await screen.findByRole('status', { name: 'Statement balance' });
     expect(status).toHaveTextContent('Opening balance set to ₹1,20,56,172.57 on 01/04/2026');
     expect(status).toHaveTextContent('Balance now ₹37,177.13');
-    expect(status).toHaveTextContent("dated on or before 01/04/2026 won't count");
+    expect(status).toHaveTextContent("dated on or before 30/11/2026 are already in the statement's figure");
     expect(bodies).toEqual([{ balance: 37177.13, asOf: '2026-11-30' }]);
     expect(onSaved).toHaveBeenCalledWith(RESULT);
   });
@@ -81,6 +82,20 @@ describe('BalanceFromStatement', () => {
     expect(note).toHaveTextContent('ICICI already starts from an opening balance of ₹50,000.00 on 01/04/2026');
     expect(note).toHaveTextContent(/use Reconcile/);
     expect(screen.queryByRole('button', { name: 'Set balance' })).toBeNull();
+  });
+
+  it('offers another statement for an account whose balance already came from one', async () => {
+    const { bodies, handler } = capture();
+    renderPage(<BalanceFromStatement
+      account={{ ...ACCOUNT, openingBalance: '157177.13', openingBalanceDate: '2026-03-31T18:30:00.000Z', statementBalance: '37177.13', statementBalanceDate: '2026-10-30T18:30:00.000Z' }}
+      defaultAsOf="2026-11-30"
+    />, { handlers: [handler] });
+    expect(screen.getByText(/Currently set from a statement: ₹37,177.13 on 31\/10\/2026\. Entering another statement's figure replaces it/)).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Statement balance'), '900');
+    await user.click(screen.getByRole('button', { name: 'Set balance' }));
+    await screen.findByRole('status', { name: 'Statement balance' });
+    expect(bodies).toEqual([{ balance: 900, asOf: '2026-11-30' }]);
   });
 
   it('stays on the form when the server refuses, so the figure can be corrected', async () => {

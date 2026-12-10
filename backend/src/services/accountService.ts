@@ -303,6 +303,15 @@ export async function reconcileAccount(
         'This account has an opening-balance anchor covering today — use the opening-balance endpoint to update today\'s balance instead.',
       );
     }
+    // The same tension with a statement figure for today: the correction row would be on
+    // or before the statement day, so the next write would fold it into the opening
+    // balance and undo the reconcile. Entering today's statement figure is the way.
+    const statementEnd = anchorCutoff(fresh.statementBalanceDate);
+    if (statementEnd && new Date() <= statementEnd) {
+      throw AppError.badRequest(
+        'This account\'s balance is set from a statement dated today — use "Set balance from statement" to change today\'s balance instead.',
+      );
+    }
 
     const delta = actualBalanceDecimal.minus(fresh.currentBalance);
 
@@ -367,11 +376,13 @@ export async function applyAnchor(
     // recompute is about to invalidate, and never writes into a snapshot this
     // recompute is about to overwrite.
     await lockAccountsForBalanceWrite(tx, [accountId]);
+    // A hand-set (or cleared) opening balance takes over from any statement figure.
     return recomputeFromAnchor(
       tx,
       accountId,
       openingBalance === null ? null : new Prisma.Decimal(openingBalance),
       anchorDate,
+      null,
     );
   });
 }
@@ -423,6 +434,7 @@ async function recomputeFromAnchor(
   accountId: string,
   openingBalance: Prisma.Decimal | null,
   anchorDate: Date | null,
+  statement: { balance: Prisma.Decimal; date: Date } | null,
 ) {
   const cutoff = anchorCutoff(anchorDate);
 
@@ -459,6 +471,8 @@ async function recomputeFromAnchor(
     data: {
       openingBalance,
       openingBalanceDate: anchorDate,
+      statementBalance: statement?.balance ?? null,
+      statementBalanceDate: statement?.date ?? null,
       currentBalance,
     },
   });
@@ -466,13 +480,118 @@ async function recomputeFromAnchor(
   return { account, supersededTransactionCount };
 }
 
-// "My statement says the balance was `balance` at the end of `asOf`." For an account with
-// no opening balance yet, this records one instead of overwriting currentBalance: the
-// opening date is the IST day before the account's earliest live row (or asOf itself when
-// no row is on or before asOf), and the opening balance is whatever makes the balance at
-// the end of asOf equal `balance` given the rows already on the account. Rows dated after
-// asOf still count on top. An account that already has an opening balance is refused —
-// moving a checked starting point silently is worse than asking the user to reconcile.
+// Derives and records the opening balance that makes the account's live rows add up to
+// `balance` at the end of the IST day starting `statementDate`: the opening date is the
+// IST day before the earliest live row (or the statement day itself when no row is on or
+// before it), so no row is superseded and every row after the opening date counts.
+// Callers must already hold the account lock.
+async function deriveFromStatement(
+  tx: Prisma.TransactionClient,
+  accountId: string,
+  balance: Prisma.Decimal,
+  statementDate: Date,
+) {
+  const statementEnd = anchorCutoff(statementDate)!;
+  const earliest = await tx.transaction.findFirst({
+    where: { bankAccountId: accountId, deletedAt: null },
+    orderBy: { date: 'asc' },
+    select: { date: true },
+  });
+
+  let anchorDate = statementDate;
+  let openingBalance = balance;
+  if (earliest && earliest.date <= statementEnd) {
+    anchorDate = startOfPreviousISTDay(earliest.date);
+    const between = await tx.transaction.groupBy({
+      by: ['type'],
+      where: {
+        bankAccountId: accountId,
+        deletedAt: null,
+        balanceImpactApplied: true,
+        date: { gt: anchorCutoff(anchorDate)!, lte: statementEnd },
+      },
+      _sum: { amount: true },
+    });
+    openingBalance = balance.minus(netOfTypeSums(between));
+  }
+
+  const result = await recomputeFromAnchor(tx, accountId, openingBalance, anchorDate, {
+    balance,
+    date: statementDate,
+  });
+  return { ...result, openingBalance, openingBalanceDate: anchorDate };
+}
+
+export interface StatementBalanceKept {
+  accountId: string;
+  bankName: string;
+  statementBalance: Prisma.Decimal;
+  statementBalanceDate: Date;
+  currentBalance: Prisma.Decimal;
+}
+
+// After rows are added to or removed from an account in bulk (an import, an undo), keeps
+// the balance on the statement day equal to the figure the user entered, by deriving the
+// opening balance again from the rows that are there now. Returns null for an account
+// whose opening balance was set by hand, or that has none. Callers must already hold the
+// account lock and run inside the transaction that changed the rows.
+export async function reapplyStatementBalance(
+  tx: Prisma.TransactionClient,
+  accountId: string,
+): Promise<StatementBalanceKept | null> {
+  const account = await tx.bankAccount.findUniqueOrThrow({ where: { id: accountId } });
+  if (!account.statementBalanceDate || account.statementBalance === null) return null;
+  const statementBalance = new Prisma.Decimal(account.statementBalance);
+  const { account: updated } = await deriveFromStatement(tx, accountId, statementBalance, account.statementBalanceDate);
+  return {
+    accountId,
+    bankName: account.bankName,
+    statementBalance,
+    statementBalanceDate: account.statementBalanceDate,
+    currentBalance: new Prisma.Decimal(updated.currentBalance),
+  };
+}
+
+// One row a write added, removed or changed, on the account it was (or now is) on.
+export interface BalanceTouch {
+  accountId: string | null | undefined;
+  date: Date;
+}
+
+// Every write that adds, removes or changes rows calls this under the lock, after its
+// own balance updates. For each touched account whose opening balance follows a
+// statement figure, it derives the opening balance again from the rows there now (see
+// reapplyStatementBalance), so the balance on the statement day stays the figure the
+// user entered, whatever order rows arrive or leave in. Returns those accounts where a
+// touched row is dated on or before the statement day: rows the statement already
+// includes, which therefore moved the opening balance rather than the balance. Other
+// accounts are left as the caller's own updates set them.
+export async function reapplyStatementBalances(
+  tx: Prisma.TransactionClient,
+  touches: BalanceTouch[],
+): Promise<StatementBalanceKept[]> {
+  const datesByAccount = new Map<string, Date[]>();
+  for (const { accountId, date } of touches) {
+    if (!accountId) continue;
+    datesByAccount.set(accountId, [...(datesByAccount.get(accountId) ?? []), date]);
+  }
+  const kept: StatementBalanceKept[] = [];
+  for (const accountId of [...datesByAccount.keys()].sort()) {
+    const result = await reapplyStatementBalance(tx, accountId);
+    if (!result) continue;
+    const statementEnd = anchorCutoff(result.statementBalanceDate)!;
+    if (datesByAccount.get(accountId)!.some((date) => date <= statementEnd)) kept.push(result);
+  }
+  return kept;
+}
+
+// "My statement says the balance was `balance` at the end of `asOf`." Instead of
+// overwriting currentBalance, records the opening balance that makes the rows already on
+// the account add up to `balance` on asOf (see deriveFromStatement), and remembers the
+// figure so every later write keeps it true (reapplyStatementBalances). Rows dated after
+// asOf still count on top. Another statement's figure, older or newer, replaces it — the
+// user entering it is the correction; an opening balance set by hand is refused — moving a checked starting point silently is worse than asking the user to
+// reconcile.
 export async function setBalanceAsOf(
   accountId: string,
   requesterId: string,
@@ -485,7 +604,6 @@ export async function setBalanceAsOf(
   if (asOfStart > new Date()) {
     throw AppError.badRequest('The statement date cannot be in the future');
   }
-  const asOfEnd = getISTDateBoundary(asOf, 'end');
   // Rounded once here so the opening and current balances can't round apart in the
   // Decimal(15,2) columns.
   const target = new Prisma.Decimal(balance).toDecimalPlaces(2);
@@ -497,7 +615,7 @@ export async function setBalanceAsOf(
     if (!account.isActive) {
       throw AppError.badRequest('This account is inactive');
     }
-    if (account.openingBalanceDate) {
+    if (account.openingBalanceDate && !account.statementBalanceDate) {
       // Display only — the figure is not used for arithmetic.
       const opening = formatINR(Number(account.openingBalance));
       throw AppError.conflict(
@@ -505,32 +623,7 @@ export async function setBalanceAsOf(
           'If the statement disagrees, use Reconcile in Accounts.',
       );
     }
-
-    const earliest = await tx.transaction.findFirst({
-      where: { bankAccountId: accountId, deletedAt: null },
-      orderBy: { date: 'asc' },
-      select: { date: true },
-    });
-
-    let anchorDate = asOfStart;
-    let openingBalance = target;
-    if (earliest && earliest.date <= asOfEnd) {
-      anchorDate = startOfPreviousISTDay(earliest.date);
-      const between = await tx.transaction.groupBy({
-        by: ['type'],
-        where: {
-          bankAccountId: accountId,
-          deletedAt: null,
-          balanceImpactApplied: true,
-          date: { gt: anchorCutoff(anchorDate)!, lte: asOfEnd },
-        },
-        _sum: { amount: true },
-      });
-      openingBalance = target.minus(netOfTypeSums(between));
-    }
-
-    const result = await recomputeFromAnchor(tx, accountId, openingBalance, anchorDate);
-    return { ...result, openingBalance, openingBalanceDate: anchorDate };
+    return deriveFromStatement(tx, accountId, target, asOfStart);
   });
 }
 

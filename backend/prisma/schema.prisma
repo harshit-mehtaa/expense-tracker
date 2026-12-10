@@ -356,6 +356,13 @@ model BankAccount {
   // without going through that function.
   openingBalance       Decimal?    @db.Decimal(15, 2)
   openingBalanceDate   DateTime?
+  // Set together by "set balance from statement" (accountService.setBalanceAsOf): the
+  // figure the user read off a statement, as of the start of that IST day. The opening
+  // balance above is derived from it, and re-derived whenever an import adds or an undo
+  // removes rows, so the balance on that day stays what the bank said. Both null when
+  // the opening balance was set by hand (applyAnchor clears them) or never set.
+  statementBalance     Decimal?    @db.Decimal(15, 2)
+  statementBalanceDate DateTime?
   currency             String      @default("INR")
   creditLimit          Decimal?    @db.Decimal(15, 2)
   billingCycleStartDay Int?

@@ -7,6 +7,7 @@
  */
 import crypto from 'crypto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { Prisma } from '@prisma/client';
 
 vi.mock('../config/prisma', () => {
   const mock = {
@@ -18,7 +19,15 @@ vi.mock('../config/prisma', () => {
   return { default: mock, prisma: mock };
 });
 
+// The real accountService (lock, cash account) except the statement re-derivation, which
+// accountService.test.ts covers; here only when and with what the import calls it matters.
+vi.mock('../services/accountService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/accountService')>()),
+  reapplyStatementBalances: vi.fn(),
+}));
+
 import { prisma } from '../config/prisma';
+import { reapplyStatementBalances } from '../services/accountService';
 import { makeImportHash, type ParsedTransaction } from '../services/importService';
 import { persistParsedStatement } from '../services/statementImportService';
 import { AppError } from '../utils/AppError';
@@ -71,6 +80,8 @@ beforeEach(() => {
   txClient.bankAccount.findFirst.mockResolvedValue(null);
   txClient.bankAccount.create.mockResolvedValue({ id: 'cash-1', userId: 'u1', isCashAccount: true });
   txClient.bankAccount.update.mockResolvedValue({});
+  // No statement figure on either account unless a test sets one.
+  (reapplyStatementBalances as any).mockResolvedValue([]);
   // The re-read under the lock sees the same accounts the pre-transaction lookups saw,
   // unless a test deliberately changes it (an opening balance set in between).
   txClient.bankAccount.findMany.mockImplementation(async ({ where }: any) => {
@@ -1430,6 +1441,82 @@ describe('persistParsedStatement — opening-balance anchor supersession', () =>
     await persistParsedStatement({ ...BASE, transactions: [makeTx()] });
     expect(txClient.$queryRaw).not.toHaveBeenCalled();
     expect(txClient.bankAccount.findMany).not.toHaveBeenCalled();
+  });
+
+  describe('an account whose balance was set from a statement', () => {
+    const NOV30 = new Date('2026-11-29T18:30:00.000Z');
+    const kept = (accountId: string) => ({
+      accountId, bankName: 'ICICI', statementBalance: new Prisma.Decimal('900'), statementBalanceDate: NOV30,
+      currentBalance: new Prisma.Decimal('900'),
+    });
+
+    const reapply = reapplyStatementBalances as any;
+    /** The touches the import passed, as [accountId, ISO date] pairs. */
+    const touched = () => reapply.mock.calls.flatMap(([tx, touches]: any) => {
+      expect(tx).toBe(txClient);
+      return touches.map((t: any) => [t.accountId, t.date.toISOString()]);
+    });
+
+    it('re-derives it after the rows land, so older rows do not move the stated figure', async () => {
+      mockLinkedAccountAnchor(new Date('2026-04-01'));
+      reapply.mockResolvedValue([kept('acc1')]);
+      const old = makeTx({ date: new Date('2026-03-15T00:00:00.000Z'), amount: 500 });
+      const result = await persistParsedStatement({ ...BASE, accountId: 'acc1', transactions: [old] });
+
+      // Only the account the row went to: the cash account got nothing.
+      expect(touched()).toEqual([['acc1', '2026-03-15T00:00:00.000Z']]);
+      // The row was flagged before the opening balance moved; once re-derived it is not
+      // "excluded", so that warning would be false.
+      expect(result.supersededByAnchorCount).toBe(0);
+      expect(result.warnings.some((w) => /opening-balance date/.test(w))).toBe(false);
+      expect(result.warnings).toContain(
+        "ICICI's balance on 30 Nov 2026 stays at the ₹900.00 you entered from a statement: rows dated on or before that day "
+        + 'were already part of it, so its opening balance was adjusted instead.',
+      );
+    });
+
+    it('says nothing extra when no account reports a kept figure', async () => {
+      mockLinkedAccountAnchor(new Date('2026-04-01'));
+      const later = makeTx({ date: new Date('2026-12-05T00:00:00.000Z'), amount: 500 });
+      const result = await persistParsedStatement({ ...BASE, accountId: 'acc1', transactions: [later] });
+      expect(result.warnings.some((w) => /stays at/.test(w))).toBe(false);
+    });
+
+    it('still reports superseded cash legs when only the bank account has a statement figure', async () => {
+      acctMock.findFirst.mockImplementation(async (args: any) => {
+        if (args?.where?.isCashAccount) return { id: 'cash-1', openingBalanceDate: new Date('2026-01-01') };
+        return { id: 'acc1', userId: 'u1', openingBalanceDate: null };
+      });
+      txClient.bankAccount.findFirst.mockResolvedValue({ id: 'cash-1', userId: 'u1', isCashAccount: true });
+      reapply.mockResolvedValue([kept('acc1')]);
+      const atm = makeTx({ date: new Date('2025-12-15T00:00:00.000Z'), amount: 500, paymentMode: 'CASH' as any });
+      const result = await persistParsedStatement({ ...BASE, accountId: 'acc1', transactions: [atm] });
+      // The withdrawal on the bank account and its synthetic leg on the cash account.
+      expect(touched()).toEqual([
+        ['acc1', '2025-12-15T00:00:00.000Z'],
+        ['cash-1', '2025-12-15T00:00:00.000Z'],
+      ]);
+      expect(result.supersededByAnchorCount).toBe(1);
+    });
+
+    it('re-derives the cash wallet too when its balance came from a statement', async () => {
+      acctMock.findFirst.mockImplementation(async (args: any) => (
+        args?.where?.isCashAccount ? { id: 'cash-1', openingBalanceDate: new Date('2026-01-01') } : null
+      ));
+      txClient.bankAccount.findFirst.mockResolvedValue({ id: 'cash-1', userId: 'u1', isCashAccount: true });
+      reapply.mockResolvedValue([kept('cash-1')]);
+      const cash = makeTx({ date: new Date('2025-12-15T00:00:00.000Z'), amount: 500, paymentMode: 'CASH' as any });
+      const result = await persistParsedStatement({ ...BASE, transactions: [cash] });
+      expect(touched()).toEqual([['cash-1', '2025-12-15T00:00:00.000Z']]);
+      expect(result.supersededByAnchorCount).toBe(0);
+    });
+
+    it('touches no account when nothing was inserted', async () => {
+      const dup = makeTx();
+      txMock.findMany.mockResolvedValueOnce([{ importHash: makeImportHash(dup.date, dup.amount, dup.type, dup.description, 'acc1') }]);
+      await persistParsedStatement({ ...BASE, accountId: 'acc1', transactions: [dup] });
+      expect(touched()).toEqual([]);
+    });
   });
 
   it('a transaction dated exactly on the anchor date is superseded (E1)', async () => {

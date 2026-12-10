@@ -1,5 +1,6 @@
 import api from '@/lib/api';
 import { saveBlob } from '@/lib/download';
+import { describeKeptBalances, type StatementBalanceKept } from '@/api/imports';
 
 /**
  * The slim row the Home page's "Recent" card needs. Transactions.tsx keeps its own,
@@ -109,6 +110,8 @@ export interface AssignAccountResult {
   supersededByAnchor: number;
   /** `duplicate`: that account already holds the same statement row. Older servers omit it. */
   skipped: { alreadyLinked: number; linked: number; otherOwner: number; notFound: number; duplicate?: number };
+  /** The account's balance follows a statement figure that already includes some of these rows. Older servers omit it. */
+  statementBalancesKept?: StatementBalanceKept[];
 }
 
 /** The server takes at most this many rows per request. */
@@ -141,6 +144,7 @@ export function describeAssignResult(result: AssignAccountResult, accountName: s
     result.supersededByAnchor > 0
       && `${plural(result.supersededByAnchor, 'row is', 'rows are')} dated on or before its opening balance, which already includes them.`,
     reasons.length > 0 && `Skipped: ${reasons.join('; ')}.`,
+    describeKeptBalances(result.statementBalancesKept),
   ].filter(Boolean) as string[];
   const moved = `Set ${plural(result.assigned, 'transaction')} to ${accountName}`;
   return {

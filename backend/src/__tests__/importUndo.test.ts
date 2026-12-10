@@ -30,23 +30,25 @@ vi.mock('../config/prisma', () => {
 vi.mock('../services/accountService', () => ({
   ensureCashAccount: vi.fn(),
   lockAccountsForBalanceWrite: vi.fn(),
+  reapplyStatementBalances: vi.fn(),
 }));
 vi.mock('../services/categoryRuleService', () => ({ resolveCategoryForTransaction: vi.fn() }));
 vi.mock('../services/categoryService', () => ({ assertCategoryMatchesTransactionType: vi.fn() }));
 
 import prisma from '../config/prisma';
-import { lockAccountsForBalanceWrite } from '../services/accountService';
+import { lockAccountsForBalanceWrite, reapplyStatementBalances } from '../services/accountService';
 import { listRecentImports, undoStatementImport, RECENT_IMPORTS_LIMIT } from '../services/transactionService';
 
 const db = prisma as any;
 const lock = lockAccountsForBalanceWrite as unknown as ReturnType<typeof vi.fn>;
+const reapply = reapplyStatementBalances as unknown as ReturnType<typeof vi.fn>;
 const IMPORT = { id: 'imp-1', userId: 'u1', importedCount: 3, undoneAt: null };
 
 /** A row as undo reads it. */
 function row(over: Record<string, unknown> = {}) {
   return {
     id: 'r1', bankAccountId: 'acc-1', type: 'EXPENSE', amount: new Prisma.Decimal('100.00'),
-    balanceImpactApplied: true, balanceSupersededByAnchor: false, sipTransactionId: null,
+    date: new Date('2026-11-15T00:00:00.000Z'), balanceImpactApplied: true, balanceSupersededByAnchor: false, sipTransactionId: null,
     ...over,
   };
 }
@@ -67,6 +69,7 @@ beforeEach(() => {
   db.transaction.findMany.mockImplementation(async () => state.rows);
   db.$queryRaw.mockImplementation(async () => state.partners);
   db.transaction.count.mockResolvedValue(0);
+  reapply.mockResolvedValue([]);
 });
 
 const increments = () => Object.fromEntries(
@@ -141,7 +144,31 @@ describe('undoStatementImport — effects', () => {
     expect(db.transaction.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { importId: 'imp-1', deletedAt: null } }));
     // +0.10 +0.20 (expenses come back) -50.00 (income goes away), exactly: no float drift.
     expect(increments()).toEqual({ 'acc-1': '-49.7' });
-    expect(out).toEqual({ removed: 3, partnersRemoved: 0, transactionIds: ['r1', 'r2', 'r3'] });
+    expect(out).toEqual({ removed: 3, partnersRemoved: 0, transactionIds: ['r1', 'r2', 'r3'], statementBalancesKept: [] });
+  });
+
+  it('keeps a statement balance true: re-derives every touched account after the reversal, under the lock', async () => {
+    state.rows = [row()];
+    state.partners = [partner()];
+    const kept = {
+      accountId: 'acc-1', bankName: 'ICICI', statementBalance: new Prisma.Decimal('900'),
+      statementBalanceDate: new Date('2026-11-29T18:30:00.000Z'), currentBalance: new Prisma.Decimal('900'),
+    };
+    reapply.mockResolvedValue([kept]);
+
+    const out = await undoStatementImport('imp-1', 'u1', 'MEMBER');
+
+    // Once, with every removed row on the account it was on.
+    expect(reapply).toHaveBeenCalledTimes(1);
+    expect(reapply.mock.calls[0][0]).toBe(db);
+    expect(reapply.mock.calls[0][1].map((t: any) => [t.accountId, t.date])).toEqual([
+      [row().bankAccountId, row().date],
+      [partner().bankAccountId, partner().date],
+    ]);
+    // After the rows are gone and the reversal written, after the lock.
+    expect(reapply.mock.invocationCallOrder[0]).toBeGreaterThan(db.transaction.updateMany.mock.invocationCallOrder[0]);
+    expect(reapply.mock.invocationCallOrder[0]).toBeGreaterThan(lock.mock.invocationCallOrder[0]);
+    expect(out.statementBalancesKept).toEqual([kept]);
   });
 
   it('removes only what is left of a partly deleted import', async () => {

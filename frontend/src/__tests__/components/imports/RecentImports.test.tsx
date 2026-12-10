@@ -75,6 +75,24 @@ describe('RecentImports', () => {
     expect(posts).toBe(1);
   });
 
+  it('says when undo kept a balance set from a statement', async () => {
+    renderPage(<RecentImports showMember={false} />, {
+      handlers: [
+        history([row('live')]),
+        http.post(url('/transactions/import/live/undo'), () => HttpResponse.json({ data: {
+          removed: 4, partnersRemoved: 0,
+          statementBalancesKept: [{ bankName: 'ICICI', statementBalance: '900', statementBalanceDate: '2026-11-29T18:30:00.000Z', currentBalance: '900' }],
+        } })),
+      ],
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /undo import/i }));
+    expect(screen.getByText(/keeps that figure: its opening balance is adjusted instead/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /remove 4 transactions/i }));
+    expect(await screen.findByText('Statement balance kept')).toBeInTheDocument();
+    expect(screen.getByText(/ICICI still shows the ₹900.00 you entered for 30\/11\/2026/)).toBeInTheDocument();
+  });
+
   it('keeps the confirmation open when the server refuses', async () => {
     renderPage(<RecentImports showMember={false} />, {
       handlers: [

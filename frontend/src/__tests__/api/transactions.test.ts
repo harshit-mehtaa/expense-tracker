@@ -86,6 +86,16 @@ describe('describeAssignResult', () => {
     expect(d.description).toBe('2 rows are dated on or before its opening balance, which already includes them.');
   });
 
+  it('says when the account kept the statement balance the user entered', () => {
+    const d = describeAssignResult({
+      assigned: 2, supersededByAnchor: 0, skipped: none,
+      statementBalancesKept: [{ bankName: 'HDFC', statementBalance: 900, statementBalanceDate: '2026-11-29T18:30:00.000Z', currentBalance: 850 }],
+    }, 'HDFC');
+    expect(d.description).toBe(
+      'HDFC still shows the ₹900.00 you entered for 30/11/2026; its opening balance was adjusted instead. Balance now ₹850.00.',
+    );
+  });
+
   it('gives every reason a row was skipped, singular and plural', () => {
     const d = describeAssignResult({
       assigned: 0, supersededByAnchor: 1,

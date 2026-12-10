@@ -753,12 +753,21 @@ describe('GET /api/transactions/import/history', () => {
 
 describe('POST /api/transactions/import/:id/undo', () => {
   it('undoes the import and records it in the audit log', async () => {
-    const result = { removed: 4, partnersRemoved: 1, transactionIds: ['t1', 't2', 't3', 't4', 'p1'] };
+    const result = {
+      removed: 4, partnersRemoved: 1, transactionIds: ['t1', 't2', 't3', 't4', 'p1'],
+      statementBalancesKept: [{
+        accountId: 'acc-1', bankName: 'ICICI', statementBalance: '900', statementBalanceDate: new Date('2026-11-29T18:30:00.000Z'), currentBalance: '850',
+      }],
+    };
     m(undoStatementImport).mockResolvedValue(result);
     const res = await request(mountImportRouter(MEMBER_USER)).post(`/api/transactions/import/${VALID_TARGET_ID}/undo`);
     expect(res.status).toBe(200);
     // The ids go to the audit log (so the undo can be traced row by row), not to the client.
-    expect(res.body.data).toEqual({ removed: 4, partnersRemoved: 1 });
+    expect(res.body.data).toEqual({
+      removed: 4,
+      partnersRemoved: 1,
+      statementBalancesKept: [{ bankName: 'ICICI', statementBalance: '900', statementBalanceDate: '2026-11-29T18:30:00.000Z', currentBalance: '850' }],
+    });
     expect(undoStatementImport).toHaveBeenCalledWith(VALID_TARGET_ID, 'member-id', 'MEMBER');
     expect(recordAuditLog).toHaveBeenCalledWith({
       performedByUserId: 'member-id',

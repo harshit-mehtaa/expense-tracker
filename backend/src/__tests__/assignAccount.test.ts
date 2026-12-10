@@ -20,10 +20,17 @@ vi.mock('../config/prisma', () => {
   return { default: prisma, prisma };
 });
 
+vi.mock('../services/accountService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/accountService')>()),
+  // Statement figures are tested in accountService.test; here only that each write calls it.
+  reapplyStatementBalances: vi.fn().mockResolvedValue([]),
+}));
+
 import prisma from '../config/prisma';
 import { AppError } from '../utils/AppError';
 import { assignAccountToTransactions } from '../services/transactionService';
 import { makeImportHash } from '../services/importService';
+import { reapplyStatementBalances } from '../services/accountService';
 
 const p = prisma as unknown as {
   transaction: { findMany: ReturnType<typeof vi.fn>; updateMany: ReturnType<typeof vi.fn> };
@@ -72,6 +79,7 @@ describe('assignAccountToTransactions — balance', () => {
     expect(result).toEqual({
       assigned: 1, supersededByAnchor: 0,
       skipped: { alreadyLinked: 0, linked: 0, otherOwner: 0, notFound: 0, duplicate: 0 },
+      statementBalancesKept: [],
     });
     expect(p.transaction.updateMany).toHaveBeenCalledTimes(1);
     expect(p.transaction.updateMany).toHaveBeenCalledWith({
@@ -143,6 +151,25 @@ describe('assignAccountToTransactions — opening-balance date', () => {
     expect((p.bankAccount.update.mock.calls[0][0].data.currentBalance.increment as Prisma.Decimal).toString()).toBe('-7');
   });
 
+  it('re-derives a statement-figure account, whose rows then count rather than stay superseded', async () => {
+    p.bankAccount.findFirst.mockResolvedValue(anchored);
+    p.transaction.findMany.mockResolvedValue([
+      row({ id: 'before', date: new Date('2026-01-01T00:00:00.000Z') }),
+      row({ id: 'after', date: new Date('2026-05-01T00:00:00.000Z') }),
+    ]);
+    const kept = [{ accountId: 'acc1', bankName: 'ICICI' }];
+    const reapply = reapplyStatementBalances as unknown as ReturnType<typeof vi.fn>;
+    reapply.mockResolvedValueOnce(kept);
+
+    const result = await assignAccountToTransactions(['before', 'after'], 'acc1', 'u1', 'MEMBER');
+
+    expect(reapply.mock.calls[0][1]).toEqual([
+      { accountId: 'acc1', date: new Date('2026-01-01T00:00:00.000Z') },
+      { accountId: 'acc1', date: new Date('2026-05-01T00:00:00.000Z') },
+    ]);
+    expect(result).toMatchObject({ assigned: 2, supersededByAnchor: 0, statementBalancesKept: kept });
+  });
+
   it('writes nothing to the balance when every row is before the opening date', async () => {
     p.bankAccount.findFirst.mockResolvedValue(anchored);
     p.transaction.findMany.mockResolvedValue([row({ date: new Date('2025-12-01T00:00:00.000Z') })]);
@@ -175,6 +202,7 @@ describe('assignAccountToTransactions — what it skips', () => {
     expect(result).toEqual({
       assigned: 1, supersededByAnchor: 0,
       skipped: { alreadyLinked: 1, linked: 3, otherOwner: 1, notFound: 1, duplicate: 0 },
+      statementBalancesKept: [],
     });
     expect(p.transaction.updateMany).toHaveBeenCalledTimes(1);
     expect(p.transaction.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'ok' }) }));

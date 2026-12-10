@@ -15,10 +15,13 @@ export interface StatementAccount {
   accountType?: string;
   openingBalance?: number | string | null;
   openingBalanceDate?: string | null;
+  statementBalance?: number | string | null;
+  statementBalanceDate?: string | null;
 }
 
 export interface BalanceFromStatementResult {
   currentBalance: number | string;
+  statementBalanceDate: string;
   derivedOpeningBalance: number | string;
   derivedOpeningBalanceDate: string;
 }
@@ -63,7 +66,9 @@ export function BalanceFromStatement({
     onError: () => qc.invalidateQueries({ queryKey: ['accounts'] }),
   });
 
-  if (account.openingBalanceDate) {
+  // An opening balance set by hand is the user's own starting point: leave it alone. One
+  // that came from a statement can be replaced by another statement's figure.
+  if (account.openingBalanceDate && !account.statementBalanceDate) {
     return (
       <p role="note" aria-label="Statement balance" className="text-xs text-muted-foreground">
         {account.bankName} already starts from an opening balance of {formatINR(Number(account.openingBalance ?? 0))} on{' '}
@@ -78,7 +83,8 @@ export function BalanceFromStatement({
       <p role="status" aria-label="Statement balance" className="text-sm">
         Opening balance set to {formatINR(Number(saved.derivedOpeningBalance))} on {formatDate(saved.derivedOpeningBalanceDate)}.
         {' '}Balance now {formatINR(Number(saved.currentBalance))}. Transactions dated on or before{' '}
-        {formatDate(saved.derivedOpeningBalanceDate)} won't count toward this balance.
+        {formatDate(saved.statementBalanceDate)} are already in the statement's figure: adding, editing or removing
+        one adjusts the opening balance instead.
       </p>
     );
   }
@@ -95,6 +101,12 @@ export function BalanceFromStatement({
   return (
     <div className="space-y-2">
       <Label>{isCard ? 'Amount due on the statement' : "Balance on the statement's last day"}</Label>
+      {account.statementBalanceDate && (
+        <p className="text-xs text-muted-foreground">
+          Currently set from a statement: {formatINR(Number(account.statementBalance ?? 0))} on{' '}
+          {formatDate(account.statementBalanceDate)}. Entering another statement's figure replaces it.
+        </p>
+      )}
       <p className="text-xs text-muted-foreground">
         The closing figure printed on the statement. The app works out the opening balance from it, so the balance
         stays in step with the imported transactions.

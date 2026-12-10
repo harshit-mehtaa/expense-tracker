@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { PaymentMode, Prisma, TransactionType } from '@prisma/client';
 import prisma from '../config/prisma';
 import { AppError } from '../utils/AppError';
-import { ensureCashAccount, lockAccountsForBalanceWrite } from './accountService';
+import { ensureCashAccount, lockAccountsForBalanceWrite, reapplyStatementBalances, type StatementBalanceKept } from './accountService';
 import { resolveCategoryForTransaction } from './categoryRuleService';
 import { assertCategoryMatchesTransactionType } from './categoryService';
 import { anchorCutoff, formatISTDate, getFYRange, getISTDateBoundary } from '../utils/financialYear';
@@ -515,7 +515,11 @@ export async function createTransaction(
         data: { currentBalance: { increment: data.amount } },
       });
 
-      return debitTx;
+      const statementBalancesKept = await reapplyStatementBalances(tx, [
+        { accountId: data.bankAccountId, date: txDate },
+        { accountId: data.transferToAccountId, date: txDate },
+      ]);
+      return { ...debitTx, statementBalancesKept };
     }
 
     // Special linkages are only valid for EXPENSE transactions.
@@ -628,7 +632,10 @@ export async function createTransaction(
       });
     }
 
-    return created;
+    const statementBalancesKept = await reapplyStatementBalances(tx, [
+      { accountId: cashResolvedBankAccountId, date: txDate },
+    ]);
+    return { ...created, statementBalancesKept };
   });
 }
 
@@ -648,7 +655,9 @@ function contributesToBalance(row: { balanceImpactApplied: boolean | null; balan
 }
 
 // Throws if `date` falls on/before bankAccountId's opening-balance anchor date. No-op if
-// the account has no anchor or bankAccountId is not set. Must be called with the same
+// the account has no anchor or bankAccountId is not set, and for an account whose
+// opening balance follows a statement figure: there the write re-derives it afterwards
+// (reapplyStatementBalances), so an earlier row is folded in rather than refused. Must be called with the same
 // transactional client (tx) the mutation runs in, so the anchor check sees a consistent
 // snapshot alongside the write it's guarding.
 async function assertNotBeforeAnchor(
@@ -659,8 +668,9 @@ async function assertNotBeforeAnchor(
   if (!bankAccountId) return;
   const account = await tx.bankAccount.findUnique({
     where: { id: bankAccountId },
-    select: { openingBalanceDate: true },
+    select: { openingBalanceDate: true, statementBalanceDate: true },
   });
+  if (account?.statementBalanceDate) return;
   const cutoff = anchorCutoff(account?.openingBalanceDate ?? null);
   if (cutoff && date <= cutoff) {
     throw AppError.badRequest(
@@ -813,9 +823,11 @@ export async function updateTransaction(
     if (!cashAccountUnlinking && cashResolvedBankAccountId && (data.date !== undefined || cashAccountNewlyLinked)) {
       const targetAccount = await ptx.bankAccount.findUnique({
         where: { id: cashResolvedBankAccountId },
-        select: { openingBalanceDate: true },
+        select: { openingBalanceDate: true, statementBalanceDate: true },
       });
-      const cutoff = anchorCutoff(targetAccount?.openingBalanceDate ?? null);
+      // A statement-figure account re-derives its opening balance after the edit
+      // (reapplyStatementBalances below), so no date can leave it inconsistent.
+      const cutoff = targetAccount?.statementBalanceDate ? null : anchorCutoff(targetAccount?.openingBalanceDate ?? null);
       if (cutoff) {
         const effectiveDate = data.date !== undefined ? new Date(data.date) : original.date;
         const willBeSuperseded = effectiveDate <= cutoff;
@@ -931,7 +943,16 @@ export async function updateTransaction(
       }
     }
 
-    return updated;
+    // Only an edit that can move a balance: a description or category change leaves
+    // every account's rows adding up as before.
+    const dateChanged = data.date !== undefined && new Date(data.date).getTime() !== original.date.getTime();
+    const statementBalancesKept = amountChanged || typeChanged || dateChanged || cashAccountNewlyLinked || cashAccountUnlinking
+      ? await reapplyStatementBalances(ptx, [
+          { accountId: original.bankAccountId, date: original.date },
+          { accountId: updated.bankAccountId, date: updated.date },
+        ])
+      : [];
+    return { ...updated, statementBalancesKept };
   });
 }
 
@@ -951,6 +972,8 @@ export interface AssignAccountResult {
     /** The same statement row is already in that account (imported into it as well). */
     duplicate: number;
   };
+  /** The account's balance follows a statement figure that already includes some of these rows. */
+  statementBalancesKept: StatementBalanceKept[];
 }
 
 /**
@@ -1025,6 +1048,7 @@ export async function assignAccountToTransactions(
     const cutoff = anchorCutoff(account.openingBalanceDate);
     let assigned = 0;
     let supersededByAnchor = 0;
+    const assignedDates: Date[] = [];
     let delta = new Prisma.Decimal(0);
     for (const row of eligible) {
       const importHash = rehash.get(row.id);
@@ -1042,6 +1066,7 @@ export async function assignAccountToTransactions(
         throw AppError.conflict('Some of these transactions changed while saving. Refresh and try again.');
       }
       assigned += 1;
+      assignedDates.push(row.date);
       if (isSuperseded) { supersededByAnchor += 1; continue; }
       // Same sign rule as balanceDelta (INCOME in, everything else out), in Decimal; and
       // the same contributesToBalance rule: a row whose impact is pending adds nothing.
@@ -1056,7 +1081,14 @@ export async function assignAccountToTransactions(
       });
     }
 
-    return { assigned, supersededByAnchor, skipped };
+    const statementBalancesKept = await reapplyStatementBalances(
+      ptx,
+      assignedDates.map((date) => ({ accountId: account.id, date })),
+    );
+    // A statement-figure account supersedes nothing once re-derived: rows flagged above
+    // are on or before the statement day, so the account is in the list, and they count.
+    if (statementBalancesKept.length > 0) supersededByAnchor = 0;
+    return { assigned, supersededByAnchor, skipped, statementBalancesKept };
   // One update per row (each may carry its own re-keyed hash): a 500-row batch needs more
   // than the 5s default, as the statement import does.
   }, { timeout: 30_000 });
@@ -1169,7 +1201,11 @@ export async function convertTransactionToTransfer(
         });
       }
 
-      return updatedSource;
+      const statementBalancesKept = await reapplyStatementBalances(ptx, [
+        { accountId: original.bankAccountId, date: original.date },
+        { accountId: data.transferToAccountId, date: original.date },
+      ]);
+      return { ...updatedSource, statementBalancesKept };
     }
 
     if (!data.transferFromAccountId) throw AppError.badRequest('Source account is required');
@@ -1252,7 +1288,11 @@ export async function convertTransactionToTransfer(
       });
     }
 
-    return updatedDestination;
+    const statementBalancesKept = await reapplyStatementBalances(ptx, [
+      { accountId: original.bankAccountId, date: original.date },
+      { accountId: data.transferFromAccountId, date: original.date },
+    ]);
+    return { ...updatedDestination, statementBalancesKept };
   });
 }
 
@@ -1582,7 +1622,11 @@ export async function softDeleteTransaction(
       await ptx.sIPTransaction.delete({ where: { id: original.sipTransactionId } });
     }
 
-    return deleted;
+    const statementBalancesKept = await reapplyStatementBalances(ptx, [
+      { accountId: original.bankAccountId, date: original.date },
+      { accountId: paired?.bankAccountId, date: original.date },
+    ]);
+    return { ...deleted, statementBalancesKept };
   });
 }
 
@@ -1626,7 +1670,7 @@ export async function listRecentImports(requesterId: string, requesterRole: stri
 
 /** The fields undo needs from every row it removes. */
 const UNDO_ROW_SELECT = {
-  id: true, bankAccountId: true, type: true, amount: true,
+  id: true, bankAccountId: true, type: true, amount: true, date: true,
   balanceImpactApplied: true, balanceSupersededByAnchor: true, sipTransactionId: true,
 } as const;
 
@@ -1635,6 +1679,7 @@ interface UndoRow {
   bankAccountId: string | null;
   type: string;
   amount: Prisma.Decimal;
+  date: Date;
   balanceImpactApplied: boolean | null;
   balanceSupersededByAnchor: boolean;
   sipTransactionId: string | null;
@@ -1685,7 +1730,7 @@ export async function undoStatementImport(importId: string, requesterId: string,
     const read = async () => ({
       rows: await ptx.transaction.findMany({ where: { importId, deletedAt: null }, select: UNDO_ROW_SELECT }) as UndoRow[],
       partners: await ptx.$queryRaw<UndoPartner[]>`
-        SELECT p.id, p."bankAccountId", p.type::text AS type, p.amount, p."balanceImpactApplied",
+        SELECT p.id, p."bankAccountId", p.type::text AS type, p.amount, p.date, p."balanceImpactApplied",
                p."balanceSupersededByAnchor", p."sipTransactionId", p."importId", p."importHash"
         FROM "Transaction" p
         WHERE p."deletedAt" IS NULL
@@ -1782,9 +1827,19 @@ export async function undoStatementImport(importId: string, requesterId: string,
       await ptx.sIPTransaction.deleteMany({ where: { id: { in: sipTransactionIds } } });
     }
 
+    // An account whose balance was set from a statement had its opening balance derived
+    // assuming these rows; derive it again from what is left, so the balance on the
+    // statement day stays the figure the user read off the statement (and re-importing
+    // the same statement lands on it again). Accounts are already locked above.
+    const statementBalancesKept = await reapplyStatementBalances(
+      ptx,
+      victims.map((v) => ({ accountId: v.bankAccountId, date: v.date })),
+    );
+
     return {
       removed: rows.length,
       partnersRemoved: partners.length,
+      statementBalancesKept,
       /** For the audit log: exactly which rows went. */
       transactionIds: victims.map((v) => v.id),
     };

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { server } from '../mswServer';
 import { capture } from './captureRequest';
-import { fetchRecentImports, undoImport, undoState, type RecentImport } from '@/api/imports';
+import { describeKeptBalances, fetchRecentImports, keptBalanceToast, undoImport, undoState, type RecentImport } from '@/api/imports';
 import { fetchLearnedCategories } from '@/api/learnedCategories';
 
 const base: RecentImport = {
@@ -43,5 +43,42 @@ describe('undoState', () => {
     [{}, 'undoable'],
   ] as const)('%o -> %s', (over, expected) => {
     expect(undoState({ ...base, ...over })).toBe(expected);
+  });
+});
+
+describe('describeKeptBalances', () => {
+  it('is null when no statement balance was kept, or the server is older', () => {
+    expect(describeKeptBalances([])).toBeNull();
+    expect(describeKeptBalances(undefined)).toBeNull();
+  });
+
+  it('names each account, the figure kept and the balance now', () => {
+    expect(describeKeptBalances([
+      { bankName: 'ICICI', statementBalance: '37177.13', statementBalanceDate: '2026-11-29T18:30:00.000Z', currentBalance: '36000' },
+      { bankName: 'Cash', statementBalance: 500, statementBalanceDate: '2026-11-29T18:30:00.000Z', currentBalance: 500 },
+    ])).toBe(
+      'ICICI still shows the ₹37,177.13 you entered for 30/11/2026; its opening balance was adjusted instead. Balance now ₹36,000.00. '
+      + 'Cash still shows the ₹500.00 you entered for 30/11/2026; its opening balance was adjusted instead. Balance now ₹500.00.',
+    );
+  });
+  it('names an account once, with its balance from the last write, when several writes kept it', () => {
+    const kept = (currentBalance: number) => ({
+      accountId: 'acc-1', bankName: 'ICICI', statementBalance: 900, statementBalanceDate: '2026-11-29T18:30:00.000Z', currentBalance,
+    });
+    expect(describeKeptBalances([kept(800), kept(700)])).toBe(
+      'ICICI still shows the ₹900.00 you entered for 30/11/2026; its opening balance was adjusted instead. Balance now ₹700.00.',
+    );
+  });
+});
+
+describe('keptBalanceToast', () => {
+  it('is a titled toast when a figure was kept, and null otherwise', () => {
+    expect(keptBalanceToast(undefined)).toBeNull();
+    expect(keptBalanceToast([{
+      bankName: 'ICICI', statementBalance: 900, statementBalanceDate: '2026-11-29T18:30:00.000Z', currentBalance: 900,
+    }])).toEqual({
+      title: 'Statement balance kept',
+      description: 'ICICI still shows the ₹900.00 you entered for 30/11/2026; its opening balance was adjusted instead. Balance now ₹900.00.',
+    });
   });
 });
