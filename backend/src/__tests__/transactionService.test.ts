@@ -347,10 +347,12 @@ describe('getTransactions — amount filter', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('getTransactions — uncategorized filter', () => {
-  it('matches rows with no category that are not transfers', async () => {
+  it('matches only rows a category can be set on: not transfers, not SIP debits', async () => {
     const where = await getWhere('user-1', 'MEMBER', { uncategorized: true });
     expect(where.categoryId).toBeNull();
     expect(where.transferPairId).toBeNull();
+    expect(where.sipId).toBeNull();
+    expect(where.type).toEqual({ not: 'TRANSFER' });
   });
 
   it('wins over a categoryIds filter rather than producing an impossible AND', async () => {

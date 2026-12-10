@@ -230,7 +230,7 @@ export async function applyCategoryRules(
   const categorized = [...transactions];
   uncategorized.forEach((txIndex, j) => {
     const categoryId = categoryIds[j];
-    if (categoryId) categorized[txIndex] = { ...transactions[txIndex], categoryId };
+    if (categoryId) categorized[txIndex] = { ...transactions[txIndex], categoryId, categorySource: 'rule' };
   });
 
   return { transactions: categorized, appliedCount, warnings };

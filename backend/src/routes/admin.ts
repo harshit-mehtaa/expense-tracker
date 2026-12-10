@@ -99,7 +99,11 @@ router.get('/audit-log', asyncHandler(async (req, res) => {
 // Whole-database SQL dump. Admin-only via router.use above: it holds every member's data
 // and every password hash. Audited so a download is never invisible.
 router.get('/backup', asyncHandler(async (req, res) => {
-  const dump = await createDatabaseBackup();
+  // `res` 'close' before the response finished = the client (or nginx) gave up: stop the
+  // dump rather than let it run to completion for no one.
+  const abort = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) abort.abort(); });
+  const dump = await createDatabaseBackup(undefined, { signal: abort.signal });
   const filename = backupFilename();
   await recordAuditLog({
     performedByUserId: req.user!.userId,

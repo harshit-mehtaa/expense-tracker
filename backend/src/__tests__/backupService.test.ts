@@ -30,6 +30,9 @@ describe('pgEnvFromUrl', () => {
       PGHOST: 'db', PGPORT: '5433', PGUSER: 'family@user', PGPASSWORD: 'p@ss', PGDATABASE: 'familyfinance',
     });
   });
+  it('unbrackets an IPv6 host for libpq', () => {
+    expect(pgEnvFromUrl('postgresql://u:p@[::1]:5432/d').PGHOST).toBe('::1');
+  });
   it('defaults the port and accepts postgres://', () => {
     expect(pgEnvFromUrl('postgres://u:p@h/d').PGPORT).toBe('5432');
   });
@@ -63,7 +66,7 @@ describe('createDatabaseBackup', () => {
 
     const [cmd, args, opts] = spawnMock.mock.calls[0];
     expect(cmd).toBe('pg_dump');
-    expect(args).toEqual(['--clean', '--if-exists', '--no-owner', '--no-privileges']);
+    expect(args).toEqual(['--clean', '--if-exists', '--no-owner', '--no-privileges', '--lock-wait-timeout=30s']);
     expect(args.join(' ')).not.toContain('p@ss');
     expect(opts.env.PGPASSWORD).toBe('p@ss');
     expect(Object.keys(opts.env).sort()).toEqual(['PATH', 'PGDATABASE', 'PGHOST', 'PGPASSWORD', 'PGPORT', 'PGUSER']);
@@ -116,6 +119,52 @@ describe('createDatabaseBackup', () => {
     const p = createDatabaseBackup(URL_OK);
     child.emit('error', Object.assign(new Error('EACCES'), { code: 'EACCES' }));
     await expect(p).rejects.toMatchObject({ statusCode: 500, isOperational: false });
+  });
+
+  it('allows one dump at a time, and frees the slot once the child exits', async () => {
+    const child = fakeChild();
+    const first = createDatabaseBackup(URL_OK);
+    await expect(createDatabaseBackup(URL_OK)).rejects.toMatchObject({ statusCode: 409, code: 'BACKUP_IN_PROGRESS' });
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    child.emit('close', 0);
+    await first;
+    const next = fakeChild();
+    const second = createDatabaseBackup(URL_OK);
+    next.emit('close', 0);
+    await expect(second).resolves.toBeInstanceOf(Buffer);
+  });
+
+  it('stops a dump that runs past the timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const child = fakeChild();
+      const p = createDatabaseBackup(URL_OK, { timeoutMs: 1000 });
+      vi.advanceTimersByTime(1000);
+      await expect(p).rejects.toMatchObject({ statusCode: 504, code: 'BACKUP_TIMEOUT' });
+      expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+      child.emit('close', null);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('kills the dump when the client goes away', async () => {
+    const child = fakeChild();
+    const ac = new AbortController();
+    const p = createDatabaseBackup(URL_OK, { signal: ac.signal });
+    ac.abort();
+    await expect(p).rejects.toMatchObject({ code: 'BACKUP_CANCELLED' });
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    child.emit('close', null);
+  });
+
+  it('does not start for a client that is already gone', async () => {
+    const child = fakeChild();
+    const ac = new AbortController();
+    ac.abort();
+    await expect(createDatabaseBackup(URL_OK, { signal: ac.signal })).rejects.toMatchObject({ code: 'BACKUP_CANCELLED' });
+    expect(child.kill).toHaveBeenCalled();
+    child.emit('close', null);
   });
 
   it('kills pg_dump and rejects once the dump passes the size cap', async () => {

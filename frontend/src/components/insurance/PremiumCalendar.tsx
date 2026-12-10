@@ -9,8 +9,9 @@ type DueState = 'paid' | 'missed' | 'next' | 'upcoming';
 
 /**
  * Twelve bars, April to March: how much in premiums falls due each month of the FY.
- * Only a policy's latest linked payment is known, so a past due shows "Paid" when that
- * payment settled it and "No payment linked" otherwise, never a guess either way.
+ * Only a policy's latest linked payment is known. A due on or before the one it settled
+ * shows "Paid" (premiums are paid in order, or the policy would have lapsed); a past due
+ * after it shows "No payment linked".
  */
 export function PremiumCalendar({ policies, fy, now = new Date() }: {
   policies: InsurancePolicy[];
@@ -20,12 +21,16 @@ export function PremiumCalendar({ policies, fy, now = new Date() }: {
   const months = premiumCalendar(policies, fy);
   const settled = new Map(policies.map((p) => [p.id, settledDue(p, p.lastPaidDate)?.getTime()]));
   const all = months.flatMap((m) => m.dues);
+  function isSettled(due: { policy: InsurancePolicy; date: Date }): boolean {
+    const upTo = settled.get(due.policy.id);
+    return upTo !== undefined && due.date.getTime() <= upTo;
+  }
   const nextTime = all
-    .filter((d) => daysFromToday(d.date, now) >= 0 && settled.get(d.policy.id) !== d.date.getTime())
+    .filter((d) => daysFromToday(d.date, now) >= 0 && !isSettled(d))
     .reduce<number | null>((min, d) => (min === null || d.date.getTime() < min ? d.date.getTime() : min), null);
 
   const stateOf = (due: { policy: InsurancePolicy; date: Date }): DueState => {
-    if (settled.get(due.policy.id) === due.date.getTime()) return 'paid';
+    if (isSettled(due)) return 'paid';
     if (daysFromToday(due.date, now) < 0) return 'missed';
     return due.date.getTime() === nextTime ? 'next' : 'upcoming';
   };

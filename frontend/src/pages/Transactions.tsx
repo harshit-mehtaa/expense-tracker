@@ -2910,6 +2910,9 @@ export default function TransactionsPage() {
       {showImport && <ImportModal onClose={() => setShowImport(false)} targetUserId={viewUserId ?? user?.id} />}
       {showAdd && canCreateForView && (
         <AddTransactionModal
+          // The form reads its prefill once, on mount: a new quick add while it is open
+          // must re-mount it, or the new draft is ignored.
+          key={JSON.stringify(addPrefill)}
           onClose={() => { setShowAdd(false); setAddPrefill({}); }}
           budgetActuals={budgetActuals}
           prefill={addPrefill}

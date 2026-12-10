@@ -90,6 +90,18 @@ describe('ThemeContext', () => {
     expect(screen.getByTestId('pref')).toHaveTextContent('system');
   });
 
+  it('picking System reads the OS as it is now, not as it was when a choice was pinned', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('theme', 'light');
+    stubMatchMedia(false);
+    mount();
+    // The OS switches to dark while "Light" is pinned, so no listener is attached.
+    stubMatchMedia(true);
+    await user.click(screen.getByRole('button', { name: 'system' }));
+    expect(screen.getByTestId('resolved')).toHaveTextContent('dark');
+    expect(document.documentElement).toHaveClass('dark');
+  });
+
   it('useTheme outside the provider throws a clear error', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => render(<Probe />)).toThrow(/within ThemeProvider/);

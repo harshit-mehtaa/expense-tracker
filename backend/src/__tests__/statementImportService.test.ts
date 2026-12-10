@@ -483,6 +483,24 @@ describe('persistParsedStatement — CASH rows, linked import (accountId present
   });
 });
 
+describe('persistParsedStatement — categorized counts', () => {
+  it('counts inserted rows by the pass that categorized them, skipping duplicates, transfer legs and unsourced categories', async () => {
+    const rule = { ...makeTx({ description: 'RULE ROW' }), categoryId: 'c1', categorySource: 'rule' as const };
+    const memory = { ...makeTx({ description: 'MEMORY ROW' }), categoryId: 'c2', categorySource: 'memory' as const };
+    const dupe = { ...makeTx({ description: 'DUPE ROW' }), categoryId: 'c3', categorySource: 'memory' as const };
+    const cash = { ...makeTx({ description: 'ATM WDL', paymentMode: 'CASH' as any }), categoryId: 'c4', categorySource: 'rule' as const };
+    const unsourced = { ...makeTx({ description: 'PRESET' }), categoryId: 'c5' };
+    txMock.findMany.mockResolvedValueOnce([{ importHash: makeImportHash(dupe.date, dupe.amount, dupe.type, dupe.description, 'acc1') }]);
+
+    const result = await persistParsedStatement({
+      ...BASE, accountId: 'acc1', rowCount: 5, transactions: [rule, memory, dupe, cash, unsourced],
+    });
+
+    expect(result.imported).toBe(4);
+    expect(result.categorizedBy).toEqual({ rule: 1, memory: 1 });
+  });
+});
+
 describe('persistParsedStatement — no CASH rows', () => {
   it('never calls ensureCashAccount when no row is paymentMode CASH', async () => {
     await persistParsedStatement({ ...BASE, transactions: [makeTx({ paymentMode: 'UPI' as any })] });

@@ -54,10 +54,22 @@ describe('premiumCalendar', () => {
 describe('settledDue / daysFromToday', () => {
   const monthly = { startDate: '2026-01-05T00:00:00.000Z', premiumFrequency: 'MONTHLY' };
 
-  it('ties the latest payment to the nearest due date only', () => {
-    expect(ymd(settledDue(monthly, '2026-06-03T00:00:00.000Z'))).toBe('2026-06-05');
-    expect(ymd(settledDue(monthly, '2026-06-20T00:00:00.000Z'))).toBe('2026-06-05');
+  it('settles the coming due when paid up to a week early, else the due it is late for', () => {
+    expect(ymd(settledDue(monthly, '2026-06-03T00:00:00.000Z'))).toBe('2026-06-05'); // 2 days early
+    expect(ymd(settledDue(monthly, '2026-06-20T00:00:00.000Z'))).toBe('2026-06-05'); // 15 days late
+    // 20 days late for June: still June, even though July 5 is nearer.
+    expect(ymd(settledDue(monthly, '2026-06-25T00:00:00.000Z'))).toBe('2026-06-05');
+    expect(ymd(settledDue(monthly, '2026-06-28T00:00:00.000Z'))).toBe('2026-07-05'); // 7 days early
     expect(settledDue(monthly, null)).toBeNull();
+  });
+
+  it('a payment long before the first due settles that first due', () => {
+    expect(ymd(settledDue(monthly, '2025-01-01T00:00:00.000Z'))).toBe(ymd(premiumDueDates(monthly, new Date('2030-01-01'))[0]));
+  });
+
+  it('returns no dates (instead of looping forever) for an invalid date', () => {
+    expect(premiumDueDates({ ...monthly, startDate: 'not a date' }, new Date('2027-01-01'))).toEqual([]);
+    expect(premiumDueDates(monthly, new Date('nope'))).toEqual([]);
   });
 
   it('counts whole IST days', () => {

@@ -17,15 +17,18 @@ export interface QuickAddDraft {
   type: QuickAddType;
 }
 
-// Plain digits, or digits grouped by commas (Indian 1,28,450 or Western 128,450), up to
-// two decimals. Ten integer digits is ₹999 crore, past any household entry.
-const AMOUNT = /^₹?(\d{1,10}|\d{1,3}(?:,\d{2,3})+)(\.\d{1,2})?$/;
+// Plain digits, or digits grouped by commas (Indian 1,28,450 or Western 128,450: the
+// last group is always three digits, so a European "12,50" is not read as 1250), up to
+// two decimals. Nine integer digits is ₹99 crore, past any household entry, and it keeps
+// a 10-digit phone number ("recharge 9876543210") from reading as an amount.
+const AMOUNT = /^₹?(\d{1,9}|\d{1,3}(?:,\d{2,3})*,\d{3})(\.\d{1,2})?$/;
+const MAX_DIGITS = 9;
 
 function parseAmount(token: string): string | null {
   const m = AMOUNT.exec(token);
   if (!m) return null;
   const digits = m[1].replace(/,/g, '');
-  if (digits.length > 10) return null;
+  if (digits.length > MAX_DIGITS) return null;
   const amount = digits + (m[2] ?? '');
   return Number(amount) > 0 ? amount : null;
 }
@@ -40,13 +43,13 @@ export function parseQuickAdd(input: string): QuickAddDraft | null {
   const words = text.split(' ');
   if (words.length < 2) return null;
 
-  let amount = parseAmount(words[0]);
-  let rest = words.slice(1);
-  if (amount === null) {
-    amount = parseAmount(words[words.length - 1]);
-    rest = words.slice(0, -1);
-  }
+  const first = parseAmount(words[0]);
+  const last = parseAmount(words[words.length - 1]);
+  // "2 pizzas 450": both ends read as numbers, and guessing wrong costs money. Stay a search.
+  if (first !== null && last !== null) return null;
+  const amount = first ?? last;
   if (amount === null) return null;
+  const rest = first !== null ? words.slice(1) : words.slice(0, -1);
 
   const description = rest.join(' ');
   // "450 500" is a search for numbers, not an entry with a description.
@@ -63,8 +66,9 @@ export function quickAddHref(draft: QuickAddDraft): string {
 /** Read a draft back from the deep link; anything malformed is simply not pre-filled. */
 export function draftFromParams(params: URLSearchParams): Partial<QuickAddDraft> {
   const draft: Partial<QuickAddDraft> = {};
-  const amount = params.get('amount');
-  if (amount && parseAmount(amount) !== null) draft.amount = amount;
+  // The parsed value, not the raw one: "1,28,450" would show as an empty number input.
+  const amount = parseAmount(params.get('amount') ?? '');
+  if (amount !== null) draft.amount = amount;
   const description = params.get('description')?.trim();
   if (description) draft.description = description.slice(0, 500);
   const type = params.get('type');

@@ -50,4 +50,16 @@ describe('PremiumCalendar', () => {
     expect(dec).toHaveTextContent('₹33,400');
     expect(within(dec).getByTitle('Term plan, Spouse term')).toHaveTextContent('Term plan +1');
   });
+
+  it('a monthly policy paid up to its latest due counts every earlier due as paid too', () => {
+    const monthly = policy({
+      id: 'm', policyName: 'Monthly', startDate: '2026-01-05T00:00:00.000Z', premiumFrequency: 'MONTHLY',
+      premiumAmount: 1000, lastPaidDate: '2026-12-04T00:00:00.000Z', // a day early for 5 Dec
+    });
+    render(<PremiumCalendar policies={[monthly]} fy="2026-27" now={NOW} />);
+    const month = (label: string) => screen.getByRole('listitem', { name: label });
+    for (const label of ['Apr 2026', 'Sep 2026', 'Dec 2026']) expect(month(label)).toHaveTextContent('Paid');
+    expect(month('Jan 2027')).not.toHaveTextContent('Paid');
+    expect(screen.getByText(/9 of 12 paid/)).toBeInTheDocument();
+  });
 });

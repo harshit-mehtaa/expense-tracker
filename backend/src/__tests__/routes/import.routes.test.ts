@@ -130,6 +130,7 @@ beforeEach(() => {
   m(persistParsedStatement).mockResolvedValue({
     imported: 1,
     duplicatesSkipped: 0,
+    categorizedBy: { rule: 0, memory: 0 },
     importRecord: { id: 'imp-1' },
     warnings: [],
   });
@@ -455,7 +456,7 @@ describe('POST /api/transactions/import — persistence and audit', () => {
 
   it('records an audit entry against the returned import record', async () => {
     m(persistParsedStatement).mockResolvedValue({
-      imported: 5, duplicatesSkipped: 2, importRecord: { id: 'imp-42' },
+      imported: 5, duplicatesSkipped: 2, categorizedBy: { rule: 0, memory: 0 }, importRecord: { id: 'imp-42' },
       warnings: [],
     });
 
@@ -500,10 +501,12 @@ describe('POST /api/transactions/import — persistence and audit', () => {
 // ═══ Response shape ═══════════════════════════════════════════════════════════
 
 describe('POST /api/transactions/import — response shape', () => {
-  it('reports counts from the service and categorized count from the rules pass', async () => {
+  it('reports counts from the service, categorized counts from rows actually inserted (not the passes)', async () => {
+    // The rules pass claims 3, but only 2 rule-categorized rows were inserted (the rest
+    // were duplicates): the response reports what landed.
     m(applyCategoryRules).mockResolvedValue({ transactions: [PARSED_TX], appliedCount: 3, warnings: [] });
     m(persistParsedStatement).mockResolvedValue({
-      imported: 7, duplicatesSkipped: 4, importRecord: { id: 'imp-1' },
+      imported: 7, duplicatesSkipped: 4, categorizedBy: { rule: 2, memory: 1 }, importRecord: { id: 'imp-1' },
       warnings: [],
     });
 
@@ -516,10 +519,26 @@ describe('POST /api/transactions/import — response shape', () => {
       total: 1,
       imported: 7,
       duplicatesSkipped: 4,
-      categorized: 3,
-      rememberedCategories: 0,
+      categorized: 2,
+      rememberedCategories: 1,
       errors: [],
     }));
+  });
+
+  it('still imports, with the rules\' output, when merchant memory fails', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const ruled = { ...PARSED_TX, categoryId: 'cat-rule', categorySource: 'rule' };
+    m(applyCategoryRules).mockResolvedValue({ transactions: [ruled], appliedCount: 1, warnings: [] });
+    m(applyMerchantMemory).mockRejectedValue(new Error('db down'));
+
+    const res = await request(mountImportRouter())
+      .post('/api/transactions/import')
+      .attach('file', Buffer.from('date,amount\n'), { filename: 'stmt.csv', contentType: 'text/csv' });
+
+    expect(res.status).toBe(201);
+    expect(persistParsedStatement).toHaveBeenCalledWith(expect.objectContaining({ transactions: [ruled] }));
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('Merchant memory failed'), expect.any(Error));
+    err.mockRestore();
   });
 
   it('runs merchant memory after the rules, for the same owner, and persists its output', async () => {
@@ -527,6 +546,9 @@ describe('POST /api/transactions/import — response shape', () => {
     const remembered = { ...PARSED_TX, categoryId: 'cat-dining' };
     m(applyCategoryRules).mockResolvedValue({ transactions: [ruled], appliedCount: 0, warnings: [] });
     m(applyMerchantMemory).mockResolvedValue({ transactions: [remembered], appliedCount: 1 });
+    m(persistParsedStatement).mockResolvedValue({
+      imported: 1, duplicatesSkipped: 0, categorizedBy: { rule: 0, memory: 1 }, importRecord: { id: 'imp-1' }, warnings: [],
+    });
 
     const res = await request(mountImportRouter())
       .post('/api/transactions/import')
@@ -541,6 +563,7 @@ describe('POST /api/transactions/import — response shape', () => {
     m(persistParsedStatement).mockResolvedValue({
       imported: 0,
       duplicatesSkipped: 1,
+      categorizedBy: { rule: 0, memory: 0 },
       importRecord: { id: 'imp-1' },
       warnings: ['1 row matched an existing transaction … and was skipped as a likely duplicate.'],
     });

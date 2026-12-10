@@ -19,7 +19,7 @@ import { AppError } from '../utils/AppError';
  * still become an error response. A family database is a few MB; the cap turns an
  * unexpectedly huge one into a clear error rather than an OOM.
  */
-export const MAX_BACKUP_BYTES = 256 * 1024 * 1024;
+export const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
 
 /**
  * libpq environment for the dump, taken from DATABASE_URL.
@@ -39,7 +39,8 @@ export function pgEnvFromUrl(databaseUrl: string): Record<string, string> {
     throw new AppError('Backup is not available: the database is not PostgreSQL', 500);
   }
   return {
-    PGHOST: url.hostname,
+    // URL keeps an IPv6 host bracketed ([::1]); libpq wants it bare.
+    PGHOST: url.hostname.replace(/^\[|\]$/g, ''),
     PGPORT: url.port || '5432',
     PGUSER: decodeURIComponent(url.username),
     PGPASSWORD: decodeURIComponent(url.password),
@@ -56,12 +57,33 @@ export function backupFilename(now: Date = new Date()): string {
   return `familyfinance-backup-${date}-${time}.sql`;
 }
 
-export function createDatabaseBackup(databaseUrl: string = env.DATABASE_URL): Promise<Buffer> {
+/** Under nginx's proxy_read_timeout (300s), so the server gives up first and says why. */
+export const BACKUP_TIMEOUT_MS = 240_000;
+
+// One dump at a time per server: each holds up to MAX_BACKUP_BYTES in memory, and a
+// second click in another tab or by another admin would double that for the same file.
+let inFlight = false;
+
+export interface BackupOptions {
+  /** Aborted when the client goes away: the dump is killed instead of finishing for no one. */
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export function createDatabaseBackup(
+  databaseUrl: string = env.DATABASE_URL,
+  { signal, timeoutMs = BACKUP_TIMEOUT_MS }: BackupOptions = {},
+): Promise<Buffer> {
   const pgEnv = pgEnvFromUrl(databaseUrl);
-  return new Promise((resolve, reject) => {
+  if (inFlight) {
+    return Promise.reject(new AppError('A backup is already being prepared. Try again in a minute.', 409, 'BACKUP_IN_PROGRESS'));
+  }
+  inFlight = true;
+  return new Promise<Buffer>((resolve, reject) => {
     // Only PATH is inherited: the dump needs nothing else from the server's environment
-    // (JWT secrets included), so it gets nothing else.
-    const child = spawn('pg_dump', ['--clean', '--if-exists', '--no-owner', '--no-privileges'], {
+    // (JWT secrets included), so it gets nothing else. --lock-wait-timeout: a migration
+    // holding an exclusive lock fails the dump quickly instead of hanging it.
+    const child = spawn('pg_dump', ['--clean', '--if-exists', '--no-owner', '--no-privileges', '--lock-wait-timeout=30s'], {
       env: { PATH: process.env.PATH ?? '', ...pgEnv },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -72,13 +94,27 @@ export function createDatabaseBackup(databaseUrl: string = env.DATABASE_URL): Pr
     const fail = (err: AppError) => {
       if (settled) return;
       settled = true;
+      child.kill('SIGKILL');
       reject(err);
     };
+    const timer = setTimeout(() => {
+      fail(new AppError('The backup took too long and was stopped. Run `make backup-db` on the server instead.', 504, 'BACKUP_TIMEOUT', true));
+    }, timeoutMs);
+    const onAbort = () => fail(new AppError('The backup was cancelled', 499, 'BACKUP_CANCELLED'));
+    if (signal?.aborted) onAbort();
+    signal?.addEventListener('abort', onAbort);
+    // Released once the child has exited (or never started), so a killed dump still
+    // counts until it is gone. Node does not promise a 'close' after a spawn 'error'.
+    const release = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      inFlight = false;
+    };
+    child.on('close', release);
 
     child.stdout.on('data', (chunk: Buffer) => {
       size += chunk.length;
       if (size > MAX_BACKUP_BYTES) {
-        child.kill('SIGKILL');
         fail(new AppError(
           'The database is too large to download from the app. Run `make backup-db` on the server instead.',
           500, 'BACKUP_TOO_LARGE', true,
@@ -91,6 +127,7 @@ export function createDatabaseBackup(databaseUrl: string = env.DATABASE_URL): Pr
     child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
 
     child.on('error', (err: NodeJS.ErrnoException) => {
+      release();
       fail(err.code === 'ENOENT'
         ? new AppError('Backup is not available: pg_dump is not installed on the server', 503, 'BACKUP_UNAVAILABLE', true)
         : new AppError(`pg_dump could not start: ${err.message}`, 500));
@@ -104,7 +141,7 @@ export function createDatabaseBackup(databaseUrl: string = env.DATABASE_URL): Pr
         return;
       }
       settled = true;
-      resolve(Buffer.concat(chunks));
+      resolve(Buffer.concat(chunks, size));
     });
   });
 }

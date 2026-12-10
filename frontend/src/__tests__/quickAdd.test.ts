@@ -24,8 +24,11 @@ describe('parseQuickAdd', () => {
     ['0.00 nothing'],
     ['12.345 too precise'],
     ['1,2 bad grouping'],
-    ['12345678901 too big'], // over 10 integer digits
-    ['1,00,00,00,00,000 huge'], // over 10 digits once the commas go
+    ['1234567890 too big'], // over 9 integer digits
+    ['recharge 9876543210'], // a phone number, not ₹987 crore
+    ['1,00,00,00,000 huge'], // over 9 digits once the commas go
+    ['swiggy 12,50'], // European decimal comma: not ₹1250
+    ['2 pizzas 450'], // a number at both ends is ambiguous
     ['dinner 450 swiggy'], // amount in the middle: a search, not an entry
     ['-450 refund'], // a sign other than + is not understood
   ])('rejects %j', (input) => {
@@ -46,6 +49,8 @@ describe('draftFromParams', () => {
   it('reads a well-formed draft', () => {
     expect(draftFromParams(new URLSearchParams('amount=450&description=%20swiggy%20&type=INCOME')))
       .toEqual({ amount: '450', description: 'swiggy', type: 'INCOME' });
+    // Normalised, so the number input can show it.
+    expect(draftFromParams(new URLSearchParams('amount=1%2C28%2C450')).amount).toBe('128450');
   });
   it('drops malformed fields and caps the description', () => {
     const d = draftFromParams(new URLSearchParams(`amount=abc&type=TRANSFER&description=${'x'.repeat(600)}`));

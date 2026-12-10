@@ -54,7 +54,9 @@ restore-db:
 	@if [ -z "$(FILE)" ]; then echo "Usage: make restore-db FILE=backups/backup_xxx.sql"; exit 1; fi
 	@echo "⚠ This will OVERWRITE the current database. Press Ctrl+C to cancel..."
 	@sleep 3
-	docker compose exec -T db psql -U $${POSTGRES_USER:-familyfinance} $${POSTGRES_DB:-familyfinance} < $(FILE)
+	@# All or nothing: the dump drops each table before recreating it, so a failure halfway
+	@# through must roll everything back rather than leave a half-dropped database.
+	docker compose exec -T db psql -v ON_ERROR_STOP=1 --single-transaction -U $${POSTGRES_USER:-familyfinance} $${POSTGRES_DB:-familyfinance} < $(FILE)
 	@echo "✓ Restore complete from $(FILE)"
 
 # ── Debug ──────────────────────────────────────────────────────────────────

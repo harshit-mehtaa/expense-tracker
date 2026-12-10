@@ -19,6 +19,7 @@
  * button, assert a spy was called with certain query keys. Judged low-brittleness
  * (2026-09-08) because it doesn't touch the assertions the original rejection was about.
  */
+import { useNavigate } from 'react-router-dom';
 import { describe, it, expect, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -628,6 +629,33 @@ describe('Transactions page — import result reports merchant memory', () => {
     expect(screen.getByText(/no saved category rules matched/i)).toBeInTheDocument();
   });
 });
+
+describe('Transactions page — quick add while the form is open', () => {
+  it('a second quick add replaces the draft in the already-open form', async () => {
+    const user = userEvent.setup();
+    const { container } = renderPage(
+      <>
+        <TransactionsPage />
+        <QuickAddLink />
+      </>,
+      { route: '/transactions?add=1&amount=450&description=swiggy', handlers: txHandlers(), user: MEMBER_USER },
+    );
+    await screen.findByRole('heading', { level: 2, name: 'Add Transaction' });
+    expect(screen.getByPlaceholderText(/swiggy order/i)).toHaveValue('swiggy');
+    await user.click(screen.getByRole('button', { name: 'second quick add' }));
+    await waitFor(() => expect(screen.getByPlaceholderText(/swiggy order/i)).toHaveValue('zomato'));
+    expect(container.querySelector('input[name="amount"]')).toHaveValue(99);
+  });
+});
+
+function QuickAddLink() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate('/transactions?add=1&amount=99&description=zomato')}>
+      second quick add
+    </button>
+  );
+}
 
 describe('Transactions page — member filter persists across tabs', () => {
   it('a selection made on Transactions survives Recurring -> back to Transactions, sent as the real outgoing param on each', async () => {

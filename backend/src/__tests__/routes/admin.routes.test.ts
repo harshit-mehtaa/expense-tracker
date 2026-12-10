@@ -205,9 +205,25 @@ describe('GET /api/admin/backup', () => {
     expect(res.headers['content-disposition']).toBe('attachment; filename="familyfinance-backup-20261210-0930.sql"');
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.text).toBe('-- PostgreSQL database dump');
+    expect(backupMock).toHaveBeenCalledWith(undefined, { signal: expect.any(AbortSignal) });
+    // The response finished, so closing it must not abort anything.
+    expect(backupMock.mock.calls[0][1].signal.aborted).toBe(false);
     expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
       action: 'EXPORT', entityType: 'DatabaseBackup', newValue: { bytes: 27 },
     }));
+  });
+
+  it('aborts the dump when the client disconnects before it is ready', async () => {
+    let signal: AbortSignal | undefined;
+    backupMock.mockImplementation((_url: unknown, opts: { signal: AbortSignal }) => {
+      signal = opts.signal;
+      return new Promise((_resolve, reject) => {
+        opts.signal.addEventListener('abort', () => reject(new AppError('The backup was cancelled', 499, 'BACKUP_CANCELLED')));
+      });
+    });
+    await request(app).get('/api/admin/backup').timeout(100).catch(() => {});
+    await vi.waitFor(() => expect(signal?.aborted).toBe(true));
+    expect(auditMock).not.toHaveBeenCalled();
   });
 
   it('returns the backup error as JSON and audits nothing', async () => {

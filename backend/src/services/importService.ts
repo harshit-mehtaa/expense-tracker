@@ -11,6 +11,8 @@ export interface ParsedTransaction {
   amount: number;
   type: 'INCOME' | 'EXPENSE';
   categoryId?: string;
+  /** Which pass set categoryId, so the import can report counts for rows actually inserted. */
+  categorySource?: 'rule' | 'memory';
   reference?: string;
   paymentMode?: PaymentMode;
 }

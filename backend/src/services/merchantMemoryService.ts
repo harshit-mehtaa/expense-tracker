@@ -99,7 +99,7 @@ export async function applyMerchantMemory(
   for (const { i, key } of pending) {
     const categoryId = decide(key);
     if (categoryId) {
-      out[i] = { ...transactions[i], categoryId };
+      out[i] = { ...transactions[i], categoryId, categorySource: 'memory' };
       appliedCount += 1;
     }
   }

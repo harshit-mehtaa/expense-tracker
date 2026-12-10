@@ -217,8 +217,12 @@ export async function getTransactions(
   if (filters.bankAccountId) where.bankAccountId = filters.bankAccountId;
   if (filters.uncategorized) {
     // Takes precedence over a category filter: "no category AND in [...]" could never match.
+    // Only rows a category can actually be set on: transfers never take one, and a SIP
+    // debit's category is cleared on purpose (it shows its SIP instead).
     where.categoryId = null;
     where.transferPairId = null;
+    where.sipId = null;
+    where.type = { not: 'TRANSFER' };
   } else if (filters.categoryIds?.length) {
     where.categoryId = { in: filters.categoryIds };
   } else if (filters.categoryId) {

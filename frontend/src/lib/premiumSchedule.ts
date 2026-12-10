@@ -38,6 +38,8 @@ export function premiumDueDates(policy: PremiumPolicyLike, until: Date): Date[] 
   const start = istDate(policy.startDate);
   const end = policy.endDate ? istDate(policy.endDate) : null;
   const limit = istDate(until);
+  // A bad date would never compare greater than `last` and loop forever.
+  if (Number.isNaN(start.getTime()) || Number.isNaN(limit.getTime())) return [];
   const last = end && end < limit ? end : limit;
   const day = policy.premiumDueDate && policy.premiumDueDate >= 1 && policy.premiumDueDate <= 31
     ? policy.premiumDueDate
@@ -96,19 +98,23 @@ export function premiumCalendar<P extends PremiumPolicyLike & { premiumAmount: n
   return months;
 }
 
+/** How early a payment can be and still count for the coming due, not the last one. */
+// A week: well inside even a monthly policy's gap, so early and late never overlap.
+export const EARLY_PAYMENT_DAYS = 7;
+
 /**
- * The due date the policy's latest payment settled: the one nearest the payment date.
- * Only the latest payment is known, so no earlier due is ever claimed as paid.
+ * The due date the policy's latest payment settled. A payment made up to
+ * EARLY_PAYMENT_DAYS before a due pays that due; otherwise it pays the latest due on or
+ * before it (a late payment settles the due it is late for, not the next one).
  */
 export function settledDue(policy: PremiumPolicyLike, lastPaidDate: string | null | undefined): Date | null {
   if (!lastPaidDate) return null;
   const paid = istDate(lastPaidDate);
   const dues = premiumDueDates(policy, new Date(paid.getTime() + 400 * DAY_MS));
-  let best: Date | null = null;
-  for (const d of dues) {
-    if (!best || Math.abs(d.getTime() - paid.getTime()) < Math.abs(best.getTime() - paid.getTime())) best = d;
-  }
-  return best;
+  const next = dues.find((d) => d > paid);
+  if (next && next.getTime() - paid.getTime() <= EARLY_PAYMENT_DAYS * DAY_MS) return next;
+  const onOrBefore = dues.filter((d) => d <= paid);
+  return onOrBefore.length > 0 ? onOrBefore[onOrBefore.length - 1] : (next ?? null);
 }
 
 /** Whole IST days from today to `date` (negative once past). */

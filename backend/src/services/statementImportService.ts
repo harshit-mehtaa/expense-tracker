@@ -201,6 +201,9 @@ export async function persistParsedStatement(args: PersistArgs) {
   // own description formatting is internally uniform, so there's no incident-shaped
   // benefit, only added false-positive surface.
   const seenInBatch = new Set<string>();
+  // Counted only for rows actually inserted with their category kept, so a re-import
+  // (all duplicates) or a linked-cash transfer leg never inflates "categorized by rules".
+  const categorizedBy = { rule: 0, memory: 0 };
   // Matched candidate ids consumed so far — each existing transaction can absorb at
   // most ONE incoming row. Without this, two different new rows that both happen to
   // suffix-match the same single existing row (e.g. one matches on a longer narration
@@ -310,6 +313,7 @@ export async function persistParsedStatement(args: PersistArgs) {
           cashDeltas.push(round2(t.type === 'INCOME' ? t.amount : -t.amount));
         }
 
+        if (!pairId && t.categoryId && t.categorySource) categorizedBy[t.categorySource] += 1;
         normalRows.push({
           userId: ownerUserId,
           bankAccountId: isCashRow && !accountId ? cashAccount!.id : (accountId ?? null),
@@ -508,6 +512,7 @@ export async function persistParsedStatement(args: PersistArgs) {
     fuzzyDuplicatesSkipped,
     supersededByAnchorCount,
     cashLegsCreated: syntheticCashLegsCreated,
+    categorizedBy,
     importRecord,
     warnings,
   };

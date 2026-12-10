@@ -41,6 +41,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (preference !== 'system') return;
     const mq = window.matchMedia(DARK_QUERY);
+    // The OS may have changed while a light/dark choice was pinned and nothing listened.
+    setOsDark(mq.matches);
     const handler = (e: MediaQueryListEvent) => setOsDark(e.matches);
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);

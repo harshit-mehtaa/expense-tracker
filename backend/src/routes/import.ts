@@ -96,9 +96,13 @@ router.post(
     const categorized = await applyCategoryRules(ownerUserId, result.transactions);
     // Rules first; whatever they leave uncategorized can still take the category this
     // owner has given the same merchant before.
-    const remembered = await applyMerchantMemory(ownerUserId, categorized.transactions);
+    // A failure here only costs the suggestions: the statement still imports.
+    const remembered = await applyMerchantMemory(ownerUserId, categorized.transactions).catch((err: unknown) => {
+      console.error('Merchant memory failed; importing without it:', err);
+      return { transactions: categorized.transactions, appliedCount: 0 };
+    });
 
-    const { imported, duplicatesSkipped, importRecord, warnings: persistWarnings } = await persistParsedStatement({
+    const { imported, duplicatesSkipped, categorizedBy, importRecord, warnings: persistWarnings } = await persistParsedStatement({
       ownerUserId,
       accountId,
       bank: result.bank,
@@ -120,8 +124,9 @@ router.post(
       total: result.transactions.length,
       imported,
       duplicatesSkipped,
-      categorized: categorized.appliedCount,
-      rememberedCategories: remembered.appliedCount,
+      // Inserted rows only: duplicates and transfer legs are not counted.
+      categorized: categorizedBy.rule,
+      rememberedCategories: categorizedBy.memory,
       // Retained for API stability. Always [] now: a partial batch failure is impossible
       // ($transaction is atomic) and a total failure throws before reaching here.
       errors: [],
