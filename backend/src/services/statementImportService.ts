@@ -4,7 +4,7 @@ import { prisma } from '../config/prisma';
 import { AppError } from '../utils/AppError';
 import { sanitizeFilename } from '../utils/sanitizeFilename';
 import { makeImportHash, type ParsedTransaction } from './importService';
-import { ensureCashAccount } from './accountService';
+import { ensureCashAccount, lockAccountsForBalanceWrite } from './accountService';
 import { anchorCutoff } from '../utils/financialYear';
 
 /**
@@ -158,7 +158,7 @@ export async function persistParsedStatement(args: PersistArgs) {
   // Checked independently of the linked account's anchor below — a linked-CASH import
   // row writes to TWO accounts (the real account via its normal row, the cash account
   // via a synthetic counterpart leg), and each can have its own, different anchor.
-  const cashAnchorCutoff = anchorCutoff(cashAccountRow?.openingBalanceDate ?? null);
+  let cashAnchorCutoff = anchorCutoff(cashAccountRow?.openingBalanceDate ?? null);
   const fuzzyCandidates = uniqueDays.length > 0 && uniqueAmounts.length > 0
     ? await prisma.transaction.findMany({
       where: {
@@ -298,6 +298,23 @@ export async function persistParsedStatement(args: PersistArgs) {
         },
       });
       const importId = importRecord.id;
+
+      // Lock both accounts this import can move, then re-read their anchors under the
+      // lock: the reads above ran outside any transaction, so an opening balance set in
+      // the meantime (e.g. "set balance from statement" in another tab) would otherwise
+      // be missed, and these rows counted on top of an opening balance that already
+      // assumes them. Same lock-first rule as every other balance write.
+      const lockedIds = [accountId, cashAccountId].filter((id): id is string => Boolean(id));
+      if (lockedIds.length > 0) {
+        await lockAccountsForBalanceWrite(tx, lockedIds);
+        const lockedAnchors = await tx.bankAccount.findMany({
+          where: { id: { in: lockedIds } },
+          select: { id: true, openingBalanceDate: true },
+        });
+        const anchorOf = (id: string | null) => lockedAnchors.find((a) => a.id === id)?.openingBalanceDate ?? null;
+        if (accountId) linkedAccountAnchorCutoff = anchorCutoff(anchorOf(accountId));
+        if (cashAccountId) cashAnchorCutoff = anchorCutoff(anchorOf(cashAccountId));
+      }
 
       // Resolved once per import, not per row — same idempotent helper createTransaction
       // and recurringService use. Only looked up when at least one row needs it.

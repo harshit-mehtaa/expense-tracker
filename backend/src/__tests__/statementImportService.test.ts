@@ -31,7 +31,8 @@ const $transactionMock = (prisma as any).$transaction;
 /** Interactive-transaction client handed to the $transaction callback. */
 const txClient = {
   transaction: { create: vi.fn(), createMany: vi.fn() },
-  bankAccount: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+  bankAccount: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
+  $queryRaw: vi.fn(),
   // The import record is written inside the transaction, so the tx client and the
   // top-level client share one mock: assertions on `importMock` cover both.
   bankStatementImport: importMock,
@@ -70,6 +71,12 @@ beforeEach(() => {
   txClient.bankAccount.findFirst.mockResolvedValue(null);
   txClient.bankAccount.create.mockResolvedValue({ id: 'cash-1', userId: 'u1', isCashAccount: true });
   txClient.bankAccount.update.mockResolvedValue({});
+  // The re-read under the lock sees the same accounts the pre-transaction lookups saw,
+  // unless a test deliberately changes it (an opening balance set in between).
+  txClient.bankAccount.findMany.mockImplementation(async ({ where }: any) => {
+    const seen = await Promise.all(acctMock.findFirst.mock.results.map((r: any) => r.value));
+    return seen.filter((a: any) => a && where.id.in.includes(a.id));
+  });
   // Run the callback against our fake interactive client.
   $transactionMock.mockImplementation(async (cb: any) => cb(txClient));
 });
@@ -1374,6 +1381,43 @@ describe('persistParsedStatement — opening-balance anchor supersession', () =>
       where: { id: 'acc1' },
       data: { currentBalance: { increment: -500 } },
     });
+  });
+
+  it('uses the opening balance as it stands under the lock, not the one read before the transaction', async () => {
+    // No opening balance when the import starts; another tab sets one before the
+    // import's transaction takes the lock.
+    mockLinkedAccountAnchor(null);
+    txClient.bankAccount.findMany.mockResolvedValue([
+      { id: 'acc1', openingBalanceDate: new Date('2026-01-01') },
+      { id: 'cash-1', openingBalanceDate: null },
+    ]);
+    const preAnchorTx = makeTx({ date: new Date('2025-12-15T00:00:00.000Z'), amount: 500, type: 'EXPENSE' });
+    const result = await persistParsedStatement({ ...BASE, accountId: 'acc1', transactions: [preAnchorTx] });
+
+    expect(result.supersededByAnchorCount).toBe(1);
+    expect(txClient.bankAccount.update).not.toHaveBeenCalled();
+    // Both accounts the import can move are locked, before the anchors are re-read.
+    expect(txClient.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(txClient.$queryRaw.mock.calls[0][1]).toEqual(['acc1', 'cash-1']);
+    expect(txClient.$queryRaw.mock.invocationCallOrder[0])
+      .toBeLessThan(txClient.bankAccount.findMany.mock.invocationCallOrder[0]);
+  });
+
+  it('picks up a cash-account opening balance set before the lock', async () => {
+    mockLinkedAccountAnchor(null);
+    txClient.bankAccount.findMany.mockResolvedValue([{ id: 'cash-1', openingBalanceDate: new Date('2026-01-01') }]);
+    // Cash already exists, so the row resolves to it inside the transaction.
+    txClient.bankAccount.findFirst.mockResolvedValue({ id: 'cash-1', userId: 'u1', isCashAccount: true });
+    const cashTx = makeTx({ date: new Date('2025-12-15T00:00:00.000Z'), amount: 500, type: 'EXPENSE', paymentMode: 'CASH' as any });
+    const result = await persistParsedStatement({ ...BASE, transactions: [cashTx] });
+    expect(result.supersededByAnchorCount).toBe(1);
+  });
+
+  it('takes no lock for an unlinked import when the user has no cash account', async () => {
+    acctMock.findFirst.mockResolvedValue(null);
+    await persistParsedStatement({ ...BASE, transactions: [makeTx()] });
+    expect(txClient.$queryRaw).not.toHaveBeenCalled();
+    expect(txClient.bankAccount.findMany).not.toHaveBeenCalled();
   });
 
   it('a transaction dated exactly on the anchor date is superseded (E1)', async () => {
