@@ -294,7 +294,7 @@ describe('Assets page — member filter persists across tabs', () => {
     // Initial mount fetches family-wide (targetUserId absent, captured as null) before
     // any selection is made.
     await waitFor(() => expect(assetRequests).toEqual([null]));
-    await user.selectOptions(screen.getByLabelText(/view:/i), 'u-member');
+    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
     await waitFor(() => expect(assetRequests).toEqual([null, 'u-member']));
 
     await user.click(screen.getByRole('button', { name: /^gold$/i }));
@@ -304,12 +304,12 @@ describe('Assets page — member filter persists across tabs', () => {
     // Asserting the full array, not just the last entry, so a spurious unscoped fetch
     // sneaking in ahead of the scoped one can't hide behind an `.at(-1)` check.
     expect(goldRequests).toEqual(['u-member']);
-    expect((screen.getByLabelText(/view:/i) as HTMLSelectElement).value).toBe('u-member');
+    expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true');
 
     await user.click(screen.getByRole('button', { name: /real estate/i }));
     await screen.findByText('Koramangala Flat');
     expect(reRequests).toEqual(['u-member']);
-    expect((screen.getByLabelText(/view:/i) as HTMLSelectElement).value).toBe('u-member');
+    expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true');
 
     await user.click(screen.getByRole('button', { name: /^vehicle$/i }));
     await screen.findByText('Honda City');
@@ -317,7 +317,7 @@ describe('Assets page — member filter persists across tabs', () => {
     // actual refetch carried the selection, not just that the parent-owned <select>
     // DOM value (which cannot change across a tab switch) still reads correctly.
     await waitFor(() => expect(assetRequests).toEqual([null, 'u-member', 'u-member']));
-    expect((screen.getByLabelText(/view:/i) as HTMLSelectElement).value).toBe('u-member');
+    expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('changing the member while on the Gold tab immediately re-scopes it, not just the tab switched from', async () => {
@@ -330,7 +330,7 @@ describe('Assets page — member filter persists across tabs', () => {
     await screen.findByText('Wedding bangles');
     await waitFor(() => expect(goldRequests).toEqual([null]));
 
-    await user.selectOptions(screen.getByLabelText(/view:/i), 'u-member');
+    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
 
     await waitFor(() => expect(goldRequests).toEqual([null, 'u-member']));
   });
@@ -340,16 +340,16 @@ describe('Assets page — member filter persists across tabs', () => {
       route: '/assets', user: MEMBER_USER, handlers: [...assetHandlers(), ...goldHandlers(), ...reHandlers()],
     });
     await screen.findByText('Honda City');
-    expect(screen.queryByLabelText(/view:/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'View' })).not.toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /^gold$/i }));
     await screen.findByText('Wedding bangles');
-    expect(screen.queryByLabelText(/view:/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'View' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /real estate/i }));
     await screen.findByText('Koramangala Flat');
-    expect(screen.queryByLabelText(/view:/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'View' })).not.toBeInTheDocument();
   });
 });
 

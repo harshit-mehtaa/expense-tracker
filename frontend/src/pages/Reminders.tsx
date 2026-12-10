@@ -6,6 +6,7 @@ import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
+import { MemberChips } from '@/components/shared/MemberChips';
 
 /** Exhaustive against the FRONTEND's own `UpcomingAlert['type']` union — a Record
  *  literal missing a key fails `tsc` here. That does NOT make this exhaustive against
@@ -48,27 +49,10 @@ export default function RemindersPage() {
             Due in the next 30 days
             {isAdmin && viewUserId
               ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
-              : isAdmin ? ' · All Family' : ''}
+              : isAdmin ? ' · Whole family' : ''}
           </p>
           {isAdmin && !isMembersLoading && (
-            <div className="flex items-center gap-2 mt-2">
-              <label htmlFor="reminders-member-select" className="text-sm font-medium text-muted-foreground">View:</label>
-              {isMembersError ? (
-                <span className="text-xs text-destructive">Could not load members</span>
-              ) : (
-                <select
-                  id="reminders-member-select"
-                  value={viewUserId ?? ''}
-                  onChange={(e) => setViewUserId(e.target.value || undefined)}
-                  className="rounded-md border bg-background px-3 py-1.5 text-sm"
-                >
-                  <option value="">All Family</option>
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name}</option>
-                  ))}
-                </select>
-              )}
-            </div>
+            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} className="mt-1" />
           )}
         </div>
       </div>

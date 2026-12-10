@@ -26,6 +26,7 @@ import ScheduleOS from './ScheduleOS';
 import ScheduleHP from './ScheduleHP';
 import ScheduleFA from './ScheduleFA';
 import ITR2Summary from './ITR2Summary';
+import { MemberChips } from '@/components/shared/MemberChips';
 
 function ProgressBar({ value, max, color = 'bg-success', label }: { value: number; max: number; color?: string; label?: string }) {
   const pct = Math.min((value / max) * 100, 100);
@@ -318,33 +319,21 @@ export default function TaxCentrePage() {
             FY {selectedFY} · {isViewingOther ? `Viewing: ${selectedMemberName}` : 'Indian Tax Planning'}
           </p>
           {isAdmin && !isMembersLoading && (
-            <div className="flex items-center gap-2 mt-2 print:hidden">
-              <label htmlFor="tax-member-select" className="text-sm font-medium text-muted-foreground">View:</label>
-              <select
-                id="tax-member-select"
-                value={viewUserId ?? ''}
-                onChange={(e) => setViewUserId(e.target.value || undefined)}
-                className="rounded-md border bg-background px-3 py-1.5 text-sm"
-              >
-                <option value="">My Data</option>
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>{m.name}</option>
-                ))}
-              </select>
-            </div>
+            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} allLabel="My Data" className="mt-1 print:hidden" />
           )}
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b print:hidden overflow-x-auto">
+      {/* One scrolling row: wrapped labels stacked into ragged two-line tabs. */}
+      <div className="flex gap-1 overflow-x-auto border-b border-border print:hidden [scrollbar-width:thin]">
         {tabs.map((t) => (
           <button
             key={t.id}
             onClick={() => setActiveTab(t.id)}
             className={cn(
-              'px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors',
-              activeTab === t.id ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground',
+              'shrink-0 whitespace-nowrap px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors',
+              activeTab === t.id ? 'border-primary text-primary-text' : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
           >
             {t.label}

@@ -21,7 +21,7 @@ import { http, HttpResponse } from 'msw';
 import BudgetsPage from '@/pages/budgets/Budgets';
 import { renderPage, failOnConsoleError } from '../support/renderPage';
 import { url } from '../support/handlers';
-import { BUDGETS_VS_ACTUALS, MONEY_FORMATTED, MEMBER_USER } from '../support/fixtures';
+import { BUDGETS_VS_ACTUALS, MEMBER_USER } from '../support/fixtures';
 
 failOnConsoleError();
 
@@ -37,12 +37,34 @@ describe('Budgets page — smoke', () => {
     expect(screen.getByText(/Loading budgets/i)).toBeInTheDocument();
 
     // Leg 3: the sentinel only exists once data lands.
-    expect(await screen.findByText('Food')).toBeInTheDocument();
+    expect(await screen.findByText('Food', { selector: 'p' })).toBeInTheDocument();
     expect(screen.queryByText(/Loading budgets/i)).toBeNull();
 
-    // Leg 4: exact Indian formatting, lakh grouping included. getAllBy — the card shows
-    // the budgeted amount in more than one place; the assertion is about the FORMAT.
-    expect(screen.getAllByText(MONEY_FORMATTED).length).toBeGreaterThan(0);
+    // Leg 4: exact Indian formatting, lakh grouping included. Budgets are summary
+    // figures, so they show whole rupees (the ledger keeps paise).
+    const summary = screen.getByRole('region', { name: 'Budget summary' });
+    expect(summary).toHaveTextContent('₹50,000of ₹1,25,000');
+    expect(summary).toHaveTextContent('₹75,000 left');
+    expect(screen.getByText('₹50,000 of ₹1,25,000')).toBeInTheDocument();
+    expect(screen.getByText('40%')).toBeInTheDocument();
+    expect(screen.getByText('₹75,000 left')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Spent by category' })).toHaveTextContent('Food');
+  });
+
+  it('flags an over-spent budget with how far over it is, in the card and the summary', async () => {
+    renderPage(<BudgetsPage />, {
+      route: '/budgets',
+      handlers: budgetHandlers([{ ...BUDGETS_VS_ACTUALS[0], actual: 140000, remaining: 0, pctUsed: 112 }]),
+    });
+    await screen.findByText('Food', { selector: 'p' });
+    expect(screen.getByText('112%')).toHaveClass('text-danger-ink');
+    expect(screen.getByText('₹15,000 over')).toHaveClass('text-danger-ink');
+    expect(screen.getByRole('region', { name: 'Budget summary' })).toHaveTextContent('₹15,000 over');
+  });
+
+  it('names the budget on its delete button', async () => {
+    renderPage(<BudgetsPage />, { route: '/budgets', handlers: budgetHandlers() });
+    expect(await screen.findByRole('button', { name: 'Delete Food budget' })).toBeInTheDocument();
   });
 
   it('renders the page heading', async () => {
@@ -65,7 +87,7 @@ describe('Budgets page — smoke', () => {
     renderPage(<BudgetsPage />, {
       route: '/budgets', handlers: budgetHandlers(), user: MEMBER_USER,
     });
-    await screen.findByText('Food');
+    await screen.findByText('Food', { selector: 'p' });
 
     await user.click(await screen.findByRole('button', { name: /add budget/i }));
 
@@ -74,11 +96,11 @@ describe('Budgets page — smoke', () => {
 
   it('an ADMIN viewing family-wide gets no create button', async () => {
     renderPage(<BudgetsPage />, { route: '/budgets', handlers: budgetHandlers() });
-    await screen.findByText('Food');
+    await screen.findByText('Food', { selector: 'p' });
     // Wait for the ADMIN state to actually exist before asserting a negative: the member
     // selector renders only once auth has resolved as ADMIN. Without this the assertion
     // races the session restore and passes for the wrong reason.
-    await screen.findByLabelText(/View:/i);
+    await screen.findByRole('radiogroup', { name: 'View' });
     expect(screen.queryByRole('button', { name: /add budget/i })).toBeNull();
   });
 

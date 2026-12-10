@@ -64,6 +64,8 @@ const listTransactionsQuery = transactionFilterQuery.extend({
   // No max: pagination.ts caps at 100 by contract, and the refund pickers send 500.
   limit: optionalQueryInt(1),
   sort: optionalQuery(z.string().regex(/^(date|amount):(asc|desc)$/, 'Expected date|amount:asc|desc')),
+  // "Needs a category": only `true` means anything, so any other value is a typo worth a 422.
+  uncategorized: optionalQuery(z.literal('true')).transform((v) => (v ? true : undefined)),
 });
 
 router.get(
@@ -103,6 +105,7 @@ router.get(
         cursor: q.cursor,
         limit: q.limit,
         sort: q.sort,
+        uncategorized: q.uncategorized,
       },
     );
     sendPaginated(res, items, meta);

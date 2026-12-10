@@ -7,13 +7,15 @@ import { PlusCircle, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { INRDisplay } from '@/components/shared/INRDisplay';
 import { useFY } from '@/contexts/FYContext';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import api from '@/lib/api';
 import { CategoryIcon } from '@/components/shared/CategoryIcon';
 import { cn } from '@/lib/utils';
 import { getCategoryPath, toCategoryTreeOptions, getCategoryTreeOptionLabel } from '@/lib/categoryUtils';
+import { MemberChips } from '@/components/shared/MemberChips';
+import { CHART_PALETTE } from '@/lib/chartUtils';
+import { formatINRWhole } from '@/lib/indianFormat';
 
 function useBudgets(fy: string, targetUserId?: string) {
   return useQuery({
@@ -41,6 +43,8 @@ const budgetSchema = z.object({
 });
 
 type BudgetForm = z.infer<typeof budgetSchema>;
+
+const PERIOD_LABEL: Record<string, string> = { MONTHLY: 'Monthly', QUARTERLY: 'Quarterly', YEARLY: 'Yearly', FY: 'Financial year' };
 
 export default function BudgetsPage() {
   const { selectedFY } = useFY();
@@ -82,6 +86,20 @@ export default function BudgetsPage() {
     return (a.userName ?? '').localeCompare(b.userName ?? '', undefined, { sensitivity: 'base' });
   });
 
+  // One stable colour per budget, shared by its card and its slice of the summary bar.
+  const colorIndex = new Map(sortedBudgets.map((b: any, i: number) => [b.id, i % CHART_PALETTE.categorical.length]));
+  const colorFor = (id: string) => CHART_PALETTE.categorical[colorIndex.get(id) ?? 0];
+  const tint = (color: string) => color.replace(/\)$/, ' / 0.14)');
+  const spendScale = Math.max(totalBudgeted, totalActual) || 1;
+  const spendSlices = sortedBudgets
+    .filter((b: any) => b.actual > 0)
+    .map((b: any) => ({
+      id: b.id as string,
+      name: b.category ? getCategoryPath(b.category, categories) : 'Unknown',
+      pct: (b.actual / spendScale) * 100,
+      color: colorFor(b.id),
+    }));
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -91,27 +109,10 @@ export default function BudgetsPage() {
             FY {selectedFY}
             {isAdmin && viewUserId
               ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
-              : isAdmin ? ' · All Family' : ''}
+              : isAdmin ? ' · Whole family' : ''}
           </p>
           {isAdmin && !isMembersLoading && (
-            <div className="flex items-center gap-2 mt-2">
-              <label htmlFor="budget-member-select" className="text-sm font-medium text-muted-foreground">View:</label>
-              {isMembersError ? (
-                <span className="text-xs text-destructive">Could not load members</span>
-              ) : (
-                <select
-                  id="budget-member-select"
-                  value={viewUserId ?? ''}
-                  onChange={(e) => setViewUserId(e.target.value || undefined)}
-                  className="rounded-md border bg-background px-3 py-1.5 text-sm"
-                >
-                  <option value="">All Family</option>
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name}</option>
-                  ))}
-                </select>
-              )}
-            </div>
+            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} className="mt-1" />
           )}
         </div>
         {!isViewingFamilyWide && (
@@ -119,25 +120,37 @@ export default function BudgetsPage() {
         )}
       </div>
 
-      {/* Summary */}
-      <div className="grid grid-cols-3 gap-4">
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-          <p className="text-sm text-muted-foreground">Total Budgeted</p>
-          <INRDisplay amount={totalBudgeted} className="text-2xl font-bold" />
+      {/* Summary: how much of everything budgeted has gone, split by category. */}
+      <section data-card="" aria-label="Budget summary" className="rounded-3xl border border-border bg-card p-6 sm:p-7">
+        <p className="text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">Spent against budgets</p>
+        <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
+          <p className="font-display text-[44px] font-bold leading-none tracking-[-0.02em] tabular-nums">
+            ₹{formatINRWhole(totalActual)}
+            <span className="ml-2 text-xl font-semibold text-muted-foreground">of ₹{formatINRWhole(totalBudgeted)}</span>
+          </p>
+          <p className={cn('text-sm', totalActual > totalBudgeted ? 'text-danger-ink' : 'text-muted-foreground')}>
+            <span className="font-bold text-foreground">₹{formatINRWhole(Math.abs(totalBudgeted - totalActual))}</span>
+            {totalActual > totalBudgeted ? ' over' : ' left'}
+          </p>
         </div>
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-          <p className="text-sm text-muted-foreground">Total Spent</p>
-          <INRDisplay amount={totalActual} className="text-2xl font-bold" />
-        </div>
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-          <p className="text-sm text-muted-foreground">Remaining</p>
-          <INRDisplay
-            amount={totalBudgeted - totalActual}
-            colorCode
-            className="text-2xl font-bold"
-          />
-        </div>
-      </div>
+        {totalActual > 0 && (
+          <>
+            <div className="mt-5 flex h-3 gap-0.5 overflow-hidden rounded-full bg-track" aria-hidden="true">
+              {spendSlices.map((s) => (
+                <div key={s.id} className="h-full first:rounded-l-full" style={{ width: `${s.pct}%`, backgroundColor: s.color }} />
+              ))}
+            </div>
+            <ul aria-label="Spent by category" className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              {spendSlices.map((s) => (
+                <li key={s.id} className="flex items-center gap-1.5">
+                  <span aria-hidden="true" className="h-2 w-2 rounded-sm" style={{ backgroundColor: s.color }} />
+                  {s.name}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
 
       {/* Budget cards */}
       {isLoading ? (
@@ -149,58 +162,65 @@ export default function BudgetsPage() {
           <p className="text-sm text-muted-foreground mt-1">Add your first budget to track spending by category</p>
         </div>
       ) : (
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <section aria-labelledby="budget-categories" className="space-y-3">
+          <h2 id="budget-categories" className="text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">Categories</h2>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {sortedBudgets.map((budget: any) => {
             const pct = budget.pctUsed;
             const isOver = pct > 100;
+            const name = budget.category ? getCategoryPath(budget.category, categories) : 'Unknown';
+            const color = colorFor(budget.id);
             return (
-              <div key={budget.id} className={cn(
-                'rounded-lg border bg-card p-5 space-y-3',
-                isOver && 'border-danger/50',
+              <div key={budget.id} data-card="" className={cn(
+                'group rounded-2xl border bg-card p-5',
+                isOver ? 'border-danger/50' : 'border-border',
               )}>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    {budget.category && (
-                      <CategoryIcon name={budget.category.name} icon={budget.category.icon} size={16} />
-                    )}
-                    <p className="font-semibold">
-                      {budget.category ? getCategoryPath(budget.category, categories) : 'Unknown'}
+                <div className="flex items-start gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold"
+                    style={{ backgroundColor: tint(color), color }}
+                  >
+                    {budget.category ? <CategoryIcon name={budget.category.name} icon={budget.category.icon} size={16} /> : '?'}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">{name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      ₹{formatINRWhole(budget.actual)} of ₹{formatINRWhole(Number(budget.amount))}
                     </p>
-                    {isViewingFamilyWide && budget.userName && (
-                      <span className="text-xs text-muted-foreground">{budget.userName}</span>
-                    )}
                   </div>
-                  <Button variant="ghost" size="icon" onClick={() => deleteMutation.mutate(budget.id)}>
-                    <Trash2 className="h-4 w-4 text-destructive" />
+                  <span className={cn('text-sm font-bold tabular-nums', isOver ? 'text-danger-ink' : 'text-foreground')}>
+                    {pct.toFixed(0)}%
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Delete ${name} budget`}
+                    className="-mr-2 -mt-2 h-8 w-8 text-muted-foreground hover:text-destructive"
+                    onClick={() => deleteMutation.mutate(budget.id)}
+                  >
+                    <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
-
-                {/* Circular-ish progress: simple bar */}
-                <div>
-                  <div className="flex justify-between text-sm mb-1">
-                    <INRDisplay amount={budget.actual} />
-                    <span className="text-muted-foreground">of <INRDisplay amount={Number(budget.amount)} /></span>
-                  </div>
-                  <div className="h-3 bg-muted rounded-full overflow-hidden">
-                    <div
-                      className={cn('h-full rounded-full transition-all', isOver ? 'bg-danger' : pct > 75 ? 'bg-caution' : 'bg-success')}
-                      style={{ width: `${Math.min(pct, 100)}%` }}
-                    />
-                  </div>
-                  <div className="flex justify-between mt-1 text-xs">
-                    <span className={cn(isOver ? 'text-danger-ink font-medium' : 'text-muted-foreground')}>
-                      {pct.toFixed(0)}% used
-                    </span>
-                    {!isOver && <span className="text-success-ink"><INRDisplay amount={budget.remaining} className="text-xs" /> left</span>}
-                    {isOver && <span className="text-danger-ink"><INRDisplay amount={budget.actual - Number(budget.amount)} className="text-xs" /> over</span>}
-                  </div>
+                <div className="mt-4 h-2 overflow-hidden rounded-full bg-track">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{ width: `${Math.min(pct, 100)}%`, backgroundColor: isOver ? 'hsl(var(--danger))' : color }}
+                  />
                 </div>
-
-                <p className="text-xs text-muted-foreground capitalize">{budget.period.toLowerCase()} budget</p>
+                <div className="mt-2 flex justify-between gap-2 text-xs">
+                  {isOver
+                    ? <span className="font-medium text-danger-ink">₹{formatINRWhole(budget.actual - Number(budget.amount))} over</span>
+                    : <span className="text-muted-foreground">₹{formatINRWhole(budget.remaining)} left</span>}
+                  <span className="text-muted-foreground">
+                    {PERIOD_LABEL[budget.period] ?? budget.period}{isViewingFamilyWide && budget.userName ? ` · ${budget.userName}` : ''}
+                  </span>
+                </div>
               </div>
             );
           })}
-        </div>
+          </div>
+        </section>
       )}
 
       {/* Add Budget Form */}

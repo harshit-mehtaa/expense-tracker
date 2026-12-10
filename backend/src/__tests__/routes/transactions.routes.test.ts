@@ -211,6 +211,13 @@ describe('GET /api/transactions', () => {
     expect(call.maxAmount).toBe(5000);
     expect(call.limit).toBe(50);
   });
+
+  it('passes uncategorized: true only for ?uncategorized=true, undefined otherwise', async () => {
+    await request(makeApp()).get('/api/transactions?uncategorized=true');
+    expect(getTransactionsMock.mock.calls[0][2].uncategorized).toBe(true);
+    await request(makeApp()).get('/api/transactions');
+    expect(getTransactionsMock.mock.calls[1][2].uncategorized).toBeUndefined();
+  });
 });
 
 describe('GET /api/transactions — query validation (bad values are 422, never 500)', () => {
@@ -236,6 +243,8 @@ describe('GET /api/transactions — query validation (bad values are 422, never 
     ['endDate=0001-01-01', 'endDate'], // outside the supported 1900–2200 range
     ['startDate=9999-12-31', 'startDate'],
     ['sort=password:asc', 'sort'],
+    ['uncategorized=false', 'uncategorized'], // only "true" is meaningful; anything else is a typo
+    ['uncategorized=1', 'uncategorized'],
   ])('?%s → 422 naming %s, service not called', async (qs, field) => {
     const res = await request(makeApp()).get(`/api/transactions?${qs}`);
     expect(res.status).toBe(422);

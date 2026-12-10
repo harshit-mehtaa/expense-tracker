@@ -23,6 +23,8 @@ import { useToast } from '@/contexts/ToastContext';
 import { formatAccountOption } from '@/lib/accountFormat';
 import { toCategoryTreeOptions, getCategoryTreeOptionLabel } from '@/lib/categoryUtils';
 import api from '@/lib/api';
+import { MemberChips } from '@/components/shared/MemberChips';
+import { StatTile } from '@/components/shared/StatTile';
 
 const LOAN_TYPES: Record<string, string> = {
   HOME: 'Home Loan', AUTO: 'Car Loan', PERSONAL: 'Personal Loan',
@@ -956,27 +958,10 @@ export default function LoansPage() {
             {loans.length} active loans · Total EMI <INRDisplay amount={totalEMI} /> /month
             {isAdmin && viewUserId
               ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
-              : isAdmin ? ' · All Family' : ''}
+              : isAdmin ? ' · Whole family' : ''}
           </p>
           {isAdmin && !isMembersLoading && (
-            <div className="flex items-center gap-2 mt-2">
-              <label htmlFor="loans-member-select" className="text-sm font-medium text-muted-foreground">View:</label>
-              {isMembersError ? (
-                <span className="text-xs text-destructive">Could not load members</span>
-              ) : (
-                <select
-                  id="loans-member-select"
-                  value={viewUserId ?? ''}
-                  onChange={(e) => setViewUserId(e.target.value || undefined)}
-                  className="rounded-md border bg-background px-3 py-1.5 text-sm"
-                >
-                  <option value="">All Family</option>
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name}</option>
-                  ))}
-                </select>
-              )}
-            </div>
+            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} className="mt-1" />
           )}
         </div>
         {!isViewingFamilyWide && (
@@ -987,22 +972,22 @@ export default function LoansPage() {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-          <p className="text-sm text-muted-foreground">Total Outstanding</p>
-          <INRDisplay amount={totalOutstanding} short className="text-2xl font-bold text-danger-ink" />
-        </div>
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-          <p className="text-sm text-muted-foreground">Monthly EMI Burden</p>
-          <INRDisplay amount={totalEMI} className="text-2xl font-bold" />
-        </div>
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-          <p className="text-sm text-muted-foreground">Sec 24(b) Home Loans</p>
-          <INRDisplay
-            amount={loans.filter((l) => l.section24bEligible)
+        <StatTile
+          label="Total Outstanding"
+          value={<INRDisplay amount={totalOutstanding} headline className="text-danger-ink" />} />
+        <StatTile
+          label="Monthly EMI Burden"
+          value={<INRDisplay headline amount={totalEMI} />} />
+        <StatTile
+          label="Sec 24(b) Home Loans"
+          value={
+            <INRDisplay
+              amount={loans.filter((l) => l.section24bEligible)
               .reduce((s, l) => s + (l.outstandingBalanceShare ?? l.outstandingBalance), 0)}
-            short className="text-2xl font-bold text-success-ink"
-          />
-        </div>
+              headline className="text-success-ink"
+            />
+          }
+        />
       </div>
 
       {isLoading ? (

@@ -101,7 +101,9 @@ describe('Insurance page — smoke', () => {
       handlers: insuranceHandlers([POLICY], { total: 50000 }),
     });
     await screen.findByText('Family Floater');
-    expect(screen.getByText('₹50,000.00')).toBeInTheDocument();
+    // A summary tile: whole rupees, with the exact figure on hover.
+    const tile = screen.getByText('80D Deduction').closest('[data-card]') as HTMLElement;
+    expect(within(tile).getByText('₹50,000')).toHaveAttribute('title', '₹50,000.00');
   });
 
   it('falls back to an em dash when 80D has no total', async () => {

@@ -2,7 +2,9 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useNavigate } from 'react-router-dom';
-import { BarChart3, Eye, EyeOff, IndianRupee, Shield, TrendingUp } from 'lucide-react';
+import { Eye, EyeOff, Lock, Moon, Sun } from 'lucide-react';
+import { BrandMark } from '@/components/layout/Sidebar';
+import { useTheme } from '@/contexts/ThemeContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,14 +18,9 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>;
 
-const FEATURES = [
-  { icon: TrendingUp, text: 'Track investments, gold & real estate' },
-  { icon: BarChart3, text: 'Monthly cashflow & net worth trends' },
-  { icon: Shield, text: 'Insurance, loans & tax centre' },
-];
-
 export default function LoginPage() {
   const { login } = useAuth();
+  const { resolved, toggle } = useTheme();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -53,59 +50,43 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen">
-      {/* Left panel — gradient brand */}
-      <div className="hidden lg:flex lg:w-[480px] xl:w-[520px] flex-col justify-between bg-gradient-to-br from-violet-600 via-violet-700 to-indigo-800 p-12 text-white">
-        {/* Logo */}
+    <div className="flex min-h-screen flex-wrap bg-background">
+      {/* Brand panel */}
+      <section className="hidden flex-1 basis-[520px] flex-col bg-card p-12 lg:flex">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
-            <IndianRupee className="h-5 w-5 text-white" />
-          </div>
-          <span className="text-lg font-semibold tracking-tight">Family Finance</span>
+          <BrandMark />
+          <span className="font-display text-xl font-semibold tracking-tight">Family Finance</span>
+        </div>
+        <div className="flex flex-1 flex-col justify-center py-10">
+          <Mosaic />
+          <p className="mt-12 max-w-[30rem] font-display text-[2.75rem] font-semibold leading-[1.05] tracking-[-0.035em]">
+            Every rupee, the whole family, one place.
+          </p>
+          <p className="mt-6 max-w-md text-muted-foreground">
+            Expenses, investments, loans and tax for your household — running on your own home server.
+          </p>
+        </div>
+      </section>
+
+      {/* Form panel */}
+      <section className="relative flex flex-1 basis-[420px] flex-col items-center justify-center border-border p-8 lg:border-l">
+        <button
+          type="button"
+          onClick={toggle}
+          aria-label="Toggle dark mode"
+          className="absolute right-6 top-6 flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:text-foreground"
+        >
+          {resolved === 'dark' ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
+        </button>
+
+        {/* Logo for small screens, where the brand panel is hidden */}
+        <div className="mb-10 flex items-center gap-3 lg:hidden">
+          <BrandMark />
+          <span className="font-display text-xl font-semibold tracking-tight">Family Finance</span>
         </div>
 
-        {/* Hero text */}
-        <div className="space-y-6">
-          <div>
-            <h1 className="text-4xl font-bold leading-tight">
-              Your family's<br />finances, unified.
-            </h1>
-            <p className="mt-4 text-lg text-white/70 leading-relaxed">
-              One place for every rupee — income, expenses, investments, and goals.
-            </p>
-          </div>
-
-          <ul className="space-y-4">
-            {FEATURES.map(({ icon: Icon, text }) => (
-              <li key={text} className="flex items-center gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/15">
-                  <Icon className="h-4 w-4 text-white" />
-                </div>
-                <span className="text-sm text-white/80">{text}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        {/* Bottom tagline */}
-        <p className="text-sm text-white/40">Built for Indian families.</p>
-      </div>
-
-      {/* Right panel — form */}
-      <div className="flex flex-1 flex-col items-center justify-center bg-background p-8">
-        {/* Mobile logo (only on small screens) */}
-        <div className="mb-8 flex flex-col items-center gap-2 lg:hidden">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary shadow-violet-md">
-            <IndianRupee className="h-6 w-6 text-white" />
-          </div>
-          <h1 className="text-xl font-bold">Family Finance</h1>
-        </div>
-
-        <div className="w-full max-w-sm">
-          <div className="mb-8">
-            <h2 className="text-2xl font-bold text-foreground">Welcome back</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Sign in to your family account</p>
-          </div>
+        <div className="w-full max-w-[380px]">
+          <h1 className="mb-7 font-display text-[1.75rem] font-semibold tracking-[-0.02em]">Sign in</h1>
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
             <div className="space-y-1.5">
@@ -147,12 +128,12 @@ export default function LoginPage() {
             </div>
 
             {error && (
-              <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              <div role="alert" className="rounded-xl border border-destructive/25 bg-destructive/[0.08] px-4 py-3 text-sm text-danger-ink">
                 {error}
               </div>
             )}
 
-            <Button type="submit" className="w-full" size="default" disabled={isSubmitting}>
+            <Button type="submit" className="w-full" size="lg" disabled={isSubmitting}>
               {isSubmitting ? 'Signing in...' : 'Sign in'}
             </Button>
 
@@ -163,11 +144,33 @@ export default function LoginPage() {
             )}
           </form>
 
-          <p className="mt-6 text-center text-xs text-muted-foreground">
-            Contact your admin to get access.
+          <p className="mt-5 flex items-start gap-2 text-xs text-muted-foreground">
+            <Lock className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Your data stays on this server. Forgot your password? Ask your family admin to reset it.
           </p>
         </div>
-      </div>
+      </section>
+    </div>
+  );
+}
+
+/** Decorative colour mosaic for the brand panel: the semantic palette, nothing more. */
+function Mosaic() {
+  const tiles = [
+    'col-span-2 row-span-2 bg-primary',
+    'bg-success',
+    'row-span-2 bg-warning',
+    'bg-violet',
+    'bg-pink',
+    'col-span-2 bg-cyan',
+    'bg-caution',
+    'bg-danger',
+    'bg-success',
+    'col-span-2 bg-primary',
+  ];
+  return (
+    <div aria-hidden="true" className="grid max-w-[520px] grid-cols-4 grid-rows-[repeat(4,5.75rem)] gap-2.5">
+      {tiles.map((t, i) => <div key={i} className={`rounded-3xl ${t}`} />)}
     </div>
   );
 }

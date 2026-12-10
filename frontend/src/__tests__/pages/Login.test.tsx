@@ -66,7 +66,7 @@ describe('Login page — smoke', () => {
   it('renders the sign-in form', async () => {
     mount();
 
-    expect(await screen.findByRole('heading', { level: 2, name: /welcome back/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
     expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/^password/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^sign in$/i })).toBeInTheDocument();
@@ -140,7 +140,7 @@ describe('Login page — smoke', () => {
     localStorage.setItem('theme', 'dark');
     mount();
 
-    await screen.findByRole('heading', { level: 2, name: /welcome back/i });
+    await screen.findByRole('heading', { level: 1, name: 'Sign in' });
     expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
 
@@ -150,9 +150,19 @@ describe('Login page — smoke', () => {
     // must win here — the effect returns early before consulting the media query.
     mount();
 
-    await screen.findByRole('heading', { level: 2, name: /welcome back/i });
+    await screen.findByRole('heading', { level: 1, name: 'Sign in' });
     expect(document.documentElement.classList.contains('dark')).toBe(false);
   });
   // OS-preference fallback and live switching are ThemeContext's job now; see
   // __tests__/ThemeContext.test.tsx.
+
+  it('has its own theme toggle, since the header is not shown before sign-in', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('theme', 'light');
+    mount();
+
+    await user.click(await screen.findByRole('button', { name: 'Toggle dark mode' }));
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(localStorage.getItem('theme')).toBe('dark');
+  });
 });

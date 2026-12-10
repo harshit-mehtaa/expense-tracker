@@ -162,7 +162,7 @@ describe('TaxCentre — smoke', () => {
     // The /admin/users query is `enabled: isAdmin`, so it only starts once the auth
     // restore resolves — the selector appears a tick after the summary does.
     await waitFor(() => {
-      expect(document.querySelector('#tax-member-select')).toBeInTheDocument();
+      expect(screen.getByRole('radiogroup', { name: 'View' })).toBeInTheDocument();
     });
   });
 
@@ -414,13 +414,13 @@ describe('TaxCentre — profile editing', () => {
       ],
     });
     await screen.findByText('Gross Income Components');
-    await waitFor(() => expect(document.querySelector('#tax-member-select')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('radiogroup', { name: 'View' })).toBeInTheDocument());
 
     // Warm BOTH profiles into cache before dirtying anything (switch to the other
     // member and back), matching the exact conditions that reproduce the bug.
-    await user.selectOptions(document.querySelector('#tax-member-select') as HTMLSelectElement, 'u-member');
+    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
     await waitFor(() => expect(screen.getByLabelText(/gross salary/i)).toHaveValue(222222));
-    await user.selectOptions(document.querySelector('#tax-member-select') as HTMLSelectElement, '');
+    await user.click(screen.getByRole('radio', { name: 'My Data' }));
     await waitFor(() => expect(screen.getByLabelText(/gross salary/i)).toHaveValue(111111));
 
     // Dirty self's grossSalary without saving, then switch to the other member.
@@ -428,7 +428,7 @@ describe('TaxCentre — profile editing', () => {
     await user.clear(salaryInput);
     await user.type(salaryInput, '999999');
 
-    await user.selectOptions(document.querySelector('#tax-member-select') as HTMLSelectElement, 'u-member');
+    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
     // Must show the OTHER member's real value, not the leaked dirty one.
     await waitFor(() => expect(screen.getByLabelText(/gross salary/i)).toHaveValue(222222));
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatINR, formatINRShort, parseINR, roundINR } from '../lib/indianFormat';
+import { formatINR, formatINRShort, formatINRWhole, formatINRHeadline, parseINR, roundINR } from '../lib/indianFormat';
 
 describe('formatINR', () => {
   it('formats thousands correctly', () => {
@@ -68,6 +68,25 @@ describe('formatINRShort', () => {
   it('lakh/crore boundary is exactly at 1 crore', () => {
     expect(formatINRShort(9999999)).toBe('₹100.00L'); // just under 1 crore — shows as lakhs
     expect(formatINRShort(10000000)).toBe('₹1.00Cr'); // exactly 1 crore
+  });
+});
+
+describe('formatINRHeadline', () => {
+  it('drops paise below a lakh and uses shorthand above', () => {
+    expect(formatINRHeadline(41360.75)).toBe('₹41,361');
+    expect(formatINRHeadline(0)).toBe('₹0');
+    expect(formatINRHeadline(-0.2)).toBe('₹0');
+    expect(formatINRHeadline(-649)).toBe('-₹649');
+    expect(formatINRHeadline(2940000)).toBe('₹29.40L');
+  });
+});
+
+describe('formatINRWhole', () => {
+  it('groups whole rupees the Indian way and rounds paise', () => {
+    expect(formatINRWhole(12438560.4)).toBe('1,24,38,560');
+    expect(formatINRWhole(999.5)).toBe('1,000');
+    expect(formatINRWhole(-38200)).toBe('-38,200');
+    expect(formatINRWhole(0)).toBe('0');
   });
 });
 

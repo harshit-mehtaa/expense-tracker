@@ -428,7 +428,7 @@ describe('Subscriptions page — as an ADMIN', () => {
       route: '/subscriptions', user: ADMIN_USER, handlers: handlers(),
     });
     await screen.findByText('Netflix');
-    expect(screen.queryByLabelText(/view:/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'View' })).not.toBeInTheDocument();
   });
 });
 

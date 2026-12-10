@@ -65,6 +65,11 @@
     --chart-6: 146 80% 35%;
     --chart-7: 322 65% 55%;
     --chart-8: 358 75% 59%;
+    /* 9-12 extend the categorical set for many-slice pies; the mock defines only 1-8. */
+    --chart-9: 174 72% 33%;
+    --chart-10: 84 65% 36%;
+    --chart-11: 200 85% 42%;
+    --chart-12: 270 45% 66%;
 
     --dot: 222 45% 10% / 0.07;
     color-scheme: light;
@@ -122,6 +127,10 @@
     --chart-6: 151 65% 54%;
     --chart-7: 321 82% 72%;
     --chart-8: 358 100% 71%;
+    --chart-9: 174 60% 52%;
+    --chart-10: 84 60% 55%;
+    --chart-11: 200 85% 65%;
+    --chart-12: 270 60% 80%;
 
     --dot: 0 0% 100% / 0.05;
     color-scheme: dark;

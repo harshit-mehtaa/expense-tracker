@@ -14,6 +14,7 @@ import { investmentsApi, type RealEstateProperty } from '@/api/investments';
 import { useToast } from '@/contexts/ToastContext';
 import { formatDate, toDateInputValue } from '@/lib/dateFormat';
 import { CHIP_COLOR_FALLBACK, PROPERTY_TYPE_COLORS } from '@/lib/chipColors';
+import { StatTile } from '@/components/shared/StatTile';
 
 const PROPERTY_TYPES: Record<string, string> = {
   RESIDENTIAL: 'Residential', COMMERCIAL: 'Commercial', LAND: 'Land', PLOT: 'Plot',
@@ -230,22 +231,18 @@ export default function RealEstatePage({ viewUserId }: { viewUserId?: string }) 
 
       {reSummary && properties.length > 0 && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-            <p className="text-sm text-muted-foreground">Total Current Value</p>
-            <INRDisplay amount={reSummary.totalCurrent} short className="text-2xl font-bold" />
-          </div>
-          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-            <p className="text-sm text-muted-foreground">Unrealised Gain</p>
-            <INRDisplay amount={reSummary.unrealisedGain} colorCode short className="text-2xl font-bold" />
-          </div>
-          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-            <p className="text-sm text-muted-foreground">Monthly Rental</p>
-            <INRDisplay amount={reSummary.totalMonthlyRental} className="text-2xl font-bold text-success-ink" />
-          </div>
-          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-            <p className="text-sm text-muted-foreground">Properties</p>
-            <p className="text-2xl font-bold">{properties.length}</p>
-          </div>
+          <StatTile
+            label="Total Current Value"
+            value={<INRDisplay amount={reSummary.totalCurrent} headline />} />
+          <StatTile
+            label="Unrealised Gain"
+            value={<INRDisplay amount={reSummary.unrealisedGain} colorCode headline />} />
+          <StatTile
+            label="Monthly Rental"
+            value={<INRDisplay headline amount={reSummary.totalMonthlyRental} className="text-success-ink" />} />
+          <StatTile
+            label="Properties"
+            value={<span>{properties.length}</span>} />
         </div>
       )}
 

@@ -1,0 +1,53 @@
+import { describe, it, expect } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import { PremiumCalendar } from '@/components/insurance/PremiumCalendar';
+import type { InsurancePolicy } from '@/api/insurance';
+
+const base = {
+  userId: 'u', policyType: 'TERM_LIFE', providerName: 'X', policyNumber: '1', sumAssured: 1,
+  is80cEligible: false, is80dEligible: false, isForParents: false,
+} as const;
+const policy = (p: Partial<InsurancePolicy> & Pick<InsurancePolicy, 'id' | 'policyName' | 'startDate' | 'premiumFrequency' | 'premiumAmount'>) =>
+  ({ ...base, ...p }) as InsurancePolicy;
+
+const NOW = new Date('2026-12-05T06:00:00Z');
+const POLICIES = [
+  // Car: due 14 Apr, paid on time.
+  policy({ id: 'car', policyName: 'Car', startDate: '2024-04-14T00:00:00.000Z', premiumFrequency: 'ANNUALLY', premiumAmount: 14200, lastPaidDate: '2026-04-10T00:00:00.000Z' }),
+  // Papa health: due 4 Aug, nothing linked.
+  policy({ id: 'health', policyName: 'Papa health', startDate: '2022-08-04T00:00:00.000Z', premiumFrequency: 'ANNUALLY', premiumAmount: 50000 }),
+  // Term: due 18 Dec, the next one.
+  policy({ id: 'term', policyName: 'Term plan', startDate: '2019-12-18T00:00:00.000Z', premiumFrequency: 'ANNUALLY', premiumAmount: 21600 }),
+  // Floater: due 12 Feb, after the next.
+  policy({ id: 'floater', policyName: 'Family health', startDate: '2025-02-12T00:00:00.000Z', premiumFrequency: 'ANNUALLY', premiumAmount: 28400 }),
+];
+
+describe('PremiumCalendar', () => {
+  it('lays out Apr→Mar with each month\'s premiums and an honest status', () => {
+    render(<PremiumCalendar policies={POLICIES} fy="2026-27" now={NOW} />);
+    const months = screen.getAllByRole('listitem');
+    expect(months.map((m) => m.getAttribute('aria-label'))).toEqual([
+      'Apr 2026', 'May 2026', 'Jun 2026', 'Jul 2026', 'Aug 2026', 'Sep 2026',
+      'Oct 2026', 'Nov 2026', 'Dec 2026', 'Jan 2027', 'Feb 2027', 'Mar 2027',
+    ]);
+    const month = (label: string) => screen.getByRole('listitem', { name: label });
+    expect(month('Apr 2026')).toHaveTextContent('₹14,200CarPaid');
+    expect(month('Aug 2026')).toHaveTextContent('₹50,000Papa healthNo payment linked');
+    expect(within(month('Dec 2026')).getByText('18 Dec · 13 days')).toHaveClass('text-danger-ink');
+    expect(month('Feb 2027')).toHaveTextContent('Upcoming');
+    expect(month('May 2026')).toHaveTextContent(/^May$/);
+  });
+
+  it('summarises paid count and what is still to go this FY', () => {
+    render(<PremiumCalendar policies={POLICIES} fy="2026-27" now={NOW} />);
+    expect(screen.getByText('1 of 4 paid · ₹50,000 to go')).toBeInTheDocument();
+  });
+
+  it('collapses several policies in one month to "first +n"', () => {
+    const twin = policy({ id: 'twin', policyName: 'Spouse term', startDate: '2020-12-02T00:00:00.000Z', premiumFrequency: 'ANNUALLY', premiumAmount: 11800 });
+    render(<PremiumCalendar policies={[...POLICIES, twin]} fy="2026-27" now={NOW} />);
+    const dec = screen.getByRole('listitem', { name: 'Dec 2026' });
+    expect(dec).toHaveTextContent('₹33,400');
+    expect(within(dec).getByTitle('Term plan, Spouse term')).toHaveTextContent('Term plan +1');
+  });
+});

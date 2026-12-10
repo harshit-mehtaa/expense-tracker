@@ -14,6 +14,7 @@ import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { ACCOUNT_TYPE_LABELS } from '@/lib/accountFormat';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
+import { MemberChips } from '@/components/shared/MemberChips';
 
 
 const ACCOUNT_TYPE_COLORS: Record<string, string> = {
@@ -736,27 +737,10 @@ export default function AccountsPage() {
           <h1 className="page-title">Accounts & Cards</h1>
           <p className="text-muted-foreground text-sm mt-1">
             {accounts.length} account{accounts.length !== 1 ? 's' : ''}
-            {isAdmin && viewUserId ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}` : isAdmin ? ' · All Family' : ''}
+            {isAdmin && viewUserId ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}` : isAdmin ? ' · Whole family' : ''}
           </p>
           {isAdmin && !isMembersLoading && (
-            <div className="flex items-center gap-2 mt-2">
-              <label htmlFor="accounts-member-select" className="text-sm font-medium text-muted-foreground">View:</label>
-              {isMembersError ? (
-                <span className="text-xs text-destructive">Could not load members</span>
-              ) : (
-                <select
-                  id="accounts-member-select"
-                  value={viewUserId ?? ''}
-                  onChange={(e) => setViewUserId(e.target.value || undefined)}
-                  className="rounded-md border bg-background px-3 py-1.5 text-sm"
-                >
-                  <option value="">All Family</option>
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name}</option>
-                  ))}
-                </select>
-              )}
-            </div>
+            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} className="mt-1" />
           )}
         </div>
         <div className="flex gap-2">
@@ -778,21 +762,22 @@ export default function AccountsPage() {
 
       <div className="grid gap-4 md:grid-cols-3">
         <div data-card="" className="rounded-[18px] border border-border bg-card p-5">
-          <p className="text-sm text-muted-foreground">
-            {isViewingFamilyWide ? 'Bank Balance — All Family' : 'Bank & Savings Balance'}
+          <p className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-primary" />
+            {isViewingFamilyWide ? 'Bank balance · whole family' : 'Bank & Savings Balance'}
           </p>
           {maskedBalances ? (
-            <p className="text-2xl font-bold mt-1">₹ ••••••</p>
+            <p className="mt-2 font-display text-[28px] font-bold leading-tight tabular-nums">₹ ••••••</p>
           ) : (
-            <INRDisplay amount={bankBalance} className="text-2xl font-bold mt-1" />
+            <INRDisplay amount={bankBalance} className="mt-2 font-display text-[28px] font-bold leading-tight tabular-nums" />
           )}
         </div>
         <div data-card="" className="rounded-[18px] border border-border bg-card p-5">
-          <p className="text-sm text-muted-foreground">Credit Card Outstanding</p>
+          <p className="flex items-center gap-2 text-xs text-muted-foreground"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-violet" />Credit Card Outstanding</p>
           {maskedBalances ? (
-            <p className="text-2xl font-bold mt-1">₹ ••••••</p>
+            <p className="mt-2 font-display text-[28px] font-bold leading-tight tabular-nums">₹ ••••••</p>
           ) : (
-            <INRDisplay amount={creditCardOutstanding} className="text-2xl font-bold mt-1 text-danger-ink" />
+            <INRDisplay amount={creditCardOutstanding} className="mt-2 font-display text-[28px] font-bold leading-tight tabular-nums text-danger-ink" />
           )}
           {!maskedBalances && creditCardCreditBalance > 0 && (
             <p className="text-xs text-success-ink mt-1">
@@ -801,11 +786,11 @@ export default function AccountsPage() {
           )}
         </div>
         <div data-card="" className="rounded-[18px] border border-border bg-card p-5">
-          <p className="text-sm text-muted-foreground">Net Position</p>
+          <p className="flex items-center gap-2 text-xs text-muted-foreground"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-success" />Net Position</p>
           {maskedBalances ? (
-            <p className="text-2xl font-bold mt-1">₹ ••••••</p>
+            <p className="mt-2 font-display text-[28px] font-bold leading-tight tabular-nums">₹ ••••••</p>
           ) : (
-            <INRDisplay amount={netPosition} className="text-2xl font-bold mt-1" />
+            <INRDisplay amount={netPosition} className="mt-2 font-display text-[28px] font-bold leading-tight tabular-nums" />
           )}
         </div>
       </div>
@@ -826,7 +811,7 @@ export default function AccountsPage() {
                 <div className="flex items-center gap-2">
                   <Building2 className="h-5 w-5 text-muted-foreground" />
                   <div>
-                    <h2 className="font-semibold">Bank & Savings Accounts</h2>
+                    <h2 className="text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">Bank & Savings Accounts</h2>
                     <p className="text-xs text-muted-foreground">Savings, salary, current, deposits, and investment-linked accounts</p>
                   </div>
                 </div>
@@ -846,7 +831,7 @@ export default function AccountsPage() {
                 <div className="flex items-center gap-2">
                   <CreditCard className="h-5 w-5 text-muted-foreground" />
                   <div>
-                    <h2 className="font-semibold">Cards</h2>
+                    <h2 className="text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground">Cards</h2>
                     <p className="text-xs text-muted-foreground">Credit, debit, prepaid cards, billing cycles, and payment tracking</p>
                   </div>
                 </div>

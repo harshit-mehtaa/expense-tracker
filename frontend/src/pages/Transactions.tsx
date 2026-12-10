@@ -40,6 +40,8 @@ import { invalidateFinancialReports, invalidateTransactionMutationCaches } from 
 import { useCategories, useAccounts } from '@/hooks/useTransactionFormOptions';
 import { AddTransactionModal } from '@/components/transactions/AddTransactionModal';
 import { CategoryRulesManager, useCategoryRules } from '@/components/categories/CategoryRulesManager';
+import { MemberChips } from '@/components/shared/MemberChips';
+import { TransactionStats } from '@/components/transactions/TransactionStats';
 
 interface Transaction {
   id: string;
@@ -125,6 +127,8 @@ interface TxFilters {
   paymentModes: string[];
   startDate: string;
   endDate: string;
+  /** Only rows still waiting for a category (set from the "Needs a category" tile). */
+  uncategorized: boolean;
 }
 
 const TRANSACTION_TYPES = [
@@ -212,7 +216,7 @@ function parseAccountChipText(accountName: string) {
 }
 
 const EMPTY_FILTERS: TxFilters = {
-  search: '', types: [], categoryIds: [], paymentModes: [], startDate: '', endDate: '',
+  search: '', types: [], categoryIds: [], paymentModes: [], startDate: '', endDate: '', uncategorized: false,
 };
 
 async function fetchTransactions(fy: string, filters: TxFilters, cursor?: string, targetUserId?: string): Promise<TransactionsResponse> {
@@ -227,6 +231,7 @@ async function fetchTransactions(fy: string, filters: TxFilters, cursor?: string
       paymentMode: filters.paymentModes.length ? filters.paymentModes.join(',') : undefined,
       startDate: filters.startDate || undefined,
       endDate: filters.endDate || undefined,
+      uncategorized: filters.uncategorized ? 'true' : undefined,
       targetUserId: targetUserId || undefined,
     },
   });
@@ -2059,12 +2064,12 @@ const TAB_META: Record<TxTab, { label: string; icon: LucideIcon }> = {
 };
 // What the member selector's empty option means on each tab. Recurring can't express true
 // family-wide scope (recurring.ts's `targetUserId ?? userId` fallback means "no selection"
-// = the admin's own rules only), so "All Family" would misrepresent it there. A Record, so
+// = the admin's own rules only), so "Whole family" would misrepresent it there. A Record, so
 // a new tab can't compile without deciding.
 const EMPTY_SCOPE_LABEL: Record<TxTab, string> = {
-  transactions: 'All Family',
+  transactions: 'Whole family',
   recurring: 'My Data',
-  subscriptions: 'All Family',
+  subscriptions: 'Whole family',
 };
 // Array membership, NOT an object-key lookup (`TAB_META[raw]`): a plain object's
 // inherited keys ('constructor', 'toString', '__proto__', ...) are truthy lookups too,
@@ -2128,7 +2133,8 @@ export default function TransactionsPage() {
     filters.types.length +
     filters.categoryIds.length +
     filters.paymentModes.length +
-    (filters.startDate || filters.endDate ? 1 : 0);
+    (filters.startDate || filters.endDate ? 1 : 0) +
+    (filters.uncategorized ? 1 : 0);
 
   // Clear selection whenever the visible dataset changes
   useEffect(() => {
@@ -2368,33 +2374,11 @@ export default function TransactionsPage() {
               FY {selectedFY} · {isLoading ? '…' : total} transactions
               {isAdmin && viewUserId
                 ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
-                : isAdmin ? ' · All Family' : ''}
+                : isAdmin ? ' · Whole family' : ''}
             </p>
           )}
           {isAdmin && !isMembersLoading && (
-            <div className="flex items-center gap-2 mt-2">
-              <label htmlFor="tx-member-select" className="text-sm font-medium text-muted-foreground">View:</label>
-              {isMembersError ? (
-                // A stale non-null viewUserId survives this branch with no on-screen
-                // scope indicator — currently unreachable, since ['family-members'] is
-                // never invalidated anywhere in the app, so a failure only ever happens
-                // on first load (before any selection exists). Re-check this the day
-                // that query key IS invalidated somewhere.
-                <span className="text-xs text-destructive">Could not load members</span>
-              ) : (
-                <select
-                  id="tx-member-select"
-                  value={viewUserId ?? ''}
-                  onChange={(e) => setViewUserId(e.target.value || undefined)}
-                  className="rounded-md border bg-background px-3 py-1.5 text-sm"
-                >
-                  <option value="">{EMPTY_SCOPE_LABEL[activeTab]}</option>
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name}</option>
-                  ))}
-                </select>
-              )}
-            </div>
+            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} allLabel={EMPTY_SCOPE_LABEL[activeTab]} className="mt-1" />
           )}
         </div>
         {activeTab === 'transactions' && <div className="flex flex-wrap justify-end gap-2">
@@ -2429,7 +2413,7 @@ export default function TransactionsPage() {
               className={cn(
                 'flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors',
                 activeTab === tab
-                  ? 'border-primary text-primary'
+                  ? 'border-primary text-primary-text'
                   : 'border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/30',
               )}
             >
@@ -2439,6 +2423,15 @@ export default function TransactionsPage() {
           );
         })}
       </div>
+
+      {activeTab === 'transactions' && (
+        <TransactionStats
+          fy={selectedFY}
+          viewUserId={viewUserId}
+          uncategorizedActive={filters.uncategorized}
+          onToggleUncategorized={() => setFilters((f) => ({ ...f, uncategorized: !f.uncategorized }))}
+        />
+      )}
 
       {activeTab === 'recurring' && <RecurringRulesPage viewUserId={viewUserId} />}
       {activeTab === 'subscriptions' && <SubscriptionsPage viewUserId={viewUserId} />}
@@ -2640,7 +2633,7 @@ export default function TransactionsPage() {
           onAction={() => setShowImport(true)}
         />
       ) : (<>
-        <div className="hidden xl:block rounded-xl border border-border bg-card overflow-hidden">
+        <div className="hidden xl:block rounded-2xl border border-border bg-card overflow-hidden">
           <table className="w-full table-fixed text-xs">
             <colgroup>
               <col className="w-8" />
@@ -2655,7 +2648,7 @@ export default function TransactionsPage() {
               <col className="w-[10%]" />
             </colgroup>
             <thead>
-              <tr className="border-b border-border bg-muted/50">
+              <tr className="border-b border-border">
                 <th className="px-2 py-3">
                   <input
                     type="checkbox"
@@ -2681,7 +2674,7 @@ export default function TransactionsPage() {
             <tbody>
               {transactions.map((tx) => (
                 <tr key={tx.id} className={cn('border-b border-border last:border-0 hover:bg-muted/30 transition-colors', selectedIds.has(tx.id) && 'bg-primary/5')}>
-                  <td className="px-2 py-3 align-top">
+                  <td className="px-2 py-3 align-middle">
                     {!tx.transferPairId && !tx.sipId && !tx.sipTransactionId && canEdit(tx) && (
                       <input
                         type="checkbox"
@@ -2691,20 +2684,20 @@ export default function TransactionsPage() {
                       />
                     )}
                   </td>
-                  <td className="px-2 py-3 align-top text-muted-foreground whitespace-nowrap">
+                  <td className="px-2 py-3 align-middle text-muted-foreground whitespace-nowrap">
                     {formatDate(tx.date)}
                   </td>
                   {showMemberIndicator && (
-                    <td className="px-2 py-3 align-top text-center">
+                    <td className="px-2 py-3 align-middle text-center">
                       <MemberBadge name={tx.memberName} color={tx.memberColor} fallbackColor={memberFallbackColors.get(tx.userId)} compact />
                     </td>
                   )}
-                  <td className="px-2 py-3 align-top font-medium truncate" title={tx.description}>{tx.description}</td>
-                  <td className="px-2 py-3 align-top text-muted-foreground truncate" title={tx.remark || undefined}>{tx.remark || '—'}</td>
-                  <td className="px-2 py-3 align-top">
+                  <td className="px-2 py-3 align-middle font-medium truncate" title={tx.description}>{tx.description}</td>
+                  <td className="px-2 py-3 align-middle text-muted-foreground truncate" title={tx.remark || undefined}>{tx.remark || '—'}</td>
+                  <td className="px-2 py-3 align-middle">
                     <BankAccountBadge accountName={tx.bankAccountName} />
                   </td>
-                  <td className="px-2 py-3 align-top text-muted-foreground">
+                  <td className="px-2 py-3 align-middle text-muted-foreground">
                     {tx.transferPairId ? (
                       <TransferCategoryInfo tx={tx} />
                     ) : tx.refundForTransactionId ? (
@@ -2754,7 +2747,7 @@ export default function TransactionsPage() {
                       </div>
                     )}
                   </td>
-                  <td className="px-2 py-3 align-top">
+                  <td className="px-2 py-3 align-middle">
                     {tx.paymentMode && (
                       <span className={cn('inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium', PAYMENT_MODE_COLORS[tx.paymentMode] ?? 'bg-muted text-subtle')}>
                         {PAYMENT_MODE_ICONS[tx.paymentMode]}
@@ -2762,14 +2755,15 @@ export default function TransactionsPage() {
                       </span>
                     )}
                   </td>
-                  <td className="px-2 py-3 align-top text-right text-[11px]">
+                  <td className="px-2 py-3 align-middle text-right text-sm font-semibold tabular-nums">
+                    {/* Money in is the exception worth colouring; red on every expense is noise. */}
                     <INRDisplay
                       amount={tx.type === 'EXPENSE' ? -tx.amount : tx.amount}
-                      colorCode
+                      positive={tx.type === 'INCOME'}
                       className="whitespace-nowrap"
                     />
                   </td>
-                  <td className="px-2 py-3 align-top text-right">
+                  <td className="px-2 py-3 align-middle text-right">
                     <TransactionActionMenu
                       tx={tx}
                       canControl={canEdit(tx)}
@@ -2916,7 +2910,7 @@ export default function TransactionsPage() {
       )}
 
       {/* Import always targets a concrete owner: the selected member, or the admin's own
-          account when viewing "All Family" — without changing the page's own view scope. */}
+          account when viewing "Whole family" — without changing the page's own view scope. */}
       {showImport && <ImportModal onClose={() => setShowImport(false)} targetUserId={viewUserId ?? user?.id} />}
       {showAdd && canCreateForView && (
         <AddTransactionModal

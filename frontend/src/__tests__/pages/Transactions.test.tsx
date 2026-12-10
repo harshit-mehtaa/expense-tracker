@@ -77,6 +77,7 @@ const txHandlers = (opts: {
     http.get(url('/transactions'), () =>
       HttpResponse.json({ data: transactions, pagination: PAGINATION })),
     http.get(url('/budgets/vs-actuals'), () => HttpResponse.json({ data: [] })),
+    http.get(url('/dashboard/cashflow'), () => HttpResponse.json({ data: [] })),
     http.get(url('/category-rules'), () => HttpResponse.json({ data: [] })),
     http.get(url('/recurring'), ({ request }) => {
       recurringRequests?.push(new URL(request.url).searchParams.get('targetUserId'));
@@ -127,7 +128,8 @@ describe('Transactions page — smoke', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText(/Ledger exploded/i)).toBeInTheDocument();
+      // The list and the stat tile's count both read /transactions, so both report it.
+      expect(screen.getAllByText(/Ledger exploded/i).length).toBeGreaterThan(0);
     });
   });
 });
@@ -369,8 +371,8 @@ describe('Subscriptions tab', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: /subscriptions/i })).toBeInTheDocument();
     expect(await screen.findByText('Netflix')).toBeInTheDocument();
-    expect(screen.getAllByLabelText(/view:/i)).toHaveLength(1);
-    expect(within(screen.getByLabelText(/view:/i)).getByRole('option', { name: 'All Family' })).toHaveValue('');
+    expect(screen.getAllByRole('radiogroup', { name: 'View' })).toHaveLength(1);
+    expect(screen.getByRole('radio', { name: 'Whole family' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByText(/choose a member above/i)).toBeInTheDocument();
   });
 
@@ -380,7 +382,7 @@ describe('Subscriptions tab', () => {
     renderPage(<TransactionsPage />, { route: '/transactions?tab=subscriptions', handlers: [subsHandler(seen), ...txHandlers()] });
     await screen.findByText('Netflix');
 
-    await user.selectOptions(screen.getByLabelText(/view:/i), 'u-member');
+    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
 
     await waitFor(() => expect(seen).toContain('u-member'));
     expect(await screen.findByRole('button', { name: /add subscription/i })).toBeInTheDocument();
@@ -559,7 +561,7 @@ describe('Transactions page — URL-driven tabs', () => {
     });
 
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
-    await screen.findByLabelText(/View:/i);
+    await screen.findByRole('radiogroup', { name: 'View' });
 
     expect(
       await screen.findByRole('heading', { level: 2, name: 'Add Transaction' }),
@@ -576,10 +578,13 @@ describe('Transactions page — member filter persists across tabs', () => {
       route: '/transactions',
       handlers: [
         http.get(url('/transactions'), ({ request }) => {
+          // The "Needs a category" tile's count query is not the list request.
+          if (new URL(request.url).searchParams.has('uncategorized')) return HttpResponse.json({ data: [], pagination: PAGINATION });
           txRequests.push(new URL(request.url).searchParams.get('targetUserId'));
           return HttpResponse.json({ data: [TX], pagination: PAGINATION });
         }),
         http.get(url('/budgets/vs-actuals'), () => HttpResponse.json({ data: [] })),
+        http.get(url('/dashboard/cashflow'), () => HttpResponse.json({ data: [] })),
         http.get(url('/category-rules'), () => HttpResponse.json({ data: [] })),
         http.get(url('/recurring'), ({ request }) => {
           recurringRequests.push(new URL(request.url).searchParams.get('targetUserId'));
@@ -593,7 +598,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
     await waitFor(() => expect(txRequests).toEqual([null]));
 
-    await user.selectOptions(screen.getByLabelText(/view:/i), 'u-member');
+    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
     await waitFor(() => expect(txRequests).toEqual([null, 'u-member']));
 
     await user.click(screen.getByRole('button', { name: /^recurring$/i }));
@@ -602,7 +607,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     // independent viewUserId state and this request would carry no targetUserId param
     // at all (null). Asserting the full array, not just the last entry.
     await waitFor(() => expect(recurringRequests).toEqual(['u-member']));
-    expect((screen.getByLabelText(/view:/i) as HTMLSelectElement).value).toBe('u-member');
+    expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true');
 
     await user.click(screen.getByRole('button', { name: /^transactions$/i }));
     expect((await screen.findAllByText('Grocery run')).length).toBeGreaterThan(0);
@@ -613,7 +618,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     // (a waitFor here would only prove the array reaches this shape, not that it stays
     // there — it resolves on the first passing check).
     expect(txRequests).toEqual([null, 'u-member']);
-    expect((screen.getByLabelText(/view:/i) as HTMLSelectElement).value).toBe('u-member');
+    expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('changing the member while on the Recurring tab immediately re-scopes it', async () => {
@@ -626,7 +631,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     await screen.findByRole('heading', { level: 1, name: 'Recurring Transactions' });
     await waitFor(() => expect(recurringRequests).toEqual([null]));
 
-    await user.selectOptions(screen.getByLabelText(/view:/i), 'u-member');
+    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
 
     await waitFor(() => expect(recurringRequests).toEqual([null, 'u-member']));
   });
@@ -636,26 +641,26 @@ describe('Transactions page — member filter persists across tabs', () => {
       route: '/transactions', user: MEMBER_USER, handlers: txHandlers(),
     });
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
-    expect(screen.queryByLabelText(/view:/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'View' })).not.toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /^recurring$/i }));
     await screen.findByRole('heading', { level: 1, name: 'Recurring Transactions' });
-    expect(screen.queryByLabelText(/view:/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'View' })).not.toBeInTheDocument();
   });
 
-  it('the empty option reads "My Data" on Recurring but "All Family" on Transactions', async () => {
+  it('the empty option reads "My Data" on Recurring but "Whole family" on Transactions', async () => {
     const user = userEvent.setup();
     renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers() });
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
-    expect(screen.getByLabelText(/view:/i)).toHaveTextContent('All Family');
+    expect(screen.getByRole('radiogroup', { name: 'View' })).toHaveTextContent('Whole family');
 
     await user.click(screen.getByRole('button', { name: /^recurring$/i }));
     await screen.findByRole('heading', { level: 1, name: 'Recurring Transactions' });
     // Recurring can't express true family-wide scope (backend falls back to the
     // admin's own data when unselected) — the label must say so, not lie.
-    expect(screen.getByLabelText(/view:/i)).toHaveTextContent('My Data');
-    expect(screen.getByLabelText(/view:/i)).not.toHaveTextContent('All Family');
+    expect(screen.getByRole('radiogroup', { name: 'View' })).toHaveTextContent('My Data');
+    expect(screen.getByRole('radiogroup', { name: 'View' })).not.toHaveTextContent('Whole family');
   });
 });
 
@@ -674,7 +679,7 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
       ],
     });
     await screen.findByText('Gym membership');
-    await user.selectOptions(screen.getByLabelText(/view:/i), 'u-member');
+    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
 
     await user.click(screen.getByRole('button', { name: /generate now/i }));
 
@@ -695,7 +700,7 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
       ],
     });
     await screen.findByRole('heading', { level: 1, name: 'Recurring Transactions' });
-    await user.selectOptions(screen.getByLabelText(/view:/i), 'u-member');
+    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
 
     await user.click(screen.getByRole('button', { name: /add rule/i }));
     await user.type(screen.getByLabelText(/description/i), 'Netflix');
@@ -723,7 +728,7 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
     await screen.findByText('Gym membership');
     // Deliberately select a DIFFERENT member than the rule's own owner (u-member) to
     // prove apply targets rule.userId, not the shared selector's current value.
-    await user.selectOptions(screen.getByLabelText(/view:/i), 'u-admin');
+    await user.click(screen.getByRole('radio', { name: 'Asha' }));
 
     await user.click(screen.getByTitle(/apply now/i));
 
@@ -787,11 +792,11 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
     // Selection made on the TRANSACTIONS tab — never touching the Recurring tab's own
     // selector at all, since it's the same shared control now.
-    await user.selectOptions(screen.getByLabelText(/view:/i), 'u-member');
+    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
 
     await user.click(screen.getByRole('button', { name: /^recurring$/i }));
     await screen.findByText('Gym membership');
-    expect((screen.getByLabelText(/view:/i) as HTMLSelectElement).value).toBe('u-member');
+    expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true');
 
     await user.click(screen.getByRole('button', { name: /generate now/i }));
     await waitFor(() => expect(generateParam).toBe('u-member'));
@@ -890,6 +895,8 @@ describe('Transactions page — search', () => {
       route: '/transactions',
       handlers: [
         http.get(url('/transactions'), ({ request }) => {
+          // The "Needs a category" tile's count query is not the list request.
+          if (new URL(request.url).searchParams.has('uncategorized')) return HttpResponse.json({ data: [], pagination: PAGINATION });
           seenSearchParams.push(new URL(request.url).searchParams.get('search') ?? '');
           return HttpResponse.json({ data: [TX], pagination: PAGINATION });
         }),
@@ -923,6 +930,8 @@ describe('Transactions page — search', () => {
       route: '/transactions',
       handlers: [
         http.get(url('/transactions'), ({ request }) => {
+          // The "Needs a category" tile's count query is not the list request.
+          if (new URL(request.url).searchParams.has('uncategorized')) return HttpResponse.json({ data: [], pagination: PAGINATION });
           seenTypeParams.push(new URL(request.url).searchParams.get('type'));
           return HttpResponse.json({ data: [TX], pagination: PAGINATION });
         }),
@@ -1271,7 +1280,7 @@ describe('Transactions page — edit/delete/import/bulk/convert cache invalidati
     const heading = await screen.findByRole('heading', { name: 'Mark as Transfer' });
     const modal = heading.closest('div.space-y-4') as HTMLElement;
     // The destination-account <select> has no htmlFor/id pairing with its <Label> —
-    // scope to the modal since the background page still has its own "View:" combobox.
+    // scope to the modal so the lookup cannot reach any background-page select.
     await user.selectOptions(within(modal).getByRole('combobox'), 'acc-1');
     await waitFor(() => expect(within(modal).getByRole('button', { name: /mark as transfer/i })).toBeEnabled());
     await user.click(within(modal).getByRole('button', { name: /^mark as transfer$/i }));
@@ -1368,5 +1377,62 @@ describe('category filter dropdown', () => {
     // ByText, not ByRole: the open Radix menu aria-hides everything else, so a role
     // query would report the dropdown gone even while it is still rendered.
     expect(screen.queryByText('Rent')).toBeNull();
+  });
+});
+
+describe('Transactions page — stat tiles', () => {
+  const CASHFLOW = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'].map((m, i) => ({
+    month: m, monthIndex: i < 9 ? i + 4 : i - 8, year: i < 9 ? 2026 : 2027,
+    income: m === 'Dec' ? 318000 : 0, expense: m === 'Dec' ? 341360 : 0, net: 0,
+  }));
+
+  function statHandlers(listRequests: string[]) {
+    return [
+      http.get(url('/transactions'), ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        if (params.get('limit') === '1' && params.get('uncategorized') === 'true') {
+          return HttpResponse.json({ data: [], pagination: { ...PAGINATION, total: 6 } });
+        }
+        listRequests.push(params.get('uncategorized') ?? '');
+        return HttpResponse.json({ data: [TX], pagination: PAGINATION });
+      }),
+      // Ahead of txHandlers' empty default: MSW answers with the first match.
+      http.get(url('/dashboard/cashflow'), () => HttpResponse.json({ data: CASHFLOW })),
+      ...txHandlers().slice(1),
+    ];
+  }
+
+  it("shows this month's money in, out and a signed net, plus the uncategorized count", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-10T06:00:00Z'));
+    try {
+      renderPage(<TransactionsPage />, { route: '/transactions', handlers: statHandlers([]) });
+      const tiles = await screen.findByLabelText('This month');
+      await within(tiles).findByText('₹3,18,000');
+      expect(within(tiles).getByRole('region', { name: 'Money in · Dec' })).toHaveTextContent('₹3,18,000');
+      expect(within(tiles).getByRole('region', { name: 'Money out · Dec' })).toHaveTextContent('₹3,41,360');
+      const net = within(tiles).getByRole('region', { name: 'Net' });
+      expect(net).toHaveTextContent('−₹23,360');
+      expect(within(net).getByText('−₹23,360')).toHaveClass('text-danger-ink');
+      expect(await within(tiles).findByText('6')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('"Review them" narrows the list to uncategorized rows, and toggles back', async () => {
+    const user = userEvent.setup();
+    const listRequests: string[] = [];
+    renderPage(<TransactionsPage />, { route: '/transactions', handlers: statHandlers(listRequests) });
+    const review = await screen.findByRole('button', { name: 'Review them' });
+    expect(review).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(review);
+    await waitFor(() => expect(listRequests).toContain('true'));
+    const showAll = screen.getByRole('button', { name: 'Show all transactions' });
+    expect(showAll).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(showAll);
+    expect(await screen.findByRole('button', { name: 'Review them' })).toBeInTheDocument();
   });
 });

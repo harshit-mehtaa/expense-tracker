@@ -310,8 +310,7 @@ describe('Reports page — deep link from Dashboard\'s family-spending chart', (
 
     await screen.findByText(/Spending by Category/);
     await waitFor(() => {
-      const select = screen.getByLabelText(/View:/i) as HTMLSelectElement;
-      expect(select.value).toBe('u-member');
+      expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true');
     });
   });
 });

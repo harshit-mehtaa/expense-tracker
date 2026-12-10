@@ -11,13 +11,10 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
 } from 'recharts';
 import { CHART_PALETTE, useChartGradients, CustomTooltip, AXIS_STYLE, GRID_STYLE, reportCategoryName } from '@/lib/chartUtils';
 import { toDateInputValue } from '@/lib/dateFormat';
-import { TrendingUp, TrendingDown, ArrowUpRight, Bell, Target, Users, Tags, IndianRupee, Landmark } from 'lucide-react';
+import { TrendingUp, TrendingDown, ArrowUpRight, ArrowDown, ArrowLeftRight } from 'lucide-react';
 import { useFY } from '@/contexts/FYContext';
 import { getISTMonthKey } from '@/lib/financialYear';
 import { fetchDashboardSummary, fetchCashflow, fetchUpcomingAlerts, fetchNetWorthHistory, upsertNetWorthSnapshot, fetchFamilyOverview, fetchSpendingByCategory, type CashflowMonth } from '@/api/dashboard';
@@ -28,7 +25,24 @@ import { loansApi } from '@/api/loans';
 import { useAuth } from '@/contexts/AuthContext';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
-import { formatINRShort } from '@/lib/indianFormat';
+import { formatINRShort, formatINRWhole, formatINRHeadline } from '@/lib/indianFormat';
+import { fetchRecentTransactions, type RecentTransaction } from '@/api/transactions';
+import { avatarInitial } from '@/lib/memberAvatar';
+import { MemberChips } from '@/components/shared/MemberChips';
+import {
+  allocationSlices,
+  dateTile,
+  dayGroupLabel,
+  formatLongDate,
+  fyMonths,
+  fyProgress,
+  fyTaxDates,
+  greeting,
+  istDayKey,
+  monthName,
+  monthPacing,
+  monthlyBudgetTotal,
+} from '@/lib/homeMetrics';
 import { cn } from '@/lib/utils';
 import { useBudgetsVsActuals } from '@/hooks/useBudgetsVsActuals';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
@@ -40,9 +54,10 @@ import { SPENDING_TAB_ID } from '@/pages/admin/Reports';
 /**
  * Named + exported (not inlined in the AreaChart's onClick prop) so it can be unit
  * tested directly — Recharts renders at 0x0 under jsdom, so a real coordinate click can
- * never produce activePayload, and Dashboard.tsx renders a SECOND, unrelated AreaChart
- * (Net Worth Trend) with no onClick, so a module-level mock capturing "the" onClick prop
- * would collide between the two instances. Calling this function directly with a
+ * never produce activePayload, and Dashboard.tsx renders other, unrelated charts (the
+ * net-worth sparkline, the family chart) with no such onClick, so a module-level mock
+ * capturing "the" onClick prop would collide between instances. The FY strip's month
+ * buttons call it too, with a synthetic payload of the same shape. Calling this function directly with a
  * synthetic payload exercises the exact same runtime closure production uses.
  *
  * monthIndex is 1-indexed (SQL EXTRACT(MONTH...) convention, see
@@ -124,6 +139,11 @@ export default function DashboardPage() {
     queryFn: () => fetchSpendingByCategory(selectedFY, isAdmin ? viewUserId : undefined),
   });
 
+  const { data: recent, isError: recentError } = useQuery({
+    queryKey: ['dashboard', 'recent', selectedFY, viewUserId],
+    queryFn: () => fetchRecentTransactions(selectedFY, viewUserId),
+  });
+
   // Shared query keys/queryFns with TaxCentre.tsx and Tracker80DTab.tsx — byte-identical
   // so the two pages draw from one cache entry each, not a duplicate fetch.
   const { data: taxProfile, isLoading: taxProfileLoading, isError: taxProfileError } = useQuery({
@@ -198,41 +218,39 @@ export default function DashboardPage() {
 
   if (summaryLoading || (isAdmin && isMembersLoading)) return <PageLoader />;
 
+  const now = new Date();
+  const firstName = (user?.name ?? '').trim().split(/\s+/)[0];
+  const { monthOfFY, daysToGo } = fyProgress(selectedFY, now);
+  const fyStart = parseInt(selectedFY.split('-')[0], 10);
+  const months = fyMonths(selectedFY, now);
+  const cashByMonth = new Map((cashflow ?? []).map((c) => [`${c.year}-${c.monthIndex}`, c]));
+  const currentMonth = months.find((m) => m.state === 'current');
+  const monthSpent = currentMonth ? cashByMonth.get(`${currentMonth.year}-${currentMonth.monthIndex}`)?.expense ?? 0 : 0;
+  const monthBudget = monthlyBudgetTotal(budgetActuals ?? []);
+  const pacing = monthPacing(monthSpent, monthBudget, now);
+  const taxDates = fyTaxDates(selectedFY, now);
+  const nextTaxDate = taxDates.filter((d) => d.daysAway >= 0).sort((a, b) => a.daysAway - b.daysAway)[0];
+  const maxMonthSpend = Math.max(0, ...months.map((m) => cashByMonth.get(`${m.year}-${m.monthIndex}`)?.expense ?? 0));
+  const slices = allocationSlices(portfolio?.byType);
+
+  const netWorth = summary?.netWorth ?? 0;
+  const change = summary?.netWorthChangePct;
+  const changeUp = change !== undefined && change >= 0;
   const savingsRate = summary?.savingsRate ?? 0;
-  const savingsScheme = savingsRate > 30 ? 'emerald' : savingsRate > 10 ? 'amber' : 'rose';
+  const savingsTone = savingsRate > 30 ? 'text-success-ink' : savingsRate > 10 ? 'text-caution-ink' : 'text-danger-ink';
 
   return (
-    <div className="space-y-6">
-      {/* Page header */}
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="page-title">Dashboard</h1>
-          <p className="text-muted-foreground">
-            Financial overview for FY {selectedFY}
-            {isAdmin && viewUserId
-              ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
-              : isAdmin ? ' · All Family' : ''}
+    <div className="space-y-5">
+      {/* Greeting */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-sm text-muted-foreground">
+            {formatLongDate(now)} · FY {selectedFY}
+            {monthOfFY ? `, month ${monthOfFY} of 12` : ''}
           </p>
-          {isAdmin && (
-            <div className="flex items-center gap-2 mt-3">
-              <label htmlFor="dashboard-member-select" className="text-sm font-medium text-muted-foreground">View:</label>
-              {isMembersError ? (
-                <span className="text-xs text-destructive">Could not load members</span>
-              ) : (
-                <select
-                  id="dashboard-member-select"
-                  value={viewUserId ?? ''}
-                  onChange={(e) => { setViewUserId(e.target.value || undefined); setQuickAddType(null); }}
-                  className="rounded-md border bg-background px-3 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                >
-                  <option value="">All Family</option>
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>{m.name}</option>
-                  ))}
-                </select>
-              )}
-            </div>
-          )}
+          <h1 className="page-title mt-1">
+            {greeting(now)}{firstName ? `, ${firstName}` : ''}.
+          </h1>
         </div>
         {/* Hidden (not disabled) when viewing family-wide — matches the established
             convention every other resource page uses for its own create action
@@ -240,11 +258,11 @@ export default function DashboardPage() {
             all gate with `{!isViewingFamilyWide && <Button>...}`). */}
         {!isViewingFamilyWide && (
           <div className="flex gap-2 shrink-0">
-            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setQuickAddType('EXPENSE')}>
+            <Button size="sm" variant="outline" onClick={() => setQuickAddType('EXPENSE')}>
               <TrendingDown className="h-3.5 w-3.5 text-danger-ink" />
               Add Expense
             </Button>
-            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setQuickAddType('INCOME')}>
+            <Button size="sm" variant="outline" onClick={() => setQuickAddType('INCOME')}>
               <TrendingUp className="h-3.5 w-3.5 text-success-ink" />
               Add Income
             </Button>
@@ -252,524 +270,602 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {/* Stat cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Net Worth — indigo */}
-        <StatCard
-          title="Net Worth"
-          value={summary?.netWorth ?? 0}
-          change={summary?.netWorthChangePct}
-          subtitle="vs last FY"
-          colorScheme="indigo"
+      {/* Whose numbers: the whole family, or one member (admins only) */}
+      {isAdmin && (
+        <MemberChips
+          members={members}
+          value={viewUserId}
+          isError={isMembersError}
+          onChange={(id) => { setViewUserId(id); setQuickAddType(null); }}
         />
-        {/* Income — emerald */}
-        <StatCard
-          title="Total Income"
-          value={summary?.totalIncome ?? 0}
-          colorScheme="emerald"
-        />
-        {/* Expense — rose */}
-        <StatCard
-          title="Total Expense"
-          value={summary?.totalExpense ?? 0}
-          colorScheme="rose"
-        />
-        {/* Savings Rate — color based on health */}
-        <StatCard
-          title="Savings Rate"
-          valueStr={`${savingsRate.toFixed(1)}%`}
-          subtitle="This FY"
-          colorScheme={savingsScheme}
-        />
-      </div>
-
-      {/* Charts row */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        {/* Cash Flow chart (spans 2 cols) */}
-        <div className="lg:col-span-2 rounded-xl border border-border/60 bg-card shadow-card p-4 min-w-0 overflow-hidden">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-base font-semibold">Cash Flow — FY {selectedFY}</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">Click any month to view transactions</p>
-            </div>
-            <div className="flex items-center gap-4 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: CHART_PALETTE.income }} />
-                Income
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: CHART_PALETTE.expense }} />
-                Expense
-              </span>
-            </div>
-          </div>
-          {cashflowLoading ? (
-            <div className="h-64 flex items-center justify-center">
-              <div className="animate-pulse text-muted-foreground">Loading chart...</div>
-            </div>
-          ) : (
-            <ResponsiveContainer width="100%" height={260}>
-              <AreaChart
-                data={cashflow}
-                margin={{ top: 4, right: 4, left: 0, bottom: 0 }}
-                style={{ cursor: 'pointer' }}
-                onClick={(chartData) => handleCashflowClick(chartData, navigate)}
-              >
-                <GradDefs />
-                <CartesianGrid {...GRID_STYLE} />
-                <XAxis dataKey="month" {...AXIS_STYLE} />
-                <YAxis
-                  tickFormatter={(v) => formatINRShort(v)}
-                  width={70}
-                  {...AXIS_STYLE}
-                />
-                <Tooltip content={<CustomTooltip formatter={formatINRShort} />} />
-                <Area
-                  type="natural"
-                  dataKey="income"
-                  name="Income"
-                  stroke={CHART_PALETTE.income}
-                  fill={`url(#${gradIds.income})`}
-                  strokeWidth={2}
-                  dot={false}
-                  activeDot={{ r: 5, strokeWidth: 2, stroke: 'rgba(255,255,255,0.7)' }}
-                />
-                <Area
-                  type="natural"
-                  dataKey="expense"
-                  name="Expense"
-                  stroke={CHART_PALETTE.expense}
-                  fill={`url(#${gradIds.expense})`}
-                  strokeWidth={2}
-                  dot={false}
-                  activeDot={{ r: 5, strokeWidth: 2, stroke: 'rgba(255,255,255,0.7)' }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          )}
-        </div>
-
-        {/* Asset split (simplified placeholder) */}
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4 min-w-0 overflow-hidden">
-          <h2 className="mb-4 text-base font-semibold">Assets vs Liabilities</h2>
-          <ResponsiveContainer width="100%" height={200}>
-            <PieChart>
-              <Pie
-                data={[
-                  { name: 'Assets', value: summary?.totalAssets ?? 0 },
-                  { name: 'Liabilities', value: summary?.totalLiabilities ?? 0 },
-                ]}
-                cx="50%"
-                cy="50%"
-                innerRadius={52}
-                outerRadius={88}
-                dataKey="value"
-                paddingAngle={2}
-                strokeWidth={0}
-              >
-                <Cell fill={CHART_PALETTE.income} />
-                <Cell fill={CHART_PALETTE.expense} />
-              </Pie>
-              <Tooltip content={<CustomTooltip formatter={formatINRShort} />} />
-            </PieChart>
-          </ResponsiveContainer>
-          <div className="mt-2 text-center">
-            <p className="text-sm text-muted-foreground">Net Worth</p>
-            <INRDisplay amount={summary?.netWorth ?? 0} short className="text-lg font-bold" />
-          </div>
-        </div>
-      </div>
-
-      {/* Upcoming alerts */}
-      {alerts && alerts.length > 0 && (
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <Bell className="h-4 w-4 text-muted-foreground" />
-              <h2 className="text-base font-semibold">Upcoming This Month</h2>
-            </div>
-            <Link to="/reminders" className="text-xs text-muted-foreground hover:underline flex items-center gap-1">
-              View all <ArrowUpRight className="h-3 w-3" />
-            </Link>
-          </div>
-          <div className="space-y-2">
-            {alerts.slice(0, 5).map((alert) => (
-              <div
-                key={alert.entityId}
-                className="flex items-center justify-between rounded-lg bg-muted/50 px-3 py-2"
-              >
-                <div>
-                  <p className="text-sm font-medium">{alert.title}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {alert.daysUntilDue === 0
-                      ? 'Due today'
-                      : alert.daysUntilDue === 1
-                      ? 'Due tomorrow'
-                      : `Due in ${alert.daysUntilDue} days`}
-                  </p>
-                </div>
-                {alert.amount != null && (
-                  <INRDisplay amount={alert.amount} short className="text-sm font-semibold" />
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
       )}
 
-      {/* Budget Health */}
-      <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <Target className="h-4 w-4 text-muted-foreground" />
-            <h2 className="text-base font-semibold">Budget Health</h2>
+      {/* Net worth + this month */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
+        <section data-card="" aria-labelledby="home-net-worth" className="dot-grid rounded-3xl border border-border bg-card p-6 md:p-7 min-w-0">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="home-net-worth" className="eyebrow">{isViewingFamilyWide ? 'Family net worth' : 'Net worth'}</h2>
+            <Link to="/reports" className="text-sm font-semibold text-primary-text hover:underline">Breakdown</Link>
           </div>
-          <Link to="/budgets" className="text-xs text-muted-foreground hover:underline flex items-center gap-1">
-            View all <ArrowUpRight className="h-3 w-3" />
-          </Link>
-        </div>
+          <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3">
+            <p className="font-display font-semibold leading-none tracking-[-0.045em] text-[3rem] sm:text-[4.25rem]">
+              <span className="mr-1 align-top text-[0.42em] text-primary">₹</span>
+              {formatINRWhole(netWorth)}
+            </p>
+            <div className="space-y-1.5 pb-1.5">
+              {change !== undefined ? (
+                <div className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold',
+                  changeUp ? 'bg-success/[0.12] text-success-ink' : 'bg-danger/[0.12] text-danger-ink',
+                )}>
+                  {changeUp ? <TrendingUp className="h-3.5 w-3.5" /> : <TrendingDown className="h-3.5 w-3.5" />}
+                  <span>{Math.abs(change).toFixed(1)}% vs last FY</span>
+                </div>
+              ) : (
+                <p className="text-xs text-faint">No snapshot from last FY to compare with yet</p>
+              )}
+              <p className="text-sm text-muted-foreground">
+                <INRDisplay amount={netWorth} headline />
+                {summary?.netWorthChange !== undefined && summary.netWorthChange !== 0 && (
+                  <> · {summary.netWorthChange > 0 ? 'up' : 'down'} <INRDisplay amount={Math.abs(summary.netWorthChange)} headline /> this financial year</>
+                )}
+              </p>
+            </div>
+          </div>
 
-        {/* Only show FY-period budgets — MONTHLY/QUARTERLY budgets vs FY actuals would give misleading percentages */}
-        {(() => {
-          const fyBudgets = (budgetActuals ?? [])
-            .filter((b) => b.period === 'FY')
-            .sort((a, b) => a.category.name.localeCompare(b.category.name, undefined, { sensitivity: 'base' }));
-          return fyBudgets.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No FY budgets configured.{' '}
-            <Link to="/budgets" className="underline hover:text-foreground">
-              Set up FY budgets
-            </Link>{' '}
-            to track annual spending here.
+          {netWorthChartData.length > 1 && (
+            <div className="mt-5 min-w-0 overflow-hidden" aria-label="Net worth, monthly snapshots" role="img">
+              <ResponsiveContainer width="100%" height={130}>
+                <AreaChart data={netWorthChartData} margin={{ top: 4, right: 4, left: 4, bottom: 0 }}>
+                  <GradDefs />
+                  <XAxis dataKey="month" {...AXIS_STYLE} interval="preserveStartEnd" />
+                  <YAxis hide domain={['dataMin', 'dataMax']} />
+                  <Tooltip content={<CustomTooltip formatter={(v) => formatINRShort(v)} />} />
+                  <Area type="monotone" dataKey="netWorth" name="Net worth" stroke={CHART_PALETTE.net}
+                    fill={`url(#${gradIds.net})`} strokeWidth={2} dot={false} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+
+          {slices.length > 0 && !portfolioError && (
+            <div className="mt-5">
+              <div className="flex h-2.5 gap-1 overflow-hidden rounded-full" aria-hidden="true">
+                {slices.map((s, i) => (
+                  <div key={s.key} className="h-full rounded-full" style={{ width: `${s.pct}%`, backgroundColor: CHART_PALETTE.categorical[i] }} />
+                ))}
+              </div>
+              <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-muted-foreground" aria-label="Investments by type">
+                {slices.map((s, i) => (
+                  <li key={s.key} className="flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: CHART_PALETTE.categorical[i] }} />
+                    {s.label} {Math.round(s.pct)}%
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="mt-3 text-xs text-faint">
+            Assets <INRDisplay amount={summary?.totalAssets ?? 0} headline /> · Liabilities <INRDisplay amount={-(summary?.totalLiabilities ?? 0)} headline />
           </p>
-        ) : (
-          <div className="space-y-3">
-            {fyBudgets.slice(0, 6).map((b) => {
-              const pct = Math.min(b.pctUsed, 100);
-              const barGradient =
-                b.pctUsed >= 100
-                  ? 'linear-gradient(90deg, #f43f5e, #fb7185)'
-                  : b.pctUsed >= 75
-                  ? 'linear-gradient(90deg, #f59e0b, #fcd34d)'
-                  : 'linear-gradient(90deg, #10b981, #6ee7b7)';
+        </section>
+
+        <section data-card="" aria-labelledby="home-month" className="rounded-3xl border border-border bg-card p-6 md:p-7 min-w-0">
+          <h2 id="home-month" className="eyebrow">
+            {currentMonth ? `${monthName(currentMonth.monthIndex)} so far` : 'This month'}
+          </h2>
+          {!currentMonth ? (
+            <p className="mt-4 text-sm text-muted-foreground">
+              FY {selectedFY} is not the current financial year. Switch to the current one to see how this month is pacing.
+            </p>
+          ) : monthBudget > 0 ? (
+            <>
+              <div className="mt-5 flex items-center gap-5">
+                <BudgetRing pct={pacing.pct} />
+                <div className="min-w-0">
+                  <p className="figure text-[2rem] leading-none"><INRDisplay amount={monthSpent} headline /></p>
+                  <p className="mt-1.5 text-sm text-muted-foreground">of <INRDisplay amount={monthBudget} headline /> monthly budget</p>
+                </div>
+              </div>
+              <div className="mt-6 grid grid-cols-2 gap-3">
+                <div className="rounded-[18px] bg-muted p-4">
+                  <p className="text-xs text-muted-foreground">Left to spend</p>
+                  <p className="figure mt-1 text-xl"><INRDisplay amount={pacing.left} headline /></p>
+                </div>
+                <div className="rounded-[18px] bg-muted p-4">
+                  <p className="text-xs text-muted-foreground">Per day, {pacing.daysLeft} {pacing.daysLeft === 1 ? 'day' : 'days'}</p>
+                  <p className="figure mt-1 text-xl"><INRDisplay amount={pacing.perDay} headline /></p>
+                </div>
+              </div>
+              <p className="mt-4 text-xs text-faint">
+                Monthly budget combines every budget, with quarterly and yearly ones spread evenly.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="figure mt-5 text-[2rem] leading-none"><INRDisplay amount={monthSpent} headline /></p>
+              <p className="mt-1.5 text-sm text-muted-foreground">spent this month</p>
+              <p className="mt-6 text-sm text-muted-foreground">
+                <Link to="/budgets" className="font-semibold text-primary-text hover:underline">Set a budget</Link>{' '}
+                to see what is left and a per-day pace.
+              </p>
+            </>
+          )}
+        </section>
+      </div>
+
+      {/* The financial year at a glance */}
+      <section data-card="" aria-labelledby="home-fy" className="rounded-3xl border border-border bg-card p-6 md:p-7 min-w-0">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="home-fy" className="eyebrow">Your financial year</h2>
+            <p className="mt-1.5 font-display text-2xl font-semibold tracking-[-0.02em]">
+              April {fyStart} → March {fyStart + 1}
+              {daysToGo !== null && <span className="text-faint"> · {daysToGo} days to go</span>}
+            </p>
+          </div>
+          <div className="flex items-center gap-4 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-track" />Monthly spend</span>
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border-2 border-primary" />Tax dates</span>
+          </div>
+        </div>
+        <div className="mt-6 overflow-x-auto">
+          <div className="grid min-w-[720px] grid-cols-12 gap-2">
+            {months.map((m) => {
+              const row = cashByMonth.get(`${m.year}-${m.monthIndex}`);
+              const spend = row?.expense ?? 0;
+              const height = maxMonthSpend > 0 ? Math.max(6, (spend / maxMonthSpend) * 100) : 6;
               return (
-                <div key={b.id}>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-sm font-medium">{b.category.name}</span>
-                    <span className="text-xs text-muted-foreground">
-                      <INRDisplay amount={b.actual} short className="inline" /> /{' '}
-                      <INRDisplay amount={Number(b.amount)} short className="inline" />
-                      <span
+                <div key={`${m.year}-${m.monthIndex}`} className="flex flex-col">
+                  <div className="flex h-24 items-end">
+                    {m.state === 'future' ? (
+                      <div className="h-full w-full rounded-lg border border-dashed border-border-strong" />
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`${m.label} ${m.year}: ${formatINRShort(spend)} spent. Show transactions`}
+                        onClick={() => handleCashflowClick({ activePayload: [{ payload: { ...row, monthIndex: m.monthIndex, year: m.year } }] }, navigate)}
                         className={cn(
-                          'ml-1 font-semibold',
-                          b.pctUsed >= 100 ? 'text-danger-ink' : b.pctUsed >= 75 ? 'text-caution-ink' : 'text-success-ink',
+                          'w-full rounded-lg transition-colors',
+                          m.state === 'current' ? 'bg-primary hover:bg-primary-hover' : 'bg-track hover:bg-border-strong',
                         )}
-                      >
-                        ({b.pctUsed.toFixed(0)}%)
-                      </span>
-                    </span>
+                        style={{ height: `${height}%` }}
+                      />
+                    )}
                   </div>
-                  <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-                    <div
-                      className="h-2 rounded-full transition-all"
-                      style={{ width: `${pct}%`, background: barGradient }}
-                    />
+                  <div className="mt-2 flex items-baseline justify-between gap-1">
+                    <span className={cn('text-sm', m.state === 'current' ? 'font-bold' : 'font-semibold')}>{m.label}</span>
+                    {m.state !== 'future' && <span className="text-[11px] text-faint">{spend > 0 ? formatINRHeadline(spend).replace('₹', '') : '—'}</span>}
                   </div>
                 </div>
               );
             })}
+            {months.map((m) => {
+              const t = taxDates.find((d) => d.year === m.year && d.monthIndex === m.monthIndex);
+              if (!t) return <div key={`tax-${m.year}-${m.monthIndex}`} />;
+              const isNext = t === nextTaxDate;
+              return (
+                <div
+                  key={`tax-${m.year}-${m.monthIndex}`}
+                  className={cn(
+                    'mt-1 rounded-xl border px-2 py-1.5 text-[11px] leading-tight',
+                    isNext ? 'border-primary bg-primary/[0.08] text-primary-text' : t.daysAway < 0 ? 'border-transparent bg-muted text-faint' : 'border-border text-muted-foreground',
+                  )}
+                >
+                  <p className="font-bold">{t.day} {m.label}</p>
+                  <p>{t.label}</p>
+                  {isNext && (
+                    <p className="mt-0.5 font-semibold">
+                      {t.daysAway === 0 ? 'Today' : `In ${t.daysAway} ${t.daysAway === 1 ? 'day' : 'days'}`}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </div>
-        );
-        })()}
-      </div>
-
-      {/* Spend by Category */}
-      <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <Tags className="h-4 w-4 text-muted-foreground" />
-            <h2 className="text-base font-semibold">Spend by Category — FY {selectedFY}</h2>
-          </div>
-          <Link to="/reports" className="text-xs text-muted-foreground hover:underline flex items-center gap-1">
-            View all <ArrowUpRight className="h-3 w-3" />
-          </Link>
         </div>
+      </section>
 
-        {(() => {
-          if (spendingLoading) {
-            return (
-              <div className="h-44 flex items-center justify-center" data-testid="spend-category-loading">
-                <div className="animate-pulse text-muted-foreground text-sm">Loading spending...</div>
-              </div>
-            );
-          }
-          if (spendingError) {
-            // A failed BACKGROUND refetch (e.g. after a quick-add's invalidation)
-            // replaces previously-valid rows with this message rather than keeping
-            // them on screen — deliberate, matching Reports.tsx's simpler behavior
-            // rather than adding a stale-data-preserving special case here too.
-            return (
-              <p className="text-sm text-muted-foreground" data-testid="spend-category-error">
-                Unable to load spending data.
-              </p>
-            );
-          }
-          const top5 = [...spendingByCat].sort((a, b) => b.total - a.total).slice(0, 5);
-          if (top5.length === 0) {
-            return (
-              <p className="text-sm text-muted-foreground">
-                No spending recorded for FY {selectedFY} yet.
-              </p>
-            );
-          }
-          // Floored at 0: a category can legitimately have a negative total
-          // (a refund posted this FY against an expense from a prior FY), and
-          // dividing by a negative or zero denominator would produce
-          // negative-width or NaN CSS. A negative-total row renders a 0-width
-          // bar — "no share of this FY's spend" — rather than garbage.
-          const denominator = Math.max(...top5.map((r) => r.total), 0);
-          return (
-            <div className="space-y-3">
-              {top5.map((row, i) => {
-                const color = CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length];
-                const width = denominator > 0 ? (Math.max(0, row.total) / denominator) * 100 : 0;
+      {/* Cash flow + coming up */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
+        <section data-card="" aria-labelledby="home-cash" className="rounded-3xl border border-border bg-card p-6 md:p-7 min-w-0">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="home-cash" className="eyebrow">Cash flow · FY {selectedFY}</h2>
+            <Link to="/reports" className="text-sm font-semibold text-primary-text hover:underline">Monthly report</Link>
+          </div>
+          <dl className="mt-5 flex flex-wrap gap-x-10 gap-y-4">
+            <div>
+              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className="h-2 w-2 rounded-sm bg-success" />Money in</dt>
+              <dd className="figure mt-1 text-[1.75rem] leading-none"><INRDisplay amount={summary?.totalIncome ?? 0} headline /></dd>
+            </div>
+            <div>
+              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className="h-2 w-2 rounded-sm bg-warning" />Spent</dt>
+              <dd className="figure mt-1 text-[1.75rem] leading-none"><INRDisplay amount={summary?.totalExpense ?? 0} headline /></dd>
+            </div>
+            <div>
+              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className="h-2 w-2 rounded-sm bg-primary" />Savings Rate</dt>
+              <dd className={cn('figure mt-1 text-[1.75rem] leading-none', savingsTone)}>{`${savingsRate.toFixed(1)}%`}</dd>
+            </div>
+          </dl>
+          {cashflowLoading ? (
+            <div className="flex h-56 items-center justify-center">
+              <div className="animate-pulse text-muted-foreground">Loading chart...</div>
+            </div>
+          ) : (
+            <div className="mt-6 min-w-0 overflow-hidden">
+              <ResponsiveContainer width="100%" height={220}>
+                <BarChart
+                  data={cashflow}
+                  margin={{ top: 4, right: 0, left: 0, bottom: 0 }}
+                  barGap={4}
+                  style={{ cursor: 'pointer' }}
+                  onClick={(chartData) => handleCashflowClick(chartData, navigate)}
+                >
+                  <CartesianGrid {...GRID_STYLE} />
+                  <XAxis dataKey="month" {...AXIS_STYLE} />
+                  <YAxis hide />
+                  <Tooltip content={<CustomTooltip formatter={formatINRShort} />} cursor={{ fill: 'hsl(var(--muted))' }} />
+                  <Bar dataKey="income" name="Money in" fill={CHART_PALETTE.income} radius={[4, 4, 0, 0]} maxBarSize={14} />
+                  <Bar dataKey="expense" name="Spent" fill={CHART_PALETTE.expense} radius={[4, 4, 0, 0]} maxBarSize={14} />
+                </BarChart>
+              </ResponsiveContainer>
+              <p className="mt-2 text-xs text-faint">Click any month to see its transactions.</p>
+            </div>
+          )}
+        </section>
+
+        <section data-card="" aria-labelledby="home-upcoming" className="rounded-3xl border border-border bg-card p-6 md:p-7 min-w-0">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="home-upcoming" className="eyebrow">Coming up</h2>
+            <Link to="/reminders" className="text-sm font-semibold text-primary-text hover:underline">View all</Link>
+          </div>
+          {!alerts || alerts.length === 0 ? (
+            <p className="mt-4 text-sm text-muted-foreground">Nothing due in the next few days.</p>
+          ) : (
+            <ul className="mt-4 space-y-4">
+              {alerts.slice(0, 5).map((alert) => {
+                const tile = dateTile(alert.dueDate);
+                const soon = alert.daysUntilDue <= 3;
                 return (
-                  <div key={row.categoryId ?? `uncategorized-${i}`} data-testid="spend-category-row">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-sm font-medium flex items-center gap-1.5">
-                        <span className="inline-block w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
-                        {reportCategoryName(row)}
-                      </span>
-                      <INRDisplay amount={row.total} short className="text-xs text-muted-foreground" />
+                  <li key={alert.entityId} className="flex items-center gap-3">
+                    <div className={cn(
+                      'flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl leading-none',
+                      soon ? 'bg-primary text-primary-foreground' : 'bg-primary/[0.08] text-primary-text',
+                    )}>
+                      <span className="font-display text-lg font-bold">{tile.day}</span>
+                      <span className="mt-0.5 text-[10px] font-semibold uppercase">{tile.month}</span>
                     </div>
-                    <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-                      <div className="h-2 rounded-full transition-all" data-testid="spend-category-bar" style={{ width: `${width}%`, backgroundColor: color }} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">{alert.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {alert.daysUntilDue === 0
+                          ? 'Due today'
+                          : alert.daysUntilDue === 1
+                          ? 'Due tomorrow'
+                          : `Due in ${alert.daysUntilDue} days`}
+                      </p>
                     </div>
-                  </div>
+                    {alert.amount != null && (
+                      <INRDisplay amount={alert.amount} headline className="text-sm font-bold" />
+                    )}
+                  </li>
                 );
               })}
-            </div>
-          );
-        })()}
+            </ul>
+          )}
+        </section>
       </div>
 
-      {/* Tax Deductions (80C/80D) */}
-      <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <IndianRupee className="h-4 w-4 text-muted-foreground" />
-            <h2 className="text-base font-semibold">Tax Deductions</h2>
+      {/* Recent + where the money went */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
+        <section data-card="" aria-labelledby="home-recent" className="rounded-3xl border border-border bg-card p-6 md:p-7 min-w-0">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="home-recent" className="eyebrow">Recent</h2>
+            <Link to="/transactions" className="text-sm font-semibold text-primary-text hover:underline">All transactions</Link>
           </div>
-          <Link to="/tax" className="text-xs text-muted-foreground hover:underline flex items-center gap-1">
-            View all <ArrowUpRight className="h-3 w-3" />
-          </Link>
-        </div>
+          <RecentActivity rows={recent} isError={recentError} showMember={isViewingFamilyWide} now={now} />
+        </section>
 
-        {(() => {
-          const taxWidgetLoading = taxProfileLoading || tracker80CLoading || summary80DLoading;
-          if (taxWidgetLoading) {
-            return null;
-          }
-          if (taxProfileError) {
-            return (
-              <p className="text-sm text-muted-foreground" data-testid="tax-widget-regime-unknown">
-                Couldn&apos;t determine your tax regime — visit{' '}
-                <Link to="/tax" className="underline hover:text-foreground">Tax Centre</Link> to check deduction
-                eligibility.
-              </p>
-            );
-          }
-          // Missing/never-set-up profile defaults to OLD (matches TaxCentre.tsx's own
-          // `profile?.regime ?? 'OLD'`); a failed FETCH is a distinct case above, not
-          // silently folded into this default — showing real numbers to a possibly-New-
-          // Regime user would misrepresent a dead deduction as usable room.
-          const regime = taxProfile?.regime ?? 'OLD';
-          if (regime === 'NEW') {
-            // Deliberately hides BOTH bars, unlike TaxCentre.tsx's 80C tab (which shows
-            // this same notice ABOVE the numbers, not instead of them) — this compact
-            // card has no room for a caveat plus numbers, and matches Tracker80DTab.tsx's
-            // 80D tab instead, which already replaces its content entirely. Don't "fix"
-            // this to match the 80C tab; the two source tabs disagree with each other.
-            return (
-              <div
-                className="rounded-lg border border-caution/50 bg-caution/[0.08] p-3 text-xs text-caution-ink"
-                data-testid="tax-widget-new-regime-notice"
-              >
-                <strong>Not applicable in New Regime.</strong> 80C/80D deductions don&apos;t reduce tax under the New
-                Tax Regime.
-              </div>
-            );
-          }
-
-          const colorFor = (pct: number) => (pct >= 100 ? 'bg-success' : pct >= 75 ? 'bg-caution' : 'bg-danger');
-
-          return (
-            <div className="space-y-3">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-sm font-medium">80C — FY {selectedFY}</span>
-                  {tracker80C && (
-                    <span className="text-xs text-muted-foreground">
-                      <INRDisplay amount={tracker80C.utilized} short className="inline" /> of{' '}
-                      <INRDisplay amount={tracker80C.limit} short className="inline" />
-                    </span>
+        <section data-card="" aria-labelledby="home-where" className="rounded-3xl border border-border bg-card p-6 md:p-7 min-w-0">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="home-where" className="eyebrow">Where FY {selectedFY} went</h2>
+            <Link to="/reports" className="text-sm font-semibold text-primary-text hover:underline">View all</Link>
+          </div>
+          <div className="mt-4">
+            {(() => {
+              if (spendingLoading) {
+                return (
+                  <div className="h-44 flex items-center justify-center" data-testid="spend-category-loading">
+                    <div className="animate-pulse text-muted-foreground text-sm">Loading spending...</div>
+                  </div>
+                );
+              }
+              if (spendingError) {
+                // A failed BACKGROUND refetch (e.g. after a quick-add's invalidation)
+                // replaces previously-valid rows with this message rather than keeping
+                // them on screen — deliberate, matching Reports.tsx's simpler behavior
+                // rather than adding a stale-data-preserving special case here too.
+                return (
+                  <p className="text-sm text-muted-foreground" data-testid="spend-category-error">
+                    Unable to load spending data.
+                  </p>
+                );
+              }
+              const sorted = [...spendingByCat].sort((a, b) => b.total - a.total);
+              const top5 = sorted.slice(0, 5);
+              if (top5.length === 0) {
+                return (
+                  <p className="text-sm text-muted-foreground">
+                    No spending recorded for FY {selectedFY} yet.
+                  </p>
+                );
+              }
+              // Floored at 0: a category can legitimately have a negative total
+              // (a refund posted this FY against an expense from a prior FY), and
+              // dividing by a negative or zero denominator would produce
+              // negative-width or NaN CSS. A negative-total row renders a 0-width
+              // bar — "no share of this FY's spend" — rather than garbage.
+              const denominator = Math.max(...top5.map((r) => r.total), 0);
+              const rest = sorted.slice(5);
+              return (
+                <div className="space-y-4">
+                  {top5.map((row, i) => {
+                    const color = CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length];
+                    const width = denominator > 0 ? (Math.max(0, row.total) / denominator) * 100 : 0;
+                    return (
+                      <div key={row.categoryId ?? `uncategorized-${i}`} data-testid="spend-category-row">
+                        <div className="mb-1.5 flex items-center justify-between gap-3">
+                          <span className="truncate text-sm">{reportCategoryName(row)}</span>
+                          <INRDisplay amount={row.total} headline className="text-sm font-bold" />
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-track">
+                          <div className="h-2 rounded-full transition-all" data-testid="spend-category-bar" style={{ width: `${width}%`, backgroundColor: color }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {rest.length > 0 && (
+                    <p className="text-xs text-faint">
+                      + {rest.length} more · <INRDisplay amount={rest.reduce((s, r) => s + r.total, 0)} headline />
+                    </p>
                   )}
                 </div>
-                {tracker80CError || !tracker80C ? (
-                  <p className="text-xs text-muted-foreground">Unable to load 80C data.</p>
+              );
+            })()}
+          </div>
+        </section>
+      </div>
+
+      {/* Budgets, tax and balances */}
+      <div className="grid gap-5 lg:grid-cols-3">
+        <section data-card="" aria-labelledby="home-budgets" className="rounded-3xl border border-border bg-card p-6 min-w-0">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h2 id="home-budgets" className="eyebrow">Budget Health</h2>
+            <Link to="/budgets" className="text-sm font-semibold text-primary-text hover:underline">View all</Link>
+          </div>
+
+          {/* Only show FY-period budgets — MONTHLY/QUARTERLY budgets vs FY actuals would give misleading percentages */}
+          {(() => {
+            const fyBudgets = (budgetActuals ?? [])
+              .filter((b) => b.period === 'FY')
+              .sort((a, b) => a.category.name.localeCompare(b.category.name, undefined, { sensitivity: 'base' }));
+            return fyBudgets.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No FY budgets configured.{' '}
+                <Link to="/budgets" className="font-semibold text-primary-text hover:underline">
+                  Set up FY budgets
+                </Link>{' '}
+                to track annual spending here.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {fyBudgets.slice(0, 6).map((b) => {
+                  const pct = Math.min(b.pctUsed, 100);
+                  const barColor = b.pctUsed >= 100 ? 'hsl(var(--danger))' : b.pctUsed >= 75 ? 'hsl(var(--caution))' : 'hsl(var(--success))';
+                  return (
+                    <div key={b.id}>
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-medium">{b.category.name}</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          <INRDisplay amount={b.actual} headline /> /{' '}
+                          <INRDisplay amount={Number(b.amount)} headline />
+                          <span
+                            className={cn(
+                              'ml-1 font-semibold',
+                              b.pctUsed >= 100 ? 'text-danger-ink' : b.pctUsed >= 75 ? 'text-caution-ink' : 'text-success-ink',
+                            )}
+                          >
+                            ({b.pctUsed.toFixed(0)}%)
+                          </span>
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-track">
+                        <div className="h-2 rounded-full transition-all" style={{ width: `${pct}%`, background: barColor }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </section>
+
+        <section data-card="" aria-labelledby="home-tax" className="rounded-3xl border border-border bg-card p-6 min-w-0">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h2 id="home-tax" className="eyebrow">Tax Deductions</h2>
+            <Link to="/tax" className="text-sm font-semibold text-primary-text hover:underline">View all</Link>
+          </div>
+
+          {(() => {
+            const taxWidgetLoading = taxProfileLoading || tracker80CLoading || summary80DLoading;
+            if (taxWidgetLoading) {
+              return null;
+            }
+            if (taxProfileError) {
+              return (
+                <p className="text-sm text-muted-foreground" data-testid="tax-widget-regime-unknown">
+                  Couldn&apos;t determine your tax regime — visit{' '}
+                  <Link to="/tax" className="underline hover:text-foreground">Tax Centre</Link> to check deduction
+                  eligibility.
+                </p>
+              );
+            }
+            // Missing/never-set-up profile defaults to OLD (matches TaxCentre.tsx's own
+            // `profile?.regime ?? 'OLD'`); a failed FETCH is a distinct case above, not
+            // silently folded into this default — showing real numbers to a possibly-New-
+            // Regime user would misrepresent a dead deduction as usable room.
+            const regime = taxProfile?.regime ?? 'OLD';
+            if (regime === 'NEW') {
+              // Deliberately hides BOTH bars, unlike TaxCentre.tsx's 80C tab (which shows
+              // this same notice ABOVE the numbers, not instead of them) — this compact
+              // card has no room for a caveat plus numbers, and matches Tracker80DTab.tsx's
+              // 80D tab instead, which already replaces its content entirely. Don't "fix"
+              // this to match the 80C tab; the two source tabs disagree with each other.
+              return (
+                <div
+                  className="rounded-xl border border-caution/50 bg-caution/[0.08] p-3 text-xs text-caution-ink"
+                  data-testid="tax-widget-new-regime-notice"
+                >
+                  <strong>Not applicable in New Regime.</strong> 80C/80D deductions don&apos;t reduce tax under the New
+                  Tax Regime.
+                </div>
+              );
+            }
+
+            const colorFor = (pct: number) => (pct >= 100 ? 'bg-success' : pct >= 75 ? 'bg-caution' : 'bg-danger');
+
+            return (
+              <div className="space-y-3">
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <span className="text-sm font-medium">80C — FY {selectedFY}</span>
+                    {tracker80C && (
+                      <span className="text-xs text-muted-foreground">
+                        <INRDisplay amount={tracker80C.utilized} headline /> of{' '}
+                        <INRDisplay amount={tracker80C.limit} headline />
+                      </span>
+                    )}
+                  </div>
+                  {tracker80CError || !tracker80C ? (
+                    <p className="text-xs text-muted-foreground">Unable to load 80C data.</p>
+                  ) : (
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-track">
+                      <div
+                        className={cn('h-2 rounded-full transition-all', colorFor(tracker80C.pctUtilized))}
+                        style={{ width: `${Math.min(tracker80C.pctUtilized, 100)}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <span className="text-sm font-medium">80D</span>
+                    {summary80D && (
+                      <span className="text-xs text-muted-foreground">
+                        <INRDisplay amount={summary80D.total} headline /> of{' '}
+                        <INRDisplay amount={summary80D.selfFamily.limit + summary80D.parents.limit} headline />
+                      </span>
+                    )}
+                  </div>
+                  {summary80DError || !summary80D ? (
+                    <p className="text-xs text-muted-foreground">Unable to load 80D data.</p>
+                  ) : (
+                    (() => {
+                      const combinedLimit = summary80D.selfFamily.limit + summary80D.parents.limit;
+                      const totalPct = combinedLimit > 0 ? Math.min((summary80D.total / combinedLimit) * 100, 100) : 0;
+                      return (
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-track">
+                          <div
+                            className={cn('h-2 rounded-full transition-all', colorFor(totalPct))}
+                            style={{ width: `${totalPct}%` }}
+                          />
+                        </div>
+                      );
+                    })()
+                  )}
+                  <p className="mt-1 text-xs text-muted-foreground">Lifetime tally, not limited to this FY.</p>
+                </div>
+              </div>
+            );
+          })()}
+        </section>
+
+        <section data-card="" aria-labelledby="home-balances" className="rounded-3xl border border-border bg-card p-6 min-w-0">
+          <h2 id="home-balances" className="eyebrow mb-4">Investments &amp; Loans</h2>
+
+          {portfolioLoading || loansLoading ? null : (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium">Portfolio Value</span>
+                {portfolioError ? (
+                  <span className="text-xs text-muted-foreground">Unable to load</span>
                 ) : (
-                  <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-                    <div
-                      className={cn('h-2 rounded-full transition-all', colorFor(tracker80C.pctUtilized))}
-                      style={{ width: `${Math.min(tracker80C.pctUtilized, 100)}%` }}
-                    />
+                  <div className="flex items-center gap-2">
+                    <INRDisplay amount={portfolio?.totalCurrentValue ?? 0} headline className="text-sm font-semibold" />
+                    <Link to="/investments" className="text-xs text-muted-foreground hover:underline flex items-center gap-1">
+                      View all <ArrowUpRight className="h-3 w-3" />
+                    </Link>
                   </div>
                 )}
               </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-sm font-medium">80D</span>
-                  {summary80D && (
-                    <span className="text-xs text-muted-foreground">
-                      <INRDisplay amount={summary80D.total} short className="inline" /> of{' '}
-                      <INRDisplay amount={summary80D.selfFamily.limit + summary80D.parents.limit} short className="inline" />
-                    </span>
-                  )}
-                </div>
-                {summary80DError || !summary80D ? (
-                  <p className="text-xs text-muted-foreground">Unable to load 80D data.</p>
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium">Loan Outstanding</span>
+                {loansError ? (
+                  <span className="text-xs text-muted-foreground">Unable to load</span>
                 ) : (
-                  (() => {
-                    const combinedLimit = summary80D.selfFamily.limit + summary80D.parents.limit;
-                    const totalPct = combinedLimit > 0 ? Math.min((summary80D.total / combinedLimit) * 100, 100) : 0;
-                    return (
-                      <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-                        <div
-                          className={cn('h-2 rounded-full transition-all', colorFor(totalPct))}
-                          style={{ width: `${totalPct}%` }}
-                        />
-                      </div>
-                    );
-                  })()
+                  <div className="flex items-center gap-2">
+                    {/* Share-aware, matching Loans.tsx's own totalOutstanding exactly — this
+                        is deliberately the SAME ground truth as the Loans page, NOT
+                        computeTotalLiabilities (dashboardService.ts), which excludes loans
+                        past their scheduled end date via a separate, undocumented filter.
+                        That same function backs the hero's "Liabilities" figure and its
+                        net worth (summary.netWorth) — so this row can legitimately disagree
+                        with either on an overdue loan. Anyone fixing that filter should
+                        check both call sites, not just one. */}
+                    <INRDisplay
+                      amount={loans.reduce((s, l) => s + (l.outstandingBalanceShare ?? l.outstandingBalance), 0)}
+                      headline
+                      className="text-sm font-semibold"
+                    />
+                    <Link to="/loans" className="text-xs text-muted-foreground hover:underline flex items-center gap-1">
+                      View all <ArrowUpRight className="h-3 w-3" />
+                    </Link>
+                  </div>
                 )}
-                <p className="text-xs text-muted-foreground mt-1">Lifetime tally, not limited to this FY.</p>
               </div>
             </div>
-          );
-        })()}
+          )}
+        </section>
       </div>
-
-      {/* Investments & Loans */}
-      <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <Landmark className="h-4 w-4 text-muted-foreground" />
-            <h2 className="text-base font-semibold">Investments &amp; Loans</h2>
-          </div>
-        </div>
-
-        {portfolioLoading || loansLoading ? null : (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium">Portfolio Value</span>
-              {portfolioError ? (
-                <span className="text-xs text-muted-foreground">Unable to load</span>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <INRDisplay amount={portfolio?.totalCurrentValue ?? 0} short className="text-sm font-semibold" />
-                  <Link to="/investments" className="text-xs text-muted-foreground hover:underline flex items-center gap-1">
-                    View all <ArrowUpRight className="h-3 w-3" />
-                  </Link>
-                </div>
-              )}
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium">Loan Outstanding</span>
-              {loansError ? (
-                <span className="text-xs text-muted-foreground">Unable to load</span>
-              ) : (
-                <div className="flex items-center gap-2">
-                  {/* Share-aware, matching Loans.tsx's own totalOutstanding exactly — this
-                      is deliberately the SAME ground truth as the Loans page, NOT
-                      computeTotalLiabilities (dashboardService.ts), which excludes loans
-                      past their scheduled end date via a separate, undocumented filter.
-                      That same function backs BOTH the Assets vs Liabilities pie below
-                      AND the "Net Worth" StatCard above (summary.netWorth) — so this row
-                      can legitimately disagree with either of those on an overdue loan.
-                      Anyone fixing that filter should check both call sites, not just one. */}
-                  <INRDisplay
-                    amount={loans.reduce((s, l) => s + (l.outstandingBalanceShare ?? l.outstandingBalance), 0)}
-                    short
-                    className="text-sm font-semibold"
-                  />
-                  <Link to="/loans" className="text-xs text-muted-foreground hover:underline flex items-center gap-1">
-                    View all <ArrowUpRight className="h-3 w-3" />
-                  </Link>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Net Worth Trend */}
-      {netWorthChartData.length > 0 && (
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4 min-w-0 overflow-hidden">
-          <div className="mb-3">
-            <h2 className="text-base font-semibold">Net Worth Trend</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">Monthly snapshots — based on data at time of capture</p>
-          </div>
-          <ResponsiveContainer width="100%" height={200}>
-            <AreaChart data={netWorthChartData} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
-              <GradDefs />
-              <CartesianGrid {...GRID_STYLE} />
-              <XAxis dataKey="month" {...AXIS_STYLE} />
-              <YAxis tickFormatter={(v) => formatINRShort(v)} width={70} {...AXIS_STYLE} />
-              <Tooltip content={<CustomTooltip formatter={(v) => formatINRShort(v)} />} />
-              <Area
-                type="natural"
-                dataKey="netWorth"
-                name="Net Worth"
-                stroke={CHART_PALETTE.net}
-                fill={`url(#${gradIds.net})`}
-                strokeWidth={2.5}
-                dot={false}
-                activeDot={{ r: 5, strokeWidth: 2, stroke: 'rgba(255,255,255,0.7)' }}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
-      )}
 
       {/* Family spending breakdown — admin only */}
       {user?.role === 'ADMIN' && familyOverview && familyOverview.members.length > 1 && (
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4 min-w-0 overflow-hidden">
-          <div className="flex items-center gap-2 mb-3">
-            <Users className="h-4 w-4 text-muted-foreground" />
-            <h2 className="text-base font-semibold">Family Spending — FY {selectedFY}</h2>
+        <section data-card="" aria-labelledby="home-family" className="rounded-3xl border border-border bg-card p-6 md:p-7 min-w-0">
+          <h2 id="home-family" className="eyebrow mb-4">Family Spending — FY {selectedFY}</h2>
+          <div className="min-w-0 overflow-hidden">
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={familyOverview.chartData} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
+                <CartesianGrid {...GRID_STYLE} />
+                <XAxis dataKey="month" {...AXIS_STYLE} />
+                <YAxis tickFormatter={(v) => formatINRShort(v)} width={70} {...AXIS_STYLE} />
+                <Tooltip content={<CustomTooltip formatter={formatINRShort} />} cursor={{ fill: 'hsl(var(--muted))' }} />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                {familyOverview.members.map((member) => (
+                  <Bar
+                    key={member.id}
+                    dataKey={member.id}
+                    name={member.name}
+                    stackId="members"
+                    fill={member.colorTag}
+                    cursor="pointer"
+                    onClick={() => handleFamilyMemberClick(member.id, navigate)}
+                  />
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
           </div>
-          <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={familyOverview.chartData} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
-              <CartesianGrid {...GRID_STYLE} />
-              <XAxis dataKey="month" {...AXIS_STYLE} />
-              <YAxis tickFormatter={(v) => formatINRShort(v)} width={70} {...AXIS_STYLE} />
-              <Tooltip content={<CustomTooltip formatter={formatINRShort} />} />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-              {familyOverview.members.map((member) => (
-                <Bar
-                  key={member.id}
-                  dataKey={member.id}
-                  name={member.name}
-                  stackId="members"
-                  fill={member.colorTag}
-                  cursor="pointer"
-                  onClick={() => handleFamilyMemberClick(member.id, navigate)}
-                />
-              ))}
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+        </section>
       )}
 
       {quickAddType && !isViewingFamilyWide && (
@@ -793,82 +889,89 @@ export default function DashboardPage() {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-const COLOR_SCHEMES = {
-  indigo: {
-    bg: 'bg-info/[0.08]',
-    border: 'border-info/25',
-    icon: 'bg-info',
-    value: 'text-info-ink',
-    label: 'text-info-ink/80',
-    trend: { up: 'text-success-ink', down: 'text-danger-ink' },
-  },
-  emerald: {
-    bg: 'bg-success/[0.08]',
-    border: 'border-success/25',
-    icon: 'bg-success',
-    value: 'text-success-ink',
-    label: 'text-success-ink/80',
-    trend: { up: 'text-success-ink', down: 'text-danger-ink' },
-  },
-  rose: {
-    bg: 'bg-danger/[0.08]',
-    border: 'border-danger/25',
-    icon: 'bg-danger',
-    value: 'text-danger-ink',
-    label: 'text-danger-ink/80',
-    trend: { up: 'text-success-ink', down: 'text-danger-ink' },
-  },
-  amber: {
-    bg: 'bg-caution/[0.08]',
-    border: 'border-caution/25',
-    icon: 'bg-caution',
-    value: 'text-caution-ink',
-    label: 'text-caution-ink/80',
-    trend: { up: 'text-caution-ink', down: 'text-caution-ink' },
-  },
-} as const;
-
-type ColorScheme = keyof typeof COLOR_SCHEMES;
-
-function StatCard({
-  title,
-  value,
-  valueStr,
-  change,
-  subtitle,
-  colorScheme = 'indigo',
-}: {
-  title: string;
-  value?: number;
-  valueStr?: string;
-  change?: number;
-  subtitle?: string;
-  colorScheme?: ColorScheme;
-}) {
-  const c = COLOR_SCHEMES[colorScheme];
-  const isPositive = change !== undefined && change >= 0;
-
+/** Share of the month's budget spent, as a ring. Overspend turns it red. */
+function BudgetRing({ pct }: { pct: number }) {
+  const r = 46;
+  const circumference = 2 * Math.PI * r;
+  const shown = Math.min(Math.max(pct, 0), 100);
   return (
-    <div data-card="" className={cn('rounded-[18px] border p-5', c.bg, c.border)}>
-      <p className={cn('text-xs font-semibold uppercase tracking-wider', c.label)}>{title}</p>
-      {value !== undefined ? (
-        <INRDisplay
-          amount={value}
-          short
-          className={cn('mt-2 text-2xl font-bold block', c.value)}
+    <div className="relative h-[116px] w-[116px] shrink-0">
+      <svg viewBox="0 0 116 116" className="h-full w-full -rotate-90" aria-hidden="true">
+        <circle cx="58" cy="58" r={r} fill="none" strokeWidth="11" className="stroke-track" />
+        <circle
+          cx="58" cy="58" r={r} fill="none" strokeWidth="11" strokeLinecap="round"
+          className={pct > 100 ? 'stroke-danger' : 'stroke-primary'}
+          strokeDasharray={`${(shown / 100) * circumference} ${circumference}`}
         />
-      ) : (
-        <p className={cn('mt-2 text-2xl font-bold', c.value)}>{valueStr}</p>
-      )}
-      {change !== undefined && (
-        <div className={cn('mt-1.5 flex items-center gap-1 text-xs font-medium', isPositive ? c.trend.up : c.trend.down)}>
-          {isPositive ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
-          <span>{Math.abs(change).toFixed(1)}% {subtitle}</span>
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="figure text-2xl leading-none">{Math.round(pct)}%</span>
+        <span className="mt-1 text-[11px] text-muted-foreground">of budget</span>
+      </div>
+    </div>
+  );
+}
+
+function RecentActivity({ rows, isError, showMember, now }: {
+  rows: RecentTransaction[] | undefined;
+  isError: boolean;
+  showMember: boolean;
+  now: Date;
+}) {
+  if (isError) return <p className="mt-4 text-sm text-muted-foreground">Unable to load recent transactions.</p>;
+  if (!rows) return null;
+  if (rows.length === 0) {
+    return (
+      <p className="mt-4 text-sm text-muted-foreground">
+        No transactions in this financial year yet.
+      </p>
+    );
+  }
+  const groups: Array<{ key: string; label: string; items: RecentTransaction[] }> = [];
+  for (const tx of rows) {
+    const key = istDayKey(tx.date);
+    const last = groups[groups.length - 1];
+    if (last?.key === key) last.items.push(tx);
+    else groups.push({ key, label: dayGroupLabel(tx.date, now), items: [tx] });
+  }
+  return (
+    <div className="mt-3">
+      {groups.map((g) => (
+        <div key={g.key}>
+          <p className="pb-1 pt-3 text-xs font-semibold text-faint">{g.label}</p>
+          <ul className="divide-y divide-border">
+            {g.items.map((tx) => {
+              const income = tx.type === 'INCOME';
+              const transfer = tx.type === 'TRANSFER';
+              return (
+                <li key={tx.id} className="flex items-center gap-3 py-3">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold',
+                      income ? 'bg-success/[0.12] text-success-ink' : transfer ? 'bg-muted text-muted-foreground' : 'bg-primary/[0.08] text-primary-text',
+                    )}
+                  >
+                    {income ? <ArrowDown className="h-4 w-4" /> : transfer ? <ArrowLeftRight className="h-4 w-4" /> : avatarInitial(tx.description)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold">{tx.description}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {[tx.categoryName, tx.accountLabel].filter(Boolean).join(' · ') || '—'}
+                    </p>
+                  </div>
+                  {showMember && tx.memberName && (
+                    <span className="hidden w-24 truncate text-sm text-muted-foreground sm:block">{tx.memberName}</span>
+                  )}
+                  <span className={cn('shrink-0 text-sm font-bold', income && 'text-success-ink')}>
+                    {income ? '+' : transfer ? '' : '−'}<INRDisplay amount={Math.abs(tx.amount)} headline />
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         </div>
-      )}
-      {subtitle && change === undefined && (
-        <p className={cn('mt-1.5 text-xs', c.label)}>{subtitle}</p>
-      )}
+      ))}
     </div>
   );
 }

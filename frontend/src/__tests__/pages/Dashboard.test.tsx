@@ -20,6 +20,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
+import { useLocation } from 'react-router-dom';
 import DashboardPage, { handleCashflowClick, handleFamilyMemberClick } from '@/pages/Dashboard';
 import { renderPage, failOnConsoleError } from '../support/renderPage';
 import { url } from '../support/handlers';
@@ -125,7 +126,7 @@ function dashboardHandlers(over: Partial<{
   summary: unknown; cashflow: unknown; alerts: unknown;
   history: unknown; budgets: unknown; family: unknown; spending: unknown;
   taxProfile: unknown; tracker80C: unknown; summary80D: unknown;
-  portfolio: unknown; loans: unknown;
+  portfolio: unknown; loans: unknown; recent: unknown;
 }> = {}) {
   return [
     http.get(url('/dashboard/summary'), () =>
@@ -155,6 +156,9 @@ function dashboardHandlers(over: Partial<{
       HttpResponse.json({ data: over.portfolio ?? PORTFOLIO })),
     http.get(url('/loans'), () =>
       HttpResponse.json({ data: over.loans ?? LOANS })),
+    // The Home page's "Recent" card.
+    http.get(url('/transactions'), () =>
+      HttpResponse.json({ data: over.recent ?? [] })),
   ];
 }
 
@@ -168,8 +172,13 @@ function dashboardHandlers(over: Partial<{
  * following synchronous getBy runs. The member selector only exists once members have
  * settled, so awaiting it marks the true end of loading.
  */
+/** The Home card titled `name`, found by its heading rather than by any style class. */
+async function card(name: string | RegExp) {
+  return (await screen.findByRole('heading', { level: 2, name })).closest('[data-card]') as HTMLElement;
+}
+
 async function settled() {
-  return screen.findByLabelText(/View:/i);
+  return screen.findByRole('radiogroup', { name: 'View' });
 }
 
 describe('Dashboard page — smoke', () => {
@@ -180,17 +189,17 @@ describe('Dashboard page — smoke', () => {
     expect(screen.getByRole('status')).toBeInTheDocument();
 
     // Leg 3: sentinel is DERIVED from the fixture (savingsRate 55.5), so it cannot be
-    // satisfied by static UI chrome. 'Net Worth' would not work — it appears three times
-    // (stat card, pie panel, trend heading).
+    // satisfied by static UI chrome.
     expect(await screen.findByText('55.5%')).toBeInTheDocument();
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('renders the page heading and the FY subtitle', async () => {
+  it('greets the signed-in user by first name, under a date and FY line', async () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     expect(
-      await screen.findByRole('heading', { level: 1, name: /dashboard/i }),
+      await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), Asha\.$/ }),
     ).toBeInTheDocument();
+    expect(screen.getByText(/· FY \d{4}-\d{2}, month \d+ of 12$/)).toBeInTheDocument();
   });
 
   it('renders upcoming alerts from the API', async () => {
@@ -204,7 +213,7 @@ describe('Dashboard page — smoke', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await screen.findByText('Home loan EMI');
 
-    const widget = (await screen.findByText(/Upcoming This Month/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Coming up');
     expect(within(widget).getByRole('link', { name: /View all/i })).toHaveAttribute('href', '/reminders');
   });
 
@@ -241,10 +250,10 @@ describe('Dashboard page — smoke', () => {
     });
     await settled();
 
-    const widget = (await screen.findByText(/Budget Health/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Budget Health');
     expect(within(widget).getByText('(100%)')).toHaveClass('text-danger-ink');
     const bar = widget.querySelector('.h-2.rounded-full.transition-all') as HTMLElement;
-    expect(bar.style.background).toContain('f43f5e');
+    expect(bar.style.background).toBe('hsl(var(--danger))');
   });
 
   it('colors the Budget Health bar and label amber between 75% and 99% usage', async () => {
@@ -254,71 +263,70 @@ describe('Dashboard page — smoke', () => {
     });
     await settled();
 
-    const widget = (await screen.findByText(/Budget Health/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Budget Health');
     expect(within(widget).getByText('(85%)')).toHaveClass('text-caution-ink');
     const bar = widget.querySelector('.h-2.rounded-full.transition-all') as HTMLElement;
-    expect(bar.style.background).toContain('f59e0b');
+    expect(bar.style.background).toBe('hsl(var(--caution))');
   });
 
-  it('renders the Net Worth card without a trend indicator when there is no comparable snapshot', async () => {
+  it('renders the net worth hero without a trend chip when there is no comparable snapshot', async () => {
     renderPage(<DashboardPage />, {
       route: '/',
       handlers: dashboardHandlers({ summary: { ...SUMMARY, netWorthChange: undefined, netWorthChangePct: undefined } }),
     });
-    await screen.findByText('55.5%');
+    await settled();
 
-    // "Net Worth" also labels the Assets-vs-Liabilities pie panel — the StatCard's
-    // own title is the first match, and its own card is the nearest rounded-xl
-    // ancestor from there.
-    const netWorthCard = screen.getAllByText('Net Worth')[0].closest('[data-card]') as HTMLElement;
-    expect(within(netWorthCard).getByText('vs last FY')).toBeInTheDocument();
-    // change === undefined renders a plain subtitle (StatCard.tsx's
-    // `{subtitle && change === undefined && ...}` branch) — no percentage, no
-    // trend arrow, unlike the defined-change case.
-    expect(within(netWorthCard).queryByText(/%/)).toBeNull();
+    const hero = await card('Family net worth');
+    expect(within(hero).getByText('No snapshot from last FY to compare with yet')).toBeInTheDocument();
+    expect(within(hero).queryByText(/vs last FY/)).toBeNull();
+    expect(within(hero).queryByText(/this financial year/)).toBeNull();
   });
 
-  it('shows a down-trend (red, TrendingDown icon) on the Net Worth card when net worth declined this FY', async () => {
+  it('shows a down-trend (red, TrendingDown icon) on the net worth hero when net worth declined this FY', async () => {
     renderPage(<DashboardPage />, {
       route: '/',
       handlers: dashboardHandlers({ summary: { ...SUMMARY, netWorthChange: -5000, netWorthChangePct: -3.5 } }),
     });
     await settled();
 
-    const netWorthCard = screen.getAllByText('Net Worth')[0].closest('[data-card]') as HTMLElement;
-    const trendRow = within(netWorthCard).getByText(/3\.5% vs last FY/).closest('div') as HTMLElement;
+    const hero = await card('Family net worth');
+    const trendRow = within(hero).getByText(/3\.5% vs last FY/).closest('div') as HTMLElement;
     expect(trendRow).toHaveClass('text-danger-ink');
     expect(trendRow.querySelector('.lucide-trending-down')).not.toBeNull();
     expect(trendRow.querySelector('.lucide-trending-up')).toBeNull();
+    expect(within(hero).getByText(/this financial year/)).toHaveTextContent('down ₹5,000 this financial year');
   });
 
-  it('colors the Savings Rate card amber when the rate is between 10% and 30%', async () => {
+  it('shows an up-trend (green) with the rupee gain when net worth grew', async () => {
+    renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
+    await settled();
+
+    const hero = await card('Family net worth');
+    const chip = within(hero).getByText(/% vs last FY/).closest('div') as HTMLElement;
+    expect(chip).toHaveClass('text-success-ink');
+    expect(chip.querySelector('.lucide-trending-up')).not.toBeNull();
+  });
+
+  it.each([
+    [45, 'text-success-ink'],
+    [20, 'text-caution-ink'],
+    [5, 'text-danger-ink'],
+  ])('colors a %s%% savings rate %s in the cash-flow card', async (rate, tone) => {
     renderPage(<DashboardPage />, {
       route: '/',
-      handlers: dashboardHandlers({ summary: { ...SUMMARY, savingsRate: 20 } }),
+      handlers: dashboardHandlers({ summary: { ...SUMMARY, savingsRate: rate } }),
     });
     await settled();
 
-    const card = screen.getByText('Savings Rate').closest('[data-card]') as HTMLElement;
-    expect(card).toHaveClass('bg-caution/[0.08]');
-  });
-
-  it('colors the Savings Rate card rose when the rate is 10% or below', async () => {
-    renderPage(<DashboardPage />, {
-      route: '/',
-      handlers: dashboardHandlers({ summary: { ...SUMMARY, savingsRate: 5 } }),
-    });
-    await settled();
-
-    const card = screen.getByText('Savings Rate').closest('[data-card]') as HTMLElement;
-    expect(card).toHaveClass('bg-danger/[0.08]');
+    const cash = await card(/^Cash flow/);
+    expect(within(cash).getByText(`${rate.toFixed(1)}%`)).toHaveClass(tone);
   });
 
   it('renders top spend-by-category rows sorted by spend descending', async () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Spend by Category/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card(/^Where FY .* went$/);
     const rowNames = within(widget).getAllByText(/Food|Rent|Travel/).map((el) => el.textContent);
     // SPENDING_BY_CATEGORY: Food 50000 > Rent 30000 > Travel 10000.
     expect(rowNames).toEqual(['Food', 'Rent', 'Travel']);
@@ -333,7 +341,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Spend by Category/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card(/^Where FY .* went$/);
     expect(within(widget).getByText('Uncategorized')).toBeInTheDocument();
   });
 
@@ -382,8 +390,8 @@ describe('Dashboard page — smoke', () => {
     // Positive assertion, not just absences — a regression that rendered nothing at
     // all while pending would otherwise still pass. Scoped to the widget's own card:
     // an unscoped /Loading/ match would also hit the cashflow chart's own skeleton.
-    const card = (await screen.findByText(/Spend by Category/i)).closest('[data-card]') as HTMLElement;
-    expect(within(card).getByTestId('spend-category-loading')).toBeInTheDocument();
+    const widget = await card(/^Where FY .* went$/);
+    expect(within(widget).getByTestId('spend-category-loading')).toBeInTheDocument();
     expect(screen.queryByText(/No spending recorded for FY/i)).not.toBeInTheDocument();
     expect(screen.queryAllByTestId('spend-category-row')).toHaveLength(0);
 
@@ -417,9 +425,8 @@ describe('Dashboard page — smoke', () => {
     expect(await screen.findAllByTestId('spend-category-row')).toHaveLength(3);
 
     // Add Expense/Income is hidden while `isViewingFamilyWide` (ADMIN, no selection).
-    const select = await screen.findByLabelText(/View:/i) as HTMLSelectElement;
-    await user.selectOptions(select, 'u-member');
-    await waitFor(() => expect(select.value).toBe('u-member'));
+    await user.click(await screen.findByRole('radio', { name: /Ravi/ }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Ravi/ })).toHaveAttribute('aria-checked', 'true'));
     expect(await screen.findAllByTestId('spend-category-row')).toHaveLength(3);
 
     await user.click(await screen.findByRole('button', { name: /Add Expense/i }));
@@ -442,7 +449,7 @@ describe('Dashboard page — smoke', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers(), user: MEMBER_USER });
     await screen.findByText('55.5%');
 
-    expect(await screen.findByText(/Spend by Category/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: /^Where FY .* went$/ })).toBeInTheDocument();
   });
 
   it('a negative-total category (net refund) renders a 0-width bar, not negative/NaN CSS', async () => {
@@ -499,9 +506,8 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const select = await screen.findByLabelText(/View:/i) as HTMLSelectElement;
-    await user.selectOptions(select, 'u-member');
-    await waitFor(() => expect(select.value).toBe('u-member'));
+    await user.click(await screen.findByRole('radio', { name: /Ravi/ }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Ravi/ })).toHaveAttribute('aria-checked', 'true'));
 
     await waitFor(() => expect(seenTargetUserIds).toContain('u-member'));
   });
@@ -510,7 +516,7 @@ describe('Dashboard page — smoke', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Tax Deductions');
     // TRACKER_80C: utilized 90000 of limit 150000, pctUtilized 60 (< 75 -> red).
     expect(within(widget).getByText(/80C — FY/i)).toBeInTheDocument();
     // SUMMARY_80D: total 25000 of combined limit 50000 (25000 self + 25000 parents), 50% (< 75 -> red).
@@ -528,7 +534,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Tax Deductions');
     expect(widget.querySelectorAll('.bg-success')).toHaveLength(1);
   });
 
@@ -541,7 +547,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Tax Deductions');
     expect(widget.querySelectorAll('.bg-caution')).toHaveLength(1);
     expect(widget.querySelectorAll('.bg-danger')).toHaveLength(1); // 80D row is still 50%, unaffected
   });
@@ -550,7 +556,7 @@ describe('Dashboard page — smoke', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers(), user: MEMBER_USER });
     await screen.findByText('55.5%');
 
-    expect(await screen.findByText(/Tax Deductions/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Tax Deductions' })).toBeInTheDocument();
   });
 
   it('replaces both bars with a New Regime notice, not misleading numbers', async () => {
@@ -561,7 +567,7 @@ describe('Dashboard page — smoke', () => {
     await screen.findByText('55.5%');
 
     expect(await screen.findByTestId('tax-widget-new-regime-notice')).toBeInTheDocument();
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Tax Deductions');
     expect(within(widget).queryByText(/80C — FY/i)).toBeNull();
     expect(within(widget).queryByText('80D')).toBeNull();
   });
@@ -577,7 +583,7 @@ describe('Dashboard page — smoke', () => {
     await screen.findByText('55.5%');
 
     expect(await screen.findByTestId('tax-widget-regime-unknown')).toBeInTheDocument();
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Tax Deductions');
     // Not the New Regime notice either — a distinct third state.
     expect(within(widget).queryByTestId('tax-widget-new-regime-notice')).toBeNull();
     expect(within(widget).queryByText(/80C — FY/i)).toBeNull();
@@ -593,7 +599,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Tax Deductions');
     expect(await within(widget).findByText('Unable to load 80C data.')).toBeInTheDocument();
     // 80D, unaffected, still renders its real numbers.
     expect(within(widget).getByText('80D')).toBeInTheDocument();
@@ -610,7 +616,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Tax Deductions');
     expect(await within(widget).findByText('Unable to load 80D data.')).toBeInTheDocument();
     // 80C, unaffected, still renders its real numbers.
     expect(within(widget).getByText(/80C — FY/i)).toBeInTheDocument();
@@ -624,7 +630,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Tax Deductions');
     expect(within(widget).queryByTestId('tax-widget-regime-unknown')).toBeNull();
     expect(within(widget).queryByTestId('tax-widget-new-regime-notice')).toBeNull();
     expect(within(widget).getByText(/80C — FY/i)).toBeInTheDocument();
@@ -645,7 +651,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Tax Deductions');
     expect(within(widget).getByText('80D')).toBeInTheDocument();
     const bars = widget.querySelectorAll('.h-2.rounded-full.transition-all');
     // 80C's bar precedes 80D's in DOM order; 80D's bar (the last one) must be 0-width.
@@ -668,7 +674,7 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Tax Deductions/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Tax Deductions');
     const bars = widget.querySelectorAll('.h-2.rounded-full.transition-all');
     expect(bars).toHaveLength(2);
     for (const bar of bars) {
@@ -691,9 +697,8 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const select = await screen.findByLabelText(/View:/i) as HTMLSelectElement;
-    await user.selectOptions(select, 'u-member');
-    await waitFor(() => expect(select.value).toBe('u-member'));
+    await user.click(await screen.findByRole('radio', { name: /Ravi/ }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Ravi/ })).toHaveAttribute('aria-checked', 'true'));
 
     await waitFor(() => expect(seenTargetUserIds).toContain('u-member'));
   });
@@ -702,17 +707,17 @@ describe('Dashboard page — smoke', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Investments & Loans/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Investments & Loans');
     // PORTFOLIO.totalCurrentValue = 350000.
     expect(within(widget).getByText('Portfolio Value')).toBeInTheDocument();
-    expect(within(widget).getByText('₹3,50,000.00')).toBeInTheDocument();
+    expect(within(widget).getByText('₹3.50L')).toBeInTheDocument();
     // LOANS: loan-1 has no share (falls back to outstandingBalance 120000), loan-2's
     // share (80000) wins over its outstandingBalance (200000) — total 200000, exactly
     // mirroring Loans.tsx's own outstandingBalanceShare ?? outstandingBalance reduce.
     // A regression that dropped the `??` fallback or summed both fields would produce
     // a different total and fail this exact assertion.
     expect(within(widget).getByText('Loan Outstanding')).toBeInTheDocument();
-    expect(within(widget).getByText('₹2,00,000.00')).toBeInTheDocument();
+    expect(within(widget).getByText('₹2.00L')).toBeInTheDocument();
     const links = within(widget).getAllByRole('link', { name: /View all/i });
     expect(links.map((l) => l.getAttribute('href'))).toEqual(['/investments', '/loans']);
   });
@@ -721,9 +726,9 @@ describe('Dashboard page — smoke', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers({ loans: [] }) });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Investments & Loans/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Investments & Loans');
     expect(within(widget).getByText('Loan Outstanding')).toBeInTheDocument();
-    expect(within(widget).getByText('₹0.00')).toBeInTheDocument();
+    expect(within(widget).getByText('₹0')).toBeInTheDocument();
     // ₹0 is a legitimate state here, not an "unconfigured" empty-state message or error.
     expect(within(widget).queryByText(/no /i)).toBeNull();
     expect(within(widget).queryByText(/unable to load/i)).toBeNull();
@@ -738,9 +743,9 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Investments & Loans/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Investments & Loans');
     expect(within(widget).getByText('Portfolio Value')).toBeInTheDocument();
-    expect(within(widget).getByText('₹0.00')).toBeInTheDocument();
+    expect(within(widget).getByText('₹0')).toBeInTheDocument();
   });
 
   it('shows a distinct "Unable to load" state per row on a fetch error, not a false ₹0', async () => {
@@ -753,10 +758,10 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Investments & Loans/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Investments & Loans');
     await waitFor(() => expect(within(widget).getByText('Unable to load')).toBeInTheDocument());
     // The loan row, unaffected by the portfolio error, still renders its real value.
-    expect(within(widget).getByText('₹2,00,000.00')).toBeInTheDocument();
+    expect(within(widget).getByText('₹2.00L')).toBeInTheDocument();
   });
 
   it('shows a distinct "Unable to load" state for the Loan row on a fetch error, not a false ₹0 (mirrors the Portfolio Value case above)', async () => {
@@ -769,14 +774,14 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const widget = (await screen.findByText(/Investments & Loans/i)).closest('[data-card]') as HTMLElement;
+    const widget = await card('Investments & Loans');
     // Scoped to the Loan Outstanding row specifically (not a bare widget-wide query) —
     // both rows can render this exact text, so an unscoped getByText would become
     // ambiguous the moment a test combines both a loans and a portfolio error.
     const loanRow = within(widget).getByText('Loan Outstanding').closest('div.flex') as HTMLElement;
     await waitFor(() => expect(within(loanRow).getByText('Unable to load')).toBeInTheDocument());
     // The portfolio row, unaffected by the loans error, still renders its real value.
-    expect(within(widget).getByText('₹3,50,000.00')).toBeInTheDocument();
+    expect(within(widget).getByText('₹3.50L')).toBeInTheDocument();
   });
 
   it('prompts to set up FY budgets when none have period FY', async () => {
@@ -792,14 +797,14 @@ describe('Dashboard page — smoke', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await screen.findByText('55.5%');
 
-    const select = await screen.findByLabelText(/View:/i) as HTMLSelectElement;
-    expect(select.value).toBe('');           // ADMIN defaults to All Family
-    await user.selectOptions(select, 'u-member');
+    // ADMIN defaults to the whole family.
+    expect(await screen.findByRole('radio', { name: 'Whole family' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('heading', { level: 2, name: 'Family net worth' })).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: /Ravi/ }));
 
-    // 'Ravi' alone is ambiguous — it is both a <option> and the header subtitle.
-    // Assert the selection took, then the subtitle that only appears once scoped.
-    await waitFor(() => expect(select.value).toBe('u-member'));
-    expect(await screen.findByText(/Financial overview for FY .*· Ravi/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Ravi/ })).toHaveAttribute('aria-checked', 'true'));
+    expect(screen.getByRole('radio', { name: 'Whole family' })).toHaveAttribute('aria-checked', 'false');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Net worth' })).toBeInTheDocument();
   });
 
   it('shows "Could not load members" instead of the selector when the member-list fetch fails for an ADMIN', async () => {
@@ -810,11 +815,11 @@ describe('Dashboard page — smoke', () => {
         ...dashboardHandlers(),
       ],
     });
-    // Not settled() — the <select> that helper waits for never mounts on this branch.
+    // Not settled() — the chip group that helper waits for never mounts on this branch.
     await screen.findByText('55.5%');
 
     expect(await screen.findByText(/Could not load members/i)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/View:/i)).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'View' })).toBeNull();
   });
 
   it('skips the snapshot write when the current month already has one', async () => {
@@ -888,6 +893,7 @@ describe('Dashboard page — smoke', () => {
         http.get(url('/insurance/80d-summary'), () => HttpResponse.json({ data: SUMMARY_80D })),
         http.get(url('/investments/portfolio-summary'), () => HttpResponse.json({ data: PORTFOLIO })),
         http.get(url('/loans'), () => HttpResponse.json({ data: LOANS })),
+        http.get(url('/transactions'), () => HttpResponse.json({ data: [] })),
         http.get(url('/snapshots/net-worth'), () => { getCount += 1; return HttpResponse.json({ data: historyState }); }),
         http.post(url('/snapshots/net-worth'), () => {
           postCount += 1;
@@ -926,11 +932,14 @@ describe('Dashboard page — smoke', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await screen.findByText('55.5%');
     await settled();
-    // The Assets-vs-Liabilities panel renders the full net worth value.
-    expect(screen.getAllByText(MONEY_FORMATTED).length).toBeGreaterThan(0);
+    // The hero sets the figure in whole rupees with Indian grouping, ₹ glyph apart;
+    // every headline amount carries the exact paise value as its tooltip.
+    const hero = await card('Family net worth');
+    expect(within(hero).getByText(MONEY_FORMATTED.replace('₹', '').replace('.00', ''))).toBeInTheDocument();
+    expect(hero.querySelector(`[title="${MONEY_FORMATTED}"]`)).not.toBeNull();
   });
 
-  it('hides the Add Expense/Add Income buttons when an ADMIN is viewing "All Family"', async () => {
+  it('hides the Add Expense/Add Income buttons when an ADMIN is viewing the whole family', async () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await screen.findByText('55.5%');
     await settled();
@@ -959,9 +968,8 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const select = await screen.findByLabelText(/View:/i) as HTMLSelectElement;
-    await user.selectOptions(select, 'u-member');
-    await waitFor(() => expect(select.value).toBe('u-member'));
+    await user.click(await screen.findByRole('radio', { name: /Ravi/ }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Ravi/ })).toHaveAttribute('aria-checked', 'true'));
 
     const incomeButton = await screen.findByRole('button', { name: /Add Income/i });
     await user.click(incomeButton);
@@ -984,9 +992,8 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const select = await screen.findByLabelText(/View:/i) as HTMLSelectElement;
-    await user.selectOptions(select, 'u-member');
-    await waitFor(() => expect(select.value).toBe('u-member'));
+    await user.click(await screen.findByRole('radio', { name: /Ravi/ }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Ravi/ })).toHaveAttribute('aria-checked', 'true'));
 
     const expenseButton = await screen.findByRole('button', { name: /Add Expense/i });
     await user.click(expenseButton);
@@ -1014,9 +1021,8 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    const select = await screen.findByLabelText(/View:/i) as HTMLSelectElement;
-    await user.selectOptions(select, 'u-member');
-    await waitFor(() => expect(select.value).toBe('u-member'));
+    await user.click(await screen.findByRole('radio', { name: /Ravi/ }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Ravi/ })).toHaveAttribute('aria-checked', 'true'));
 
     await user.click(await screen.findByRole('button', { name: /Add Expense/i }));
     const heading = await screen.findByRole('heading', { level: 2, name: 'Add Transaction' });
@@ -1191,5 +1197,117 @@ describe('handleFamilyMemberClick', () => {
     handleFamilyMemberClick('u-member', navigate);
     expect(navigate).toHaveBeenNthCalledWith(1, '/reports?tab=spending&targetUserId=u-admin');
     expect(navigate).toHaveBeenNthCalledWith(2, '/reports?tab=spending&targetUserId=u-member');
+  });
+});
+
+function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname + location.search}</div>;
+}
+
+describe('Dashboard page — Home cards', () => {
+  const today = new Date().toISOString();
+
+  it('lists recent activity grouped by day, signed by direction, with who spent it family-wide', async () => {
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: dashboardHandlers({
+        recent: [
+          { id: 't1', description: 'Swiggy Instamart', amount: '1284', type: 'EXPENSE', date: today,
+            category: { name: 'Groceries' }, bankAccount: { bankName: 'HDFC', accountNumberLast4: '4021' }, user: { name: 'Ravi' } },
+          { id: 't2', description: 'Salary', amount: '318000', type: 'INCOME', date: today,
+            category: null, bankAccount: null, user: { name: 'Asha' } },
+          { id: 't3', description: 'To savings', amount: '5000', type: 'TRANSFER', date: '2020-01-03T00:00:00.000Z',
+            category: null, bankAccount: null, user: { name: 'Asha' } },
+        ],
+      }),
+    });
+    await settled();
+
+    const recent = await card('Recent');
+    expect(within(recent).getByText('Today')).toBeInTheDocument();
+    expect(within(recent).getByText('Fri, 3 Jan')).toBeInTheDocument();
+    const swiggy = within(recent).getByText('Swiggy Instamart').closest('li') as HTMLElement;
+    expect(swiggy).toHaveTextContent('Groceries · HDFC ··4021');
+    expect(swiggy).toHaveTextContent('Ravi');
+    expect(swiggy).toHaveTextContent('−₹1,284');
+    const salary = within(recent).getByText('Salary').closest('li') as HTMLElement;
+    expect(salary).toHaveTextContent('+₹3.18L');
+    expect(salary).toHaveTextContent('—'); // no category, no account
+    const transfer = within(recent).getByText('To savings').closest('li') as HTMLElement;
+    expect(transfer).toHaveTextContent(/₹5,000$/);
+    expect(within(recent).getByRole('link', { name: 'All transactions' })).toHaveAttribute('href', '/transactions');
+  });
+
+  it('says so when the FY has no transactions, and when they fail to load', async () => {
+    const { unmount } = renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
+    await settled();
+    expect(within(await card('Recent')).getByText('No transactions in this financial year yet.')).toBeInTheDocument();
+    unmount();
+
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: [http.get(url('/transactions'), () => HttpResponse.json({ message: 'nope' }, { status: 500 })), ...dashboardHandlers()],
+    });
+    await settled();
+    expect(within(await card('Recent')).getByText('Unable to load recent transactions.')).toBeInTheDocument();
+  });
+
+  it('paces the month against every budget, normalised to a month', async () => {
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: dashboardHandlers({
+        budgets: [
+          { ...BUDGETS_VS_ACTUALS[0], id: 'm', period: 'MONTHLY', amount: 60000 },
+          { ...BUDGETS_VS_ACTUALS[0], id: 'y', period: 'FY', amount: 120000 },
+        ],
+      }),
+    });
+    await settled();
+
+    const month = await card(/ so far$/);
+    expect(within(month).getByText(/monthly budget/)).toHaveTextContent('of ₹70,000 monthly budget');
+    expect(within(month).getByText('Left to spend')).toBeInTheDocument();
+    expect(within(month).getByText(/^Per day, \d+ days?$/)).toBeInTheDocument();
+    expect(within(month).getByText('of budget')).toBeInTheDocument();
+  });
+
+  it('prompts for a budget when there is none to pace against', async () => {
+    renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers({ budgets: [] }) });
+    await settled();
+
+    const month = await card(/ so far$/);
+    expect(within(month).getByText('spent this month')).toBeInTheDocument();
+    expect(within(month).getByRole('link', { name: 'Set a budget' })).toHaveAttribute('href', '/budgets');
+  });
+
+  it('opens a month of transactions from the FY strip', async () => {
+    const user = userEvent.setup();
+    renderPage(<><DashboardPage /><LocationProbe /></>, { route: '/', handlers: dashboardHandlers() });
+    await settled();
+
+    const fy = await card('Your financial year');
+    expect(within(fy).getByText(/^April \d{4} → March \d{4}/)).toBeInTheDocument();
+    // Every month that has started is a button; the current FY always has at least one.
+    const [first] = within(fy).getAllByRole('button', { name: /Show transactions$/ });
+    await user.click(first);
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/transactions\?startDate=\d{4}-\d{2}-01&endDate=\d{4}-\d{2}-\d{2}$/);
+    // The statutory dates are listed, and only dates, never a paid/filed claim.
+    expect(within(fy).getByText('Adv. tax Q4')).toBeInTheDocument();
+    expect(within(fy).queryByText(/Paid|Filed/)).toBeNull();
+  });
+
+  it('shows the investment mix as an allocation bar legend', async () => {
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: dashboardHandlers({
+        portfolio: { totalInvested: 0, totalCurrentValue: 400, absoluteGain: 0, absoluteReturnPct: 0,
+          byType: { MUTUAL_FUND: { invested: 0, current: 300 }, PPF: { invested: 0, current: 100 } } },
+      }),
+    });
+    await settled();
+
+    const legend = within(await card('Family net worth')).getByRole('list', { name: 'Investments by type' });
+    expect(within(legend).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Mutual funds 75%', 'EPF, PPF & NPS 25%']);
   });
 });

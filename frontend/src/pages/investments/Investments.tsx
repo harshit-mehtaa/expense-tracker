@@ -32,6 +32,7 @@ import { useFY } from '@/contexts/FYContext';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { cn } from '@/lib/utils';
 import { CHIP_COLOR_FALLBACK, INVESTMENT_TYPE_COLORS } from '@/lib/chipColors';
+import { MemberChips } from '@/components/shared/MemberChips';
 
 const INV_TYPES: Record<string, string> = {
   STOCKS_INDIA: 'Indian Stocks', STOCKS_FOREIGN: 'Foreign Stocks', MUTUAL_FUND: 'Mutual Fund',
@@ -472,7 +473,7 @@ export default function InvestmentsPage() {
   const depositMaturityValue = activeFDs.reduce((sum, fd) => sum + Number(fd.maturityAmount), 0)
     + activeRDs.reduce((sum, rd) => sum + Number(rd.maturityAmount), 0);
   const selectedMember = viewUserId ? members.find((m) => m.id === viewUserId) : null;
-  const scopeLabel = isViewingFamilyWide ? 'All Family' : selectedMember?.name ?? 'My Portfolio';
+  const scopeLabel = isViewingFamilyWide ? 'Whole family' : selectedMember?.name ?? 'My Portfolio';
   const tracker80CTotal = Number(tracker80C?.total ?? 0);
   const tracker80CLimit = Number(tracker80C?.limit ?? 150000);
   const tracker80CPct = Number(tracker80C?.utilized ?? 0);
@@ -556,13 +557,15 @@ export default function InvestmentsPage() {
     valueClassName?: string;
   }) {
     return (
-      <div className="relative overflow-hidden rounded-lg border bg-card p-4 shadow-sm">
-        <div className={cn('absolute inset-x-0 top-0 h-1', accentClass)} />
+      <div data-card="" className="min-w-0 rounded-2xl border border-border bg-card p-5">
         <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">{label}</p>
-          <Icon className="h-4 w-4 text-muted-foreground" />
+          <p className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span aria-hidden="true" className={cn('h-2 w-2 rounded-full', accentClass)} />
+            {label}
+          </p>
+          <Icon className="h-4 w-4 text-faint" aria-hidden="true" />
         </div>
-        <div className={cn('mt-2 text-2xl font-bold leading-tight', valueClassName)}>{value}</div>
+        <div className={cn('mt-2 font-display text-[28px] font-bold leading-tight tabular-nums', valueClassName)}>{value}</div>
         <div className="mt-1 text-xs text-muted-foreground">{helper}</div>
       </div>
     );
@@ -701,15 +704,12 @@ export default function InvestmentsPage() {
 
   return (
     <div className="space-y-6">
-      <div data-card="" className="rounded-[18px] border border-border bg-card">
-        <div className="flex flex-col gap-4 border-b bg-muted/20 p-5 lg:flex-row lg:items-start lg:justify-between">
+      <div className="space-y-4">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-3">
             <div className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-foreground text-sm font-bold text-background shadow-sm">
-                IN
-              </span>
               <div>
-                <h1 className="page-title">Portfolio Command Center</h1>
+                <h1 className="page-title">Investments</h1>
                 <p className="text-sm text-muted-foreground">
                   {scopeLabel} · {holdingsTotal} holdings · {activeSIPs.length} active SIPs · {activeFDs.length + activeRDs.length} active deposits
                 </p>
@@ -728,24 +728,7 @@ export default function InvestmentsPage() {
               </div>
             </div>
             {isAdmin && !isMembersLoading && (
-              <div className="flex items-center gap-2">
-                <label htmlFor="investments-member-select" className="text-sm font-medium text-muted-foreground">View:</label>
-                {isMembersError ? (
-                  <span className="text-xs text-destructive">Could not load members</span>
-                ) : (
-                  <select
-                    id="investments-member-select"
-                    value={viewUserId ?? ''}
-                    onChange={(e) => setViewUserId(e.target.value || undefined)}
-                    className="rounded-md border bg-background px-3 py-1.5 text-sm"
-                  >
-                    <option value="">All Family</option>
-                    {members.map((m) => (
-                      <option key={m.id} value={m.id}>{m.name}</option>
-                    ))}
-                  </select>
-                )}
-              </div>
+              <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} />
             )}
           </div>
           <div className="flex flex-wrap gap-2 lg:justify-end">
@@ -765,17 +748,17 @@ export default function InvestmentsPage() {
         </div>
 
         {portfolio && (
-          <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {renderMetricCard({
               label: 'Current Value',
-              value: <INRDisplay amount={portfolio.totalCurrentValue} short />,
+              value: <INRDisplay amount={portfolio.totalCurrentValue} headline />,
               helper: 'Marked-to-market value',
               icon: WalletCards,
               accentClass: 'bg-info',
             })}
             {renderMetricCard({
               label: 'Invested',
-              value: <INRDisplay amount={portfolio.totalInvested} short />,
+              value: <INRDisplay amount={portfolio.totalInvested} headline />,
               helper: 'Original cost basis',
               icon: IndianRupee,
               accentClass: 'bg-caution',
@@ -785,7 +768,7 @@ export default function InvestmentsPage() {
               value: (
                 <INRDisplay
                   amount={portfolio.absoluteGain}
-                  short
+                  headline
                   colorCode
                   className={cn(portfolio.absoluteGain >= 0 ? 'text-success-ink' : 'text-danger-ink')}
                 />
@@ -800,7 +783,7 @@ export default function InvestmentsPage() {
             })}
             {renderMetricCard({
               label: 'Monthly SIP',
-              value: <INRDisplay amount={monthlySIPTotal} short />,
+              value: <INRDisplay amount={monthlySIPTotal} headline />,
               helper: `${activeSIPs.length} active mandate${activeSIPs.length === 1 ? '' : 's'}`,
               icon: Repeat,
               accentClass: 'bg-violet',

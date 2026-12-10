@@ -16,6 +16,8 @@ import { formatINRShort } from '@/lib/indianFormat';
 import { cn } from '@/lib/utils';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { useAuth } from '@/contexts/AuthContext';
+import { MemberChips } from '@/components/shared/MemberChips';
+import { StatTile } from '@/components/shared/StatTile';
 import {
   useChartGradients,
   CHART_PALETTE,
@@ -229,24 +231,7 @@ export default function ReportsPage() {
 
       {/* Admin member selector — shared across all tabs */}
       {isAdmin && (
-        <div className="flex items-center gap-2">
-          <label htmlFor="reports-user-select" className="text-sm font-medium text-muted-foreground">View:</label>
-          {isMembersError ? (
-            <span className="text-xs text-destructive">Could not load members</span>
-          ) : (
-            <select
-              id="reports-user-select"
-              value={viewUserId ?? ''}
-              onChange={(e) => setViewUserId(e.target.value || undefined)}
-              className="rounded-md border bg-background px-3 py-1.5 text-sm"
-            >
-              <option value="">All Family</option>
-              {members.map((m) => (
-                <option key={m.id} value={m.id}>{m.name}</option>
-              ))}
-            </select>
-          )}
-        </div>
+        <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} />
       )}
 
       {/* Tab bar */}
@@ -258,7 +243,7 @@ export default function ReportsPage() {
             className={cn(
               'px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors',
               activeTab === t.id
-                ? 'border-primary text-primary'
+                ? 'border-primary text-primary-text'
                 : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
           >
@@ -286,24 +271,23 @@ export default function ReportsPage() {
               {/* Summary cards */}
               {summary && (
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 [&>*]:min-w-0">
-                  <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-1">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Total Income</p>
-                    <INRDisplay amount={summary.totalIncome} short className="text-2xl font-bold text-success-ink" />
-                  </div>
-                  <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-1">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Total Expenses</p>
-                    <INRDisplay amount={summary.totalExpense} short className="text-2xl font-bold text-danger-ink" />
-                  </div>
-                  <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-1">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Net Savings</p>
-                    <INRDisplay amount={summary.netSavings} short colorCode className="text-2xl font-bold" />
-                  </div>
-                  <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-1">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Savings Rate</p>
-                    <p className={`text-2xl font-bold tabular-nums ${summary.savingsRate >= 0 ? 'text-success-ink' : 'text-danger-ink'}`}>
+                  <StatTile
+                    label="Total Income"
+                    value={<INRDisplay amount={summary.totalIncome} headline className="text-success-ink" />} />
+                  <StatTile
+                    label="Total Expenses"
+                    value={<INRDisplay amount={summary.totalExpense} headline className="text-danger-ink" />} />
+                  <StatTile
+                    label="Net Savings"
+                    value={<INRDisplay amount={summary.netSavings} headline colorCode />} />
+                  <StatTile
+                    label="Savings Rate"
+                    value={
+                      <p className={`${summary.savingsRate >= 0 ? 'text-success-ink' : 'text-danger-ink'}`}>
                       {summary.savingsRate.toFixed(1)}%
-                    </p>
-                  </div>
+                      </p>
+                    }
+                  />
                 </div>
               )}
 
@@ -523,18 +507,15 @@ export default function ReportsPage() {
             <>
               {/* Summary cards */}
               <div className="grid grid-cols-3 gap-4">
-                <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-1">
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Total Income</p>
-                  <INRDisplay amount={trialBalance.totals.rawTotalIncome} short className="text-2xl font-bold text-success-ink" />
-                </div>
-                <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-1">
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Total Expenses</p>
-                  <INRDisplay amount={trialBalance.totals.rawTotalExpenses} short className="text-2xl font-bold text-danger-ink" />
-                </div>
-                <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-1">
-                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Net Savings</p>
-                  <INRDisplay amount={trialBalance.totals.netSavings} short colorCode className="text-2xl font-bold" />
-                </div>
+                <StatTile
+                  label="Total Income"
+                  value={<INRDisplay amount={trialBalance.totals.rawTotalIncome} headline className="text-success-ink" />} />
+                <StatTile
+                  label="Total Expenses"
+                  value={<INRDisplay amount={trialBalance.totals.rawTotalExpenses} headline className="text-danger-ink" />} />
+                <StatTile
+                  label="Net Savings"
+                  value={<INRDisplay amount={trialBalance.totals.netSavings} headline colorCode />} />
               </div>
 
               {/* Trial balance table */}

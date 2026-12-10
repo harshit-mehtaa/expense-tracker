@@ -1,9 +1,10 @@
 import { cn } from '@/lib/utils';
-import { formatINR, formatINRShort } from '@/lib/indianFormat';
+import { formatINR, formatINRShort, formatINRHeadline } from '@/lib/indianFormat';
 
 interface INRDisplayProps {
   amount: number | null | undefined;
   short?: boolean;        // Use lakh/crore shorthand
+  headline?: boolean;     // Summary figure: whole rupees, or lakh/crore shorthand; exact value as a tooltip, never a second line
   forcePaise?: boolean;   // Always show 2 decimal places
   className?: string;
   positive?: boolean;     // Force green color
@@ -19,6 +20,7 @@ interface INRDisplayProps {
 export function INRDisplay({
   amount,
   short = false,
+  headline = false,
   forcePaise = false,
   className,
   positive,
@@ -30,7 +32,7 @@ export function INRDisplay({
     return <span className={cn('text-muted-foreground', className)}>{fallback}</span>;
   }
 
-  const formatted = short ? formatINRShort(amount) : formatINR(amount, forcePaise);
+  const formatted = headline ? formatINRHeadline(amount) : short ? formatINRShort(amount) : formatINR(amount, forcePaise);
 
   const colorClass = cn(
     positive && 'text-success-ink',
@@ -39,6 +41,10 @@ export function INRDisplay({
     colorCode && amount < 0 && 'text-danger-ink',
     colorCode && amount === 0 && 'text-muted-foreground',
   );
+
+  if (headline) {
+    return <span className={cn(colorClass, className)} title={formatINR(amount)}>{formatted}</span>;
+  }
 
   // When displaying an abbreviated amount (Cr/L), also show the exact value below.
   const isAbbreviated = short && Math.abs(amount) >= 100_000;

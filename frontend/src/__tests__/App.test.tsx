@@ -87,7 +87,7 @@ describe('App routing — ProtectedRoute', () => {
 
   it('redirects an unauthenticated visitor to /login', async () => {
     renderPage(<App />, { route: '/', handlers: shellHandlers() });
-    expect(await screen.findByText(/Welcome back/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
   });
 
   it('redirects a user who must change their password', async () => {
@@ -186,7 +186,7 @@ describe('App routing — legacy /family redirect (Family Members is now a Setti
 
   it('still sends an unauthenticated visitor to /login', async () => {
     renderPage(<App />, { route: '/family', handlers: shellHandlers() });
-    expect(await screen.findByText(/Welcome back/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
   });
 });
 
@@ -221,7 +221,7 @@ describe('App routing — /reminders is still a page (reached from the bell and 
 describe('App shell', () => {
   it('mounts the login route directly without the shell', async () => {
     renderPage(<App />, { route: '/login', handlers: shellHandlers() });
-    expect(await screen.findByText(/Welcome back/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
   });
 });
 

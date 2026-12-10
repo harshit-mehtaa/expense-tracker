@@ -26,6 +26,8 @@ export interface TransactionFilters {
   cursor?: string;
   limit?: number;
   sort?: string;
+  /** Rows still waiting for a category. Transfers are excluded: they never take one. */
+  uncategorized?: boolean;
 }
 
 type TransferAccountSummary = {
@@ -213,7 +215,11 @@ export async function getTransactions(
   };
 
   if (filters.bankAccountId) where.bankAccountId = filters.bankAccountId;
-  if (filters.categoryIds?.length) {
+  if (filters.uncategorized) {
+    // Takes precedence over a category filter: "no category AND in [...]" could never match.
+    where.categoryId = null;
+    where.transferPairId = null;
+  } else if (filters.categoryIds?.length) {
     where.categoryId = { in: filters.categoryIds };
   } else if (filters.categoryId) {
     where.categoryId = filters.categoryId;

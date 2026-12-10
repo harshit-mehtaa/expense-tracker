@@ -21,11 +21,11 @@ import {
 // ─── Palette ──────────────────────────────────────────────────────────────────
 
 describe('CHART_PALETTE', () => {
-  it('exposes the four semantic series colours as hex', () => {
-    expect(CHART_PALETTE.income).toBe('#10b981');
-    expect(CHART_PALETTE.expense).toBe('#f43f5e');
-    expect(CHART_PALETTE.net).toBe('#6366f1');
-    expect(CHART_PALETTE.neutral).toBe('#8b5cf6');
+  it('exposes the four semantic series colours as theme tokens, so charts follow dark mode', () => {
+    expect(CHART_PALETTE.income).toBe('hsl(var(--success))');
+    expect(CHART_PALETTE.expense).toBe('hsl(var(--warning))');
+    expect(CHART_PALETTE.net).toBe('hsl(var(--chart-1))');
+    expect(CHART_PALETTE.neutral).toBe('hsl(var(--chart-2))');
   });
 
   it('provides exactly 12 categorical slots', () => {
@@ -36,10 +36,8 @@ describe('CHART_PALETTE', () => {
     expect(new Set(CHART_PALETTE.categorical).size).toBe(12);
   });
 
-  it('uses well-formed 6-digit hex throughout', () => {
-    for (const c of CHART_PALETTE.categorical) {
-      expect(c).toMatch(/^#[0-9a-f]{6}$/);
-    }
+  it('references the chart-1..12 tokens in order, each of which index.css defines', () => {
+    expect(CHART_PALETTE.categorical).toEqual(Array.from({ length: 12 }, (_, i) => `hsl(var(--chart-${i + 1}))`));
   });
 });
 

@@ -126,7 +126,7 @@ describe('Investments page — smoke', () => {
   it('renders the page heading', async () => {
     renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers() });
     expect(
-      await screen.findByRole('heading', { level: 1, name: /portfolio command center/i }),
+      await screen.findByRole('heading', { level: 1, name: /^investments$/i }),
     ).toBeInTheDocument();
   });
 
@@ -170,7 +170,7 @@ describe('Investments page — smoke', () => {
     // Wait for the ADMIN state to exist before asserting a negative: the member selector
     // renders only once auth resolves as ADMIN. Without it this races the session restore
     // and passes for the wrong reason (proved by delaying /auth/me).
-    await screen.findByLabelText(/View:/i);
+    await screen.findByRole('radiogroup', { name: 'View' });
 
     await user.click(await screen.findByRole('button', { name: /^FD \(\d+\)$/ }));
 

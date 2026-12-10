@@ -399,7 +399,7 @@ export default function SubscriptionsPage({ viewUserId }: { viewUserId: string |
             {active.length} active — <INRDisplay amount={totalPerYear} /> a year
             {viewUserId
               ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
-              : isAdmin ? ' · All Family' : ''}
+              : isAdmin ? ' · Whole family' : ''}
           </p>
         </div>
         {/* A new subscription needs exactly one owner, so the family-wide view cannot

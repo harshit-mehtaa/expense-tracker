@@ -21,6 +21,7 @@ import { ASSET_TYPE_COLORS, CHIP_COLOR_FALLBACK, FUEL_TYPE_COLORS, VEHICLE_TYPE_
 import { insuranceApi } from '@/api/insurance';
 import GoldPage from '@/pages/investments/Gold';
 import RealEstatePage from '@/pages/investments/RealEstate';
+import { MemberChips } from '@/components/shared/MemberChips';
 
 /**
  * Vehicles and other unsecured items, plus Gold and Real Estate as sibling tabs — the
@@ -353,22 +354,7 @@ export default function AssetsPage() {
             <p className="text-muted-foreground text-sm mt-1">Vehicles and other items you own outright.</p>
           )}
           {isAdmin && !isMembersLoading && (
-            <div className="flex items-center gap-2 mt-2">
-              <label htmlFor="assets-member-select" className="text-sm font-medium text-muted-foreground">View:</label>
-              {isMembersError ? (
-                <span className="text-xs text-destructive">Could not load members</span>
-              ) : (
-                <select
-                  id="assets-member-select"
-                  value={viewUserId ?? ''}
-                  onChange={(e) => setViewUserId(e.target.value || undefined)}
-                  className="rounded-md border bg-background px-3 py-1.5 text-sm"
-                >
-                  <option value="">All Family</option>
-                  {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </select>
-              )}
-            </div>
+            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} className="mt-1" />
           )}
         </div>
         {activeTab === 'assets' && !isViewingFamilyWide && (
@@ -389,7 +375,7 @@ export default function AssetsPage() {
               className={cn(
                 'flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors',
                 activeTab === tab
-                  ? 'border-primary text-primary'
+                  ? 'border-primary text-primary-text'
                   : 'border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/30',
               )}
             >

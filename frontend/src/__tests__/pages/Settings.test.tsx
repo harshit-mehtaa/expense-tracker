@@ -161,6 +161,26 @@ describe('Settings page — smoke', () => {
   });
 });
 
+describe('Settings page — appearance', () => {
+  it('switches the theme preference, which persists and themes the document', async () => {
+    const user = userEvent.setup();
+    renderPage(<SettingsPage />, { route: '/settings', handlers: rateHandlers() });
+    const group = await screen.findByRole('radiogroup', { name: 'Appearance' });
+    expect(group).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: 'Dark' }));
+    expect(screen.getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
+    expect(document.documentElement).toHaveClass('dark');
+    expect(localStorage.getItem('theme')).toBe('dark');
+
+    await user.click(screen.getByRole('radio', { name: 'Light' }));
+    expect(document.documentElement).not.toHaveClass('dark');
+
+    await user.click(screen.getByRole('radio', { name: 'System' }));
+    expect(screen.getByRole('radio', { name: 'System' })).toHaveAttribute('aria-checked', 'true');
+  });
+});
+
 describe('Settings page — tabs (Categories lives here)', () => {
   it('opens on General: profile, rates and session, no categories', async () => {
     renderPage(<SettingsPage />, { route: '/settings', handlers: rateHandlers() });

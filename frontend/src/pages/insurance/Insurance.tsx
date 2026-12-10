@@ -14,7 +14,12 @@ import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { cn } from '@/lib/utils';
-import { formatDate, formatNextOccurrence } from '@/lib/dateFormat';
+import { formatDate } from '@/lib/dateFormat';
+import { useFY } from '@/contexts/FYContext';
+import { nextPremiumDue, asLocalDate } from '@/lib/premiumSchedule';
+import { PremiumCalendar } from '@/components/insurance/PremiumCalendar';
+import { MemberChips } from '@/components/shared/MemberChips';
+import { StatTile } from '@/components/shared/StatTile';
 
 const POLICY_TYPE_LABELS: Record<string, string> = {
   TERM_LIFE: 'Term Life', ENDOWMENT: 'Endowment', ULIP: 'ULIP',
@@ -246,6 +251,7 @@ export default function InsurancePage() {
   const totalAnnualPremium = policies.reduce((s, p) => s + getAnnualPremium(p), 0);
   const totalSumAssured = policies.reduce((s, p) => s + p.sumAssured, 0);
   const paidPolicies = policies.filter((p) => p.isPaid).length;
+  const { selectedFY } = useFY();
 
   return (
     <div className="space-y-6">
@@ -256,22 +262,7 @@ export default function InsurancePage() {
             {policies.length} policies · Annual premium <INRDisplay amount={totalAnnualPremium} />
           </p>
           {isAdmin && !isMembersLoading && (
-            <div className="flex items-center gap-2 mt-2">
-              <label htmlFor="insurance-member-select" className="text-sm font-medium text-muted-foreground">View:</label>
-              {isMembersError ? (
-                <span className="text-xs text-destructive">Could not load members</span>
-              ) : (
-                <select
-                  id="insurance-member-select"
-                  value={viewUserId ?? ''}
-                  onChange={(e) => setViewUserId(e.target.value || undefined)}
-                  className="rounded-md border bg-background px-3 py-1.5 text-sm"
-                >
-                  <option value="">All Family</option>
-                  {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </select>
-              )}
-            </div>
+            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} className="mt-1" />
           )}
         </div>
         {!isViewingFamilyWide && (
@@ -283,30 +274,31 @@ export default function InsurancePage() {
 
       {/* Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-          <p className="text-sm text-muted-foreground">Total Sum Assured</p>
-          <INRDisplay amount={totalSumAssured} short className="text-2xl font-bold" />
-        </div>
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-          <p className="text-sm text-muted-foreground">Annual Premium</p>
-          <INRDisplay amount={totalAnnualPremium} className="text-2xl font-bold" />
-        </div>
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-          <p className="text-sm text-muted-foreground">80C Eligible</p>
-          <INRDisplay
-            amount={policies.filter((p) => p.is80cEligible).reduce((s, p) => s + getAnnualPremium(p), 0)}
-            className="text-2xl font-bold text-success-ink"
-          />
-        </div>
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-          <p className="text-sm text-muted-foreground">Paid Policies</p>
-          <p className="text-2xl font-bold text-success-ink">{paidPolicies}/{policies.length}</p>
-        </div>
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-          <p className="text-sm text-muted-foreground">80D Deduction</p>
-          <INRDisplay amount={deduction80D?.total} className="text-2xl font-bold text-success-ink" fallback="—" />
-        </div>
+        <StatTile
+          label="Total Sum Assured"
+          value={<INRDisplay amount={totalSumAssured} headline />} />
+        <StatTile
+          label="Annual Premium"
+          value={<INRDisplay headline amount={totalAnnualPremium} />} />
+        <StatTile
+          label="80C Eligible"
+          value={
+            <INRDisplay
+              headline
+              amount={policies.filter((p) => p.is80cEligible).reduce((s, p) => s + getAnnualPremium(p), 0)}
+              className="text-success-ink"
+            />
+          }
+        />
+        <StatTile
+          label="Paid Policies"
+          value={<span className="text-success-ink">{paidPolicies}/{policies.length}</span>} />
+        <StatTile
+          label="80D Deduction"
+          value={<INRDisplay headline amount={deduction80D?.total} className="text-success-ink" fallback="—" />} />
       </div>
+
+      {policies.length > 0 && <PremiumCalendar policies={policies} fy={selectedFY} />}
 
       {/* Policy Cards */}
       {isLoading ? (
@@ -353,12 +345,13 @@ export default function InsurancePage() {
                     <INRDisplay amount={policy.premiumAmount} /> / {FREQ_LABELS[policy.premiumFrequency]?.split('-')[0] ?? ''}
                   </p>
                 </div>
-                {policy.premiumDueDate && (
-                  <div>
-                    <p className="text-muted-foreground">Next Due</p>
-                    <p className="font-semibold flex items-center gap-1"><Calendar className="h-3 w-3" /> {formatNextOccurrence(policy.premiumDueDate)}</p>
-                  </div>
-                )}
+                <div>
+                  <p className="text-muted-foreground">Next Due</p>
+                  <p className="font-semibold flex items-center gap-1">
+                    <Calendar className="h-3 w-3" />
+                    {(() => { const next = nextPremiumDue(policy, new Date()); return next ? formatDate(asLocalDate(next)) : '—'; })()}
+                  </p>
+                </div>
                 <div>
                   <p className="text-muted-foreground">Maturity/End</p>
                   <p className="font-semibold">{policy.endDate ? formatDate(policy.endDate) : '—'}</p>

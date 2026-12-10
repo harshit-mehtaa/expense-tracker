@@ -139,9 +139,9 @@ describe('Reminders page — smoke', () => {
     });
     await screen.findByText('Home loan EMI');
 
-    const select = await screen.findByLabelText(/View:/i) as HTMLSelectElement;
-    await user.selectOptions(select, 'u-member');
-    await waitFor(() => expect(select.value).toBe('u-member'));
+    await screen.findByRole('radiogroup', { name: 'View' });
+    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true'));
 
     await waitFor(() => expect(seenTargetUserIds).toContain('u-member'));
   });
@@ -149,6 +149,6 @@ describe('Reminders page — smoke', () => {
   it('a MEMBER sees no member selector', async () => {
     renderPage(<RemindersPage />, { route: '/reminders', handlers: remindersHandlers(), user: MEMBER_USER });
     await screen.findByText('Home loan EMI');
-    expect(screen.queryByLabelText(/View:/i)).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'View' })).toBeNull();
   });
 });

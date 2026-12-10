@@ -4,13 +4,14 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useSearchParams } from 'react-router-dom';
-import { User, Globe, RefreshCw, LogOut, SlidersHorizontal, Tag, Users } from 'lucide-react';
+import { User, Globe, RefreshCw, LogOut, SlidersHorizontal, Tag, Users, Sun, Moon, Monitor } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLogout } from '@/hooks/useLogout';
+import { useTheme, type ThemePreference } from '@/contexts/ThemeContext';
 import api from '@/lib/api';
 import { formatDate } from '@/lib/dateFormat';
 import { cn } from '@/lib/utils';
@@ -132,7 +133,7 @@ export default function SettingsPage() {
               className={cn(
                 'flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors',
                 activeTab === tab
-                  ? 'border-primary text-primary'
+                  ? 'border-primary text-primary-text'
                   : 'border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/30',
               )}
             >
@@ -154,6 +155,40 @@ const TAB_CONTENT: Record<SettingsTab, () => JSX.Element> = {
   categories: () => <CategoriesPage />,
   family: () => <FamilyMembersPage />,
 };
+
+const THEME_OPTIONS: Array<{ value: ThemePreference; label: string; icon: LucideIcon }> = [
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'dark', label: 'Dark', icon: Moon },
+  { value: 'system', label: 'System', icon: Monitor },
+];
+
+function AppearanceSettings() {
+  const { preference, setPreference } = useTheme();
+  return (
+    <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-4">
+      <h2 id="appearance-heading" className="font-semibold">Appearance</h2>
+      <div role="radiogroup" aria-labelledby="appearance-heading" className="grid grid-cols-3 gap-1 rounded-2xl bg-muted p-1">
+        {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={preference === value}
+            onClick={() => setPreference(value)}
+            className={cn(
+              'flex h-10 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-colors',
+              preference === value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            <Icon className="h-4 w-4" aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">System follows your device's light or dark setting.</p>
+    </div>
+  );
+}
 
 function GeneralSettings() {
   const { user } = useAuth();
@@ -220,6 +255,8 @@ function GeneralSettings() {
           <Button type="submit" size="sm" disabled={changePwdMutation.isPending}>Change Password</Button>
         </form>
       </div>
+
+      <AppearanceSettings />
 
       {/* Exchange Rates */}
       <ExchangeRateSettings />

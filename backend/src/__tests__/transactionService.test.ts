@@ -346,6 +346,24 @@ describe('getTransactions — amount filter', () => {
 // Search filter
 // ─────────────────────────────────────────────────────────────────────────────
 
+describe('getTransactions — uncategorized filter', () => {
+  it('matches rows with no category that are not transfers', async () => {
+    const where = await getWhere('user-1', 'MEMBER', { uncategorized: true });
+    expect(where.categoryId).toBeNull();
+    expect(where.transferPairId).toBeNull();
+  });
+
+  it('wins over a categoryIds filter rather than producing an impossible AND', async () => {
+    const where = await getWhere('user-1', 'MEMBER', { uncategorized: true, categoryIds: ['cat-1'] });
+    expect(where.categoryId).toBeNull();
+  });
+
+  it('adds nothing when absent', async () => {
+    const where = await getWhere('user-1', 'MEMBER', {});
+    expect(where).not.toHaveProperty('transferPairId');
+  });
+});
+
 describe('getTransactions — search filter', () => {
   it('applies case-insensitive contains on description and remark', async () => {
     const where = await getWhere('user-1', 'MEMBER', { search: 'coffee' });

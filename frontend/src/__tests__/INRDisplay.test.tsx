@@ -63,3 +63,19 @@ describe('INRDisplay — full amount shown below abbreviated form', () => {
     expect(container.textContent).toBe('—');
   });
 });
+
+describe('INRDisplay — headline', () => {
+  it('shows whole rupees below a lakh, with the exact value as a tooltip', () => {
+    const { container } = render(<INRDisplay amount={41360.5} headline />);
+    const span = container.firstElementChild as HTMLElement;
+    expect(span.textContent).toBe('₹41,361');
+    expect(span.title).toBe('₹41,360.50');
+  });
+
+  it('uses shorthand above a lakh and never adds a second line', () => {
+    const { container } = render(<INRDisplay amount={2940000} headline className="x" />);
+    expect(container.textContent).toBe('₹29.40L');
+    expect(container.querySelectorAll('span')).toHaveLength(1);
+    expect(container.firstElementChild).toHaveClass('x');
+  });
+});

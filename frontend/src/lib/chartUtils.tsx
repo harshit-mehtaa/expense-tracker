@@ -3,17 +3,20 @@ import type { TooltipProps } from 'recharts';
 
 // ── Color palette ─────────────────────────────────────────────────────────────
 
+/**
+ * Series colours, as theme tokens rather than hex, so every chart follows light and
+ * dark mode with no per-chart overrides. SVG fill / stroke / stop-color and inline
+ * styles all resolve `hsl(var(--x))`. The tokens are defined in index.css.
+ */
+const token = (name: string) => `hsl(var(--${name}))`;
+
 export const CHART_PALETTE = {
-  income: '#10b981',   // emerald-500
-  expense: '#f43f5e',  // rose-500
-  net: '#6366f1',      // indigo-500
-  neutral: '#8b5cf6',  // violet-500
+  income: token('success'),
+  expense: token('warning'),
+  net: token('chart-1'),
+  neutral: token('chart-2'),
   // 12-slot categorical palette for pie / multi-series
-  categorical: [
-    '#6366f1', '#10b981', '#f43f5e', '#f59e0b',
-    '#06b6d4', '#8b5cf6', '#ec4899', '#14b8a6',
-    '#f97316', '#84cc16', '#0ea5e9', '#a78bfa',
-  ],
+  categorical: Array.from({ length: 12 }, (_, i) => token(`chart-${i + 1}`)),
 } as const;
 
 // ── SVG gradient defs ─────────────────────────────────────────────────────────
