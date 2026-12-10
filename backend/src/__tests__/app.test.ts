@@ -39,6 +39,11 @@ vi.mock('../services/categoryRuleService', () => ({
   deleteCategoryRule: vi.fn(),
 }));
 
+// Pass-through: this file is about routing, so the memory step hands rows on unchanged.
+vi.mock('../services/merchantMemoryService', () => ({
+  applyMerchantMemory: vi.fn(async (_u: string, transactions: unknown[]) => ({ transactions, appliedCount: 0 })),
+}));
+
 vi.mock('../services/statementImportService', () => ({
   persistParsedStatement: vi.fn(),
 }));

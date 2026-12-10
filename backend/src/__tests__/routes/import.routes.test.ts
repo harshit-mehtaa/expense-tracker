@@ -60,6 +60,10 @@ vi.mock('../../services/categoryRuleService', () => ({
   applyCategoryRules: vi.fn(),
 }));
 
+vi.mock('../../services/merchantMemoryService', () => ({
+  applyMerchantMemory: vi.fn(),
+}));
+
 vi.mock('../../services/statementImportService', () => ({
   persistParsedStatement: vi.fn(),
 }));
@@ -75,6 +79,7 @@ import { prisma } from '../../config/prisma';
 import { parseCSV, parsePDF } from '../../services/importService';
 import { applyCategoryRules } from '../../services/categoryRuleService';
 import { persistParsedStatement } from '../../services/statementImportService';
+import { applyMerchantMemory } from '../../services/merchantMemoryService';
 import { recordAuditLog } from '../../services/auditService';
 import { env } from '../../config/env';
 
@@ -120,6 +125,8 @@ beforeEach(() => {
   m(parseCSV).mockReturnValue(PARSE_RESULT);
   m(parsePDF).mockResolvedValue(PARSE_RESULT);
   m(applyCategoryRules).mockResolvedValue({ transactions: [PARSED_TX], appliedCount: 0, warnings: [] });
+  // Pass-through by default: hands the rules' output on unchanged.
+  m(applyMerchantMemory).mockImplementation(async (_u: string, transactions: unknown[]) => ({ transactions, appliedCount: 0 }));
   m(persistParsedStatement).mockResolvedValue({
     imported: 1,
     duplicatesSkipped: 0,
@@ -510,8 +517,24 @@ describe('POST /api/transactions/import — response shape', () => {
       imported: 7,
       duplicatesSkipped: 4,
       categorized: 3,
+      rememberedCategories: 0,
       errors: [],
     }));
+  });
+
+  it('runs merchant memory after the rules, for the same owner, and persists its output', async () => {
+    const ruled = { ...PARSED_TX, description: 'ruled' };
+    const remembered = { ...PARSED_TX, categoryId: 'cat-dining' };
+    m(applyCategoryRules).mockResolvedValue({ transactions: [ruled], appliedCount: 0, warnings: [] });
+    m(applyMerchantMemory).mockResolvedValue({ transactions: [remembered], appliedCount: 1 });
+
+    const res = await request(mountImportRouter())
+      .post('/api/transactions/import')
+      .attach('file', Buffer.from('date,amount\n'), { filename: 'stmt.csv', contentType: 'text/csv' });
+
+    expect(applyMerchantMemory).toHaveBeenCalledWith(ADMIN_USER.userId, [ruled]);
+    expect(persistParsedStatement).toHaveBeenCalledWith(expect.objectContaining({ transactions: [remembered] }));
+    expect(res.body.data.rememberedCategories).toBe(1);
   });
 
   it('merges persist-level warnings (e.g. a fuzzy-duplicate notice) into the response, alongside the parser\'s own', async () => {

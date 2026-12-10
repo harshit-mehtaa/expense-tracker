@@ -13,6 +13,7 @@ import { resolveWriteUserId } from '../utils/resolveTargetUserId';
 import { parseCSV, parsePDF } from '../services/importService';
 import { applyCategoryRules } from '../services/categoryRuleService';
 import { persistParsedStatement } from '../services/statementImportService';
+import { applyMerchantMemory } from '../services/merchantMemoryService';
 import { recordAuditLog } from '../services/auditService';
 
 const router = Router();
@@ -93,13 +94,16 @@ router.post(
     }
 
     const categorized = await applyCategoryRules(ownerUserId, result.transactions);
+    // Rules first; whatever they leave uncategorized can still take the category this
+    // owner has given the same merchant before.
+    const remembered = await applyMerchantMemory(ownerUserId, categorized.transactions);
 
     const { imported, duplicatesSkipped, importRecord, warnings: persistWarnings } = await persistParsedStatement({
       ownerUserId,
       accountId,
       bank: result.bank,
       rowCount: result.transactions.length,
-      transactions: categorized.transactions,
+      transactions: remembered.transactions,
       filename: req.file.originalname,
     });
 
@@ -117,6 +121,7 @@ router.post(
       imported,
       duplicatesSkipped,
       categorized: categorized.appliedCount,
+      rememberedCategories: remembered.appliedCount,
       // Retained for API stability. Always [] now: a partial batch failure is impossible
       // ($transaction is atomic) and a total failure throws before reaching here.
       errors: [],

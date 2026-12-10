@@ -1124,9 +1124,16 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
                 <p>Imported: <span className="font-medium text-success-ink">{result.imported}</span></p>
                 <p>Duplicates skipped: <span className="font-medium text-muted-foreground">{result.duplicatesSkipped}</span></p>
                 <p>Categorized by rules: <span className="font-medium">{result.categorized ?? 0}</span></p>
-                {(result.categorized ?? 0) === 0 && (
+                {/* Older servers omit the field; it is only shown once there is something to say. */}
+                {(result.rememberedCategories ?? 0) > 0 && (
+                  <p>Sorted using your past categories: <span className="font-medium">{result.rememberedCategories}</span></p>
+                )}
+                {(result.categorized ?? 0) === 0 && (result.rememberedCategories ?? 0) === 0 && (
                   <p className="text-xs text-muted-foreground">No saved category rules matched this import.</p>
                 )}
+                <p className="text-xs text-muted-foreground">
+                  Merchants you have categorized before are sorted the same way next time.
+                </p>
                 {result.errors?.length > 0 && <p className="text-warning-ink">Errors: {result.errors.length}</p>}
               </div>
               {result.warnings?.length > 0 && (

@@ -587,6 +587,48 @@ describe('Transactions page — quick add deep link', () => {
   });
 });
 
+describe('Transactions page — import result reports merchant memory', () => {
+  async function importWith(result: Record<string, unknown>) {
+    const user = userEvent.setup();
+    const { container } = renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        ...txHandlers(),
+        http.get(url('/accounts'), () => HttpResponse.json({ data: ACCOUNTS })),
+        http.get(url('/categories'), () => HttpResponse.json({ data: CATEGORIES })),
+        http.get(url('/category-rules'), () => HttpResponse.json({ data: [] })),
+        http.post(url('/transactions/import'), () => HttpResponse.json({ data: {
+          bank: 'HDFC', total: 10, imported: 10, duplicatesSkipped: 0, errors: [], warnings: [], ...result,
+        } })),
+      ],
+    });
+    await screen.findAllByText('Grocery run');
+    await user.click(screen.getByRole('button', { name: /import csv/i }));
+    await screen.findByRole('heading', { name: 'Import Bank Statement' });
+    await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement,
+      new File(['date,amount\n2025-06-01,100'], 'statement.csv', { type: 'text/csv' }));
+    await user.click(screen.getByRole('button', { name: /^import$/i }));
+    await screen.findByText('Import Complete');
+  }
+
+  it('shows how many rows were sorted from past categories', async () => {
+    await importWith({ categorized: 2, rememberedCategories: 5 });
+    expect(screen.getByText(/sorted using your past categories/i)).toHaveTextContent('5');
+    expect(screen.queryByText(/no saved category rules matched/i)).toBeNull();
+  });
+
+  it('does not claim "no rules matched" when memory sorted rows on its own', async () => {
+    await importWith({ categorized: 0, rememberedCategories: 3 });
+    expect(screen.queryByText(/no saved category rules matched/i)).toBeNull();
+  });
+
+  it('says nothing about memory when it sorted nothing (or the server is older)', async () => {
+    await importWith({ categorized: 0 });
+    expect(screen.queryByText(/sorted using your past categories/i)).toBeNull();
+    expect(screen.getByText(/no saved category rules matched/i)).toBeInTheDocument();
+  });
+});
+
 describe('Transactions page — member filter persists across tabs', () => {
   it('a selection made on Transactions survives Recurring -> back to Transactions, sent as the real outgoing param on each', async () => {
     const user = userEvent.setup();
