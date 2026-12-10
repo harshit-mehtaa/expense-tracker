@@ -64,6 +64,10 @@ vi.mock('../../services/merchantMemoryService', () => ({
   applyMerchantMemory: vi.fn(),
 }));
 
+vi.mock('../../services/merchantHabitsService', () => ({
+  applyMerchantTags: vi.fn(),
+}));
+
 vi.mock('../../services/statementImportService', () => ({
   persistParsedStatement: vi.fn(),
 }));
@@ -85,6 +89,7 @@ import { parseCSV, parsePDF } from '../../services/importService';
 import { applyCategoryRules } from '../../services/categoryRuleService';
 import { persistParsedStatement } from '../../services/statementImportService';
 import { applyMerchantMemory } from '../../services/merchantMemoryService';
+import { applyMerchantTags } from '../../services/merchantHabitsService';
 import { recordAuditLog } from '../../services/auditService';
 import { listRecentImports, undoStatementImport } from '../../services/transactionService';
 import { env } from '../../config/env';
@@ -133,6 +138,7 @@ beforeEach(() => {
   m(applyCategoryRules).mockResolvedValue({ transactions: [PARSED_TX], appliedCount: 0, warnings: [] });
   // Pass-through by default: hands the rules' output on unchanged.
   m(applyMerchantMemory).mockImplementation(async (_u: string, transactions: unknown[]) => ({ transactions, appliedCount: 0 }));
+  m(applyMerchantTags).mockImplementation(async (_u: string, transactions: unknown[]) => ({ transactions, appliedCount: 0 }));
   m(persistParsedStatement).mockResolvedValue({
     imported: 1,
     duplicatesSkipped: 0,
@@ -566,6 +572,37 @@ describe('POST /api/transactions/import — response shape', () => {
     expect(applyMerchantMemory).toHaveBeenCalledWith(ADMIN_USER.userId, [ruled]);
     expect(persistParsedStatement).toHaveBeenCalledWith(expect.objectContaining({ transactions: [remembered] }));
     expect(res.body.data.rememberedCategories).toBe(1);
+  });
+
+  it('applies learned tags after merchant memory, for the same owner, and persists them', async () => {
+    const remembered = { ...PARSED_TX, categoryId: 'cat-dining' };
+    const tagged = { ...remembered, tags: ['food'] };
+    m(applyMerchantMemory).mockResolvedValue({ transactions: [remembered], appliedCount: 1 });
+    m(applyMerchantTags).mockResolvedValue({ transactions: [tagged], appliedCount: 1 });
+
+    const res = await request(mountImportRouter())
+      .post('/api/transactions/import')
+      .attach('file', Buffer.from('date,amount\n'), { filename: 'stmt.csv', contentType: 'text/csv' });
+
+    expect(res.status).toBe(201);
+    expect(applyMerchantTags).toHaveBeenCalledWith(ADMIN_USER.userId, [remembered]);
+    expect(persistParsedStatement).toHaveBeenCalledWith(expect.objectContaining({ transactions: [tagged] }));
+  });
+
+  it('still imports, untagged, when learning tags fails', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const remembered = { ...PARSED_TX, categoryId: 'cat-dining' };
+    m(applyMerchantMemory).mockResolvedValue({ transactions: [remembered], appliedCount: 1 });
+    m(applyMerchantTags).mockRejectedValue(new Error('db down'));
+
+    const res = await request(mountImportRouter())
+      .post('/api/transactions/import')
+      .attach('file', Buffer.from('date,amount\n'), { filename: 'stmt.csv', contentType: 'text/csv' });
+
+    expect(res.status).toBe(201);
+    expect(persistParsedStatement).toHaveBeenCalledWith(expect.objectContaining({ transactions: [remembered] }));
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('Merchant tags failed'), expect.any(Error));
+    err.mockRestore();
   });
 
   it('merges persist-level warnings (e.g. a fuzzy-duplicate notice) into the response, alongside the parser\'s own', async () => {

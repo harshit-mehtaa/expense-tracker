@@ -346,6 +346,7 @@ export async function persistParsedStatement(args: PersistArgs) {
           remark: t.remark ?? null,
           date: t.date,
           paymentMode: t.paymentMode ?? null,
+          tags: t.tags ?? [],
           balanceImpactApplied: true,
           balanceSupersededByAnchor: normalRowSuperseded,
           importHash: t.hash,

@@ -13,7 +13,8 @@ vi.mock('../services/merchantMemoryService', async (orig) => ({
 import { prisma } from '../config/prisma';
 import { resolveCategoryForTransaction } from '../services/categoryRuleService';
 import { learnMerchantCategories, HISTORY_LIMIT } from '../services/merchantMemoryService';
-import { learnMerchantHabits, suggestForNewTransaction, MIN_HABIT_COUNT } from '../services/merchantHabitsService';
+import { learnMerchantHabits, suggestForNewTransaction, applyMerchantTags, MIN_HABIT_COUNT } from '../services/merchantHabitsService';
+import type { ParsedTransaction } from '../services/importService';
 
 const findMany = prisma.transaction.findMany as unknown as ReturnType<typeof vi.fn>;
 const rule = resolveCategoryForTransaction as unknown as ReturnType<typeof vi.fn>;
@@ -165,5 +166,49 @@ describe('suggestForNewTransaction', () => {
     expect(await suggestForNewTransaction('u1', { type: 'INCOME', description: 'UPI/123' })).toEqual({
       categoryId: null, categorySource: null, paymentMode: null, tags: [],
     });
+  });
+});
+
+describe('applyMerchantTags', () => {
+  const row = (description: string, type: 'INCOME' | 'EXPENSE' = 'EXPENSE', over: Partial<ParsedTransaction> = {}) =>
+    ({ date: new Date('2026-12-01'), description, amount: '100', type, ...over }) as unknown as ParsedTransaction;
+  const hist = (description: string, tags: string[], type = 'EXPENSE') => ({ description, type, tags });
+
+  it('reads no history when no row has a merchant identity', async () => {
+    const rows = [row('UPI/DR/123')];
+    expect(await applyMerchantTags('u1', rows)).toEqual({ transactions: rows, appliedCount: 0 });
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it('scans the history once and tags each row with its merchant\'s clear tags, per type', async () => {
+    findMany.mockResolvedValueOnce([
+      hist(SWIGGY, ['Food']),
+      hist('UPI/DR/2/SWIGGY/YESB/swiggy@ybl', ['food', 'late']),
+      hist('UPI/DR/3/SWIGGY/YESB/swiggy@ybl', ['FOOD']),
+      hist(SWIGGY, ['refund'], 'INCOME'),
+      hist(SWIGGY, ['refund'], 'INCOME'),
+      hist('UPI/DR/9', ['noise']),
+      hist('AMAZON PAY INDIA', ['shopping']),
+    ]);
+    const rows = [
+      row(SWIGGY),
+      row('UPI/DR/77/SWIGGY/YESB/swiggy@ybl', 'INCOME'),
+      row('AMAZON PAY INDIA'),
+      row('UPI/DR/55'),
+      row('ZOMATO LTD'),
+    ];
+    const out = await applyMerchantTags('u1', rows);
+
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: 'u1', deletedAt: null, type: { in: ['INCOME', 'EXPENSE'] } }, take: HISTORY_LIMIT, orderBy: { date: 'desc' },
+    }));
+    expect(out.appliedCount).toBe(2);
+    expect(out.transactions[0].tags).toEqual(['Food']); // most recent spelling; 'late' is 1 of 3
+    expect(out.transactions[1].tags).toEqual(['refund']);
+    expect(out.transactions[2]).toBe(rows[2]); // one row is not a habit
+    expect(out.transactions[3]).toBe(rows[3]);
+    expect(out.transactions[4]).toBe(rows[4]);
+    expect(rows[0].tags).toBeUndefined(); // input untouched
   });
 });

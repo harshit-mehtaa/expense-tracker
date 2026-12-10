@@ -1,5 +1,6 @@
 import type { PaymentMode } from '@prisma/client';
 import { prisma } from '../config/prisma';
+import type { ParsedTransaction } from './importService';
 import { HISTORY_LIMIT, MIN_SHARE, learnMerchantCategories, merchantKey } from './merchantMemoryService';
 import { resolveCategoryForTransaction } from './categoryRuleService';
 
@@ -45,6 +46,22 @@ function leader<T>(values: Array<T | null | undefined>, total: number): Habit<T>
 
 const normalTag = (t: string) => t.trim().toLowerCase();
 
+/** Tags on a clear share of the rows, compared case-insensitively, shown as most recently written. */
+function tagHabits(rows: Array<{ tags: string[] }>, total: number): Habit<string>[] {
+  const spelling = new Map<string, string>();
+  const tagCounts = new Map<string, number>();
+  for (const r of rows) {
+    for (const t of new Set(r.tags.map(normalTag).filter(Boolean))) {
+      tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
+    }
+    for (const t of r.tags) if (normalTag(t) && !spelling.has(normalTag(t))) spelling.set(normalTag(t), t.trim());
+  }
+  return [...tagCounts]
+    .filter(([, count]) => count >= MIN_HABIT_COUNT && count / total >= MIN_SHARE)
+    .sort((a, b) => b[1] - a[1])
+    .map(([t, count]) => ({ value: spelling.get(t)!, count, total }));
+}
+
 /**
  * What the user usually does with this merchant's transactions of this type. Null when
  * the description has no merchant identity or the merchant has no history.
@@ -74,19 +91,7 @@ export async function learnMerchantHabits(
   // minority mode; then a CASH leader is dropped rather than suggested.
   const mode = leader(rows.map((r) => r.paymentMode), total);
 
-  // Tags by their normalised form, shown as most recently written.
-  const spelling = new Map<string, string>();
-  const tagCounts = new Map<string, number>();
-  for (const r of rows) {
-    for (const t of new Set(r.tags.map(normalTag).filter(Boolean))) {
-      tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
-    }
-    for (const t of r.tags) if (normalTag(t) && !spelling.has(normalTag(t))) spelling.set(normalTag(t), t.trim());
-  }
-  const tags = [...tagCounts]
-    .filter(([, count]) => count >= MIN_HABIT_COUNT && count / total >= MIN_SHARE)
-    .sort((a, b) => b[1] - a[1])
-    .map(([t, count]) => ({ value: spelling.get(t)!, count, total }));
+  const tags = tagHabits(rows, total);
 
   // A leg on the cash account is the synthetic side of a cash withdrawal or deposit
   // (statement import), not a choice the user made, so it does not vote.
@@ -156,4 +161,45 @@ export async function suggestForNewTransaction(
     paymentMode: habits.paymentMode?.value ?? null,
     tags: habits.tags.map((t) => t.value),
   };
+}
+
+/**
+ * Statement import: each row takes the tags the user clearly gives its merchant. One
+ * history scan for the whole statement. Tags only: a learned payment mode is not applied
+ * here, since a CASH mode would turn the row into a cash withdrawal (persistParsedStatement).
+ */
+export async function applyMerchantTags(
+  userId: string,
+  transactions: ParsedTransaction[],
+): Promise<{ transactions: ParsedTransaction[]; appliedCount: number }> {
+  const keys = transactions.map((tx) => merchantKey(tx.description));
+  if (keys.every((k) => k === null)) return { transactions, appliedCount: 0 };
+
+  const history = await prisma.transaction.findMany({
+    where: { userId, deletedAt: null, type: { in: ['INCOME', 'EXPENSE'] } },
+    select: { description: true, type: true, tags: true },
+    orderBy: { date: 'desc' },
+    take: HISTORY_LIMIT,
+  });
+  const byMerchant = new Map<string, Array<{ tags: string[] }>>();
+  for (const h of history) {
+    const key = merchantKey(h.description);
+    if (!key) continue;
+    const k = `${h.type}|${key}`;
+    byMerchant.set(k, [...(byMerchant.get(k) ?? []), h]);
+  }
+  const learned = new Map<string, string[]>();
+  for (const [k, rows] of byMerchant) {
+    const tags = tagHabits(rows, rows.length).map((t) => t.value);
+    if (tags.length > 0) learned.set(k, tags);
+  }
+
+  let appliedCount = 0;
+  const out = transactions.map((tx, i) => {
+    const tags = keys[i] ? learned.get(`${tx.type}|${keys[i]}`) : undefined;
+    if (!tags) return tx;
+    appliedCount += 1;
+    return { ...tx, tags };
+  });
+  return { transactions: out, appliedCount };
 }

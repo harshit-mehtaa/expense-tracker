@@ -44,6 +44,11 @@ vi.mock('../services/merchantMemoryService', () => ({
   applyMerchantMemory: vi.fn(async (_u: string, transactions: unknown[]) => ({ transactions, appliedCount: 0 })),
 }));
 
+vi.mock('../services/merchantHabitsService', () => ({
+  applyMerchantTags: vi.fn(async (_u: string, transactions: unknown[]) => ({ transactions, appliedCount: 0 })),
+  suggestForNewTransaction: vi.fn(),
+}));
+
 vi.mock('../services/statementImportService', () => ({
   persistParsedStatement: vi.fn(),
 }));

@@ -14,6 +14,7 @@ import { parseCSV, parsePDF } from '../services/importService';
 import { applyCategoryRules } from '../services/categoryRuleService';
 import { persistParsedStatement } from '../services/statementImportService';
 import { applyMerchantMemory } from '../services/merchantMemoryService';
+import { applyMerchantTags } from '../services/merchantHabitsService';
 import { recordAuditLog } from '../services/auditService';
 import { listRecentImports, undoStatementImport } from '../services/transactionService';
 
@@ -103,12 +104,18 @@ router.post(
       return { transactions: categorized.transactions, appliedCount: 0 };
     });
 
+    // And the tags the owner usually gives each merchant. Same failure policy as memory.
+    const tagged = await applyMerchantTags(ownerUserId, remembered.transactions).catch((err: unknown) => {
+      console.error('Merchant tags failed; importing without them:', err);
+      return { transactions: remembered.transactions, appliedCount: 0 };
+    });
+
     const { imported, duplicatesSkipped, cashLegsCreated, categorizedBy, importRecord, warnings: persistWarnings } = await persistParsedStatement({
       ownerUserId,
       accountId,
       bank: result.bank,
       rowCount: result.transactions.length,
-      transactions: remembered.transactions,
+      transactions: tagged.transactions,
       filename: req.file.originalname,
     });
 

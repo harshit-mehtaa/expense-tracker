@@ -15,6 +15,8 @@ export interface ParsedTransaction {
   categorySource?: 'rule' | 'memory';
   reference?: string;
   paymentMode?: PaymentMode;
+  /** Learned from the merchant's history (merchantHabitsService.applyMerchantTags). */
+  tags?: string[];
 }
 
 export interface ParseError {
