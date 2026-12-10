@@ -46,7 +46,7 @@ generate:
 backup-db:
 	@mkdir -p backups
 	@TIMESTAMP=$$(date +%Y%m%d_%H%M%S) && \
-	docker compose exec db pg_dump -U $${POSTGRES_USER:-familyfinance} $${POSTGRES_DB:-familyfinance} \
+	docker compose exec db pg_dump --clean --if-exists -U $${POSTGRES_USER:-familyfinance} $${POSTGRES_DB:-familyfinance} \
 		> backups/backup_$$TIMESTAMP.sql && \
 	echo "✓ Backup saved to backups/backup_$$TIMESTAMP.sql"
 

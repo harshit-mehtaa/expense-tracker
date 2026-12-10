@@ -6,6 +6,7 @@ import { sendSuccess, sendCreated, sendNoContent } from '../utils/response';
 import * as svc from '../services/adminService';
 import { optionalQueryInt } from '../utils/querySchemas';
 import { recordAuditLog } from '../services/auditService';
+import { createDatabaseBackup, backupFilename } from '../services/backupService';
 
 const router = Router();
 router.use(requireAuth, requireAdmin);
@@ -93,6 +94,24 @@ router.get('/audit-log', asyncHandler(async (req, res) => {
   const { page, limit } = auditLogQuery.parse(req.query);
   const data = await svc.getAuditLog(page, limit);
   sendSuccess(res, data);
+}));
+
+// Whole-database SQL dump. Admin-only via router.use above: it holds every member's data
+// and every password hash. Audited so a download is never invisible.
+router.get('/backup', asyncHandler(async (req, res) => {
+  const dump = await createDatabaseBackup();
+  const filename = backupFilename();
+  await recordAuditLog({
+    performedByUserId: req.user!.userId,
+    action: 'EXPORT',
+    entityType: 'DatabaseBackup',
+    entityId: filename,
+    newValue: { bytes: dump.length },
+  });
+  res.setHeader('Content-Type', 'application/sql; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(dump);
 }));
 
 export default router;

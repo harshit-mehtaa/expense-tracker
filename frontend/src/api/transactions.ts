@@ -1,4 +1,5 @@
 import api from '@/lib/api';
+import { saveBlob } from '@/lib/download';
 
 /**
  * The slim row the Home page's "Recent" card needs. Transactions.tsx keeps its own,
@@ -43,4 +44,13 @@ export async function fetchRecentTransactions(fy: string, targetUserId?: string,
       : undefined,
     memberName: tx.user?.name,
   }));
+}
+
+/** One FY's transactions as CSV, for one member or (no targetUserId) the caller's whole scope. */
+export async function downloadTransactionsCsv(fy: string, targetUserId?: string): Promise<void> {
+  const res = await api.get('/transactions/export', {
+    params: { fy, ...(targetUserId ? { targetUserId } : {}) },
+    responseType: 'blob',
+  });
+  saveBlob(res.data as Blob, `transactions-${fy}.csv`);
 }

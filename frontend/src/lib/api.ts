@@ -1,4 +1,5 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { readBlobText } from './download';
 
 function getApiBaseURL(): string {
   const configured = import.meta.env.VITE_API_URL;
@@ -116,6 +117,18 @@ api.interceptors.response.use(
         return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;
+      }
+    }
+
+    // A file download (responseType 'blob') gets its JSON error envelope back as a Blob
+    // too. Decode it so the toast and callers see the server's message ("pg_dump is not
+    // installed") rather than "Request failed (503)".
+    const blobBody = error.response?.data;
+    if (error.response && blobBody instanceof Blob && blobBody.type.includes('json')) {
+      try {
+        error.response.data = JSON.parse(await readBlobText(blobBody));
+      } catch {
+        // Not actually JSON: keep the Blob and fall back to the status-code message.
       }
     }
 

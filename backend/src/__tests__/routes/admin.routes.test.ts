@@ -26,10 +26,17 @@ vi.mock('../../services/auditService', () => ({
   recordAuditLog: vi.fn(),
 }));
 
+vi.mock('../../services/backupService', () => ({
+  createDatabaseBackup: vi.fn(),
+  backupFilename: vi.fn(() => 'familyfinance-backup-20261210-0930.sql'),
+}));
+
 import adminRouter from '../../routes/admin';
 import * as svc from '../../services/adminService';
 import { recordAuditLog } from '../../services/auditService';
 import { makeApp } from '../helpers/makeApp';
+import { createDatabaseBackup } from '../../services/backupService';
+import { AppError } from '../../utils/AppError';
 
 const getAllUsersMock = svc.getAllUsers as ReturnType<typeof vi.fn>;
 const createUserMock = svc.createUser as ReturnType<typeof vi.fn>;
@@ -184,5 +191,31 @@ describe('GET /api/admin/audit-log', () => {
     const res = await request(app).get(`/api/admin/audit-log?${qs}`);
     expect(res.status).toBe(422);
     expect(getAuditLogMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/admin/backup', () => {
+  const backupMock = createDatabaseBackup as ReturnType<typeof vi.fn>;
+
+  it('sends the dump as an uncached SQL attachment and audits it', async () => {
+    backupMock.mockResolvedValue(Buffer.from('-- PostgreSQL database dump'));
+    const res = await request(app).get('/api/admin/backup');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/^application\/sql/);
+    expect(res.headers['content-disposition']).toBe('attachment; filename="familyfinance-backup-20261210-0930.sql"');
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.text).toBe('-- PostgreSQL database dump');
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'EXPORT', entityType: 'DatabaseBackup', newValue: { bytes: 27 },
+    }));
+  });
+
+  it('returns the backup error as JSON and audits nothing', async () => {
+    backupMock.mockRejectedValue(new AppError('Backup is not available: pg_dump is not installed on the server', 503, 'BACKUP_UNAVAILABLE', true));
+    const res = await request(app).get('/api/admin/backup');
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({ success: false, code: 'BACKUP_UNAVAILABLE' });
+    expect(res.body.message).toMatch(/pg_dump is not installed/);
+    expect(auditMock).not.toHaveBeenCalled();
   });
 });

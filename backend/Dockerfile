@@ -1,8 +1,9 @@
 # ── Stage 1: builder (used for dev + as base for production) ─────────────
 FROM ghcr.io/harshit-mehtaa/node:24-alpine AS builder
 
-# Prisma requires OpenSSL on Alpine
-RUN apk add --no-cache openssl
+# Prisma requires OpenSSL on Alpine. postgresql16-client provides pg_dump for the
+# in-app backup (GET /api/admin/backup); its major version must match the db image.
+RUN apk add --no-cache openssl postgresql16-client
 
 WORKDIR /app
 
@@ -23,7 +24,7 @@ RUN npx tsc -p tsconfig.build.json || true
 # ── Stage 2: production ───────────────────────────────────────────────────
 FROM ghcr.io/harshit-mehtaa/node:24-alpine AS production
 
-RUN apk add --no-cache openssl
+RUN apk add --no-cache openssl postgresql16-client
 
 WORKDIR /app
 

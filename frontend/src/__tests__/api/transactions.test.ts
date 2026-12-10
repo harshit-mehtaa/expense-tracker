@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
-import { fetchRecentTransactions } from '@/api/transactions';
+import { describe, it, expect, vi } from 'vitest';
+import { fetchRecentTransactions, downloadTransactionsCsv } from '@/api/transactions';
+import * as download from '@/lib/download';
 import { capture } from './captureRequest';
 
 describe('fetchRecentTransactions', () => {
@@ -38,5 +39,25 @@ describe('fetchRecentTransactions', () => {
   it('copes with a missing data array', async () => {
     capture('get', '/transactions', {});
     expect(await fetchRecentTransactions('2026-27')).toEqual([]);
+  });
+});
+
+describe('downloadTransactionsCsv', () => {
+  it('asks for one FY and member and saves it as transactions-<fy>.csv', async () => {
+    const save = vi.spyOn(download, 'saveBlob').mockImplementation(() => {});
+    const c = capture('get', '/transactions/export', {});
+    await downloadTransactionsCsv('2026-27', 'user-2');
+    expect(c.seen?.params.get('fy')).toBe('2026-27');
+    expect(c.seen?.params.get('targetUserId')).toBe('user-2');
+    expect(save).toHaveBeenCalledWith(expect.any(Blob), 'transactions-2026-27.csv');
+    save.mockRestore();
+  });
+
+  it('omits targetUserId for the whole scope', async () => {
+    const save = vi.spyOn(download, 'saveBlob').mockImplementation(() => {});
+    const c = capture('get', '/transactions/export', {});
+    await downloadTransactionsCsv('2026-27');
+    expect(c.seen?.params.has('targetUserId')).toBe(false);
+    save.mockRestore();
   });
 });

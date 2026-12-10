@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useSearchParams } from 'react-router-dom';
-import { User, Globe, RefreshCw, LogOut, SlidersHorizontal, Tag, Users, Sun, Moon, Monitor } from 'lucide-react';
+import { User, Globe, RefreshCw, LogOut, SlidersHorizontal, Tag, Users, Sun, Moon, Monitor, Download, DatabaseBackup } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,6 +12,9 @@ import { Label } from '@/components/ui/label';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLogout } from '@/hooks/useLogout';
 import { useTheme, type ThemePreference } from '@/contexts/ThemeContext';
+import { useFY } from '@/contexts/FYContext';
+import { downloadTransactionsCsv } from '@/api/transactions';
+import { downloadDatabaseBackup } from '@/api/admin';
 import api from '@/lib/api';
 import { formatDate } from '@/lib/dateFormat';
 import { cn } from '@/lib/utils';
@@ -190,6 +193,81 @@ function AppearanceSettings() {
   );
 }
 
+/**
+ * Exports and backups. Deliberately says nothing about when a backup last ran: nothing
+ * schedules one, so any "backed up today" line would be invented. Restore is a server
+ * command, not a button (see backupService.ts for why).
+ */
+function DataBackupSettings() {
+  const { user } = useAuth();
+  const { selectedFY } = useFY();
+  const isAdmin = user?.role === 'ADMIN';
+  const [busy, setBusy] = useState<'csv' | 'backup' | null>(null);
+
+  // Failures reach the user through the api:error toast; this only resets the button.
+  async function run(kind: 'csv' | 'backup', fn: () => Promise<void>) {
+    setBusy(kind);
+    try {
+      await fn();
+    } catch {
+      // Already surfaced by the api interceptor's toast.
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-5">
+      <h2 className="font-semibold">Data &amp; backup</h2>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Export transactions</p>
+          <p className="text-xs text-muted-foreground">
+            Every FY {selectedFY} transaction{isAdmin ? ' for the whole family' : ''}, as a CSV for a spreadsheet.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy !== null}
+          onClick={() => run('csv', () => downloadTransactionsCsv(selectedFY))}
+        >
+          <Download className="h-4 w-4 mr-2" aria-hidden="true" />
+          {busy === 'csv' ? 'Exporting…' : 'Export CSV'}
+        </Button>
+      </div>
+
+      {isAdmin && (
+        <div className="space-y-3 border-t border-border pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">Full backup</p>
+              <p className="text-xs text-muted-foreground">
+                A complete copy of the database: every member's records and sign-in details. Keep it somewhere private.
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy !== null}
+              onClick={() => run('backup', downloadDatabaseBackup)}
+            >
+              <DatabaseBackup className="h-4 w-4 mr-2" aria-hidden="true" />
+              {busy === 'backup' ? 'Preparing…' : 'Download backup'}
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Uploaded documents are not included. To restore, run{' '}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono">make restore-db FILE=&lt;backup&gt;</code>{' '}
+            on the server; it replaces all current data. Restoring isn't offered in the app, so a stolen sign-in can't overwrite the family's records.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function GeneralSettings() {
   const { user } = useAuth();
   const logout = useLogout();
@@ -257,6 +335,8 @@ function GeneralSettings() {
       </div>
 
       <AppearanceSettings />
+
+      <DataBackupSettings />
 
       {/* Exchange Rates */}
       <ExchangeRateSettings />

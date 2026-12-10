@@ -42,6 +42,7 @@ import { AddTransactionModal } from '@/components/transactions/AddTransactionMod
 import { CategoryRulesManager, useCategoryRules } from '@/components/categories/CategoryRulesManager';
 import { MemberChips } from '@/components/shared/MemberChips';
 import { TransactionStats } from '@/components/transactions/TransactionStats';
+import { downloadTransactionsCsv } from '@/api/transactions';
 
 interface Transaction {
   id: string;
@@ -2034,22 +2035,6 @@ function TransactionDocumentsModal({ tx, onClose }: { tx: Transaction; onClose: 
       </div>
     </div>
   );
-}
-
-async function downloadTransactionsCsv(fy: string, targetUserId?: string) {
-  const res = await api.get('/transactions/export', {
-    params: { fy, ...(targetUserId ? { targetUserId } : {}) },
-    responseType: 'blob',
-  });
-  const blob = res.data as Blob;
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `transactions-${fy}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
 
 // Tab ids are the frozen URL contract (`?tab=<id>`) — mirrors the pattern in

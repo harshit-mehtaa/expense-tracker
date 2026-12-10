@@ -9,8 +9,9 @@
  *   - Leg 4 (money) does not apply: exchange rates render as bare numbers in inputs,
  *     not INR-formatted currency.
  */
-import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import * as download from '@/lib/download';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import SettingsPage from '@/pages/Settings';
@@ -242,6 +243,83 @@ describe('Settings page — admin-only Family Members tab', () => {
     expect(screen.queryByRole('tab', { name: /family members/i })).toBeNull();
     expect(screen.queryByRole('heading', { name: /^family members$/i })).toBeNull();
     expect(seen).toEqual([]);
+  });
+});
+
+describe('Settings page — Data & backup', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const card = async () => (await screen.findByRole('heading', { name: 'Data & backup' })).closest('[data-card]') as HTMLElement;
+
+  it('an ADMIN exports the FY as CSV for the whole family', async () => {
+    const user = userEvent.setup();
+    const save = vi.spyOn(download, 'saveBlob').mockImplementation(() => {});
+    const seen: URL[] = [];
+    renderPage(<SettingsPage />, {
+      route: '/settings',
+      user: ADMIN_USER,
+      handlers: [
+        ...rateHandlers(),
+        http.get(url('/transactions/export'), ({ request }) => {
+          seen.push(new URL(request.url));
+          return new HttpResponse('a,b', { headers: { 'Content-Type': 'text/csv' } });
+        }),
+      ],
+    });
+    const c = await card();
+    expect(c).toHaveTextContent(/for the whole family/);
+    await user.click(within(c).getByRole('button', { name: /export csv/i }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.any(Blob), expect.stringMatching(/^transactions-\d{4}-\d{2}\.csv$/)));
+    expect(seen[0].searchParams.has('targetUserId')).toBe(false);
+    expect(within(c).getByRole('button', { name: /export csv/i })).toBeEnabled();
+  });
+
+  it('an ADMIN downloads a full backup and sees how to restore, with no invented backup status', async () => {
+    const user = userEvent.setup();
+    const save = vi.spyOn(download, 'saveBlob').mockImplementation(() => {});
+    renderPage(<SettingsPage />, {
+      route: '/settings',
+      user: ADMIN_USER,
+      handlers: [
+        ...rateHandlers(),
+        http.get(url('/admin/backup'), () => new HttpResponse('-- dump', {
+          headers: { 'Content-Type': 'application/sql', 'Content-Disposition': 'attachment; filename="familyfinance-backup-20261210-0930.sql"' },
+        })),
+      ],
+    });
+    const c = await card();
+    expect(c).toHaveTextContent('make restore-db FILE=<backup>');
+    expect(c).toHaveTextContent(/uploaded documents are not included/i);
+    expect(c).not.toHaveTextContent(/backed up|last backup/i);
+    await user.click(within(c).getByRole('button', { name: /download backup/i }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.any(Blob), 'familyfinance-backup-20261210-0930.sql'));
+  });
+
+  it('a failed backup toasts the server message and re-enables the buttons', async () => {
+    const user = userEvent.setup();
+    renderPage(<SettingsPage />, {
+      route: '/settings',
+      user: ADMIN_USER,
+      handlers: [
+        ...rateHandlers(),
+        http.get(url('/admin/backup'), () =>
+          HttpResponse.json({ success: false, message: 'Backup is not available: pg_dump is not installed on the server' }, { status: 503 })),
+      ],
+    });
+    const c = await card();
+    await user.click(within(c).getByRole('button', { name: /download backup/i }));
+    expect(await screen.findByText(/pg_dump is not installed/)).toBeInTheDocument();
+    expect(within(c).getByRole('button', { name: /download backup/i })).toBeEnabled();
+    expect(within(c).getByRole('button', { name: /export csv/i })).toBeEnabled();
+  });
+
+  it('a MEMBER can export their own CSV but gets no backup', async () => {
+    renderPage(<SettingsPage />, { route: '/settings', user: MEMBER_USER, handlers: rateHandlers() });
+    const c = await card();
+    expect(within(c).getByRole('button', { name: /export csv/i })).toBeInTheDocument();
+    expect(c).not.toHaveTextContent(/whole family/);
+    expect(within(c).queryByRole('button', { name: /download backup/i })).toBeNull();
+    expect(c).not.toHaveTextContent(/restore/i);
   });
 });
 

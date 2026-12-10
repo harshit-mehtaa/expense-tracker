@@ -339,6 +339,33 @@ describe('api:error dispatch', () => {
   });
 });
 
+describe('errors on a blob (file download) request', () => {
+  it('decodes the JSON envelope so the toast carries the server message', async () => {
+    server.use(http.get(`${BASE}/file`, () =>
+      HttpResponse.json({ success: false, message: 'pg_dump is not installed' }, { status: 503 })));
+    const err = await api.get('/file', { responseType: 'blob' }).catch((e) => e);
+    expect(err.response.data).toMatchObject({ message: 'pg_dump is not installed' });
+    const evt = apiErrorListener.mock.calls[0][0] as CustomEvent<{ message: string }>;
+    expect(evt.detail.message).toBe('pg_dump is not installed');
+  });
+
+  it('keeps a JSON-typed blob that will not parse and falls back to the status', async () => {
+    server.use(http.get(`${BASE}/file`, () =>
+      new HttpResponse('{not json', { status: 500, headers: { 'Content-Type': 'application/json' } })));
+    const err = await api.get('/file', { responseType: 'blob' }).catch((e) => e);
+    expect(err.response.data).toBeInstanceOf(Blob);
+    const evt = apiErrorListener.mock.calls[0][0] as CustomEvent<{ message: string }>;
+    expect(evt.detail.message).toBe('Request failed (500)');
+  });
+
+  it('leaves a non-JSON blob alone', async () => {
+    server.use(http.get(`${BASE}/file`, () =>
+      new HttpResponse('oops', { status: 502, headers: { 'Content-Type': 'text/plain' } })));
+    const err = await api.get('/file', { responseType: 'blob' }).catch((e) => e);
+    expect(err.response.data).toBeInstanceOf(Blob);
+  });
+});
+
 describe('413 from a proxy (nginx rejects the body before the backend sees it)', () => {
   it('turns a non-JSON 413 into the standard FILE_TOO_LARGE envelope for callers and the toast', async () => {
     server.use(http.post(`${BASE}/documents`, () =>
