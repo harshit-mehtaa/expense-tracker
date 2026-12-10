@@ -1,5 +1,8 @@
 .PHONY: start stop restart build reset-db seed generate logs shell-backend shell-db backup-db restore-db
 
+# The sidebar shows which commit the running app was started from.
+export APP_COMMIT ?= $(shell git rev-parse --short=7 HEAD 2>/dev/null)
+
 # ── Dev lifecycle ──────────────────────────────────────────────────────────
 
 start:

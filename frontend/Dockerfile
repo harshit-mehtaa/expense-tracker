@@ -8,6 +8,11 @@ RUN npm ci
 
 COPY . .
 
+# The commit shown in the sidebar footer: .git is not in the build context, so CI and
+# the Makefile pass it in. Empty means the footer says "development".
+ARG APP_COMMIT=""
+ENV APP_COMMIT=$APP_COMMIT
+
 EXPOSE 5173
 
 # ── Stage 2: production (static build served by nginx) ───────────────────

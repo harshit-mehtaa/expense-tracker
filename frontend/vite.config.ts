@@ -1,3 +1,4 @@
+import { execSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import react from '@vitejs/plugin-react';
@@ -26,8 +27,29 @@ function perFileThresholds(dir: string, floor: Thresholds): Record<string, Thres
   return Object.fromEntries(files.map((f) => [`**/${dir}/${f}`, floor]));
 }
 
+/**
+ * Which build this is, shown at the foot of the sidebar. The commit comes from APP_COMMIT
+ * (Docker builds and CI pass it in, since `.git` is not in the build context), else from
+ * git when building on a checkout, else it is unknown and the footer says "development".
+ */
+function buildCommit(): string {
+  const fromEnv = process.env.APP_COMMIT?.trim();
+  if (fromEnv) return fromEnv.slice(0, 7);
+  try {
+    return execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  } catch {
+    return '';
+  }
+}
+const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as { version: string };
+
 export default defineConfig({
   plugins: [react()],
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_COMMIT__: JSON.stringify(buildCommit()),
+    __APP_BUILT_AT__: JSON.stringify(new Date().toISOString()),
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

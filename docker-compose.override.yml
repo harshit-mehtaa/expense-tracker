@@ -45,6 +45,10 @@ services:
     build:
       context: ./frontend
       target: builder
+    # The dev server reads this at start for the sidebar's version footer. The Makefile
+    # exports the current commit; a bare `docker compose up` leaves it empty ("development").
+    environment:
+      APP_COMMIT: ${APP_COMMIT:-}
     # `npm install` before Vite, for the same reason the backend runs `prisma generate`
     # here: node_modules comes from the image while the source is bind-mounted, so adding
     # a dependency on the host leaves the container unable to resolve it and the whole app

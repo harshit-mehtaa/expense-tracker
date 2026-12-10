@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { screen, within } from '@testing-library/react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { renderPage } from '../support/renderPage';
+import { BUILD_INFO, builtAtLabel, versionLabel } from '@/lib/appVersion';
 import { ADMIN_USER, MEMBER_USER } from '../support/fixtures';
 
 describe('Sidebar', () => {
@@ -134,5 +135,14 @@ describe('Sidebar', () => {
 
       unmount();
     }
+  });
+
+  it('shows the app version at the foot, with the build time on hover', async () => {
+    renderPage(<Sidebar />, { user: MEMBER_USER });
+    await screen.findByRole('link', { name: /^home$/i });
+    const label = versionLabel(BUILD_INFO);
+    const footer = screen.getByText(label);
+    expect(footer).toHaveTextContent(`App version ${label}`);
+    expect(footer.closest('p')).toHaveAttribute('title', builtAtLabel(BUILD_INFO));
   });
 });

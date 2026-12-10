@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { UserMenu } from './UserMenu';
+import { BUILD_INFO, builtAtLabel, versionLabel } from '@/lib/appVersion';
 
 interface NavEntry { to: string; icon: ElementType; label: string; exact?: boolean }
 
@@ -97,6 +98,13 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
           Import statement
         </Link>
         <UserMenu />
+        <p
+          className="px-2 text-[11px] text-muted-foreground tabular-nums"
+          title={builtAtLabel(BUILD_INFO)}
+        >
+          <span className="sr-only">App version </span>
+          {versionLabel(BUILD_INFO)}
+        </p>
       </div>
     </aside>
   );

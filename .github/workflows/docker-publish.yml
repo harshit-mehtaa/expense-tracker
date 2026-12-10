@@ -195,6 +195,8 @@ jobs:
         with:
           context: ./frontend
           target: production-server
+          build-args: |
+            APP_COMMIT=${{ github.sha }}
           push: true
           platforms: linux/amd64,linux/arm64
           provenance: false
