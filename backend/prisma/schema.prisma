@@ -696,6 +696,7 @@ model Transaction {
   // confirmation can be balanceImpactApplied=false with balanceSupersededByAnchor=false.
   balanceSupersededByAnchor Boolean      @default(false)
   importHash             String? // SHA-256(date+amount+description+accountId) — null for manual
+  importId               String? // The BankStatementImport that created this row; lets the import be undone as one batch
   transferPairId         String? // Links both legs of a double-entry TRANSFER for cascade delete
   loanId                 String? // Linked loan for EMI/payment tracking
   sipId                  String? // Linked SIP debit; excluded from expense reporting
@@ -717,6 +718,7 @@ model Transaction {
   refundFor       Transaction?     @relation("TransactionRefunds", fields: [refundForTransactionId], references: [id], onDelete: SetNull)
   refunds         Transaction[]    @relation("TransactionRefunds")
   sipTransaction  SIPTransaction?  @relation(fields: [sipTransactionId], references: [id], onDelete: SetNull)
+  statementImport BankStatementImport? @relation(fields: [importId], references: [id], onDelete: SetNull)
 
   @@unique([importHash]) // Prisma enforces unique only when non-null; null values don't conflict
   @@index([userId])
@@ -727,6 +729,7 @@ model Transaction {
   @@index([categoryId])
   @@index([deletedAt])
   @@index([importHash])
+  @@index([importId])
   @@index([transferPairId])
   @@index([loanId])
   @@index([sipId])
@@ -1082,8 +1085,10 @@ model BankStatementImport {
   duplicatesSkipped Int
   errorsCount       Int      @default(0)
   filename          String
+  undoneAt          DateTime? // Set once the import has been undone; an import is undone at most once
 
-  user User @relation(fields: [userId], references: [id])
+  user         User          @relation(fields: [userId], references: [id])
+  transactions Transaction[]
 
   @@index([userId])
   @@index([importedAt])

@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { IMPORT_HISTORY_KEY } from '@/api/imports';
 
 /**
  * Call this from every mutation that changes a transaction's amount, category, or
@@ -24,6 +25,10 @@ export function invalidateFinancialReports(qc: QueryClient) {
  * `['budgets']`-only block, one of the exact "duplication causes drift" bugs a shared
  * helper exists to prevent — hence this helper, not another inline copy.
  *
+ * `['learned-categories']` and the import history follow every transaction write too:
+ * what merchant memory has learned is computed from categorized history, and each
+ * recent import shows how many of its rows are still there.
+ *
  * `includeAccountsAndLoans` defaults to true. Pass `false` only when the mutation
  * structurally cannot move money or touch a loan (e.g. a categoryId-only PUT) — verify
  * against the backend service's actual gating logic before doing so, don't assume.
@@ -36,6 +41,8 @@ export function invalidateTransactionMutationCaches(
   qc.invalidateQueries({ queryKey: ['budgets'] });
   qc.invalidateQueries({ queryKey: ['budgets-actuals'] });
   qc.invalidateQueries({ queryKey: ['dashboard'] });
+  qc.invalidateQueries({ queryKey: ['learned-categories'] });
+  qc.invalidateQueries({ queryKey: IMPORT_HISTORY_KEY });
   invalidateFinancialReports(qc);
   if (includeAccountsAndLoans) {
     qc.invalidateQueries({ queryKey: ['accounts'] });

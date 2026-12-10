@@ -11,8 +11,8 @@ import { anchorCutoff } from '../utils/financialYear';
  * Persistence half of a bank-statement import. The route owns parsing and the audit log;
  * this owns every database write, so no Prisma call lives in a route handler.
  *
- * On a total insert failure nothing is persisted at all — no transactions (rolled back)
- * and no `bankStatementImport` row. The failure is recorded to stderr only. That is a
+ * On a total insert failure nothing is persisted at all — no transactions and no
+ * `bankStatementImport` row (both are written inside the same $transaction). The failure is recorded to stderr only. That is a
  * deliberate narrowing of the previous behaviour, which wrote a row with
  * `errorsCount: 1` and still returned HTTP 201; nothing reads that model today.
  */
@@ -253,6 +253,8 @@ export async function persistParsedStatement(args: PersistArgs) {
   let supersededByAnchorCount = 0;
   const cashDeltas: number[] = [];
   const linkedAccountSupersededHashes = new Set<string>();
+  const imported = toCreate.length;
+  let importRecord!: Awaited<ReturnType<typeof prisma.bankStatementImport.create>>;
 
   try {
     // Explicit timeout. Prisma's interactive-transaction default is 5s, and this is the
@@ -267,6 +269,24 @@ export async function persistParsedStatement(args: PersistArgs) {
     // for genuinely pathological cases (e.g. lock contention), not because row count
     // alone can exhaust it anymore.
     await prisma.$transaction(async (tx) => {
+      // Written first, inside the transaction, so every row below can carry its id: that
+      // link is what lets the whole import be undone as one batch later. `imported`
+      // counts STATEMENT rows (toCreate), so `imported + duplicatesSkipped === rowCount`
+      // stays a true invariant the UI relies on; synthetic cash legs are reported apart.
+      importRecord = await tx.bankStatementImport.create({
+        data: {
+          userId: ownerUserId,
+          bankAccountId: accountId ?? null,
+          bankName: bank,
+          rowCount,
+          importedCount: imported,
+          duplicatesSkipped,
+          errorsCount: 0,
+          filename: sanitizeFilename(filename),
+        },
+      });
+      const importId = importRecord.id;
+
       // Resolved once per import, not per row — same idempotent helper createTransaction
       // and recurringService use. Only looked up when at least one row needs it.
       const anyCashRows = toCreate.some((t) => t.paymentMode === PaymentMode.CASH);
@@ -329,6 +349,7 @@ export async function persistParsedStatement(args: PersistArgs) {
           balanceImpactApplied: true,
           balanceSupersededByAnchor: normalRowSuperseded,
           importHash: t.hash,
+          importId,
           transferPairId: pairId,
         });
 
@@ -366,6 +387,7 @@ export async function persistParsedStatement(args: PersistArgs) {
             balanceImpactApplied: true,
             balanceSupersededByAnchor: syntheticSuperseded,
             importHash: syntheticHash,
+            importId,
             transferPairId: pairId,
           });
           if (!syntheticSuperseded) {
@@ -459,26 +481,6 @@ export async function persistParsedStatement(args: PersistArgs) {
       true,
     );
   }
-
-  // All-or-nothing above, so every row that was going to land, landed. `imported` counts
-  // STATEMENT rows (kept equal to toCreate.length) so `imported + duplicatesSkipped ===
-  // rowCount` stays a true invariant the UI relies on ("Rows parsed / Imported /
-  // Duplicates skipped"). Synthetic cash-credit legs are real DB rows too, but they are
-  // not statement rows — they're reported separately so nothing double-counts.
-  const imported = toCreate.length;
-
-  const importRecord = await prisma.bankStatementImport.create({
-    data: {
-      userId: ownerUserId,
-      bankAccountId: accountId ?? null,
-      bankName: bank,
-      rowCount,
-      importedCount: imported,
-      duplicatesSkipped,
-      errorsCount: 0,
-      filename: sanitizeFilename(filename),
-    },
-  });
 
   const warnings: string[] = [];
   if (fuzzyDuplicatesSkipped > 0) {

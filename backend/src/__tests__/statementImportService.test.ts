@@ -32,6 +32,9 @@ const $transactionMock = (prisma as any).$transaction;
 const txClient = {
   transaction: { create: vi.fn(), createMany: vi.fn() },
   bankAccount: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+  // The import record is written inside the transaction, so the tx client and the
+  // top-level client share one mock: assertions on `importMock` cover both.
+  bankStatementImport: importMock,
 };
 
 function makeTx(over: Partial<ParsedTransaction> = {}): ParsedTransaction {
@@ -451,6 +454,23 @@ describe('persistParsedStatement — CASH rows, linked import (accountId present
     );
     expect(result.imported).toBe(1);
     expect(result.duplicatesSkipped).toBe(0);
+  });
+
+  it('writes the import record inside the transaction, before the rows, and links every row to it', async () => {
+    importMock.create.mockResolvedValue({ id: 'imp-7' });
+    const order: string[] = [];
+    importMock.create.mockImplementationOnce(async () => { order.push('record'); return { id: 'imp-7' }; });
+    txClient.transaction.createMany.mockImplementationOnce(async ({ data }: any) => { order.push('rows'); return { count: data.length }; });
+    const cash = makeTx({ type: 'EXPENSE', amount: 1000, paymentMode: 'CASH' as any, description: 'ATM WDL' });
+
+    const result = await persistParsedStatement({ ...BASE, accountId: 'acc1', rowCount: 2, transactions: [makeTx(), cash] });
+
+    expect(order).toEqual(['record', 'rows']);
+    const rows = txClient.transaction.createMany.mock.calls[0][0].data;
+    // Two statement rows plus the synthetic cash leg: all three are undone together.
+    expect(rows).toHaveLength(3);
+    expect(rows.every((r: any) => r.importId === 'imp-7')).toBe(true);
+    expect(result.importRecord).toEqual({ id: 'imp-7' });
   });
 
   it('reports the synthetic leg count separately, distinct from imported', async () => {

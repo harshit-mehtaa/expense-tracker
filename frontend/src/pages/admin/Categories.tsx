@@ -21,6 +21,7 @@ import {
   useCategoryRules,
   type RuleDraft,
 } from '@/components/categories/CategoryRulesManager';
+import { LearnedCategories } from '@/components/categories/LearnedCategories';
 import {
   getCategoryLabel,
   getCategoryPath,
@@ -400,6 +401,17 @@ export default function CategoriesPage() {
             </div>
             <div className="rounded-lg border p-4">
               <CategoryRulesManager categories={categories} />
+            </div>
+          </section>
+          <section id="learned" className="space-y-3">
+            <div>
+              <h2 className="text-lg font-semibold">Learned from your history</h2>
+              <p className="text-muted-foreground text-sm">
+                Merchants you have categorized before, and where their imported transactions go.
+              </p>
+            </div>
+            <div className="rounded-lg border p-4">
+              <LearnedCategories />
             </div>
           </section>
         </div>

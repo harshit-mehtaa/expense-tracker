@@ -26,6 +26,10 @@ vi.mock('../../services/auditService', () => ({
   recordAuditLog: vi.fn(),
 }));
 
+vi.mock('../../services/merchantMemoryService', () => ({
+  listLearnedCategories: vi.fn(),
+}));
+
 vi.mock('../../config/prisma', () => {
   const prisma = { user: { findFirst: vi.fn() } };
   return { default: prisma, prisma };
@@ -34,6 +38,7 @@ vi.mock('../../config/prisma', () => {
 import categoryRulesRouter from '../../routes/categoryRules';
 import * as svc from '../../services/categoryRuleService';
 import { recordAuditLog } from '../../services/auditService';
+import { listLearnedCategories } from '../../services/merchantMemoryService';
 import { prisma } from '../../config/prisma';
 import { makeApp } from '../helpers/makeApp';
 import { errorHandler } from '../../middleware/errorHandler';
@@ -198,5 +203,25 @@ describe('DELETE /api/category-rules/:id', () => {
     const res = await request(app).delete('/api/category-rules/rule-x');
     expect(res.status).toBe(404);
     expect(auditMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/category-rules/learned', () => {
+  const learnedMock = listLearnedCategories as ReturnType<typeof vi.fn>;
+
+  it("returns a member's own learned categories, ignoring any targetUserId", async () => {
+    learnedMock.mockResolvedValue([{ merchant: 'swiggy', categoryId: 'cat-1' }]);
+    const res = await request(app).get('/api/category-rules/learned?targetUserId=clm1234567890abcdefghij');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([{ merchant: 'swiggy', categoryId: 'cat-1' }]);
+    expect(learnedMock).toHaveBeenCalledWith('u1');
+  });
+
+  it("lets an admin read a family member's, and defaults to their own", async () => {
+    learnedMock.mockResolvedValue([]);
+    await request(makeAdminApp()).get('/api/category-rules/learned?targetUserId=clm1234567890abcdefghij');
+    expect(learnedMock).toHaveBeenLastCalledWith('clm1234567890abcdefghij');
+    await request(makeAdminApp()).get('/api/category-rules/learned');
+    expect(learnedMock).toHaveBeenLastCalledWith('admin-1');
   });
 });

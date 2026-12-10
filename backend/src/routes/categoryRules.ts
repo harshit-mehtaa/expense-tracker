@@ -5,6 +5,7 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { sendCreated, sendNoContent, sendSuccess } from '../utils/response';
 import * as rules from '../services/categoryRuleService';
 import { recordAuditLog } from '../services/auditService';
+import { listLearnedCategories } from '../services/merchantMemoryService';
 import { resolveTargetUserId, resolveWriteUserId } from '../utils/resolveTargetUserId';
 
 const router = Router();
@@ -22,6 +23,14 @@ router.get('/', asyncHandler(async (req, res) => {
   const effectiveUserId = req.user!.role === 'ADMIN' ? (targetUserId ?? req.user!.userId) : req.user!.userId;
   const data = await rules.listCategoryRules(effectiveUserId);
   sendSuccess(res, data);
+}));
+
+// What merchant memory has learned from this user's history (read-only: it changes as
+// their transactions are recategorized). Same target-user rule as the rule list above.
+router.get('/learned', asyncHandler(async (req, res) => {
+  const targetUserId = await resolveTargetUserId(req);
+  const effectiveUserId = req.user!.role === 'ADMIN' ? (targetUserId ?? req.user!.userId) : req.user!.userId;
+  sendSuccess(res, await listLearnedCategories(effectiveUserId));
 }));
 
 router.post('/', asyncHandler(async (req, res) => {

@@ -31,6 +31,10 @@ export function baseHandlers(user: TestUser = ADMIN_USER) {
     http.get(url('/accounts'), () => HttpResponse.json({ data: ACCOUNTS })),
     // CategoryRulesManager (Categories page, import dialog) — no rules by default.
     http.get(url('/category-rules'), () => HttpResponse.json({ data: [] })),
+    // LearnedCategories sits under the rules on the Categories page — nothing learned by default.
+    http.get(url('/category-rules/learned'), () => HttpResponse.json({ data: [] })),
+    // RecentImports in Settings' Data & backup card — no imports by default.
+    http.get(url('/transactions/import/history'), () => HttpResponse.json({ data: [] })),
   ];
 }
 

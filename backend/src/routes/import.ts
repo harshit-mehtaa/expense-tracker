@@ -6,7 +6,7 @@ import { requireAuth } from '../middleware/auth';
 import { singleFileUpload } from '../middleware/upload';
 import { optionalQuery } from '../utils/querySchemas';
 import { asyncHandler } from '../utils/asyncHandler';
-import { sendCreated } from '../utils/response';
+import { sendCreated, sendSuccess } from '../utils/response';
 import { AppError } from '../utils/AppError';
 import { env } from '../config/env';
 import { resolveWriteUserId } from '../utils/resolveTargetUserId';
@@ -15,6 +15,7 @@ import { applyCategoryRules } from '../services/categoryRuleService';
 import { persistParsedStatement } from '../services/statementImportService';
 import { applyMerchantMemory } from '../services/merchantMemoryService';
 import { recordAuditLog } from '../services/auditService';
+import { listRecentImports, undoStatementImport } from '../services/transactionService';
 
 const router = Router();
 
@@ -102,7 +103,7 @@ router.post(
       return { transactions: categorized.transactions, appliedCount: 0 };
     });
 
-    const { imported, duplicatesSkipped, categorizedBy, importRecord, warnings: persistWarnings } = await persistParsedStatement({
+    const { imported, duplicatesSkipped, cashLegsCreated, categorizedBy, importRecord, warnings: persistWarnings } = await persistParsedStatement({
       ownerUserId,
       accountId,
       bank: result.bank,
@@ -120,6 +121,10 @@ router.post(
     });
 
     sendCreated(res, {
+      // Lets the result screen offer "Undo this import" straight away; `linkedCount` is
+      // what undo would remove (statement rows plus any synthetic cash legs).
+      importId: importRecord.id,
+      linkedCount: imported + cashLegsCreated,
       bank: result.bank,
       total: result.transactions.length,
       imported,
@@ -135,5 +140,24 @@ router.post(
     });
   }),
 );
+
+// The latest imports, with how many of each one's rows undo would remove.
+router.get('/history', requireAuth, asyncHandler(async (req, res) => {
+  sendSuccess(res, await listRecentImports(req.user!.userId, req.user!.role));
+}));
+
+// Undo a whole import: its rows are deleted as if each were deleted by hand.
+router.post('/:id/undo', requireAuth, asyncHandler(async (req, res) => {
+  const id = z.string().cuid().parse(req.params.id);
+  const result = await undoStatementImport(id, req.user!.userId, req.user!.role);
+  await recordAuditLog({
+    performedByUserId: req.user!.userId,
+    action: 'DELETE',
+    entityType: 'BankStatementImport',
+    entityId: id,
+    newValue: result,
+  });
+  sendSuccess(res, { removed: result.removed, partnersRemoved: result.partnersRemoved });
+}));
 
 export default router;

@@ -5,7 +5,9 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useFY } from '@/contexts/FYContext';
-import { useSearchParams } from 'react-router-dom';
+import { UndoImportButton } from '@/components/imports/UndoImportButton';
+import type { UndoImportResult } from '@/api/imports';
+import { Link, useSearchParams } from 'react-router-dom';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
@@ -229,7 +231,9 @@ async function fetchTransactions(fy: string, filters: TxFilters, cursor?: string
       cursor: cursor || undefined,
       search: filters.search || undefined,
       type: filters.types.length ? filters.types.join(',') : undefined,
-      categoryId: filters.categoryIds.length ? filters.categoryIds.join(',') : undefined,
+      // Not sent while showing uncategorized rows: the server ignores it then anyway
+      // ("no category AND in [...]" could never match), and the UI says so.
+      categoryId: filters.categoryIds.length && !filters.uncategorized ? filters.categoryIds.join(',') : undefined,
       paymentMode: filters.paymentModes.length ? filters.paymentModes.join(',') : undefined,
       startDate: filters.startDate || undefined,
       endDate: filters.endDate || undefined,
@@ -889,9 +893,13 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
   const [manualBankHint, setManualBankHint] = useState('');
   const [pdfPassword, setPdfPassword] = useState('');
   const [result, setResult] = useState<any>(null);
+  const [undone, setUndone] = useState<UndoImportResult | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [newBalance, setNewBalance] = useState('');
   const [savingBalance, setSavingBalance] = useState(false);
+  // Once the balance is set to the bank's figure, undoing here would move it off that
+  // figure again, so the dialog stops offering undo (Settings still lists the import).
+  const [balanceSaved, setBalanceSaved] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -1132,7 +1140,10 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
                   <p className="text-xs text-muted-foreground">No saved category rules matched this import.</p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  Merchants you have categorized before are sorted the same way next time.
+                  Merchants you have categorized before are sorted the same way next time.{' '}
+                  <Link to="/settings?tab=categories#learned" className="text-primary-text underline-offset-4 hover:underline">
+                    See what has been learned
+                  </Link>
                 </p>
                 {result.errors?.length > 0 && <p className="text-warning-ink">Errors: {result.errors.length}</p>}
               </div>
@@ -1143,8 +1154,25 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
                 </div>
               )}
             </div>
+            {/* Undo right here, while a wrong file or account is fresh in mind. Older servers
+                send no importId; nothing to undo then, and nothing imported means the same. */}
+            {undone ? (
+              <p role="status" className="text-sm">
+                Import undone: {undone.removed} transaction{undone.removed === 1 ? '' : 's'} removed
+                {undone.partnersRemoved > 0 ? `, plus ${undone.partnersRemoved} linked transfer leg${undone.partnersRemoved === 1 ? '' : 's'}` : ''}.
+              </p>
+            ) : (
+              result.importId && result.imported > 0 && !balanceSaved && (
+                // linkedCount includes the synthetic cash legs undo also removes.
+                <UndoImportButton
+                  importId={result.importId}
+                  rowCount={result.linkedCount ?? result.imported}
+                  onUndone={setUndone}
+                />
+              )
+            )}
             {/* Balance update — only shown when an account was actually linked (resolvedAccountId is a real ID) */}
-            {resolvedAccountId && (
+            {resolvedAccountId && !undone && (
               <div className="space-y-1">
                 <Label>Update account balance (optional)</Label>
                 <p className="text-xs text-muted-foreground">Enter the current balance shown in your bank app to keep it in sync.</p>
@@ -1167,6 +1195,7 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
                           qc.invalidateQueries({ queryKey: ['accounts'] });
                           toast({ title: 'Account balance updated', variant: 'success' });
                           setNewBalance('');
+                          setBalanceSaved(true);
                         } catch {
                           toast({ title: 'Failed to update balance', variant: 'error' });
                         } finally {
@@ -2126,7 +2155,7 @@ export default function TransactionsPage() {
   const activeFilterCount =
     (filters.search ? 1 : 0) +
     filters.types.length +
-    filters.categoryIds.length +
+    (filters.uncategorized ? 0 : filters.categoryIds.length) +
     filters.paymentModes.length +
     (filters.startDate || filters.endDate ? 1 : 0) +
     (filters.uncategorized ? 1 : 0);
@@ -2425,7 +2454,12 @@ export default function TransactionsPage() {
           fy={selectedFY}
           viewUserId={viewUserId}
           uncategorizedActive={filters.uncategorized}
-          onToggleUncategorized={() => setFilters((f) => ({ ...f, uncategorized: !f.uncategorized }))}
+          onToggleUncategorized={() => {
+            // The category dropdown is paused while this is on: close it rather than
+            // leave it open-but-hidden, to reappear on its own when this turns off.
+            setShowCategoryDropdown(false);
+            setFilters((f) => ({ ...f, uncategorized: !f.uncategorized }));
+          }}
         />
       )}
 
@@ -2506,15 +2540,25 @@ export default function TransactionsPage() {
                 <button
                   type="button"
                   onClick={() => setShowCategoryDropdown(v => !v)}
-                  className="w-full flex items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm hover:bg-muted transition-colors"
+                  // Kept, not cleared: the picks come back when the toggle is turned off.
+                  disabled={filters.uncategorized}
+                  aria-describedby={filters.uncategorized ? 'category-filter-paused' : undefined}
+                  className="w-full flex items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm hover:bg-muted transition-colors disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-background"
                 >
-                  <span className={filters.categoryIds.length === 0 ? 'text-muted-foreground' : ''}>
-                    {filters.categoryIds.length === 0
-                      ? 'All categories'
-                      : `${filters.categoryIds.length} selected`}
+                  <span className={filters.categoryIds.length === 0 || filters.uncategorized ? 'text-muted-foreground' : ''}>
+                    {filters.uncategorized
+                      ? 'Any category'
+                      : filters.categoryIds.length === 0
+                        ? 'All categories'
+                        : `${filters.categoryIds.length} selected`}
                   </span>
                   <ChevronDown className={cn('h-4 w-4 text-muted-foreground transition-transform', showCategoryDropdown && 'rotate-180')} />
                 </button>
+                {filters.uncategorized && (
+                  <p id="category-filter-paused" className="mt-1 text-xs text-muted-foreground">
+                    Not used while showing transactions that need a category.
+                  </p>
+                )}
                 {showCategoryDropdown && (
                   <div className="absolute top-full left-0 right-0 mt-1 z-20 rounded-md border border-border bg-popover shadow-md max-h-52 overflow-y-auto">
                     {categories.length === 0 ? (

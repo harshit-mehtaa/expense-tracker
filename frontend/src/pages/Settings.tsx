@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RecentImports } from '@/components/imports/RecentImports';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -264,6 +265,10 @@ function DataBackupSettings() {
           </p>
         </div>
       )}
+
+      <div className="border-t border-border pt-5">
+        <RecentImports showMember={isAdmin} />
+      </div>
     </div>
   );
 }

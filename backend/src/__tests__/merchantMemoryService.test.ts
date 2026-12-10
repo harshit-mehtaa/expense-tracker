@@ -1,14 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../config/prisma', () => {
-  const mockPrisma = { transaction: { findMany: vi.fn() } };
+  const mockPrisma = { transaction: { findMany: vi.fn() }, category: { findMany: vi.fn() } };
   return { default: mockPrisma, prisma: mockPrisma };
 });
 
 import { prisma } from '../config/prisma';
-import { merchantKey, applyMerchantMemory, HISTORY_LIMIT } from '../services/merchantMemoryService';
+import {
+  merchantKey, applyMerchantMemory, listLearnedCategories, HISTORY_LIMIT, LEARNED_LIST_LIMIT,
+} from '../services/merchantMemoryService';
 
 const findMany = prisma.transaction.findMany as unknown as ReturnType<typeof vi.fn>;
+const categoryFindMany = (prisma as any).category.findMany as ReturnType<typeof vi.fn>;
 const D = new Date('2026-11-14');
 const row = (description: string, type: 'INCOME' | 'EXPENSE' = 'EXPENSE', categoryId?: string) =>
   ({ date: D, description, amount: 100, type, ...(categoryId ? { categoryId } : {}) });
@@ -84,5 +87,54 @@ describe('applyMerchantMemory', () => {
     const res = await applyMerchantMemory('u1', rows);
     expect(findMany).not.toHaveBeenCalled();
     expect(res).toEqual({ transactions: rows, appliedCount: 0 });
+  });
+});
+
+describe('listLearnedCategories', () => {
+  it('lists clear merchants most-used first, with category name, certainty and a rule keyword', async () => {
+    findMany.mockResolvedValue([
+      past('UPI/DR/1/SWIGGY/YESB/swiggy@ybl', 'cat-dining'),
+      past('UPI/DR/2/SWIGGY/YESB/swiggy@ybl', 'cat-dining'),
+      past('UPI/DR/3/SWIGGY/YESB/swiggy@ybl', 'cat-groceries'),
+      past('POS 4021XXXX AVENUE SUPERMARTS', 'cat-groceries'),
+      past('SALARY ACME CORP', 'cat-salary', 'INCOME'),
+      // Split evenly: not clear enough to learn, so not listed.
+      past('AMAZON PAY INDIA', 'cat-shopping'),
+      past('AMAZON PAY INDIA', 'cat-groceries'),
+    ]);
+    categoryFindMany.mockResolvedValue([
+      { id: 'cat-dining', name: 'Dining' },
+      { id: 'cat-groceries', name: 'Groceries' },
+    ]);
+
+    const out = await listLearnedCategories('u1');
+
+    expect(out.map((l) => l.merchant)).toEqual(['swiggy yesb ybl', 'avenue supermarts', 'salary acme corp']);
+    expect(out[0]).toEqual({
+      type: 'EXPENSE', merchant: 'swiggy yesb ybl', categoryId: 'cat-dining', count: 2, total: 3,
+      categoryName: 'Dining', keyword: 'swiggy',
+    });
+    // The longest word is the suggested keyword: "supermarts", not the generic "avenue".
+    expect(out[1].keyword).toBe('supermarts');
+    // A category not found (deleted since) leaves the name empty rather than failing.
+    expect(out[2]).toMatchObject({ type: 'INCOME', categoryName: null, keyword: 'salary' });
+    expect(categoryFindMany).toHaveBeenCalledWith({
+      where: { id: { in: ['cat-dining', 'cat-groceries', 'cat-salary'] } },
+      select: { id: true, name: true },
+    });
+  });
+
+  it('caps the list and skips the category lookup when nothing is learned', async () => {
+    findMany.mockResolvedValue([]);
+    expect(await listLearnedCategories('u1')).toEqual([]);
+    expect(categoryFindMany).not.toHaveBeenCalled();
+    expect(LEARNED_LIST_LIMIT).toBe(200);
+  });
+
+  it('the rule keyword is a lower-case substring of the narrations it came from', async () => {
+    findMany.mockResolvedValue([past('NEFT CR 0099 BigBasket Pvt Ltd', 'cat-groceries')]);
+    categoryFindMany.mockResolvedValue([]);
+    const [learned] = await listLearnedCategories('u1');
+    expect('neft cr 0099 bigbasket pvt ltd').toContain(learned.keyword);
   });
 });

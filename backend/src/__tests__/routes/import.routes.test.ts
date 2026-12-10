@@ -72,6 +72,11 @@ vi.mock('../../services/auditService', () => ({
   recordAuditLog: vi.fn(),
 }));
 
+vi.mock('../../services/transactionService', () => ({
+  listRecentImports: vi.fn(),
+  undoStatementImport: vi.fn(),
+}));
+
 // ─── Imports (after mocks) ─────────────────────────────────────────────────────
 
 import importRouter from '../../routes/import';
@@ -81,6 +86,7 @@ import { applyCategoryRules } from '../../services/categoryRuleService';
 import { persistParsedStatement } from '../../services/statementImportService';
 import { applyMerchantMemory } from '../../services/merchantMemoryService';
 import { recordAuditLog } from '../../services/auditService';
+import { listRecentImports, undoStatementImport } from '../../services/transactionService';
 import { env } from '../../config/env';
 
 const m = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
@@ -507,7 +513,7 @@ describe('POST /api/transactions/import — response shape', () => {
     m(applyCategoryRules).mockResolvedValue({ transactions: [PARSED_TX], appliedCount: 3, warnings: [] });
     m(persistParsedStatement).mockResolvedValue({
       imported: 7, duplicatesSkipped: 4, categorizedBy: { rule: 2, memory: 1 }, importRecord: { id: 'imp-1' },
-      warnings: [],
+      cashLegsCreated: 2, warnings: [],
     });
 
     const res = await request(mountImportRouter())
@@ -515,6 +521,9 @@ describe('POST /api/transactions/import — response shape', () => {
       .attach('file', Buffer.from('date,amount\n'), { filename: 'stmt.csv', contentType: 'text/csv' });
 
     expect(res.body.data).toEqual(expect.objectContaining({
+      importId: 'imp-1',
+      // What undo would remove: the 7 statement rows plus their 2 synthetic cash legs.
+      linkedCount: 9,
       bank: 'HDFC',
       total: 1,
       imported: 7,
@@ -659,5 +668,49 @@ describe('POST /api/transactions/import — temp file cleanup', () => {
 
     expect(res.status).toBe(500);
     expect(uploadsDirFiles()).toEqual(before);
+  });
+});
+
+describe('GET /api/transactions/import/history', () => {
+  it("returns the requester's recent imports, scoped by their id and role", async () => {
+    m(listRecentImports).mockResolvedValue([{ id: 'imp-1' }]);
+    const res = await request(mountImportRouter(MEMBER_USER)).get('/api/transactions/import/history');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([{ id: 'imp-1' }]);
+    expect(listRecentImports).toHaveBeenCalledWith('member-id', 'MEMBER');
+  });
+});
+
+describe('POST /api/transactions/import/:id/undo', () => {
+  it('undoes the import and records it in the audit log', async () => {
+    const result = { removed: 4, partnersRemoved: 1, transactionIds: ['t1', 't2', 't3', 't4', 'p1'] };
+    m(undoStatementImport).mockResolvedValue(result);
+    const res = await request(mountImportRouter(MEMBER_USER)).post(`/api/transactions/import/${VALID_TARGET_ID}/undo`);
+    expect(res.status).toBe(200);
+    // The ids go to the audit log (so the undo can be traced row by row), not to the client.
+    expect(res.body.data).toEqual({ removed: 4, partnersRemoved: 1 });
+    expect(undoStatementImport).toHaveBeenCalledWith(VALID_TARGET_ID, 'member-id', 'MEMBER');
+    expect(recordAuditLog).toHaveBeenCalledWith({
+      performedByUserId: 'member-id',
+      action: 'DELETE',
+      entityType: 'BankStatementImport',
+      entityId: VALID_TARGET_ID,
+      newValue: result,
+    });
+  });
+
+  it('rejects a malformed id without touching the service', async () => {
+    const res = await request(mountImportRouter(MEMBER_USER)).post('/api/transactions/import/not-an-id!/undo');
+    expect(res.status).toBe(422);
+    expect(undoStatementImport).not.toHaveBeenCalled();
+  });
+
+  it('passes a refusal from the service through, with no audit entry', async () => {
+    const { AppError } = await import('../../utils/AppError');
+    m(undoStatementImport).mockRejectedValue(AppError.conflict('This import has already been undone', 'IMPORT_ALREADY_UNDONE'));
+    const res = await request(mountImportRouter(MEMBER_USER)).post(`/api/transactions/import/${VALID_TARGET_ID}/undo`);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('IMPORT_ALREADY_UNDONE');
+    expect(recordAuditLog).not.toHaveBeenCalled();
   });
 });

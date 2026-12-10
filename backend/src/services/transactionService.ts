@@ -1409,6 +1409,211 @@ export async function softDeleteTransaction(
   });
 }
 
+/** How many recent statement imports the "Recent imports" list shows. */
+export const RECENT_IMPORTS_LIMIT = 10;
+
+/**
+ * The latest statement imports with what undo would do to each: `activeCount` is how many
+ * of its rows are still present, and `linkedCount` how many it ever recorded. An import
+ * with importedCount > 0 but linkedCount 0 predates the importId link and cannot be
+ * undone. A member sees their own imports; an admin sees the whole family's.
+ */
+export async function listRecentImports(requesterId: string, requesterRole: string) {
+  const records = await prisma.bankStatementImport.findMany({
+    where: requesterRole === 'ADMIN' ? {} : { userId: requesterId },
+    orderBy: { importedAt: 'desc' },
+    take: RECENT_IMPORTS_LIMIT,
+    include: { user: { select: { name: true } } },
+  });
+  const ids = records.map((r) => r.id);
+  const [active, linked] = ids.length === 0
+    ? [[], []]
+    : await Promise.all([
+      prisma.transaction.groupBy({ by: ['importId'], where: { importId: { in: ids }, deletedAt: null }, _count: { _all: true } }),
+      prisma.transaction.groupBy({ by: ['importId'], where: { importId: { in: ids } }, _count: { _all: true } }),
+    ]);
+  const countOf = (rows: { importId: string | null; _count: { _all: number } }[], id: string) =>
+    rows.find((r) => r.importId === id)?._count._all ?? 0;
+  return records.map((r) => ({
+    id: r.id,
+    filename: r.filename,
+    bankName: r.bankName,
+    importedAt: r.importedAt,
+    importedCount: r.importedCount,
+    undoneAt: r.undoneAt,
+    memberName: r.user.name,
+    activeCount: countOf(active, r.id),
+    linkedCount: countOf(linked, r.id),
+  }));
+}
+
+/** The fields undo needs from every row it removes. */
+const UNDO_ROW_SELECT = {
+  id: true, bankAccountId: true, type: true, amount: true,
+  balanceImpactApplied: true, balanceSupersededByAnchor: true, sipTransactionId: true,
+} as const;
+
+interface UndoRow {
+  id: string;
+  bankAccountId: string | null;
+  type: string;
+  amount: Prisma.Decimal;
+  balanceImpactApplied: boolean | null;
+  balanceSupersededByAnchor: boolean;
+  sipTransactionId: string | null;
+}
+
+/** A transfer partner from outside the import: the other leg of one of its rows. */
+interface UndoPartner extends UndoRow {
+  importId: string | null;
+  importHash: string | null;
+}
+
+/**
+ * Undo a whole statement import in one step: every row it created that is still present
+ * is soft-deleted, with exactly the effects deleting each row by hand would have
+ * (softDeleteTransaction above): the balance it moved is reversed, a transfer partner is
+ * removed with it, its import hash is freed so the statement can be imported again, and
+ * a SIP allocation it created is deleted. Rows edited since the import are removed too;
+ * the UI says so before asking.
+ *
+ * All or nothing, and refused when:
+ * - a row still has a refund linked to it (the same rule as a single delete);
+ * - a row was paired as a transfer with a row from a bank statement (another import):
+ *   that row is a real statement line of its own, and bulk-undoing this file must not
+ *   silently delete it. A partner created by hand is removed, as a single delete would.
+ *
+ * Every query filters by importId, never by a list of ids, so an import of any size can
+ * be undone (Postgres caps a statement at 32,767 bind parameters).
+ */
+export async function undoStatementImport(importId: string, requesterId: string, requesterRole: string) {
+  return prisma.$transaction(async (ptx) => {
+    const record = await ptx.bankStatementImport.findUnique({ where: { id: importId } });
+    if (!record) throw AppError.notFound('Import');
+    if (requesterRole !== 'ADMIN' && record.userId !== requesterId) throw AppError.forbidden();
+    if (record.importedCount === 0) {
+      throw AppError.badRequest('Nothing was imported from this statement, so there is nothing to undo.', 'IMPORT_NOTHING_TO_UNDO');
+    }
+
+    // Claim the import before anything else. The UPDATE row-locks it, so a concurrent
+    // undo of the same import waits here, then finds undoneAt set and stops. A refusal
+    // further down rolls the claim back with everything else.
+    const now = new Date();
+    const claimed = await ptx.bankStatementImport.updateMany({
+      where: { id: importId, undoneAt: null },
+      data: { undoneAt: now },
+    });
+    if (claimed.count === 0) throw AppError.conflict('This import has already been undone', 'IMPORT_ALREADY_UNDONE');
+
+    const read = async () => ({
+      rows: await ptx.transaction.findMany({ where: { importId, deletedAt: null }, select: UNDO_ROW_SELECT }) as UndoRow[],
+      partners: await ptx.$queryRaw<UndoPartner[]>`
+        SELECT p.id, p."bankAccountId", p.type::text AS type, p.amount, p."balanceImpactApplied",
+               p."balanceSupersededByAnchor", p."sipTransactionId", p."importId", p."importHash"
+        FROM "Transaction" p
+        WHERE p."deletedAt" IS NULL
+          AND p."importId" IS DISTINCT FROM ${importId}
+          AND p."transferPairId" IN (
+            SELECT r."transferPairId" FROM "Transaction" r
+            WHERE r."importId" = ${importId} AND r."deletedAt" IS NULL AND r."transferPairId" IS NOT NULL
+          )`,
+    });
+    const accountsOf = (snap: { rows: UndoRow[]; partners: UndoPartner[] }) =>
+      [...snap.rows, ...snap.partners].flatMap((r) => (r.bankAccountId ? [r.bankAccountId] : []));
+
+    // Lock every account involved, THEN read the rows that decide the reversal, so a
+    // concurrent edit (a convert-to-transfer, an anchor change) either lands before the
+    // read or waits for this undo. One lock call only: it takes the locks in sorted order,
+    // as every other balance write does, so it cannot deadlock against them. Locking a
+    // second batch later would break that order. If the fresh read names an account that
+    // is not locked (a row moved in between), refuse: the throw rolls the claim back and
+    // a retry starts clean.
+    const firstRead = await read();
+    const locked = new Set(accountsOf(firstRead));
+    await lockAccountsForBalanceWrite(ptx, [...locked]);
+    const snap = await read();
+    if (!accountsOf(snap).every((id) => locked.has(id))) {
+      throw AppError.conflict('Transactions from this import changed while undoing it. Please try again.', 'IMPORT_CHANGED');
+    }
+    const { rows, partners } = snap;
+
+    if (rows.length === 0) {
+      const everLinked = await ptx.transaction.count({ where: { importId } });
+      throw AppError.badRequest(
+        everLinked === 0
+          ? 'This import was made before undo was available, so its transactions are not linked to it.'
+          : 'Every transaction from this import has already been deleted.',
+        'IMPORT_NOTHING_TO_UNDO',
+      );
+    }
+
+    const fromStatements = partners.filter((p) => p.importId !== null || p.importHash !== null).length;
+    if (fromStatements > 0) {
+      throw AppError.badRequest(
+        `${fromStatements} transaction${fromStatements === 1 ? ' from this import is' : 's from this import are'} `
+        + 'paired as a transfer with a transaction from another bank statement. Delete '
+        + `${fromStatements === 1 ? 'that transfer' : 'those transfers'} first, then undo again.`,
+        'IMPORT_PAIRED_WITH_STATEMENT',
+      );
+    }
+
+    // Refunds pointing at a row about to go, from a row that stays. A refund that is
+    // itself in this import (or a partner) goes too, so it doesn't block.
+    const partnerIds = partners.map((p) => p.id);
+    const linkedRefunds = await ptx.transaction.count({
+      where: {
+        deletedAt: null,
+        OR: [{ importId: null }, { importId: { not: importId } }],
+        ...(partnerIds.length > 0 ? { id: { notIn: partnerIds } } : {}),
+        refundFor: {
+          is: {
+            deletedAt: null,
+            OR: [{ importId }, ...(partnerIds.length > 0 ? [{ id: { in: partnerIds } }] : [])],
+          },
+        },
+      },
+    });
+    if (linkedRefunds > 0) {
+      throw AppError.badRequest(
+        'Some transactions from this import have refunds linked to them. Remove those refund links, then undo again.',
+        'IMPORT_HAS_REFUNDS',
+      );
+    }
+
+    // Summed per account in Decimal, the column's own type, so many rows add up exactly.
+    const victims: UndoRow[] = [...rows, ...partners];
+    const reversals = new Map<string, Prisma.Decimal>();
+    for (const v of victims) {
+      if (!v.bankAccountId || !contributesToBalance(v)) continue;
+      const reversal = new Prisma.Decimal(v.amount).times(-balanceDelta(v.type, 1));
+      reversals.set(v.bankAccountId, (reversals.get(v.bankAccountId) ?? new Prisma.Decimal(0)).plus(reversal));
+    }
+
+    await ptx.transaction.updateMany({
+      where: {
+        deletedAt: null,
+        OR: [{ importId }, ...(partnerIds.length > 0 ? [{ id: { in: partnerIds } }] : [])],
+      },
+      data: { deletedAt: now, importHash: null },
+    });
+    for (const [accountId, reversal] of reversals) {
+      if (reversal.isZero()) continue;
+      await ptx.bankAccount.update({ where: { id: accountId }, data: { currentBalance: { increment: reversal } } });
+    }
+    const sipTransactionIds = victims.flatMap((v) => (v.sipTransactionId ? [v.sipTransactionId] : []));
+    if (sipTransactionIds.length > 0) {
+      await ptx.sIPTransaction.deleteMany({ where: { id: { in: sipTransactionIds } } });
+    }
+
+    return {
+      removed: rows.length,
+      partnersRemoved: partners.length,
+      /** For the audit log: exactly which rows went. */
+      transactionIds: victims.map((v) => v.id),
+    };
+  }, { timeout: 30_000, maxWait: 10_000 });
+}
+
 export interface ExportFilters {
   userId?: string;
   fy?: string;

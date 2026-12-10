@@ -44,17 +44,22 @@ export function merchantKey(description: string): string | null {
 
 type Row = ParsedTransaction & { categoryId?: string };
 
-export async function applyMerchantMemory(
-  userId: string,
-  transactions: Row[],
-): Promise<{ transactions: Row[]; appliedCount: number }> {
-  const pending = transactions.flatMap((tx, i) => {
-    if (tx.categoryId) return [];
-    const key = merchantKey(tx.description);
-    return key ? [{ i, key: `${tx.type}|${key}` }] : [];
-  });
-  if (pending.length === 0) return { transactions, appliedCount: 0 };
+/** What history teaches about one merchant: the category it settles on and how clearly. */
+export interface LearnedCategory {
+  type: 'INCOME' | 'EXPENSE';
+  merchant: string;
+  categoryId: string;
+  /** Past rows of this merchant in `categoryId`, and in total. */
+  count: number;
+  total: number;
+}
 
+/**
+ * Learn the user's merchant categories from their recent history. The single source of
+ * both the import-time guess and the "Learned categories" screen, so the two can never
+ * disagree. Only merchants whose leading category covers MIN_SHARE are returned.
+ */
+export async function learnMerchantCategories(userId: string): Promise<Map<string, LearnedCategory>> {
   const history = await prisma.transaction.findMany({
     where: {
       userId,
@@ -80,28 +85,67 @@ export async function applyMerchantMemory(
     votes.set(k, counts);
   }
 
-  const decided = new Map<string, string | null>();
-  const decide = (k: string): string | null => {
-    if (decided.has(k)) return decided.get(k)!;
-    const counts = votes.get(k);
-    let choice: string | null = null;
-    if (counts) {
-      const total = [...counts.values()].reduce((a, b) => a + b, 0);
-      const [bestId, best] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-      if (best / total >= MIN_SHARE) choice = bestId;
-    }
-    decided.set(k, choice);
-    return choice;
-  };
+  const learned = new Map<string, LearnedCategory>();
+  for (const [k, counts] of votes) {
+    const total = [...counts.values()].reduce((a, b) => a + b, 0);
+    const [categoryId, count] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (count / total < MIN_SHARE) continue;
+    const [type, merchant] = k.split('|') as [LearnedCategory['type'], string];
+    learned.set(k, { type, merchant, categoryId, count, total });
+  }
+  return learned;
+}
 
+export async function applyMerchantMemory(
+  userId: string,
+  transactions: Row[],
+): Promise<{ transactions: Row[]; appliedCount: number }> {
+  const pending = transactions.flatMap((tx, i) => {
+    if (tx.categoryId) return [];
+    const key = merchantKey(tx.description);
+    return key ? [{ i, key: `${tx.type}|${key}` }] : [];
+  });
+  if (pending.length === 0) return { transactions, appliedCount: 0 };
+
+  const learned = await learnMerchantCategories(userId);
   const out = [...transactions];
   let appliedCount = 0;
   for (const { i, key } of pending) {
-    const categoryId = decide(key);
-    if (categoryId) {
-      out[i] = { ...transactions[i], categoryId, categorySource: 'memory' };
+    const hit = learned.get(key);
+    if (hit) {
+      out[i] = { ...transactions[i], categoryId: hit.categoryId, categorySource: 'memory' };
       appliedCount += 1;
     }
   }
   return { transactions: out, appliedCount };
+}
+
+function longestWord(merchant: string): string {
+  return merchant.split(' ').reduce((best, w) => (w.length > best.length ? w : best), '');
+}
+
+/** How many learned merchants the screen lists, most-used first. */
+export const LEARNED_LIST_LIMIT = 200;
+
+/**
+ * The "Learned categories" screen: each merchant with its category and how sure the
+ * guess is. `keyword` is a starting point for turning it into a rule: the merchant's
+ * longest word (the most distinctive one: "supermarts" rather than "avenue"; the first
+ * on a tie), which is always a lower-case substring of the narrations it came from
+ * (a KEYWORD rule matches exactly that), editable before saving.
+ */
+export async function listLearnedCategories(userId: string) {
+  const learned = [...(await learnMerchantCategories(userId)).values()]
+    .sort((a, b) => b.count - a.count || a.merchant.localeCompare(b.merchant))
+    .slice(0, LEARNED_LIST_LIMIT);
+  const categoryIds = [...new Set(learned.map((l) => l.categoryId))];
+  const categories = categoryIds.length === 0
+    ? []
+    : await prisma.category.findMany({ where: { id: { in: categoryIds } }, select: { id: true, name: true } });
+  const nameOf = new Map(categories.map((c) => [c.id, c.name]));
+  return learned.map((l) => ({
+    ...l,
+    categoryName: nameOf.get(l.categoryId) ?? null,
+    keyword: longestWord(l.merchant),
+  }));
 }

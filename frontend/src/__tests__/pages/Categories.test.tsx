@@ -52,6 +52,21 @@ describe('Categories page — smoke', () => {
     expect(screen.getByText('Salary', NOT_OPTION)).toBeInTheDocument();
   });
 
+  it('shows what has been learned from history, under the rules', async () => {
+    renderPage(<CategoriesPage />, {
+      route: '/categories',
+      handlers: [
+        ...categoryHandlers(),
+        http.get(url('/category-rules/learned'), () => HttpResponse.json({ data: [{
+          type: 'EXPENSE', merchant: 'swiggy', categoryId: 'cat-food', categoryName: 'Food', count: 4, total: 5, keyword: 'swiggy',
+        }] })),
+      ],
+    });
+    expect(await screen.findByRole('heading', { name: 'Learned from your history' })).toBeInTheDocument();
+    const list = await screen.findByRole('list', { name: 'Learned categories' });
+    expect(list).toHaveTextContent('Food · 4 of 5 past payments');
+  });
+
   it('hosts the signed-in user\'s auto-categorization rules', async () => {
     renderPage(<CategoriesPage />, {
       route: '/categories',

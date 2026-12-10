@@ -27,6 +27,7 @@ import { http, HttpResponse } from 'msw';
 import TransactionsPage from '@/pages/Transactions';
 import { renderPage, failOnConsoleError, SearchParamsProbe } from '../support/renderPage';
 import { url } from '../support/handlers';
+import { server } from '../mswServer';
 import { MONEY, MEMBER_USER, ACCOUNTS, CATEGORIES } from '../support/fixtures';
 
 failOnConsoleError();
@@ -589,7 +590,7 @@ describe('Transactions page — quick add deep link', () => {
 });
 
 describe('Transactions page — import result reports merchant memory', () => {
-  async function importWith(result: Record<string, unknown>) {
+  async function importWith(result: Record<string, unknown>, { linkAccount = false } = {}) {
     const user = userEvent.setup();
     const { container } = renderPage(<TransactionsPage />, {
       route: '/transactions',
@@ -606,6 +607,11 @@ describe('Transactions page — import result reports merchant memory', () => {
     await screen.findAllByText('Grocery run');
     await user.click(screen.getByRole('button', { name: /import csv/i }));
     await screen.findByRole('heading', { name: 'Import Bank Statement' });
+    if (linkAccount) {
+      const link = container.querySelector('select') as HTMLSelectElement;
+      await within(link).findByRole('option', { name: /HDFC/ });
+      await user.selectOptions(link, 'acc-1');
+    }
     await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement,
       new File(['date,amount\n2025-06-01,100'], 'statement.csv', { type: 'text/csv' }));
     await user.click(screen.getByRole('button', { name: /^import$/i }));
@@ -621,6 +627,48 @@ describe('Transactions page — import result reports merchant memory', () => {
   it('does not claim "no rules matched" when memory sorted rows on its own', async () => {
     await importWith({ categorized: 0, rememberedCategories: 3 });
     expect(screen.queryByText(/no saved category rules matched/i)).toBeNull();
+  });
+
+  it('links to what has been learned', async () => {
+    await importWith({ rememberedCategories: 1 });
+    expect(screen.getByRole('link', { name: /see what has been learned/i }))
+      .toHaveAttribute('href', '/settings?tab=categories#learned');
+  });
+
+  it('offers to undo the import straight away, and says what was removed', async () => {
+    server.use(http.post(url('/transactions/import/imp-9/undo'), () =>
+      HttpResponse.json({ data: { removed: 10, partnersRemoved: 2 } })));
+    await importWith({ importId: 'imp-9' });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /undo import/i }));
+    await user.click(screen.getByRole('button', { name: /remove 10 transactions/i }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Import undone: 10 transactions removed, plus 2 linked transfer legs.',
+    );
+    expect(screen.queryByRole('button', { name: /undo import/i })).toBeNull();
+  });
+
+  it('counts the linked cash legs in what undo would remove', async () => {
+    await importWith({ importId: 'imp-9', imported: 10, linkedCount: 12 });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /undo import/i }));
+    expect(screen.getByRole('button', { name: /remove 12 transactions/i })).toBeInTheDocument();
+    expect(screen.getByText(/skipped rows as duplicates of these/i)).toBeInTheDocument();
+  });
+
+  it('stops offering undo once the account balance is set to the bank figure', async () => {
+    server.use(http.put(url('/accounts/acc-1'), () => HttpResponse.json({ data: {} })));
+    await importWith({ importId: 'imp-9' }, { linkAccount: true });
+    const user = userEvent.setup();
+    expect(screen.getByRole('button', { name: /undo import/i })).toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText('e.g. 45230.50'), '45230.50');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /undo import/i })).toBeNull());
+  });
+
+  it('offers no undo when nothing was imported, or the server sent no import id', async () => {
+    await importWith({ importId: 'imp-9', imported: 0, duplicatesSkipped: 10 });
+    expect(screen.queryByRole('button', { name: /undo import/i })).toBeNull();
   });
 
   it('says nothing about memory when it sorted nothing (or the server is older)', async () => {
@@ -1506,6 +1554,44 @@ describe('Transactions page — stat tiles', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('pauses the category filter while showing uncategorized rows, and restores it after', async () => {
+    const user = userEvent.setup();
+    const seen: Array<{ uncategorized: string | null; categoryId: string | null }> = [];
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        http.get(url('/transactions'), ({ request }) => {
+          const params = new URL(request.url).searchParams;
+          if (params.get('limit') === '1') return HttpResponse.json({ data: [], pagination: { ...PAGINATION, total: 6 } });
+          seen.push({ uncategorized: params.get('uncategorized'), categoryId: params.get('categoryId') });
+          return HttpResponse.json({ data: [TX], pagination: PAGINATION });
+        }),
+        ...statHandlers([]).slice(1),
+        http.get(url('/categories'), () => HttpResponse.json({ data: CATEGORIES })),
+      ],
+    });
+    await screen.findAllByText('Grocery run');
+    await user.click(screen.getByRole('button', { name: /filters/i }));
+    await user.click(await screen.findByRole('button', { name: /all categories/i }));
+    await user.click(screen.getByRole('checkbox', { name: /rent/i }));
+    await waitFor(() => expect(seen.at(-1)?.categoryId).toBeTruthy());
+
+    await user.click(screen.getByRole('button', { name: 'Review them' }));
+    await waitFor(() => expect(seen.at(-1)?.uncategorized).toBe('true'));
+    expect(seen.at(-1)?.categoryId).toBeNull();
+    const picker = screen.getByRole('button', { name: /any category/i });
+    expect(picker).toBeDisabled();
+    expect(picker).toHaveAccessibleDescription('Not used while showing transactions that need a category.');
+    expect(screen.queryByRole('checkbox', { name: /rent/i })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Show all transactions' }));
+    await waitFor(() => expect(seen.at(-1)?.uncategorized).toBeNull());
+    expect(seen.at(-1)?.categoryId).toBeTruthy();
+    expect(screen.getByRole('button', { name: /1 selected/i })).toBeEnabled();
+    // The dropdown that was open when the filter paused stays closed, rather than reappearing.
+    expect(screen.queryByRole('checkbox', { name: /rent/i })).toBeNull();
   });
 
   it('"Review them" narrows the list to uncategorized rows, and toggles back', async () => {

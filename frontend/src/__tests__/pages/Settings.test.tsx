@@ -321,6 +321,24 @@ describe('Settings page — Data & backup', () => {
     expect(within(c).queryByRole('button', { name: /download backup/i })).toBeNull();
     expect(c).not.toHaveTextContent(/restore/i);
   });
+
+  it('lists recent imports with an undo, naming the member for an ADMIN', async () => {
+    renderPage(<SettingsPage />, {
+      route: '/settings',
+      user: ADMIN_USER,
+      handlers: [
+        ...rateHandlers(),
+        http.get(url('/transactions/import/history'), () => HttpResponse.json({ data: [{
+          id: 'imp-1', filename: 'hdfc-nov.csv', bankName: 'HDFC', importedAt: '2026-12-01T10:00:00Z',
+          importedCount: 12, undoneAt: null, memberName: 'Asha', activeCount: 12, linkedCount: 12,
+        }] })),
+      ],
+    });
+    const c = await card();
+    expect(await within(c).findByText('hdfc-nov.csv')).toBeInTheDocument();
+    expect(c).toHaveTextContent(/Asha/);
+    expect(within(c).getByRole('button', { name: /undo import/i })).toBeInTheDocument();
+  });
 });
 
 function AuthProbe() {
