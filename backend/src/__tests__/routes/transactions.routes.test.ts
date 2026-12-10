@@ -37,6 +37,7 @@ vi.mock('../../services/transactionService', () => ({
   removeTransactionRefundLink: vi.fn(),
   softDeleteTransaction: vi.fn(),
   getTransferCounterpartCandidates: vi.fn(),
+  assignAccountToTransactions: vi.fn(),
 }));
 
 vi.mock('../../services/merchantHabitsService', () => ({
@@ -77,6 +78,7 @@ const updateRefundLinkMock = txSvc.updateTransactionRefundLink as ReturnType<typ
 const removeRefundLinkMock = txSvc.removeTransactionRefundLink as ReturnType<typeof vi.fn>;
 const softDeleteMock = txSvc.softDeleteTransaction as ReturnType<typeof vi.fn>;
 const counterpartCandidatesMock = txSvc.getTransferCounterpartCandidates as ReturnType<typeof vi.fn>;
+const assignMock = txSvc.assignAccountToTransactions as ReturnType<typeof vi.fn>;
 const auditMock = recordAuditLog as ReturnType<typeof vi.fn>;
 const userFindFirstMock = (prisma as any).user.findFirst as ReturnType<typeof vi.fn>;
 
@@ -469,6 +471,55 @@ describe('PUT /api/transactions/:id', () => {
   it('returns 422 when type TRANSFER is passed (TRANSFER edits not supported)', async () => {
     const res = await request(makeApp()).put('/api/transactions/tx-1').send({ type: 'TRANSFER' });
     expect(res.status).toBe(422);
+  });
+});
+
+// ─── POST /api/transactions/bulk/assign-account ─────────────────────────────
+
+describe('POST /api/transactions/bulk/assign-account', () => {
+  const ACC = 'clm1234567890abcdefghij';
+  const IDS = ['clm1234567890abcdefgh01', 'clm1234567890abcdefgh02'];
+  const RESULT = { assigned: 2, supersededByAnchor: 0, skipped: { alreadyLinked: 0, linked: 0, otherOwner: 0, notFound: 0 } };
+
+  it('assigns the rows as the requester and returns the counts', async () => {
+    assignMock.mockResolvedValue(RESULT);
+    const res = await request(makeMemberApp())
+      .post('/api/transactions/bulk/assign-account')
+      .send({ ids: IDS, bankAccountId: ACC });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(RESULT);
+    expect(assignMock).toHaveBeenCalledWith(IDS, ACC, 'member-id', 'MEMBER');
+  });
+
+  it('records one audit entry for the batch, against the account', async () => {
+    assignMock.mockResolvedValue(RESULT);
+    await request(makeApp()).post('/api/transactions/bulk/assign-account').send({ ids: IDS, bankAccountId: ACC });
+    expect(auditMock).toHaveBeenCalledTimes(1);
+    expect(auditMock).toHaveBeenCalledWith({
+      performedByUserId: 'admin-id',
+      action: 'ASSIGN_TRANSACTIONS',
+      entityType: 'BankAccount',
+      entityId: ACC,
+      newValue: { transactionIds: IDS, ...RESULT },
+    });
+  });
+
+  it('records nothing when nothing moved', async () => {
+    assignMock.mockResolvedValue({ ...RESULT, assigned: 0 });
+    const res = await request(makeApp()).post('/api/transactions/bulk/assign-account').send({ ids: IDS, bankAccountId: ACC });
+    expect(res.status).toBe(200);
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no ids', { ids: [], bankAccountId: ACC }],
+    ['more than 500 ids', { ids: Array.from({ length: 501 }, () => IDS[0]), bankAccountId: ACC }],
+    ['a malformed id', { ids: ['nope'], bankAccountId: ACC }],
+    ['no account', { ids: IDS }],
+  ])('rejects %s with 422, before touching anything', async (_label, body) => {
+    const res = await request(makeApp()).post('/api/transactions/bulk/assign-account').send(body);
+    expect(res.status).toBe(422);
+    expect(assignMock).not.toHaveBeenCalled();
   });
 });
 

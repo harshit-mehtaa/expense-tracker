@@ -6,6 +6,7 @@ import { ensureCashAccount, lockAccountsForBalanceWrite } from './accountService
 import { resolveCategoryForTransaction } from './categoryRuleService';
 import { assertCategoryMatchesTransactionType } from './categoryService';
 import { anchorCutoff, formatISTDate, getFYRange, getISTDateBoundary } from '../utils/financialYear';
+import { makeImportHash } from './importService';
 import { buildPaginationArgs, processPaginationResult } from '../utils/pagination';
 
 export interface TransactionFilters {
@@ -932,6 +933,133 @@ export async function updateTransaction(
 
     return updated;
   });
+}
+
+export interface AssignAccountResult {
+  assigned: number;
+  /** Of `assigned`: dated on/before the account's opening balance, so no balance effect. */
+  supersededByAnchor: number;
+  skipped: {
+    /** Already on an account. Moving between accounts is not this operation. */
+    alreadyLinked: number;
+    /** A transfer leg or a SIP row: their account follows the transfer or the SIP. */
+    linked: number;
+    /** An admin picked an account that is not the row owner's. */
+    otherOwner: number;
+    /** Unknown, deleted, or not the requester's to change. */
+    notFound: number;
+    /** The same statement row is already in that account (imported into it as well). */
+    duplicate: number;
+  };
+}
+
+/**
+ * Bulk "Set account": puts rows that have no account (a statement imported without
+ * linking one) into `bankAccountId`, with the balance effect each row would have had if
+ * it had been imported into that account. Only unlinked rows: moving a row between
+ * accounts would have to reverse its effect elsewhere and is not offered.
+ *
+ * All or nothing: a row that gains an account or is deleted between the read and the
+ * write aborts the batch (409) rather than leave the balance out of step with the rows.
+ */
+export async function assignAccountToTransactions(
+  transactionIds: string[],
+  bankAccountId: string,
+  requesterId: string,
+  requesterRole: string,
+): Promise<AssignAccountResult> {
+  const ids = Array.from(new Set(transactionIds));
+  return prisma.$transaction(async (ptx) => {
+    // Lock before reading the opening-balance date that decides the balance write (see
+    // lockAccountsForBalanceWrite): a concurrent anchor change must wait for this batch.
+    await lockAccountsForBalanceWrite(ptx, [bankAccountId]);
+    const account = await ptx.bankAccount.findFirst({
+      // isActive: a deleted account takes no new rows, as on every other write path.
+      where: { id: bankAccountId, isActive: true },
+      select: { id: true, userId: true, isCashAccount: true, openingBalanceDate: true },
+    });
+    // Another member's account reads as missing to a member, like any other lookup.
+    if (!account || (requesterRole !== 'ADMIN' && account.userId !== requesterId)) {
+      throw AppError.notFound('Bank account');
+    }
+    if (account.isCashAccount) {
+      // A cash-account row with a non-cash payment mode is a contradiction updateTransaction
+      // corrects; the way into the cash account is the payment mode.
+      throw AppError.badRequest('To put rows in the cash account, set their payment mode to Cash');
+    }
+
+    // And the rows: an amount, type or date edit committed by now is what gets read below,
+    // and one arriving later waits for this batch.
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ANY(${ids}) FOR UPDATE`;
+    const rows = await ptx.transaction.findMany({
+      where: { id: { in: ids }, deletedAt: null },
+      select: {
+        id: true, userId: true, bankAccountId: true, transferPairId: true, sipId: true, sipTransactionId: true,
+        type: true, amount: true, date: true, description: true, importHash: true, balanceImpactApplied: true,
+      },
+    });
+
+    const skipped = { alreadyLinked: 0, linked: 0, otherOwner: 0, notFound: ids.length - rows.length, duplicate: 0 };
+    const eligible = rows.filter((row) => {
+      if (requesterRole !== 'ADMIN' && row.userId !== requesterId) { skipped.notFound += 1; return false; }
+      if (row.bankAccountId) { skipped.alreadyLinked += 1; return false; }
+      if (row.transferPairId || row.sipId || row.sipTransactionId) { skipped.linked += 1; return false; }
+      if (row.userId !== account.userId) { skipped.otherOwner += 1; return false; }
+      return true;
+    });
+
+    // An imported row's duplicate check is keyed to where it was imported: the owner, for
+    // a statement imported without an account. Re-key it to the account, as if imported
+    // there, so importing that statement into the account later recognises the row (the
+    // fuzzy check alone misses short narrations). A clash means the account already holds
+    // the same statement row: this one is a duplicate and stays where it is.
+    const rehash = new Map(eligible.filter((row) => row.importHash).map((row) => [
+      row.id,
+      makeImportHash(row.date, Number(row.amount), row.type, row.description, account.id),
+    ]));
+    const taken = rehash.size === 0 ? new Set<string>() : new Set((await ptx.transaction.findMany({
+      where: { importHash: { in: [...rehash.values()] } },
+      select: { importHash: true },
+    })).map((r) => r.importHash));
+
+    const cutoff = anchorCutoff(account.openingBalanceDate);
+    let assigned = 0;
+    let supersededByAnchor = 0;
+    let delta = new Prisma.Decimal(0);
+    for (const row of eligible) {
+      const importHash = rehash.get(row.id);
+      if (importHash && taken.has(importHash)) { skipped.duplicate += 1; continue; }
+      // Same boundary applyAnchor and import use: on/before the cutoff, the opening
+      // balance already includes the row. Set here as import sets it for a new row;
+      // applyAnchor recomputes it the same way whenever the opening balance changes.
+      const isSuperseded = !!cutoff && row.date <= cutoff;
+      const { count } = await ptx.transaction.updateMany({
+        // bankAccountId: null again — the guard against a row linked since the read.
+        where: { id: row.id, bankAccountId: null, deletedAt: null },
+        data: { bankAccountId: account.id, balanceSupersededByAnchor: isSuperseded, ...(importHash && { importHash }) },
+      });
+      if (count !== 1) {
+        throw AppError.conflict('Some of these transactions changed while saving. Refresh and try again.');
+      }
+      assigned += 1;
+      if (isSuperseded) { supersededByAnchor += 1; continue; }
+      // Same sign rule as balanceDelta (INCOME in, everything else out), in Decimal; and
+      // the same contributesToBalance rule: a row whose impact is pending adds nothing.
+      if (row.balanceImpactApplied !== false) {
+        delta = row.type === 'INCOME' ? delta.plus(row.amount) : delta.minus(row.amount);
+      }
+    }
+    if (!delta.isZero()) {
+      await ptx.bankAccount.update({
+        where: { id: account.id },
+        data: { currentBalance: { increment: delta } },
+      });
+    }
+
+    return { assigned, supersededByAnchor, skipped };
+  // One update per row (each may carry its own re-keyed hash): a 500-row batch needs more
+  // than the 5s default, as the statement import does.
+  }, { timeout: 30_000 });
 }
 
 export async function convertTransactionToTransfer(

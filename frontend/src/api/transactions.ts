@@ -101,3 +101,51 @@ export async function fetchTransactionSuggestion(
   });
   return res.data.data;
 }
+
+/** What bulk "Set account" did; mirrors the server's AssignAccountResult. */
+export interface AssignAccountResult {
+  assigned: number;
+  /** Of `assigned`: dated on/before the account's opening balance, which already counts them. */
+  supersededByAnchor: number;
+  /** `duplicate`: that account already holds the same statement row. Older servers omit it. */
+  skipped: { alreadyLinked: number; linked: number; otherOwner: number; notFound: number; duplicate?: number };
+}
+
+/** The server takes at most this many rows per request. */
+export const ASSIGN_ACCOUNT_LIMIT = 500;
+
+/** Puts rows that have no account into `bankAccountId` (all or nothing on the server). */
+export async function assignAccount(ids: string[], bankAccountId: string): Promise<AssignAccountResult> {
+  const res = await api.post<{ data: AssignAccountResult }>('/transactions/bulk/assign-account', { ids, bankAccountId });
+  return res.data.data;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** A toast for an AssignAccountResult: what moved, and why anything didn't. */
+export function describeAssignResult(result: AssignAccountResult, accountName: string): {
+  title: string;
+  description?: string;
+  variant: 'success' | 'warning';
+} {
+  const { skipped } = result;
+  const reasons = [
+    skipped.alreadyLinked > 0 && `${plural(skipped.alreadyLinked, 'already has', 'already have')} an account`,
+    skipped.linked > 0 && `${plural(skipped.linked, 'is a transfer or SIP row', 'are transfer or SIP rows')}`,
+    skipped.otherOwner > 0 && `${plural(skipped.otherOwner, 'belongs', 'belong')} to another member`,
+    skipped.notFound > 0 && `${plural(skipped.notFound, 'no longer exists', 'no longer exist')}`,
+    (skipped.duplicate ?? 0) > 0 && `${plural(skipped.duplicate ?? 0, 'is already', 'are already')} in that account (imported there too)`,
+  ].filter(Boolean) as string[];
+  const skippedCount = skipped.alreadyLinked + skipped.linked + skipped.otherOwner + skipped.notFound + (skipped.duplicate ?? 0);
+  const notes = [
+    result.supersededByAnchor > 0
+      && `${plural(result.supersededByAnchor, 'row is', 'rows are')} dated on or before its opening balance, which already includes them.`,
+    reasons.length > 0 && `Skipped: ${reasons.join('; ')}.`,
+  ].filter(Boolean) as string[];
+  const moved = `Set ${plural(result.assigned, 'transaction')} to ${accountName}`;
+  return {
+    title: skippedCount > 0 ? `${moved} · skipped ${skippedCount}` : moved,
+    description: notes.length > 0 ? notes.join(' ') : undefined,
+    variant: skippedCount > 0 ? 'warning' : 'success',
+  };
+}

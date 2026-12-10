@@ -230,6 +230,37 @@ const refundLinkSchema = z.object({
   refundForTransactionId: z.string().cuid(),
 });
 
+// Bulk "Set account": rows with no account (an unlinked statement import) go into one.
+const assignAccountSchema = z.object({
+  ids: z.array(z.string().cuid()).min(1).max(500),
+  bankAccountId: z.string().cuid(),
+});
+
+router.post(
+  '/bulk/assign-account',
+  asyncHandler(async (req: Request, res: Response) => {
+    const { ids, bankAccountId } = assignAccountSchema.parse(req.body);
+    const result = await transactionService.assignAccountToTransactions(
+      ids,
+      bankAccountId,
+      req.user!.userId,
+      req.user!.role,
+    );
+    // One entry per batch (not per row): the account it went into, and what moved.
+    // Nothing moved, nothing to record.
+    if (result.assigned > 0) {
+      await recordAuditLog({
+        performedByUserId: req.user!.userId,
+        action: 'ASSIGN_TRANSACTIONS',
+        entityType: 'BankAccount',
+        entityId: bankAccountId,
+        newValue: { transactionIds: ids, ...result },
+      });
+    }
+    sendSuccess(res, result, 'Account set');
+  }),
+);
+
 router.put(
   '/:id',
   asyncHandler(async (req: Request, res: Response) => {

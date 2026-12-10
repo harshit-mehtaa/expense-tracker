@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fetchRecentTransactions, downloadTransactionsCsv } from '@/api/transactions';
+import { fetchRecentTransactions, downloadTransactionsCsv, assignAccount, describeAssignResult } from '@/api/transactions';
 import * as download from '@/lib/download';
 import { capture } from './captureRequest';
 
@@ -59,5 +59,72 @@ describe('downloadTransactionsCsv', () => {
     await downloadTransactionsCsv('2026-27');
     expect(c.seen?.params.has('targetUserId')).toBe(false);
     save.mockRestore();
+  });
+});
+
+describe('assignAccount', () => {
+  it('posts the ids and the account, and returns the counts', async () => {
+    const result = { assigned: 2, supersededByAnchor: 0, skipped: { alreadyLinked: 0, linked: 0, otherOwner: 0, notFound: 0 } };
+    const c = capture('post', '/transactions/bulk/assign-account', { data: result });
+    await expect(assignAccount(['t1', 't2'], 'acc-1')).resolves.toEqual(result);
+    expect(c.seen?.body).toEqual({ ids: ['t1', 't2'], bankAccountId: 'acc-1' });
+  });
+});
+
+describe('describeAssignResult', () => {
+  const none = { alreadyLinked: 0, linked: 0, otherOwner: 0, notFound: 0 };
+
+  it('is a plain success when every row moved', () => {
+    expect(describeAssignResult({ assigned: 1, supersededByAnchor: 0, skipped: none }, 'HDFC'))
+      .toEqual({ title: 'Set 1 transaction to HDFC', description: undefined, variant: 'success' });
+  });
+
+  it('explains rows the opening balance already includes', () => {
+    const d = describeAssignResult({ assigned: 3, supersededByAnchor: 2, skipped: none }, 'HDFC');
+    expect(d.title).toBe('Set 3 transactions to HDFC');
+    expect(d.variant).toBe('success');
+    expect(d.description).toBe('2 rows are dated on or before its opening balance, which already includes them.');
+  });
+
+  it('gives every reason a row was skipped, singular and plural', () => {
+    const d = describeAssignResult({
+      assigned: 0, supersededByAnchor: 1,
+      skipped: { alreadyLinked: 2, linked: 1, otherOwner: 1, notFound: 2 },
+    }, 'HDFC');
+    expect(d.variant).toBe('warning');
+    expect(d.title).toBe('Set 0 transactions to HDFC · skipped 6');
+    expect(d.description).toBe(
+      '1 row is dated on or before its opening balance, which already includes them. '
+      + 'Skipped: 2 already have an account; 1 is a transfer or SIP row; 1 belongs to another member; 2 no longer exist.',
+    );
+  });
+
+  it('uses the other forms too', () => {
+    const d = describeAssignResult({
+      assigned: 1, supersededByAnchor: 0,
+      skipped: { alreadyLinked: 1, linked: 2, otherOwner: 2, notFound: 1 },
+    }, 'HDFC');
+    expect(d.description).toBe(
+      'Skipped: 1 already has an account; 2 are transfer or SIP rows; 2 belong to another member; 1 no longer exists.',
+    );
+  });
+});
+
+describe('describeAssignResult — duplicates', () => {
+  it('names rows the account already holds, and counts them as skipped', () => {
+    const d = describeAssignResult({
+      assigned: 1, supersededByAnchor: 0,
+      skipped: { alreadyLinked: 0, linked: 0, otherOwner: 0, notFound: 0, duplicate: 2 },
+    }, 'HDFC');
+    expect(d.title).toBe('Set 1 transaction to HDFC · skipped 2');
+    expect(d.description).toBe('Skipped: 2 are already in that account (imported there too).');
+  });
+
+  it('uses the singular for one', () => {
+    const d = describeAssignResult({
+      assigned: 0, supersededByAnchor: 0,
+      skipped: { alreadyLinked: 0, linked: 0, otherOwner: 0, notFound: 0, duplicate: 1 },
+    }, 'HDFC');
+    expect(d.description).toBe('Skipped: 1 is already in that account (imported there too).');
   });
 });

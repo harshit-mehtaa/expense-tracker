@@ -39,13 +39,16 @@ import { formatINR } from '@/lib/indianFormat';
 import { avatarInitial, buildMemberColorMap, resolveAvatarColor } from '@/lib/memberAvatar';
 import { PAYMENT_MODES, PAYMENT_MODE_LABELS } from '@/lib/paymentModes';
 import { formatAccountOption } from '@/lib/accountFormat';
+import { getISTDateKey } from '@/lib/financialYear';
 import { invalidateFinancialReports, invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import { useCategories, useAccounts } from '@/hooks/useTransactionFormOptions';
 import { AddTransactionModal } from '@/components/transactions/AddTransactionModal';
 import { CategoryRulesManager, useCategoryRules } from '@/components/categories/CategoryRulesManager';
 import { MemberChips } from '@/components/shared/MemberChips';
 import { TransactionStats } from '@/components/transactions/TransactionStats';
-import { downloadTransactionsCsv, fetchLinkSuggestion, type SuggestedLink } from '@/api/transactions';
+import {
+  ASSIGN_ACCOUNT_LIMIT, assignAccount, describeAssignResult, downloadTransactionsCsv, fetchLinkSuggestion, type SuggestedLink,
+} from '@/api/transactions';
 import { draftFromParams, type QuickAddDraft } from '@/lib/quickAdd';
 import { formatTagInput, parseTagInput } from '@/lib/tags';
 
@@ -1372,15 +1375,46 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
   const [counterpartTransactionId, setCounterpartTransactionId] = useState('');
   const [adjustCounterpartyBalance, setAdjustCounterpartyBalance] = useState(false);
 
-  const destinationAccounts = accounts.filter((a: any) => a.id !== tx.bankAccountId);
+  // A row imported without an account has nothing to transfer from (or into) yet: the
+  // dialog asks for it first and sets it on the row, after which it is the row's account.
+  const [sourceAccountId, setSourceAccountId] = useState(tx.bankAccountId ?? '');
+  const [pickedSourceId, setPickedSourceId] = useState('');
+  const [assignNote, setAssignNote] = useState<string | null>(null);
+  const sourceChoices = accounts.filter((a: any) => a.isActive !== false && !a.isCashAccount);
+  const sourceAccount = accounts.find((a: any) => a.id === sourceAccountId);
+  const sourceName = sourceAccountId === tx.bankAccountId
+    ? tx.bankAccountName
+    : sourceAccount && formatAccountOption(sourceAccount);
+  const assignMutation = useMutation({
+    mutationFn: () => assignAccount([tx.id], pickedSourceId),
+    onSuccess: (result) => {
+      if (result.assigned === 1) {
+        setSourceAccountId(pickedSourceId);
+        // Not an obstacle (that money left before the opening balance was taken), but the
+        // account's balance won't move, and the user should know why.
+        setAssignNote(result.supersededByAnchor > 0
+          ? "Dated on or before this account's opening balance, which already includes it, so its balance doesn't change."
+          : null);
+        invalidateTransactionMutationCaches(qc);
+      } else {
+        setAssignNote(describeAssignResult(result, '').description ?? 'The account could not be set.');
+      }
+    },
+    // A refusal's reason arrives through the global api:error toast.
+  });
+
+  const destinationAccounts = accounts.filter((a: any) => a.id !== sourceAccountId);
   const counterpartyAccount = accounts.find((a: any) => a.id === counterpartyAccountId);
   // An account deleted while the dialog is open leaves the list when it refetches: drop
   // it rather than keep saving to an account the select no longer shows (the server
   // refuses a deleted account anyway).
   const counterpartyGone = accountsLoaded && !!counterpartyAccountId && !counterpartyAccount;
+  // A suggestion can pick the other side while the row has no account yet; setting the
+  // row's account to that same one leaves nothing on the other side.
+  const counterpartyIsSource = !!counterpartyAccountId && counterpartyAccountId === sourceAccountId;
   useEffect(() => {
-    if (counterpartyGone) setCounterpartyAccountId('');
-  }, [counterpartyGone]);
+    if (counterpartyGone || counterpartyIsSource) setCounterpartyAccountId('');
+  }, [counterpartyGone, counterpartyIsSource]);
   const linkSuggestion = useLinkSuggestion(tx.id);
   const suggested = linkSuggestion?.transfer;
   const suggestedNote = useSuggestedChoice({
@@ -1415,9 +1449,23 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
         params: { bankAccountId: counterpartyAccountId },
       })
       .then((r) => r.data.data),
-    enabled: !!counterpartyAccountId,
+    enabled: !!counterpartyAccountId && !!sourceAccountId,
   });
   const requiresCounterpartChoice = counterpartCandidates.length > 1;
+
+  // Why Save is disabled, in the order to fix it. The opening-balance check mirrors the
+  // server's assertNotBeforeAnchor, so the dialog says it before a failed save would.
+  const counterpartyOpening: string | null = counterpartyAccount?.openingBalanceDate ?? null;
+  const includedInOpening = !!counterpartyOpening && getISTDateKey(tx.date) <= getISTDateKey(counterpartyOpening);
+  const blockReason = !sourceAccountId
+    ? (isIncomingPayment ? 'Set which account this went into first.' : 'Set which account this came from first.')
+    : !counterpartyAccountId || counterpartyIsSource
+      ? 'Choose the account on the other side.'
+      : includedInOpening
+        ? `${counterpartyAccount.bankName}'s opening balance is dated ${formatDate(counterpartyOpening)}, so it already includes this transaction. Pick another account, or move that opening date earlier in Accounts.`
+        : !isLoadingCounterpartCandidates && requiresCounterpartChoice && !counterpartTransactionId
+          ? 'Choose which matching transaction to link.'
+          : null;
 
   useEffect(() => {
     setCounterpartTransactionId('');
@@ -1469,9 +1517,38 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
             {formatDate(tx.date)} · <INRDisplay amount={tx.amount} />
           </p>
           <p className="text-muted-foreground">
-            {isIncomingPayment ? 'To' : 'From'}: {tx.bankAccountName ?? (isIncomingPayment ? 'Destination account' : 'Source account')}
+            {isIncomingPayment ? 'To' : 'From'}: {sourceName ?? (isIncomingPayment ? 'Destination account' : 'Source account')}
           </p>
         </div>
+
+        {!sourceAccountId && (
+          <div className="rounded-lg border border-warning/40 bg-warning/[0.08] p-3 text-sm space-y-2">
+            <p>
+              This transaction isn't on an account yet, so there is nothing for the transfer to
+              {isIncomingPayment ? ' go into' : ' come from'}. It was probably imported without linking an account.
+            </p>
+            <div className="flex gap-2">
+              <select
+                aria-label={isIncomingPayment ? 'Account this went into' : 'Account this came from'}
+                value={pickedSourceId}
+                onChange={(e) => setPickedSourceId(e.target.value)}
+                className="min-w-0 flex-1 rounded-md border bg-background px-3 py-2 text-sm"
+              >
+                <option value="">{isIncomingPayment ? 'Which account did it go into?' : 'Which account did it come from?'}</option>
+                {sourceChoices.map((a: any) => (
+                  <option key={a.id} value={a.id}>{formatAccountOption(a)}</option>
+                ))}
+              </select>
+              <Button variant="outline" onClick={() => assignMutation.mutate()} disabled={!pickedSourceId || assignMutation.isPending}>
+                {assignMutation.isPending ? 'Setting…' : 'Set account'}
+              </Button>
+            </div>
+            {assignNote && <p className="text-xs text-warning-ink">{assignNote}</p>}
+          </div>
+        )}
+        {sourceAccountId && assignNote && <p className="text-xs text-muted-foreground">{assignNote}</p>}
+
+        {sourceAccountId && (<>
 
         <div className="space-y-1">
           <Label required>{isIncomingPayment ? 'From Account' : 'To Account'}</Label>
@@ -1546,9 +1623,17 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
           </div>
         )}
 
+        </>)}
+
         {convertMutation.isError && (
           <p className="text-sm text-destructive">
             {(convertMutation.error as any)?.response?.data?.message ?? 'Conversion failed'}
+          </p>
+        )}
+
+        {blockReason && (
+          <p role="note" aria-label="Why this cannot be saved yet" className="text-sm text-muted-foreground">
+            {blockReason}
           </p>
         )}
 
@@ -1556,7 +1641,7 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button
             onClick={() => convertMutation.mutate()}
-            disabled={!counterpartyAccountId || isLoadingCounterpartCandidates || (requiresCounterpartChoice && !counterpartTransactionId) || convertMutation.isPending}
+            disabled={!!blockReason || isLoadingCounterpartCandidates || convertMutation.isPending}
           >
             {convertMutation.isPending ? 'Saving…' : isIncomingPayment ? 'Mark as Card Payment' : 'Mark as Transfer'}
           </Button>
@@ -2262,6 +2347,10 @@ export default function TransactionsPage() {
   const { toast } = useToast();
   const { isAdmin, viewUserId, setViewUserId, members, isMembersLoading, isMembersError } = useMemberSelector();
   const isViewingFamilyWide = isAdmin && !viewUserId;
+  // Bulk "Set account" targets: the viewed member's (or, family-wide, everyone's) live,
+  // non-cash accounts. The cash account is reached through the payment mode instead.
+  const { data: pickerAccounts = [] } = useAccounts(viewUserId);
+  const assignableAccounts = pickerAccounts.filter((a: any) => a.isActive !== false && !a.isCashAccount);
   const canCreateForView = !isViewingFamilyWide;
   const [showImport, setShowImport] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
@@ -2280,6 +2369,8 @@ export default function TransactionsPage() {
   const [bulkCategoryId, setBulkCategoryId] = useState('');
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [isBulkCategorizing, setIsBulkCategorizing] = useState(false);
+  const [bulkAccountId, setBulkAccountId] = useState('');
+  const [isBulkAssigning, setIsBulkAssigning] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   // Any value not in TABS (missing, bogus, or a stale/hand-typed query param) must
   // fall back to the default tab, never render neither. Deliberately not normalized
@@ -2377,8 +2468,8 @@ export default function TransactionsPage() {
     && !tx.insurancePolicyId
     && !tx.refundForTransactionId
     && (tx.refundedAmount ?? 0) === 0
-    && (tx.type === 'EXPENSE' || tx.type === 'INCOME')
-    && !!tx.bankAccountId;
+    // No account is not a reason to hide it: the dialog explains and lets one be set.
+    && (tx.type === 'EXPENSE' || tx.type === 'INCOME');
   const canConvertToSIP = (tx: Transaction) =>
     canEdit(tx) && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !tx.insurancePolicyId && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
   const canManageSIPLink = (tx: Transaction) =>
@@ -2463,6 +2554,28 @@ export default function TransactionsPage() {
       setBulkCategoryId('');
     } finally {
       setIsBulkCategorizing(false);
+    }
+  }
+
+  async function handleBulkAssignAccount() {
+    const ids = [...selectedIds];
+    if (ids.length > ASSIGN_ACCOUNT_LIMIT) {
+      toast({ title: `Set the account for at most ${ASSIGN_ACCOUNT_LIMIT} transactions at a time`, variant: 'warning' });
+      return;
+    }
+    const account = assignableAccounts.find((a: any) => a.id === bulkAccountId);
+    setIsBulkAssigning(true);
+    try {
+      const result = await assignAccount(ids, bulkAccountId);
+      // Balances moved: accounts are invalidated along with the rows.
+      invalidateTransactionMutationCaches(qc);
+      toast(describeAssignResult(result, account ? formatAccountOption(account, { showOwner: isViewingFamilyWide }) : 'the account'));
+      setSelectedIds(new Set());
+      setBulkAccountId('');
+    } catch {
+      // The global api:error toast carries the server's reason; the selection stays for a retry.
+    } finally {
+      setIsBulkAssigning(false);
     }
   }
 
@@ -2796,6 +2909,22 @@ export default function TransactionsPage() {
             </select>
             <Button size="sm" variant="outline" onClick={handleBulkCategorize} disabled={!bulkCategoryId || isBulkCategorizing}>
               {isBulkCategorizing ? 'Applying…' : 'Apply'}
+            </Button>
+            {/* For rows imported without an account: until they have one they can't be
+                marked as transfers, and their account balance doesn't include them. */}
+            <select
+              aria-label="Set account"
+              value={bulkAccountId}
+              onChange={(e) => setBulkAccountId(e.target.value)}
+              className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+            >
+              <option value="">Set account…</option>
+              {assignableAccounts.map((a: any) => (
+                <option key={a.id} value={a.id}>{formatAccountOption(a, { showOwner: isViewingFamilyWide })}</option>
+              ))}
+            </select>
+            <Button size="sm" variant="outline" onClick={handleBulkAssignAccount} disabled={!bulkAccountId || isBulkAssigning}>
+              {isBulkAssigning ? 'Setting…' : 'Set'}
             </Button>
             {bulkConfirmDelete ? (
               <>

@@ -32,6 +32,15 @@ export function getISTMonthKey(date: Date): string {
   return `${year}-${String(month).padStart(2, '0')}`;
 }
 
+/**
+ * "YYYY-MM-DD" for a date's IST calendar day. Comparing these is how to ask "on or
+ * before that day" the way the server's anchorCutoff (end of the IST day) does.
+ */
+export function getISTDateKey(date: Date | string): string {
+  const istDate = new Date(new Date(date).getTime() + IST_OFFSET_MS);
+  return istDate.toISOString().slice(0, 10);
+}
+
 export function getCurrentFY(): string {
   return getFYFromDate(new Date());
 }

@@ -1427,6 +1427,93 @@ describe('Transactions page — category ↔ type (edit + bulk re-categorize)', 
   });
 });
 
+describe('Transactions page — bulk Set account', () => {
+  const UNLINKED = { ...TX, id: 'tx-2', description: 'Rent transfer', bankAccountId: null };
+  const PICKABLE = [
+    ...ACCOUNTS,
+    { id: 'acc-cash', bankName: 'Cash', accountType: 'CASH', isCashAccount: true, isActive: true, userId: 'u-admin' },
+    { id: 'acc-old', bankName: 'Closed Bank', accountType: 'SAVINGS', isActive: false, userId: 'u-admin' },
+  ];
+  const OK = { assigned: 2, supersededByAnchor: 0, skipped: { alreadyLinked: 0, linked: 0, otherOwner: 0, notFound: 0 } };
+
+  function setup(response: { status?: number; body: unknown } = { body: { data: OK } }) {
+    const posted: unknown[] = [];
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        ...txHandlers({ transactions: [TX, UNLINKED] }),
+        http.get(url('/accounts'), () => HttpResponse.json({ data: PICKABLE })),
+        http.get(url('/categories'), () => HttpResponse.json({ data: CATEGORIES })),
+        http.post(url('/transactions/bulk/assign-account'), async ({ request }) => {
+          posted.push(await request.json());
+          return HttpResponse.json(response.body as Record<string, unknown>, { status: response.status ?? 200 });
+        }),
+      ],
+    });
+    return posted;
+  }
+
+  async function selectBoth(user: ReturnType<typeof userEvent.setup>) {
+    await screen.findAllByText('Grocery run');
+    await user.click(within(screen.getAllByRole('row')[1]).getByRole('checkbox'));
+    await user.click(within(screen.getAllByRole('row')[2]).getByRole('checkbox'));
+  }
+
+  it('offers only active, non-cash accounts', async () => {
+    const user = userEvent.setup();
+    setup();
+    await selectBoth(user);
+    const picker = screen.getByRole('combobox', { name: 'Set account' });
+    await within(picker).findByRole('option', { name: /HDFC Bank/ });
+    expect(within(picker).queryByRole('option', { name: /^Cash/ })).toBeNull();
+    expect(within(picker).queryByRole('option', { name: /Closed Bank/ })).toBeNull();
+  });
+
+  it('sends the selected rows in one request and reports what moved', async () => {
+    const user = userEvent.setup();
+    const posted = setup();
+    await selectBoth(user);
+    const picker = screen.getByRole('combobox', { name: 'Set account' });
+    await within(picker).findByRole('option', { name: /HDFC Bank/ });
+    expect(screen.getByRole('button', { name: 'Set' })).toBeDisabled();
+
+    await user.selectOptions(picker, 'acc-1');
+    await user.click(screen.getByRole('button', { name: 'Set' }));
+
+    expect(await screen.findByText(/^Set 2 transactions to HDFC Bank/)).toBeInTheDocument();
+    expect(posted).toEqual([{ ids: ['tx-1', 'tx-2'], bankAccountId: 'acc-1' }]);
+    // The batch is done: the bulk bar goes with the selection.
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Set account' })).toBeNull());
+  });
+
+  it('says why rows were skipped', async () => {
+    const user = userEvent.setup();
+    setup({ body: { data: { ...OK, assigned: 1, skipped: { ...OK.skipped, alreadyLinked: 1 } } } });
+    await selectBoth(user);
+    const picker = screen.getByRole('combobox', { name: 'Set account' });
+    await within(picker).findByRole('option', { name: /HDFC Bank/ });
+    await user.selectOptions(picker, 'acc-1');
+    await user.click(screen.getByRole('button', { name: 'Set' }));
+
+    expect(await screen.findByText(/^Set 1 transaction to HDFC Bank.* · skipped 1$/)).toBeInTheDocument();
+    expect(screen.getByText('Skipped: 1 already has an account.')).toBeInTheDocument();
+  });
+
+  it('keeps the selection when the server refuses, so it can be retried', async () => {
+    const user = userEvent.setup();
+    setup({ status: 409, body: { message: 'Some of these transactions changed while saving. Refresh and try again.' } });
+    await selectBoth(user);
+    const picker = screen.getByRole('combobox', { name: 'Set account' });
+    await within(picker).findByRole('option', { name: /HDFC Bank/ });
+    await user.selectOptions(picker, 'acc-1');
+    await user.click(screen.getByRole('button', { name: 'Set' }));
+
+    expect(await screen.findByText(/changed while saving/i)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Set account' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Set' })).toBeEnabled();
+  });
+});
+
 describe('Transactions page — edit/delete/import/bulk/convert cache invalidation', () => {
   it('editMutation invalidates the full key set on success', async () => {
     const user = userEvent.setup();
@@ -1543,9 +1630,8 @@ describe('Transactions page — edit/delete/import/bulk/convert cache invalidati
 
   it('convertMutation (Mark as Transfer) invalidates dashboard/financial-reports in addition to its existing transactions/accounts/budgets', async () => {
     const user = userEvent.setup();
-    // canConvertToTransfer requires a truthy bankAccountId (the txn's OWN source
-    // account); set it to an id NOT in ACCOUNTS so 'acc-1' remains a valid, distinct
-    // destination option in the modal's "To Account" select.
+    // The txn's OWN source account: an id NOT in ACCOUNTS, so 'acc-1' remains a valid,
+    // distinct destination option in the modal's "To Account" select.
     const TRANSFERABLE_TX = { ...TX, bankAccountId: 'acc-source' };
     const { queryClient } = renderPage(<TransactionsPage />, {
       route: '/transactions',
@@ -1574,6 +1660,165 @@ describe('Transactions page — edit/delete/import/bulk/convert cache invalidati
         expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [key] });
       }
     });
+  });
+});
+
+// ─── Mark as transfer says what it needs, instead of a silently disabled Save ───
+describe('Mark as transfer: explains what is missing', () => {
+  const OTHER = { ...ACCOUNTS[0], id: 'acc-2', bankName: 'SBI', accountType: 'SAVINGS', accountNumberMasked: 'XXXX5555' };
+  // TX is dated 1 Jun 2025 (IST). An opening balance dated that day already includes it.
+  const ANCHORED = { ...OTHER, id: 'acc-3', bankName: 'Axis', openingBalanceDate: '2025-05-31T18:30:00.000Z' };
+  const EARLIER = { ...OTHER, id: 'acc-4', bankName: 'Kotak', openingBalanceDate: '2025-05-30T18:30:00.000Z' };
+  const CASH = { id: 'acc-cash', bankName: 'Cash', accountType: 'CASH', isCashAccount: true, isActive: true, userId: 'u-admin' };
+
+  async function open(tx: Record<string, unknown>, extra: any[] = []) {
+    const user = userEvent.setup();
+    const assigned: unknown[] = [];
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        ...extra,
+        http.get(url('/accounts'), () => HttpResponse.json({ data: [...ACCOUNTS, OTHER, ANCHORED, EARLIER, CASH] })),
+        http.get(url('/transactions/tx-1/transfer-counterpart-candidates'), () => HttpResponse.json({ data: [] })),
+        http.post(url('/transactions/bulk/assign-account'), async ({ request }) => {
+          assigned.push(await request.json());
+          return HttpResponse.json({ data: { assigned: 1, supersededByAnchor: 0, skipped: { alreadyLinked: 0, linked: 0, otherOwner: 0, notFound: 0 } } });
+        }),
+        ...txHandlers({ transactions: [tx] }),
+      ],
+    });
+    await screen.findAllByText('Grocery run');
+    await user.click(screen.getAllByTitle('Transaction actions')[0]);
+    await user.click(await screen.findByText('Mark as transfer'));
+    const modal = (await screen.findByRole('heading', { name: 'Mark as Transfer' })).closest('div.space-y-4') as HTMLElement;
+    return { user, modal, assigned };
+  }
+
+  const save = (modal: HTMLElement) => within(modal).getByRole('button', { name: /^mark as transfer$/i });
+  const reason = (modal: HTMLElement) => within(modal).getByRole('note', { name: 'Why this cannot be saved yet' });
+
+  it('is offered for a row with no account, and asks which account it came from', async () => {
+    const { user, modal, assigned } = await open({ ...TX, bankAccountId: null });
+
+    expect(within(modal).getByText(/isn't on an account yet/i)).toBeInTheDocument();
+    expect(reason(modal)).toHaveTextContent('Set which account this came from first.');
+    expect(save(modal)).toBeDisabled();
+    // Only real accounts it could have come from: no cash account.
+    const from = within(modal).getByRole('combobox', { name: 'Account this came from' });
+    await within(from).findByRole('option', { name: /HDFC Bank/ });
+    expect(within(from).queryByRole('option', { name: /^Cash/ })).toBeNull();
+    expect(within(modal).queryByRole('combobox', { name: 'To account' })).toBeNull();
+
+    await user.selectOptions(from, 'acc-1');
+    await user.click(within(modal).getByRole('button', { name: 'Set account' }));
+
+    await waitFor(() => expect(assigned).toEqual([{ ids: ['tx-1'], bankAccountId: 'acc-1' }]));
+    expect(await within(modal).findByText(/From: HDFC Bank/)).toBeInTheDocument();
+    expect(within(modal).queryByText(/isn't on an account yet/i)).toBeNull();
+    // The account it now sits in is no longer offered as the other side.
+    const to = within(modal).getByRole('combobox', { name: 'To account' });
+    expect(within(to).queryByRole('option', { name: /HDFC Bank/ })).toBeNull();
+    expect(reason(modal)).toHaveTextContent('Choose the account on the other side.');
+  });
+
+  it('says so when the row could not be put in the account', async () => {
+    const { user, modal } = await open({ ...TX, bankAccountId: null }, [
+      http.post(url('/transactions/bulk/assign-account'), () => HttpResponse.json({
+        data: { assigned: 0, supersededByAnchor: 0, skipped: { alreadyLinked: 1, linked: 0, otherOwner: 0, notFound: 0 } },
+      })),
+    ]);
+    const from = within(modal).getByRole('combobox', { name: 'Account this came from' });
+    await within(from).findByRole('option', { name: /HDFC Bank/ });
+    await user.selectOptions(from, 'acc-1');
+    await user.click(within(modal).getByRole('button', { name: 'Set account' }));
+
+    expect(await within(modal).findByText('Skipped: 1 already has an account.')).toBeInTheDocument();
+    expect(within(modal).getByText(/isn't on an account yet/i)).toBeInTheDocument();
+  });
+
+  it('keeps the dialog as it was when setting the account fails', async () => {
+    const { user, modal } = await open({ ...TX, bankAccountId: null }, [
+      http.post(url('/transactions/bulk/assign-account'), () => HttpResponse.json({ message: 'Bank account not found' }, { status: 404 })),
+    ]);
+    const from = within(modal).getByRole('combobox', { name: 'Account this came from' });
+    await within(from).findByRole('option', { name: /HDFC Bank/ });
+    await user.selectOptions(from, 'acc-1');
+    await user.click(within(modal).getByRole('button', { name: 'Set account' }));
+
+    expect(await screen.findByText('Bank account not found')).toBeInTheDocument();
+    expect(within(modal).getByRole('button', { name: 'Set account' })).toBeEnabled();
+    expect(within(modal).getByText(/isn't on an account yet/i)).toBeInTheDocument();
+  });
+
+  it('drops a suggested other side once the row is put in that same account', async () => {
+    const { user, modal } = await open({ ...TX, bankAccountId: null }, [
+      http.get(url('/transactions/tx-1/suggestion'), () => HttpResponse.json({
+        data: { transfer: { accountId: 'acc-1', count: 5, total: 6, reason: 'usual' }, sip: null, policy: null },
+      })),
+    ]);
+    const from = within(modal).getByRole('combobox', { name: 'Account this came from' });
+    await within(from).findByRole('option', { name: /HDFC Bank/ });
+    await user.selectOptions(from, 'acc-1');
+    await user.click(within(modal).getByRole('button', { name: 'Set account' }));
+
+    const to = await within(modal).findByRole('combobox', { name: 'To account' });
+    await waitFor(() => expect(to).toHaveValue(''));
+    expect(reason(modal)).toHaveTextContent('Choose the account on the other side.');
+    expect(save(modal)).toBeDisabled();
+  });
+
+  it('says when the account\'s opening balance already includes the row', async () => {
+    const { user, modal } = await open({ ...TX, bankAccountId: null }, [
+      http.post(url('/transactions/bulk/assign-account'), () => HttpResponse.json({
+        data: { assigned: 1, supersededByAnchor: 1, skipped: { alreadyLinked: 0, linked: 0, otherOwner: 0, notFound: 0, duplicate: 0 } },
+      })),
+    ]);
+    const from = within(modal).getByRole('combobox', { name: 'Account this came from' });
+    await within(from).findByRole('option', { name: /HDFC Bank/ });
+    await user.selectOptions(from, 'acc-1');
+    await user.click(within(modal).getByRole('button', { name: 'Set account' }));
+
+    expect(await within(modal).findByText(/opening balance, which already includes it, so its balance doesn't change/i)).toBeInTheDocument();
+    expect(within(modal).getByRole('combobox', { name: 'To account' })).toBeInTheDocument();
+  });
+
+  it('asks for the other side first', async () => {
+    const { modal } = await open({ ...TX, bankAccountId: 'acc-source' });
+    expect(reason(modal)).toHaveTextContent('Choose the account on the other side.');
+    expect(save(modal)).toBeDisabled();
+  });
+
+  it('explains, before saving, that an opening balance dated on or after the row already includes it', async () => {
+    const { user, modal } = await open({ ...TX, bankAccountId: 'acc-source' });
+    const to = within(modal).getByRole('combobox', { name: 'To account' });
+    await within(to).findByRole('option', { name: /Axis/ });
+
+    await user.selectOptions(to, 'acc-3');
+    await waitFor(() => expect(reason(modal)).toHaveTextContent(
+      "Axis's opening balance is dated 01/06/2025, so it already includes this transaction. Pick another account, or move that opening date earlier in Accounts.",
+    ));
+    expect(save(modal)).toBeDisabled();
+
+    // The day before the row is fine.
+    await user.selectOptions(to, 'acc-4');
+    await waitFor(() => expect(save(modal)).toBeEnabled());
+    expect(within(modal).queryByRole('note', { name: 'Why this cannot be saved yet' })).toBeNull();
+  });
+
+  it('asks which matching transaction to link when there are several', async () => {
+    const candidate = (id: string) => ({
+      id, date: TX.date, description: `Credit ${id}`, amount: TX.amount, type: 'INCOME',
+      bankAccount: { bankName: 'SBI' }, balanceImpactApplied: true,
+    });
+    const { user, modal } = await open({ ...TX, bankAccountId: 'acc-source' }, [
+      http.get(url('/transactions/tx-1/transfer-counterpart-candidates'), () => HttpResponse.json({ data: [candidate('c1'), candidate('c2')] })),
+    ]);
+    const to = within(modal).getByRole('combobox', { name: 'To account' });
+    await within(to).findByRole('option', { name: /SBI/ });
+    await user.selectOptions(to, 'acc-2');
+
+    await waitFor(() => expect(reason(modal)).toHaveTextContent('Choose which matching transaction to link.'));
+    expect(save(modal)).toBeDisabled();
   });
 });
 

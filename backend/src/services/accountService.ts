@@ -321,7 +321,9 @@ export async function reconcileAccount(
 // re-flags every Transaction.balanceSupersededByAnchor on the account, for set, edit,
 // AND clear alike (openingBalance/openingBalanceDate both null = clear). Running this
 // twice with identical inputs is a no-op. Never write openingBalance/openingBalanceDate
-// or balanceSupersededByAnchor directly — always go through this function.
+// or balanceSupersededByAnchor directly — always go through this function. (The one
+// exception: a row first landing on an account — import, bulk "Set account" — gets its
+// initial flag from the same anchorCutoff rule.)
 export async function applyAnchor(
   accountId: string,
   requesterId: string,

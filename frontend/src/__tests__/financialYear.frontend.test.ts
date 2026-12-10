@@ -13,6 +13,7 @@ import {
   formatFYLabel,
   listFYOptions,
   getISTMonthKey,
+  getISTDateKey,
 } from '@/lib/financialYear';
 
 describe('getFYFromDate — IST boundary (frontend)', () => {
@@ -111,5 +112,13 @@ describe('listFYOptions', () => {
     const years = options.map((fy) => parseInt(fy.split('-')[0]));
     expect(years[0]).toBeGreaterThan(years[1]);
     expect(years[1]).toBeGreaterThan(years[2]);
+  });
+});
+
+describe('getISTDateKey', () => {
+  it('names the IST calendar day, which starts at 18:30 UTC the day before', () => {
+    expect(getISTDateKey('2025-05-31T18:29:59.999Z')).toBe('2025-05-31');
+    expect(getISTDateKey('2025-05-31T18:30:00.000Z')).toBe('2025-06-01');
+    expect(getISTDateKey(new Date('2025-06-01T00:00:00.000Z'))).toBe('2025-06-01');
   });
 });

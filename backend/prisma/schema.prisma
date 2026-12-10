@@ -698,8 +698,9 @@ model Transaction {
   balanceImpactApplied   Boolean         @default(true)
   // True when this row is dated on/before its bankAccount's openingBalanceDate and is
   // therefore excluded from currentBalance (still visible in lists/reports). Recomputed
-  // from scratch by accountService.applyAnchor whenever the anchor is set/edited/cleared
-  // — never set directly. Distinct from balanceImpactApplied: a transfer leg pending
+  // from scratch by accountService.applyAnchor whenever the anchor is set/edited/cleared.
+  // Otherwise set only when a row first lands on an account (statement import, bulk
+  // "Set account"), from the same anchorCutoff rule; never flipped on an existing link. Distinct from balanceImpactApplied: a transfer leg pending
   // confirmation can be balanceImpactApplied=false with balanceSupersededByAnchor=false.
   balanceSupersededByAnchor Boolean      @default(false)
   importHash             String? // SHA-256(date+amount+description+accountId) — null for manual
