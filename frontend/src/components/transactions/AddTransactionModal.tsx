@@ -17,6 +17,7 @@ import { formatINR } from '@/lib/indianFormat';
 import { PAYMENT_MODES } from '@/lib/paymentModes';
 import { formatAccountOption } from '@/lib/accountFormat';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
+import type { QuickAddDraft } from '@/lib/quickAdd';
 
 const txSchema = z.object({
   description: z.string().min(1, 'Required'),
@@ -41,6 +42,7 @@ export function AddTransactionModal({
   showAccountOwner = false,
   fallbackAccountOwnerName,
   defaultType = 'EXPENSE',
+  prefill,
 }: {
   onClose: () => void;
   budgetActuals: BudgetActualItem[];
@@ -48,6 +50,8 @@ export function AddTransactionModal({
   showAccountOwner?: boolean;
   fallbackAccountOwnerName?: string;
   defaultType?: 'EXPENSE' | 'INCOME';
+  /** From quick add ("450 swiggy dinner"): fills the form; the user still reviews and saves. */
+  prefill?: Partial<QuickAddDraft>;
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -57,7 +61,13 @@ export function AddTransactionModal({
 
   const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm<TxForm>({
     resolver: zodResolver(txSchema),
-    defaultValues: { type: defaultType, date: toDateInputValue(new Date()) },
+    defaultValues: {
+      type: prefill?.type ?? defaultType,
+      date: toDateInputValue(new Date()),
+      // A string, like a typed value: z.coerce turns it into the number on submit.
+      ...(prefill?.amount ? { amount: prefill.amount as unknown as number } : {}),
+      ...(prefill?.description ? { description: prefill.description } : {}),
+    },
   });
 
   const amount = watch('amount');

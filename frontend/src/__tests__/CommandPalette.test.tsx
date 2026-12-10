@@ -78,12 +78,12 @@ describe('CommandPalette — closed', () => {
 describe('CommandPalette — open, before typing', () => {
   it('renders the search input', () => {
     renderPalette();
-    expect(screen.getByPlaceholderText('Search transactions…')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Search or quick add' })).toBeInTheDocument();
   });
 
   it('prompts the user to type', () => {
     renderPalette();
-    expect(screen.getByText('Type to search transactions')).toBeInTheDocument();
+    expect(screen.getByText(/Search transactions, or add one/)).toBeInTheDocument();
   });
 
   it('shows the Esc hint while the query is empty', () => {
@@ -103,7 +103,7 @@ describe('CommandPalette — searching', () => {
     const user = userEvent.setup();
     renderPalette();
 
-    await user.type(screen.getByPlaceholderText('Search transactions…'), 'coffee');
+    await user.type(screen.getByRole('textbox', { name: 'Search or quick add' }), 'coffee');
 
     expect(await screen.findByText('Searching…')).toBeInTheDocument();
   });
@@ -113,7 +113,7 @@ describe('CommandPalette — searching', () => {
     const user = userEvent.setup();
     renderPalette();
 
-    await user.type(screen.getByPlaceholderText('Search transactions…'), 'coffee');
+    await user.type(screen.getByRole('textbox', { name: 'Search or quick add' }), 'coffee');
 
     expect(await screen.findByText('Coffee at Blue Tokai')).toBeInTheDocument();
     expect(screen.getByText('Salary credit')).toBeInTheDocument();
@@ -124,7 +124,7 @@ describe('CommandPalette — searching', () => {
     const user = userEvent.setup();
     renderPalette();
 
-    await user.type(screen.getByPlaceholderText('Search transactions…'), 'coffee');
+    await user.type(screen.getByRole('textbox', { name: 'Search or quick add' }), 'coffee');
     await screen.findByText('Coffee at Blue Tokai');
 
     expect(screen.getByText('-₹450.00')).toBeInTheDocument();
@@ -135,7 +135,7 @@ describe('CommandPalette — searching', () => {
     const user = userEvent.setup();
     renderPalette();
 
-    await user.type(screen.getByPlaceholderText('Search transactions…'), 'salary');
+    await user.type(screen.getByRole('textbox', { name: 'Search or quick add' }), 'salary');
     await screen.findByText('Salary credit');
 
     expect(screen.getByText('₹1,25,000.00')).toBeInTheDocument();
@@ -146,7 +146,7 @@ describe('CommandPalette — searching', () => {
     const user = userEvent.setup();
     renderPalette();
 
-    await user.type(screen.getByPlaceholderText('Search transactions…'), 'coffee');
+    await user.type(screen.getByRole('textbox', { name: 'Search or quick add' }), 'coffee');
     await screen.findByText('Coffee at Blue Tokai');
 
     expect(screen.getByText(/· Food/)).toBeInTheDocument();
@@ -157,7 +157,7 @@ describe('CommandPalette — searching', () => {
     const user = userEvent.setup();
     renderPalette();
 
-    await user.type(screen.getByPlaceholderText('Search transactions…'), 'salary');
+    await user.type(screen.getByRole('textbox', { name: 'Search or quick add' }), 'salary');
     await screen.findByText('Salary credit');
 
     expect(screen.queryByText(/·/)).toBeNull();
@@ -168,7 +168,7 @@ describe('CommandPalette — searching', () => {
     const user = userEvent.setup();
     renderPalette();
 
-    await user.type(screen.getByPlaceholderText('Search transactions…'), 'nonsense');
+    await user.type(screen.getByRole('textbox', { name: 'Search or quick add' }), 'nonsense');
 
     expect(await screen.findByText('No results for "nonsense"')).toBeInTheDocument();
   });
@@ -184,7 +184,7 @@ describe('CommandPalette — searching', () => {
     const user = userEvent.setup();
     renderPalette();
 
-    await user.type(screen.getByPlaceholderText('Search transactions…'), 'coffee');
+    await user.type(screen.getByRole('textbox', { name: 'Search or quick add' }), 'coffee');
     await screen.findByText('No results for "coffee"');
 
     expect(captured).toContain('search=coffee');
@@ -197,7 +197,7 @@ describe('CommandPalette — clearing the query', () => {
     const user = userEvent.setup();
     renderPalette();
 
-    await user.type(screen.getByPlaceholderText('Search transactions…'), 'a');
+    await user.type(screen.getByRole('textbox', { name: 'Search or quick add' }), 'a');
 
     expect(screen.getByRole('button')).toBeInTheDocument();
     expect(screen.queryByText('Esc')).toBeNull();
@@ -206,13 +206,13 @@ describe('CommandPalette — clearing the query', () => {
   it('clears the input when the clear button is clicked', async () => {
     const user = userEvent.setup();
     renderPalette();
-    const input = screen.getByPlaceholderText('Search transactions…') as HTMLInputElement;
+    const input = screen.getByRole('textbox', { name: 'Search or quick add' }) as HTMLInputElement;
 
     await user.type(input, 'coffee');
     await user.click(screen.getByRole('button'));
 
     expect(input.value).toBe('');
-    expect(await screen.findByText('Type to search transactions')).toBeInTheDocument();
+    expect(await screen.findByText(/Search transactions, or add one/)).toBeInTheDocument();
   });
 });
 
@@ -248,7 +248,7 @@ describe('CommandPalette — dismissal', () => {
     const user = userEvent.setup();
     const { onClose } = renderPalette();
 
-    await user.click(screen.getByPlaceholderText('Search transactions…'));
+    await user.click(screen.getByRole('textbox', { name: 'Search or quick add' }));
 
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -285,10 +285,53 @@ describe('CommandPalette — selecting a result', () => {
     const user = userEvent.setup();
     const { onClose } = renderPalette();
 
-    await user.type(screen.getByPlaceholderText('Search transactions…'), 'coffee');
+    await user.type(screen.getByRole('textbox', { name: 'Search or quick add' }), 'coffee');
     await user.click(await screen.findByText('Coffee at Blue Tokai'));
 
     expect(navigate).toHaveBeenCalledWith('/transactions');
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CommandPalette — quick add', () => {
+  const box = () => screen.getByRole('textbox', { name: 'Search or quick add' });
+
+  it('offers an Add row for "450 swiggy dinner" and Enter opens the pre-filled form', async () => {
+    server.use(searchHandler([]));
+    const user = userEvent.setup();
+    const { onClose } = renderPalette();
+    await user.type(box(), '450 swiggy dinner');
+    const row = screen.getByRole('button', { name: /add expense · ₹450/i });
+    expect(row).toHaveTextContent('swiggy dinner, choose the account and category next');
+    await user.keyboard('{Enter}');
+    expect(navigate).toHaveBeenCalledWith('/transactions?add=1&amount=450&description=swiggy+dinner&type=EXPENSE');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('clicking the row does the same, and "+" makes it income', async () => {
+    server.use(searchHandler([]));
+    const user = userEvent.setup();
+    renderPalette();
+    await user.type(box(), '+45000 freelance');
+    await user.click(screen.getByRole('button', { name: /add income · ₹45,000/i }));
+    expect(navigate).toHaveBeenCalledWith('/transactions?add=1&amount=45000&description=freelance&type=INCOME');
+  });
+
+  it('plain text is only a search: no Add row, and Enter does nothing', async () => {
+    server.use(searchHandler([]));
+    const user = userEvent.setup();
+    renderPalette();
+    await user.type(box(), 'coffee{Enter}');
+    expect(screen.queryByRole('button', { name: /^add /i })).toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('other keys pass through untouched while a draft is showing', async () => {
+    server.use(searchHandler([]));
+    const user = userEvent.setup();
+    renderPalette();
+    await user.type(box(), '450 tea{Backspace}');
+    expect(box()).toHaveValue('450 te');
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

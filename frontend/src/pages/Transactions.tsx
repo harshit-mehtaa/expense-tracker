@@ -43,6 +43,7 @@ import { CategoryRulesManager, useCategoryRules } from '@/components/categories/
 import { MemberChips } from '@/components/shared/MemberChips';
 import { TransactionStats } from '@/components/transactions/TransactionStats';
 import { downloadTransactionsCsv } from '@/api/transactions';
+import { draftFromParams, type QuickAddDraft } from '@/lib/quickAdd';
 
 interface Transaction {
   id: string;
@@ -2074,6 +2075,8 @@ export default function TransactionsPage() {
   const canCreateForView = !isViewingFamilyWide;
   const [showImport, setShowImport] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
+  // Quick add's draft ("450 swiggy dinner" from the ⌘K box), read once off the ?add=1 link.
+  const [addPrefill, setAddPrefill] = useState<Partial<QuickAddDraft>>({});
   const [exporting, setExporting] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [deletingTx, setDeletingTx] = useState<Transaction | null>(null);
@@ -2139,6 +2142,7 @@ export default function TransactionsPage() {
 
     const shouldOpenAdd = searchParams.get('add') === '1';
     if (shouldOpenAdd) {
+      setAddPrefill(draftFromParams(searchParams));
       if (canCreateForView) {
         setShowAdd(true);
       } else if (isAdmin && !viewUserId && user?.id) {
@@ -2899,8 +2903,9 @@ export default function TransactionsPage() {
       {showImport && <ImportModal onClose={() => setShowImport(false)} targetUserId={viewUserId ?? user?.id} />}
       {showAdd && canCreateForView && (
         <AddTransactionModal
-          onClose={() => setShowAdd(false)}
+          onClose={() => { setShowAdd(false); setAddPrefill({}); }}
           budgetActuals={budgetActuals}
+          prefill={addPrefill}
           targetUserId={viewUserId}
           showAccountOwner={isAdmin}
           fallbackAccountOwnerName={selectedMemberName}

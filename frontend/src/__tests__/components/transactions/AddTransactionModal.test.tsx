@@ -60,6 +60,35 @@ describe('AddTransactionModal', () => {
     expect(screen.queryByRole('option', { name: 'Food' })).toBeNull();
   });
 
+  it('fills amount, description and type from a quick-add prefill, and submits the amount as a number', async () => {
+    const user = userEvent.setup();
+    let body: Record<string, unknown> | undefined;
+    const { container } = renderPage(
+      <AddTransactionModal onClose={vi.fn()} budgetActuals={[]} prefill={{ amount: '450', description: 'swiggy dinner', type: 'EXPENSE' }} />,
+      {
+        route: '/',
+        handlers: [...formHandlers(), http.post(url('/transactions'), async ({ request }) => {
+          body = await request.json() as Record<string, unknown>;
+          return HttpResponse.json({ data: {} });
+        })],
+      },
+    );
+    expect(await screen.findByPlaceholderText(/swiggy order/i)).toHaveValue('swiggy dinner');
+    expect(container.querySelector('input[name="amount"]')).toHaveValue(450);
+    expect((container.querySelector('select[name="type"]') as HTMLSelectElement).value).toBe('EXPENSE');
+    await user.click(screen.getByRole('button', { name: 'Add Transaction' }));
+    await waitFor(() => expect(body).toMatchObject({ amount: 450, description: 'swiggy dinner', type: 'EXPENSE' }));
+  });
+
+  it('an empty prefill falls back to the defaults', async () => {
+    const { container } = renderPage(
+      <AddTransactionModal onClose={vi.fn()} budgetActuals={[]} defaultType="INCOME" prefill={{}} />,
+      { route: '/', handlers: formHandlers() },
+    );
+    expect(await screen.findByPlaceholderText(/swiggy order/i)).toHaveValue('');
+    expect((container.querySelector('select[name="type"]') as HTMLSelectElement).value).toBe('INCOME');
+  });
+
   it('category dropdown re-filters when the type is switched', async () => {
     const user = userEvent.setup();
     const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} defaultType="INCOME" />, {

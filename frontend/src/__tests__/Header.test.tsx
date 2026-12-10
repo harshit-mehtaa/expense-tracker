@@ -66,7 +66,7 @@ describe('Header — search and navigation triggers', () => {
     const user = userEvent.setup();
     const onOpenSearch = vi.fn();
     renderPage(<Header onOpenSearch={onOpenSearch} />, { route: '/', handlers: [alertsHandler()] });
-    await user.click(await screen.findByRole('button', { name: /search transactions/i }));
+    await user.click(await screen.findByRole('button', { name: 'Search or quick add' }));
     expect(onOpenSearch).toHaveBeenCalledTimes(1);
   });
 

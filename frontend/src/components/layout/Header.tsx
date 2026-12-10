@@ -49,10 +49,11 @@ export function Header({ onOpenSearch, onOpenMenu }: HeaderProps = {}) {
       <button
         type="button"
         onClick={onOpenSearch}
+        aria-label="Search or quick add"
         className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-border bg-card pl-3.5 pr-2 text-left text-faint transition-colors hover:border-border-strong md:max-w-md"
       >
         <Search className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate text-sm">Search transactions…</span>
+        <span className="min-w-0 flex-1 truncate text-sm">Search, or type “450 swiggy dinner”</span>
         <kbd className="hidden rounded-md border border-border-strong px-1.5 py-0.5 font-sans text-xs text-muted-foreground sm:inline">
           {isMac ? '⌘K' : 'Ctrl K'}
         </kbd>

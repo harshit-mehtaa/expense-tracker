@@ -569,6 +569,24 @@ describe('Transactions page — URL-driven tabs', () => {
   });
 });
 
+describe('Transactions page — quick add deep link', () => {
+  it('?add=1 with a draft opens the Add form pre-filled, and closing it forgets the draft', async () => {
+    const user = userEvent.setup();
+    const { container } = renderPage(<TransactionsPage />, {
+      route: '/transactions?add=1&amount=1284.50&description=Swiggy%20Instamart&type=INCOME',
+      handlers: txHandlers(),
+      user: MEMBER_USER,
+    });
+    await screen.findByRole('heading', { level: 2, name: 'Add Transaction' });
+    expect(container.querySelector('input[name="amount"]')).toHaveValue(1284.5);
+    expect(screen.getByPlaceholderText(/swiggy order/i)).toHaveValue('Swiggy Instamart');
+    expect(container.querySelector('select[name="type"]')).toHaveValue('INCOME');
+
+    await user.click(screen.getByRole('button', { name: /close|cancel/i }));
+    expect(screen.queryByRole('heading', { level: 2, name: 'Add Transaction' })).toBeNull();
+  });
+});
+
 describe('Transactions page — member filter persists across tabs', () => {
   it('a selection made on Transactions survives Recurring -> back to Transactions, sent as the real outgoing param on each', async () => {
     const user = userEvent.setup();

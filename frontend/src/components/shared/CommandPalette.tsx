@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Search, X } from 'lucide-react';
+import { Search, X, Plus, CornerDownLeft } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '@/lib/api';
 import { formatDate } from '@/lib/dateFormat';
 import { useDebounced } from '@/hooks/useDebounced';
 import { INRDisplay } from './INRDisplay';
+import { parseQuickAdd, quickAddHref } from '@/lib/quickAdd';
+import { formatINR } from '@/lib/indianFormat';
 
 interface Props {
   open: boolean;
@@ -30,7 +32,8 @@ export function CommandPalette({ open, onClose }: Props) {
   useEffect(() => {
     if (open) {
       setQuery('');
-      setTimeout(() => inputRef.current?.focus(), 30);
+      // autoFocus on the input covers the first open; this covers a re-open.
+      inputRef.current?.focus();
     }
   }, [open]);
 
@@ -55,6 +58,14 @@ export function CommandPalette({ open, onClose }: Props) {
     enabled: debouncedQuery.trim().length > 0,
   });
 
+  // Parsed on every keystroke (not debounced): the Add row must match what Enter does now.
+  const draft = parseQuickAdd(query);
+  function addDraft() {
+    if (!draft) return;
+    navigate(quickAddHref(draft));
+    onClose();
+  }
+
   if (!open) return null;
 
   return (
@@ -68,9 +79,12 @@ export function CommandPalette({ open, onClose }: Props) {
           <Search className="h-4 w-4 text-muted-foreground shrink-0" />
           <input
             ref={inputRef}
+            autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search transactions…"
+            onKeyDown={(e) => { if (e.key === 'Enter' && draft) { e.preventDefault(); addDraft(); } }}
+            aria-label="Search or quick add"
+            placeholder="Search, or type “450 swiggy dinner”"
             className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
           {query ? (
@@ -82,6 +96,26 @@ export function CommandPalette({ open, onClose }: Props) {
           )}
         </div>
 
+        {/* Quick add: offered first whenever the text reads as an entry. */}
+        {draft && (
+          <button
+            type="button"
+            onClick={addDraft}
+            className="w-full flex items-center gap-3 px-4 py-3 border-b border-border bg-primary/5 text-left hover:bg-primary/10 transition-colors"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+              <Plus className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold truncate">
+                Add {draft.type === 'INCOME' ? 'income' : 'expense'} · {formatINR(Number(draft.amount))}
+              </span>
+              <span className="block text-xs text-muted-foreground truncate">{draft.description}, choose the account and category next</span>
+            </span>
+            <CornerDownLeft className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          </button>
+        )}
+
         {/* Results */}
         <div className="max-h-72 overflow-y-auto">
           {isFetching && (
@@ -91,7 +125,9 @@ export function CommandPalette({ open, onClose }: Props) {
             <p className="px-4 py-3 text-sm text-muted-foreground">No results for "{debouncedQuery}"</p>
           )}
           {!debouncedQuery && (
-            <p className="px-4 py-8 text-sm text-center text-muted-foreground">Type to search transactions</p>
+            <p className="px-4 py-8 text-sm text-center text-muted-foreground">
+              Search transactions, or add one: “450 swiggy dinner”, “+45000 freelance”
+            </p>
           )}
           {results.map((r) => (
             <button
