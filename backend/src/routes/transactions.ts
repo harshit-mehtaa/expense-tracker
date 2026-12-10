@@ -10,6 +10,7 @@ import { prisma } from '../config/prisma';
 import { recordAuditLog } from '../services/auditService';
 import { resolveTargetUserId, resolveWriteUserId } from '../utils/resolveTargetUserId';
 import { PAYMENT_MODE } from '../constants/paymentModes';
+import { TAGS } from '../constants/tags';
 import { suggestForNewTransaction, suggestLinksForTransaction } from '../services/merchantHabitsService';
 import {
   commaList, optionalQuery, optionalQueryCuid, optionalQueryDate, optionalQueryFY, optionalQueryInt,
@@ -31,7 +32,7 @@ const createTransactionSchema = z.object({
   description: z.string().min(1).max(500),
   remark: z.string().max(1000).optional().nullable(),
   date: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
-  tags: z.array(z.string()).default([]),
+  tags: TAGS.default([]),
   isRecurring: z.boolean().default(false),
   gstAmount: z.number().nonnegative().optional(),
   transferToAccountId: z.string().cuid().optional(), // Double-entry destination for TRANSFER type
@@ -195,7 +196,7 @@ const updateTransactionSchema = z.object({
   date: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
   paymentMode: PAYMENT_MODE.optional(),
   categoryId: z.string().cuid().optional().nullable(),
-  tags: z.array(z.string()).optional(),
+  tags: TAGS.optional(),
   gstAmount: z.number().nonnegative().optional(),
 });
 

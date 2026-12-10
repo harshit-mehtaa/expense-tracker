@@ -420,6 +420,71 @@ describe('AddTransactionModal', () => {
       expect(seen.length).toBe(before);
     });
 
+    it('takes back its fill when the description is cleared, so the last merchant\'s values are not saved', async () => {
+      const user = userEvent.setup();
+      const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
+        route: '/', handlers: [...formHandlers(), suggest({ Swiggy: SWIGGY })],
+      });
+      await screen.findByRole('option', { name: 'Food' });
+      const input = screen.getByPlaceholderText(/swiggy order/i);
+      await user.type(input, 'Swiggy');
+      const f = fields(container);
+      await waitFor(() => expect(f.tags).toHaveValue('food, work'));
+      await user.clear(input);
+      await waitFor(() => expect(f.tags).toHaveValue(''));
+      expect(f.mode).toHaveValue('');
+      expect(f.category).toHaveValue('');
+    });
+
+    it('ignores a slow answer for an earlier description', async () => {
+      const user = userEvent.setup();
+      const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
+        route: '/',
+        handlers: [
+          http.get(url('/transactions/suggest'), async ({ request }) => {
+            const d = new URL(request.url).searchParams.get('description');
+            if (d === 'Uber') {
+              await new Promise((r) => setTimeout(r, 700));
+              return HttpResponse.json({ data: { ...NONE, paymentMode: 'CARD', tags: ['travel'] } });
+            }
+            return HttpResponse.json({ data: d === 'Swiggy' ? SWIGGY : NONE });
+          }),
+          ...formHandlers(),
+        ],
+      });
+      await screen.findByRole('option', { name: 'Food' });
+      const input = screen.getByPlaceholderText(/swiggy order/i);
+      await user.type(input, 'Uber');
+      await act(() => new Promise((r) => setTimeout(r, 450))); // Uber's request is out
+      await user.clear(input);
+      await user.type(input, 'Swiggy');
+      const f = fields(container);
+      await waitFor(() => expect(f.tags).toHaveValue('food, work'));
+      await act(() => new Promise((r) => setTimeout(r, 600))); // Uber's answer arrives now
+      expect(f.tags).toHaveValue('food, work');
+      expect(f.mode).toHaveValue('UPI');
+    });
+
+    it('does not loop while categories cannot be loaded', async () => {
+      const user = userEvent.setup();
+      const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
+        route: '/',
+        handlers: [
+          http.get(url('/categories'), () => new HttpResponse(null, { status: 500 })),
+          ...formHandlers(),
+          suggest({ Swiggy: SWIGGY }),
+        ],
+      });
+      await user.type(screen.getByPlaceholderText(/swiggy order/i), 'Swiggy');
+      const f = fields(container);
+      // Payment mode and tags still fill; the category cannot (no categories to check it
+      // against). With the loop back (a fresh `[]` default and an unconditional setFilled)
+      // this test does not fail, it hangs: React re-renders without ever throwing.
+      await waitFor(() => expect(f.tags).toHaveValue('food, work'));
+      expect(f.mode).toHaveValue('UPI');
+      await act(() => new Promise((r) => setTimeout(r, 100)));
+    });
+
     it('fills from a quick-add draft as soon as the form opens', async () => {
       const { container } = renderPage(
         <AddTransactionModal onClose={vi.fn()} budgetActuals={[]} prefill={{ description: 'Swiggy', amount: 450 }} />,

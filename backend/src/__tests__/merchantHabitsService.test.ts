@@ -18,6 +18,7 @@ vi.mock('../services/merchantMemoryService', async (orig) => ({
 import { prisma } from '../config/prisma';
 import { resolveCategoryForTransaction } from '../services/categoryRuleService';
 import { learnMerchantCategories, HISTORY_LIMIT } from '../services/merchantMemoryService';
+import { MAX_TAG_LENGTH, MAX_TAGS } from '../constants/tags';
 import {
   learnMerchantHabits, suggestForNewTransaction, applyMerchantTags, suggestLinksForTransaction, MIN_HABIT_COUNT,
   type LinkableTransaction,
@@ -227,8 +228,9 @@ describe('suggestLinksForTransaction', () => {
   const policyFind = prisma.insurancePolicy.findFirst as unknown as ReturnType<typeof vi.fn>;
   const NONE = { transfer: null, sip: null, policy: null };
   const row = (over: Partial<LinkableTransaction> = {}): LinkableTransaction => ({
-    userId: 'u1', type: 'EXPENSE', description: SWIGGY, bankAccountId: 'acc-1', transferPairId: null, sipId: null,
-    sipTransactionId: null, insurancePolicyId: null, refundForTransactionId: null, refunds: [], ...over,
+    id: 'tx-now', userId: 'u1', date: new Date('2026-12-01T10:00:00Z'), type: 'EXPENSE', description: SWIGGY,
+    bankAccountId: 'acc-1', transferPairId: null, sipId: null, sipTransactionId: null, insurancePolicyId: null,
+    loanId: null, subscriptionId: null, refundForTransactionId: null, refunds: [], ...over,
   });
   /** History where the merchant went to acc-2 twice, SIP s1 twice and policy p1 twice (of 2 rows). */
   function historyWith(links: Record<string, unknown>) {
@@ -243,6 +245,8 @@ describe('suggestLinksForTransaction', () => {
     ['an existing SIP', { sipId: 's' }],
     ['an existing SIP purchase', { sipTransactionId: 'st' }],
     ['an existing policy link', { insurancePolicyId: 'pol' }],
+    ['a loan payment', { loanId: 'loan' }],
+    ['a subscription charge', { subscriptionId: 'sub' }],
   ])('offers nothing for %s, without reading history', async (_l, over) => {
     expect(await suggestLinksForTransaction(row(over as Partial<LinkableTransaction>))).toEqual(NONE);
     expect(findMany).not.toHaveBeenCalled();
@@ -257,11 +261,29 @@ describe('suggestLinksForTransaction', () => {
     findMany
       .mockResolvedValueOnce([past({ transferPairId: 'p1' }), past({ transferPairId: 'p2' }), past()])
       .mockResolvedValueOnce([{ transferPairId: 'p1', bankAccountId: 'acc-2' }, { transferPairId: 'p2', bankAccountId: 'acc-2' }]);
-    accountFind.mockResolvedValueOnce({ id: 'acc-2' });
+    accountFind.mockResolvedValueOnce({ id: 'acc-2', openingBalanceDate: null });
     expect(await suggestLinksForTransaction(row({ type: 'INCOME' }))).toEqual({
       transfer: { accountId: 'acc-2', count: 2, total: 3 }, sip: null, policy: null,
     });
-    expect(accountFind).toHaveBeenCalledWith({ where: { id: 'acc-2', userId: 'u1', isActive: true }, select: { id: true } });
+    expect(findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      where: { userId: 'u1', deletedAt: null, type: 'INCOME', id: { not: 'tx-now' } }, // this row does not count itself
+    }));
+    expect(accountFind).toHaveBeenCalledWith({
+      where: { id: 'acc-2', userId: 'u1', isActive: true }, select: { id: true, openingBalanceDate: true },
+    });
+  });
+
+  it('drops a transfer account whose opening balance is dated on or after the row (the save would refuse)', async () => {
+    const twoLegs = [{ transferPairId: 'p1', bankAccountId: 'acc-2' }, { transferPairId: 'p2', bankAccountId: 'acc-2' }];
+    const hist = () => [past({ transferPairId: 'p1' }), past({ transferPairId: 'p2' })];
+    // Row at 2026-12-01 15:30 IST; an opening balance that same IST day covers it.
+    findMany.mockResolvedValueOnce(hist()).mockResolvedValueOnce(twoLegs);
+    accountFind.mockResolvedValueOnce({ id: 'acc-2', openingBalanceDate: new Date('2026-12-01T00:00:00Z') });
+    expect((await suggestLinksForTransaction(row())).transfer).toBeNull();
+
+    findMany.mockResolvedValueOnce(hist()).mockResolvedValueOnce(twoLegs);
+    accountFind.mockResolvedValueOnce({ id: 'acc-2', openingBalanceDate: new Date('2026-11-30T00:00:00Z') });
+    expect((await suggestLinksForTransaction(row())).transfer).toEqual({ accountId: 'acc-2', count: 2, total: 2 });
   });
 
   it('drops a transfer account that is closed, someone else\'s, or the row\'s own account; or when the row has no account', async () => {
@@ -285,8 +307,14 @@ describe('suggestLinksForTransaction', () => {
     expect(await suggestLinksForTransaction(row())).toEqual({
       transfer: null, sip: { sipId: 's1', count: 2, total: 2 }, policy: { insurancePolicyId: 'p1', count: 2, total: 2 },
     });
-    expect(sipFind).toHaveBeenCalledWith({ where: { id: 's1', userId: 'u1' }, select: { id: true, bankAccountId: true } });
-    expect(policyFind).toHaveBeenCalledWith({ where: { id: 'p1', userId: 'u1' }, select: { id: true } });
+    // Only a live target: an ACTIVE SIP, a policy not ended by the row's date.
+    expect(sipFind).toHaveBeenCalledWith({
+      where: { id: 's1', userId: 'u1', status: 'ACTIVE' }, select: { id: true, bankAccountId: true },
+    });
+    expect(policyFind).toHaveBeenCalledWith({
+      where: { id: 'p1', userId: 'u1', OR: [{ endDate: null }, { endDate: { gte: new Date('2026-12-01T10:00:00Z') } }] },
+      select: { id: true },
+    });
 
     historyWith({ sipId: 's1' });
     sipFind.mockResolvedValueOnce({ id: 's1', bankAccountId: null }); // a SIP with no account fits any
@@ -307,5 +335,16 @@ describe('suggestLinksForTransaction', () => {
     expect(await suggestLinksForTransaction(row({ type: 'INCOME' }))).toEqual(NONE);
     expect(sipFind).toHaveBeenCalledTimes(2);
     expect(policyFind).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('learned tags stay within what a client may write', () => {
+  it('passes on no over-long tag and at most MAX_TAGS', async () => {
+    const many = Array.from({ length: MAX_TAGS + 5 }, (_, i) => `t${i}`);
+    const long = 'x'.repeat(MAX_TAG_LENGTH + 1);
+    findMany.mockResolvedValueOnce([past({ tags: [...many, long] }), past({ tags: [...many, long] })]);
+    const h = await learnMerchantHabits('u1', 'EXPENSE', SWIGGY);
+    expect(h!.tags).toHaveLength(MAX_TAGS);
+    expect(h!.tags.map((t) => t.value)).not.toContain(long);
   });
 });

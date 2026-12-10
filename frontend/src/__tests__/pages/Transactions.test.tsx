@@ -1491,8 +1491,22 @@ describe('link dialogs: suggested from history', () => {
     await user.selectOptions(select, 'acc-1');
     expect(select).toHaveValue('acc-1');
     expect(within(modal).queryByText(FROM_HISTORY)).not.toBeInTheDocument();
+    // The card's balance adjustment goes with the card: not left on for a savings account.
+    expect(within(modal).getByRole('checkbox')).not.toBeChecked();
     await user.selectOptions(select, '');
     expect(select).toHaveValue('');
+  });
+
+  it('transfer: once the user sets the balance box, changing account leaves it as they set it', async () => {
+    const { user, modal } = await openDialog('Mark as transfer', 'Mark as Transfer',
+      transferHandlers({ transfer: { accountId: 'acc-card', count: 5, total: 6 } }));
+    const select = within(modal).getByRole('combobox', { name: 'To account' });
+    await waitFor(() => expect(select).toHaveValue('acc-card'));
+    const box = within(modal).getByRole('checkbox');
+    await user.click(box); // off, by choice
+    await user.selectOptions(select, 'acc-1');
+    await user.selectOptions(select, 'acc-card');
+    expect(box).not.toBeChecked();
   });
 
   it('transfer: ignores a suggested account that is not offered', async () => {

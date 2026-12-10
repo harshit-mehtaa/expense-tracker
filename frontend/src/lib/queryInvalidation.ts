@@ -42,6 +42,9 @@ export function invalidateTransactionMutationCaches(
   qc.invalidateQueries({ queryKey: ['budgets-actuals'] });
   qc.invalidateQueries({ queryKey: ['dashboard'] });
   qc.invalidateQueries({ queryKey: ['learned-categories'] });
+  // What the app suggests is learned from these rows.
+  qc.invalidateQueries({ queryKey: ['transaction-suggest'] });
+  qc.invalidateQueries({ queryKey: ['transaction-link-suggestion'] });
   qc.invalidateQueries({ queryKey: IMPORT_HISTORY_KEY });
   invalidateFinancialReports(qc);
   if (includeAccountsAndLoans) {

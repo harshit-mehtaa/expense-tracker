@@ -3,6 +3,8 @@ import { prisma } from '../config/prisma';
 import type { ParsedTransaction } from './importService';
 import { HISTORY_LIMIT, MIN_SHARE, learnMerchantCategories, merchantKey } from './merchantMemoryService';
 import { resolveCategoryForTransaction } from './categoryRuleService';
+import { MAX_TAG_LENGTH, MAX_TAGS } from '../constants/tags';
+import { anchorCutoff } from '../utils/financialYear';
 
 /**
  * Merchant habits: besides its category (merchantMemoryService), what the user usually
@@ -51,7 +53,8 @@ function tagHabits(rows: Array<{ tags: string[] }>, total: number): Habit<string
   const spelling = new Map<string, string>();
   const tagCounts = new Map<string, number>();
   for (const r of rows) {
-    for (const t of new Set(r.tags.map(normalTag).filter(Boolean))) {
+    // A tag too long to be written today (older data) is not passed on.
+    for (const t of new Set(r.tags.map(normalTag).filter((t) => t && t.length <= MAX_TAG_LENGTH))) {
       tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
     }
     for (const t of r.tags) if (normalTag(t) && !spelling.has(normalTag(t))) spelling.set(normalTag(t), t.trim());
@@ -59,6 +62,7 @@ function tagHabits(rows: Array<{ tags: string[] }>, total: number): Habit<string
   return [...tagCounts]
     .filter(([, count]) => count >= MIN_HABIT_COUNT && count / total >= MIN_SHARE)
     .sort((a, b) => b[1] - a[1])
+    .slice(0, MAX_TAGS)
     .map(([t, count]) => ({ value: spelling.get(t)!, count, total }));
 }
 
@@ -70,12 +74,14 @@ export async function learnMerchantHabits(
   userId: string,
   type: 'INCOME' | 'EXPENSE',
   description: string,
+  /** A row to leave out of the history: the one a suggestion is being made for. */
+  excludeId?: string,
 ): Promise<MerchantHabits | null> {
   const key = merchantKey(description);
   if (!key) return null;
 
   const history = await prisma.transaction.findMany({
-    where: { userId, deletedAt: null, type },
+    where: { userId, deletedAt: null, type, ...(excludeId ? { id: { not: excludeId } } : {}) },
     select: {
       id: true, description: true, paymentMode: true, tags: true, transferPairId: true,
       sipId: true, insurancePolicyId: true, bankAccount: { select: { isCashAccount: true } },
@@ -93,8 +99,9 @@ export async function learnMerchantHabits(
 
   const tags = tagHabits(rows, total);
 
-  // A leg on the cash account is the synthetic side of a cash withdrawal or deposit
-  // (statement import), not a choice the user made, so it does not vote.
+  // Only legs on a real account vote: the leg on the cash account of an imported cash
+  // withdrawal or deposit would name the bank account as its own counterpart. The bank
+  // leg does vote, for the cash account, so an ATM merchant suggests "to Cash".
   const pairs = rows.filter((r) => r.transferPairId && !r.bankAccount?.isCashAccount);
   let transferAccountId: Habit<string> | null = null;
   if (pairs.length >= MIN_HABIT_COUNT) {
@@ -186,7 +193,9 @@ export async function applyMerchantTags(
     const key = merchantKey(h.description);
     if (!key) continue;
     const k = `${h.type}|${key}`;
-    byMerchant.set(k, [...(byMerchant.get(k) ?? []), h]);
+    const list = byMerchant.get(k);
+    if (list) list.push(h);
+    else byMerchant.set(k, [h]);
   }
   const learned = new Map<string, string[]>();
   for (const [k, rows] of byMerchant) {
@@ -206,7 +215,9 @@ export async function applyMerchantTags(
 
 /** The row a link suggestion is for, as getTransactionById loads it (access already checked). */
 export interface LinkableTransaction {
+  id: string;
   userId: string;
+  date: Date;
   type: string;
   description: string;
   bankAccountId: string | null;
@@ -214,6 +225,8 @@ export interface LinkableTransaction {
   sipId: string | null;
   sipTransactionId: string | null;
   insurancePolicyId: string | null;
+  loanId: string | null;
+  subscriptionId: string | null;
   refundForTransactionId: string | null;
   refunds: unknown[];
 }
@@ -229,18 +242,22 @@ const NO_LINKS: LinkSuggestion = { transfer: null, sip: null, policy: null };
 
 /**
  * What the "Mark as transfer", "Mark as SIP" and "Link policy" dialogs should offer
- * first for this row, from what the owner did with the merchant before. Each one is
- * offered only when that dialog's save would accept it (the same checks as
- * convertTransactionToTransfer, convertTransactionToSIP and
- * updateTransactionInsurancePolicyLink), so a suggestion never leads to a refusal.
+ * first for this row, from what the owner did with the merchant before (this row left
+ * out). Each one is offered only when that dialog's save would accept it: the checks of
+ * convertTransactionToTransfer (including the account's opening-balance date),
+ * convertTransactionToSIP and updateTransactionInsurancePolicyLink. Stricter still, it
+ * offers only a live target: an active account, an ACTIVE SIP, a policy not ended by the
+ * row's date; and nothing for a row linked to a loan or subscription, which the
+ * conversion would unlink.
  */
 export async function suggestLinksForTransaction(tx: LinkableTransaction): Promise<LinkSuggestion> {
   if (tx.type !== 'INCOME' && tx.type !== 'EXPENSE') return NO_LINKS;
   if (tx.refundForTransactionId || tx.refunds.length > 0) return NO_LINKS;
-  const unlinked = !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !tx.insurancePolicyId;
+  const unlinked = !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !tx.insurancePolicyId
+    && !tx.loanId && !tx.subscriptionId;
   if (!unlinked) return NO_LINKS;
 
-  const habits = await learnMerchantHabits(tx.userId, tx.type, tx.description);
+  const habits = await learnMerchantHabits(tx.userId, tx.type, tx.description, tx.id);
   if (!habits) return NO_LINKS;
   const isExpense = tx.type === 'EXPENSE';
 
@@ -248,20 +265,33 @@ export async function suggestLinksForTransaction(tx: LinkableTransaction): Promi
     habits.transferAccountId && tx.bankAccountId && habits.transferAccountId.value !== tx.bankAccountId
       ? prisma.bankAccount.findFirst({
         where: { id: habits.transferAccountId.value, userId: tx.userId, isActive: true },
-        select: { id: true },
+        select: { id: true, openingBalanceDate: true },
       })
       : null,
     isExpense && habits.sipId
-      ? prisma.sIP.findFirst({ where: { id: habits.sipId.value, userId: tx.userId }, select: { id: true, bankAccountId: true } })
+      ? prisma.sIP.findFirst({
+        where: { id: habits.sipId.value, userId: tx.userId, status: 'ACTIVE' },
+        select: { id: true, bankAccountId: true },
+      })
       : null,
     isExpense && habits.insurancePolicyId
-      ? prisma.insurancePolicy.findFirst({ where: { id: habits.insurancePolicyId.value, userId: tx.userId }, select: { id: true } })
+      ? prisma.insurancePolicy.findFirst({
+        where: {
+          id: habits.insurancePolicyId.value,
+          userId: tx.userId,
+          OR: [{ endDate: null }, { endDate: { gte: tx.date } }],
+        },
+        select: { id: true },
+      })
       : null,
   ]);
 
+  // The save refuses a transfer dated on or before the other account's opening balance.
+  const cutoff = account ? anchorCutoff(account.openingBalanceDate) : null;
+  const accountFits = account && !(cutoff && tx.date <= cutoff);
   const sipFits = sip && (!sip.bankAccountId || sip.bankAccountId === tx.bankAccountId);
   return {
-    transfer: account && habits.transferAccountId
+    transfer: accountFits && habits.transferAccountId
       ? { accountId: account.id, count: habits.transferAccountId.count, total: habits.transferAccountId.total }
       : null,
     sip: sipFits && habits.sipId ? { sipId: sip.id, count: habits.sipId.count, total: habits.sipId.total } : null,

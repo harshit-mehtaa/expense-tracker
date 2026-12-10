@@ -8,6 +8,7 @@ import { RecurringFrequency } from '@prisma/client';
 import { resolveTargetUserId, resolveWriteUserId } from '../utils/resolveTargetUserId';
 import { recordAuditLog } from '../services/auditService';
 import { PAYMENT_MODE } from '../constants/paymentModes';
+import { TAGS } from '../constants/tags';
 
 const router = Router();
 router.use(requireAuth);
@@ -19,7 +20,7 @@ const createRuleSchema = z.object({
   type: z.enum(['INCOME', 'EXPENSE', 'TRANSFER']),
   paymentMode: PAYMENT_MODE.optional(),
   description: z.string().min(1).max(500),
-  tags: z.array(z.string()).default([]),
+  tags: TAGS.default([]),
   gstAmount: z.number().nonnegative().optional(),
   frequency: z.nativeEnum(RecurringFrequency),
   nextRunDate: z.string().optional(),

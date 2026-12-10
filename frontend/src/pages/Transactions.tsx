@@ -1279,10 +1279,13 @@ function DeleteConfirmModal({ tx, onClose }: { tx: Transaction; onClose: () => v
 
 /** What the owner usually did with this row's merchant, for the link dialogs to offer first. */
 function useLinkSuggestion(transactionId: string) {
-  return useQuery({
+  const { data, isFetching } = useQuery({
     queryKey: ['transaction-link-suggestion', transactionId],
     queryFn: () => fetchLinkSuggestion(transactionId),
-  }).data;
+  });
+  // A cached answer is shown while it refetches; useSuggestedChoice applies only once,
+  // so it must wait for the fresh one (the user may have just linked rows differently).
+  return isFetching ? undefined : data;
 }
 
 /**
@@ -1336,9 +1339,14 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
   // statements nothing else ever will. Left unchecked — the old default — a card balance
   // only ever falls, so every recurring charge on it dragged net worth down permanently
   // while the bill was in fact being paid.
+  //
+  // The default follows the chosen account (now that a suggestion can choose it) until
+  // the user sets the box themselves: picking a card and then a savings account must
+  // not leave the savings balance being adjusted.
+  const [adjustTouched, setAdjustTouched] = useState(false);
   useEffect(() => {
-    if (isCardPayment) setAdjustCounterpartyBalance(true);
-  }, [isCardPayment]);
+    if (!adjustTouched) setAdjustCounterpartyBalance(isCardPayment);
+  }, [isCardPayment, adjustTouched]);
   const { data: counterpartCandidates = [], isFetching: isLoadingCounterpartCandidates } = useQuery({
     queryKey: ['transfer-counterpart-candidates', tx.id, counterpartyAccountId],
     queryFn: () => api
@@ -1426,7 +1434,10 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
           <input
             type="checkbox"
             checked={adjustCounterpartyBalance}
-            onChange={(e) => setAdjustCounterpartyBalance(e.target.checked)}
+            onChange={(e) => {
+              setAdjustTouched(true);
+              setAdjustCounterpartyBalance(e.target.checked);
+            }}
             className="mt-1 rounded"
           />
           <span>
@@ -1533,6 +1544,7 @@ function ConvertToSIPModal({ tx, onClose }: { tx: Transaction; onClose: () => vo
       invalidateFinancialReports(qc);
       qc.invalidateQueries({ queryKey: ['portfolio'] });
       qc.invalidateQueries({ queryKey: ['sips'] });
+      qc.invalidateQueries({ queryKey: ['transaction-link-suggestion'] });
       toast({ title: isEditing ? 'SIP link updated' : 'Transaction marked as SIP', variant: 'success' });
       onClose();
     },
@@ -1555,6 +1567,7 @@ function ConvertToSIPModal({ tx, onClose }: { tx: Transaction; onClose: () => vo
       invalidateFinancialReports(qc);
       qc.invalidateQueries({ queryKey: ['portfolio'] });
       qc.invalidateQueries({ queryKey: ['sips'] });
+      qc.invalidateQueries({ queryKey: ['transaction-link-suggestion'] });
       toast({ title: 'SIP link removed', variant: 'success' });
       onClose();
     },
@@ -1686,6 +1699,7 @@ function LinkPolicyModal({ tx, onClose }: { tx: Transaction; onClose: () => void
     qc.invalidateQueries({ queryKey: ['transactions'] });
     qc.invalidateQueries({ queryKey: ['insurance'] });
     qc.invalidateQueries({ queryKey: ['dashboard'] });
+    qc.invalidateQueries({ queryKey: ['transaction-link-suggestion'] });
     invalidateFinancialReports(qc);
   };
 

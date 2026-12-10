@@ -40,6 +40,9 @@ const txSchema = z.object({
 
 type TxForm = z.infer<typeof txSchema>;
 
+/** Stable while categories load or fail: a fresh `[]` each render would re-run effects that depend on it. */
+const NO_CATEGORIES: any[] = [];
+
 export function AddTransactionModal({
   onClose,
   budgetActuals,
@@ -60,7 +63,7 @@ export function AddTransactionModal({
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const { data: categories = [] } = useCategories();
+  const { data: categories = NO_CATEGORIES } = useCategories();
   const { data: accounts = [] } = useAccounts(targetUserId);
   const { data: loans = [] } = useLoans(targetUserId);
 
@@ -88,6 +91,9 @@ export function AddTransactionModal({
   const [filled, setFilledState] = useState<Partial<Record<FillableField, string>>>({});
   const filledRef = useRef(filled);
   const setFilled = (next: Partial<Record<FillableField, string>>) => {
+    const prev = filledRef.current;
+    const fields = new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<FillableField>;
+    if ([...fields].every((f) => prev[f] === next[f])) return; // no change: no re-render
     filledRef.current = next;
     setFilledState(next);
   };
@@ -118,7 +124,19 @@ export function AddTransactionModal({
 
   // Declared after the type-reset effect so, when both run, the suggestion lands last.
   useEffect(() => {
-    if (!suggestible || !suggestion) return;
+    if (!suggestible) {
+      // No merchant to go on any more (description cleared, or a transfer): take back
+      // what the app filled, so an earlier merchant's values are not saved by mistake.
+      const out = { ...filledRef.current };
+      for (const field of Object.keys(out) as FillableField[]) {
+        if (out[field] === undefined || touched.current.has(field)) continue;
+        setValue(field, '');
+        out[field] = undefined;
+      }
+      setFilled(out);
+      return;
+    }
+    if (!suggestion) return;
     const categoryOk = categories.some((c: any) => c.id === suggestion.categoryId && c.type === selectedType);
     const next: Record<FillableField, string> = {
       categoryId: categoryOk ? suggestion.categoryId! : '',
