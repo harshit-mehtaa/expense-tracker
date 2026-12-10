@@ -1360,7 +1360,7 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
   const { toast } = useToast();
   const { user } = useAuth();
   const targetUserId = user?.role === 'ADMIN' ? tx.userId : undefined;
-  const { data: accounts = [] } = useAccounts(targetUserId);
+  const { data: accounts = [], isSuccess: accountsLoaded } = useAccounts(targetUserId);
   const isIncomingPayment = tx.type === 'INCOME';
   const [counterpartyAccountId, setCounterpartyAccountId] = useState('');
   const [counterpartTransactionId, setCounterpartTransactionId] = useState('');
@@ -1368,6 +1368,13 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
 
   const destinationAccounts = accounts.filter((a: any) => a.id !== tx.bankAccountId);
   const counterpartyAccount = accounts.find((a: any) => a.id === counterpartyAccountId);
+  // An account deleted while the dialog is open leaves the list when it refetches: drop
+  // it rather than keep saving to an account the select no longer shows (the server
+  // refuses a deleted account anyway).
+  const counterpartyGone = accountsLoaded && !!counterpartyAccountId && !counterpartyAccount;
+  useEffect(() => {
+    if (counterpartyGone) setCounterpartyAccountId('');
+  }, [counterpartyGone]);
   const linkSuggestion = useLinkSuggestion(tx.id);
   const suggested = linkSuggestion?.transfer;
   const suggestedNote = useSuggestedChoice({

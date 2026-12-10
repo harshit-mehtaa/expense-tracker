@@ -550,7 +550,7 @@ describe('getTransferCounterpartCandidates', () => {
 
     const result = await getTransferCounterpartCandidates('tx-debit', 'u1', 'MEMBER', 'acct-dest');
 
-    expect(acctMock.findFirst).toHaveBeenCalledWith({ where: { id: 'acct-dest', userId: 'u1' } });
+    expect(acctMock.findFirst).toHaveBeenCalledWith({ where: { id: 'acct-dest', userId: 'u1', isActive: true } });
     expect(txMock.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
         id: { not: 'tx-debit' },
@@ -642,6 +642,10 @@ describe('getTransferCounterpartCandidates', () => {
     acctMock.findFirst.mockResolvedValue(null);
     await expect(getTransferCounterpartCandidates('tx-debit', 'u1', 'MEMBER', 'acct-dest'))
       .rejects.toThrow(/Counterparty bank account not found/i);
+    // A deleted (inactive) account is not offered as a counterparty either.
+    expect(acctMock.findFirst).toHaveBeenCalledWith({
+      where: { id: 'acct-dest', userId: CANDIDATE_SOURCE.userId, isActive: true },
+    });
   });
 });
 
@@ -1102,6 +1106,14 @@ describe('createTransaction — TRANSFER', () => {
     await expect(createTransaction('u1', TRANSFER_DATA)).rejects.toThrow(/not found/i);
   });
 
+  it('refuses a deleted (inactive) destination account: it is looked up among active accounts only', async () => {
+    acctMock.findFirst
+      .mockResolvedValueOnce({ id: 'acct-src', userId: 'u1' })
+      .mockResolvedValueOnce(null);
+    await expect(createTransaction('u1', TRANSFER_DATA)).rejects.toThrow(/Destination bank account not found/i);
+    expect(acctMock.findFirst).toHaveBeenLastCalledWith({ where: { id: 'acct-dest', userId: 'u1', isActive: true } });
+  });
+
   it('creates debit and credit legs with shared transferPairId', async () => {
     acctMock.findFirst
       .mockResolvedValueOnce({ id: 'acct-src', userId: 'u1' })
@@ -1460,6 +1472,10 @@ describe('convertTransactionToTransfer', () => {
     acctMock.findFirst.mockResolvedValue(null);
     await expect(convertTransactionToTransfer('tx-1', 'u1', 'MEMBER', TO_DEST))
       .rejects.toThrow(/Destination bank account not found/i);
+    // Deleted (inactive) accounts are refused too: they are looked up among active ones only.
+    expect(acctMock.findFirst).toHaveBeenCalledWith({
+      where: { id: TO_DEST.transferToAccountId, userId: MOCK_TX.userId, isActive: true },
+    });
   });
 
   it('defaults the generated destination leg to no balance impact when the flag is omitted', async () => {
@@ -1532,6 +1548,9 @@ describe('convertTransactionToTransfer', () => {
     acctMock.findFirst.mockResolvedValue(null);
     await expect(convertTransactionToTransfer('tx-1', 'u1', 'MEMBER', { transferFromAccountId: 'acct-bank' }))
       .rejects.toThrow(/Source bank account not found/i);
+    expect(acctMock.findFirst).toHaveBeenCalledWith({
+      where: { id: 'acct-bank', userId: MOCK_TX.userId, isActive: true },
+    });
   });
 
   it('defaults the generated source leg to no balance impact when the flag is omitted', async () => {

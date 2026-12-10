@@ -192,7 +192,8 @@ export async function getTransferCounterpartCandidates(
   if (!original.bankAccountId) throw AppError.badRequest('Bank account is required to find transfer matches');
   if (original.bankAccountId === bankAccountId) throw AppError.badRequest('Counterparty account must be different');
 
-  const account = await prisma.bankAccount.findFirst({ where: { id: bankAccountId, userId: original.userId } });
+  // isActive: a deleted account (soft-deleted, still in the table) is never a counterparty.
+  const account = await prisma.bankAccount.findFirst({ where: { id: bankAccountId, userId: original.userId, isActive: true } });
   if (!account) throw AppError.notFound('Counterparty bank account');
 
   return findTransferCounterpartCandidates(prisma, original, {
@@ -452,7 +453,8 @@ export async function createTransaction(
 
     // TRANSFER double-entry: create debit on source + credit on destination
     if (data.type === 'TRANSFER' && data.transferToAccountId) {
-      const destAccount = await tx.bankAccount.findFirst({ where: { id: data.transferToAccountId, userId } });
+      // isActive: no new transfer into a deleted account, which no list would show again.
+      const destAccount = await tx.bankAccount.findFirst({ where: { id: data.transferToAccountId, userId, isActive: true } });
       if (!destAccount) throw AppError.notFound('Destination bank account');
       // Lock before the anchor check — otherwise a concurrent applyAnchor could commit
       // a new anchor between this read and the increments below, letting a now-invalid
@@ -955,8 +957,9 @@ export async function convertTransactionToTransfer(
         throw AppError.badRequest('Destination account must be different from source account');
       }
 
+      // isActive: a deleted account is refused, as a missing one (it would vanish from view).
       const destination = await ptx.bankAccount.findFirst({
-        where: { id: data.transferToAccountId, userId: original.userId },
+        where: { id: data.transferToAccountId, userId: original.userId, isActive: true },
       });
       if (!destination) throw AppError.notFound('Destination bank account');
       await lockAccountsForBalanceWrite(ptx, [original.bankAccountId, data.transferToAccountId]);
@@ -1038,7 +1041,7 @@ export async function convertTransactionToTransfer(
     }
 
     const source = await ptx.bankAccount.findFirst({
-      where: { id: data.transferFromAccountId, userId: original.userId },
+      where: { id: data.transferFromAccountId, userId: original.userId, isActive: true },
     });
     if (!source) throw AppError.notFound('Source bank account');
     await lockAccountsForBalanceWrite(ptx, [original.bankAccountId, data.transferFromAccountId]);

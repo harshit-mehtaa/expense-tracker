@@ -1562,6 +1562,36 @@ describe('link dialogs: suggested from history', () => {
     expect(box).not.toBeChecked();
   });
 
+  it('transfer: drops the chosen account if it is deleted while the dialog is open', async () => {
+    let accounts = [...ACCOUNTS, CARD];
+    const user = userEvent.setup();
+    const { queryClient } = renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        http.get(url('/accounts'), () => HttpResponse.json({ data: accounts })),
+        http.get(url('/transactions/tx-1/transfer-counterpart-candidates'), () => HttpResponse.json({ data: [] })),
+        ...txHandlers({ transactions: [{ ...TX, bankAccountId: 'acc-source' }] }),
+      ],
+    });
+    await screen.findAllByText('Grocery run');
+    await user.click(screen.getAllByTitle('Transaction actions')[0]);
+    await user.click(await screen.findByText('Mark as transfer'));
+    const modal = (await screen.findByRole('heading', { name: 'Mark as Transfer' })).closest('div.space-y-4') as HTMLElement;
+    const select = within(modal).getByRole('combobox', { name: 'To account' });
+    await within(select).findByRole('option', { name: /ICICI Card/ });
+    await user.selectOptions(select, 'acc-card');
+    expect(select).toHaveValue('acc-card');
+    const save = within(modal).getByRole('button', { name: 'Mark as Transfer' });
+    await waitFor(() => expect(save).toBeEnabled());
+
+    accounts = [...ACCOUNTS]; // the card was deleted elsewhere
+    await queryClient.invalidateQueries({ queryKey: ['accounts'] });
+    await waitFor(() => expect(within(select).queryByRole('option', { name: /ICICI Card/ })).toBeNull());
+    // Not just hidden by the select: the choice itself is gone, so it cannot be saved.
+    await waitFor(() => expect(save).toBeDisabled());
+    expect(select).toHaveValue('');
+  });
+
   it('transfer: ignores a suggested account that is not offered', async () => {
     const { modal } = await openDialog('Mark as transfer', 'Mark as Transfer',
       transferHandlers({ transfer: { accountId: 'acc-gone', count: 5, total: 6, reason: 'usual' } }));
