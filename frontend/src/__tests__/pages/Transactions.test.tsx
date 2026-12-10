@@ -29,6 +29,7 @@ import { renderPage, failOnConsoleError, SearchParamsProbe } from '../support/re
 import { url } from '../support/handlers';
 import { server } from '../mswServer';
 import { MONEY, MEMBER_USER, ACCOUNTS, CATEGORIES } from '../support/fixtures';
+import { getCurrentFY, getPreviousFY } from '@/lib/financialYear';
 
 failOnConsoleError();
 
@@ -637,6 +638,74 @@ describe('Transactions page — import result reports merchant memory', () => {
   it('says nothing about tags when history tagged no rows', async () => {
     await importWith({ rememberedTags: 0 });
     expect(screen.queryByText(/tagged from your past habits/i)).toBeNull();
+  });
+
+  // Relative to today's FY, so the tests don't depend on the date they run.
+  const currentFY = getCurrentFY();
+  const previousFY = getPreviousFY(currentFY);
+  const fyStart = (fy: string) => Number(fy.slice(0, 4));
+
+  it('says which financial year the imported rows are in, and offers to switch to it', async () => {
+    const y = fyStart(previousFY);
+    const user = userEvent.setup();
+    await importWith({ dateRange: { from: `${y}-04-02T00:00:00.000Z`, to: `${y + 1}-03-30T00:00:00.000Z` } });
+
+    const note = screen.getByRole('status', { name: /imported rows' dates/i });
+    expect(note).toHaveTextContent(`02/04/${y} – 30/03/${y + 1}`);
+    expect(note).toHaveTextContent(`FY ${previousFY}`);
+    expect(note).toHaveTextContent(`You're viewing FY ${currentFY}`);
+
+    await user.click(within(note).getByRole('button', { name: `View FY ${previousFY}` }));
+    expect(screen.getByText(new RegExp(`^FY ${previousFY} ·`))).toBeInTheDocument();
+    expect(screen.queryByText(/you're viewing fy/i)).toBeNull();
+  });
+
+  it('only notes the dates when the rows are in the year being viewed', async () => {
+    const y = fyStart(currentFY);
+    await importWith({ dateRange: { from: `${y}-05-01T00:00:00.000Z`, to: `${y}-05-20T00:00:00.000Z` } });
+    const note = screen.getByRole('status', { name: /imported rows' dates/i });
+    expect(note).toHaveTextContent(`FY ${currentFY}`);
+    expect(note).not.toHaveTextContent(/you're viewing/i);
+    expect(within(note).queryByRole('button')).toBeNull();
+  });
+
+  it('names every year a statement spans, pointing at the latest one when none is being viewed', async () => {
+    const older = getPreviousFY(previousFY);
+    const y = fyStart(older);
+    await importWith({ dateRange: { from: `${y}-12-01T00:00:00.000Z`, to: `${y + 1}-06-01T00:00:00.000Z` } });
+    const note = screen.getByRole('status', { name: /imported rows' dates/i });
+    expect(note).toHaveTextContent(`FY ${older} and ${previousFY}`);
+    expect(within(note).getByRole('button', { name: `View FY ${previousFY}` })).toBeInTheDocument();
+  });
+
+  it('mentions the other years when the statement spans the viewed one too', async () => {
+    const y = fyStart(previousFY);
+    await importWith({ dateRange: { from: `${y}-12-01T00:00:00.000Z`, to: `${y + 1}-06-01T00:00:00.000Z` } });
+    const note = screen.getByRole('status', { name: /imported rows' dates/i });
+    expect(note).toHaveTextContent(/rows in other years show when you switch the year/i);
+    expect(within(note).queryByRole('button')).toBeNull();
+  });
+
+  it('cannot offer a year the picker does not list, and says so', async () => {
+    let old = currentFY;
+    for (let i = 0; i < 6; i++) old = getPreviousFY(old);
+    const y = fyStart(old);
+    await importWith({ dateRange: { from: `${y}-05-01T00:00:00.000Z`, to: `${y}-05-02T00:00:00.000Z` } });
+    const note = screen.getByRole('status', { name: /imported rows' dates/i });
+    expect(within(note).queryByRole('button')).toBeNull();
+    expect(note).toHaveTextContent(/older than the year picker/i);
+  });
+
+  it('names a run of three or more years by its ends', async () => {
+    const oldest = getPreviousFY(getPreviousFY(previousFY));
+    const y = fyStart(oldest);
+    await importWith({ dateRange: { from: `${y}-05-01T00:00:00.000Z`, to: `${y + 2}-05-01T00:00:00.000Z` } });
+    expect(screen.getByRole('status', { name: /imported rows' dates/i })).toHaveTextContent(`FY ${oldest} to ${previousFY}`);
+  });
+
+  it('says nothing about dates when the server sends none (nothing inserted, or an older server)', async () => {
+    await importWith({ dateRange: null });
+    expect(screen.queryByRole('status', { name: /imported rows' dates/i })).toBeNull();
   });
 
   it('links to what has been learned', async () => {

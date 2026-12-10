@@ -257,6 +257,15 @@ export async function persistParsedStatement(args: PersistArgs) {
   const cashDeltas: number[] = [];
   const linkedAccountSupersededHashes = new Set<string>();
   const imported = toCreate.length;
+  // The inserted statement rows' span (duplicates excluded): the result screen uses it to
+  // say which financial year they landed in, since the list shows one FY at a time.
+  const dateRange = toCreate.length === 0 ? null : toCreate.reduce(
+    (range, t) => ({
+      from: t.date < range.from ? t.date : range.from,
+      to: t.date > range.to ? t.date : range.to,
+    }),
+    { from: toCreate[0].date, to: toCreate[0].date },
+  );
   let importRecord!: Awaited<ReturnType<typeof prisma.bankStatementImport.create>>;
 
   try {
@@ -525,6 +534,7 @@ export async function persistParsedStatement(args: PersistArgs) {
     cashLegsCreated: syntheticCashLegsCreated,
     categorizedBy,
     tagsLearned,
+    dateRange,
     importRecord,
     warnings,
   };

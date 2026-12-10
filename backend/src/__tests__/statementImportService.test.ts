@@ -206,6 +206,34 @@ describe('persistParsedStatement — dedup outcomes', () => {
     expect(importMock.create).toHaveBeenCalled();
   });
 
+  it('reports the date range of the rows it inserted, so the UI can say which FY they are in', async () => {
+    const txs = [
+      makeTx({ description: 'B', date: new Date('2025-09-15T00:00:00.000Z') }),
+      makeTx({ description: 'A', date: new Date('2025-04-02T00:00:00.000Z') }),
+      makeTx({ description: 'C', date: new Date('2026-03-31T00:00:00.000Z') }),
+    ];
+    const result = await persistParsedStatement({ ...BASE, rowCount: 3, transactions: txs });
+    expect(result.dateRange).toEqual({
+      from: new Date('2025-04-02T00:00:00.000Z'),
+      to: new Date('2026-03-31T00:00:00.000Z'),
+    });
+  });
+
+  it('leaves skipped duplicates out of the date range', async () => {
+    const old = makeTx({ description: 'Old', date: new Date('2024-01-10T00:00:00.000Z') });
+    const fresh = makeTx({ description: 'New', date: new Date('2025-06-01T00:00:00.000Z') });
+    txMock.findMany.mockResolvedValueOnce([
+      { importHash: makeImportHash(old.date, old.amount, old.type, old.description, 'u1') },
+    ]);
+    const result = await persistParsedStatement({ ...BASE, rowCount: 2, transactions: [old, fresh] });
+    expect(result.dateRange).toEqual({ from: fresh.date, to: fresh.date });
+  });
+
+  it('has no date range when nothing was inserted', async () => {
+    const result = await persistParsedStatement({ ...BASE, rowCount: 0, transactions: [] });
+    expect(result.dateRange).toBeNull();
+  });
+
   it('handles an empty transaction list', async () => {
     const result = await persistParsedStatement({ ...BASE, rowCount: 0, transactions: [] });
     expect(result.imported).toBe(0);

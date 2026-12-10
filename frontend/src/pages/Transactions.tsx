@@ -6,6 +6,7 @@ import { z } from 'zod';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useFY } from '@/contexts/FYContext';
 import { UndoImportButton } from '@/components/imports/UndoImportButton';
+import { ImportDateRangeNote } from '@/components/imports/ImportDateRangeNote';
 import type { UndoImportResult } from '@/api/imports';
 import { Link, useSearchParams } from 'react-router-dom';
 import { INRDisplay } from '@/components/shared/INRDisplay';
@@ -1196,6 +1197,7 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
                 </div>
               )}
             </div>
+            <ImportDateRangeNote range={result.dateRange} />
             {/* Undo right here, while a wrong file or account is fresh in mind. Older servers
                 send no importId; nothing to undo then, and nothing imported means the same. */}
             {undone ? (
