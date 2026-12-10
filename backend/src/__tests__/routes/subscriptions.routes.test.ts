@@ -314,12 +314,15 @@ describe('cancel / resume / delete', () => {
   });
 
   it('resumes from a given date', async () => {
+    // A fixed calendar date here becomes a time bomb: the route rejects past dates, so
+    // '2026-10-01' started failing once the real clock passed it. Always a year ahead.
+    const nextYear = `${new Date().getFullYear() + 1}-10-01`;
     const res = await request(app)
       .post('/api/subscriptions/sub-1/resume')
-      .send({ nextRunDate: '2026-10-01' });
+      .send({ nextRunDate: nextYear });
 
     expect(res.status).toBe(200);
-    expect(resumeMock).toHaveBeenCalledWith('u1', 'sub-1', '2026-10-01', 'MEMBER');
+    expect(resumeMock).toHaveBeenCalledWith('u1', 'sub-1', nextYear, 'MEMBER');
   });
 
   it('refuses to resume without a date', async () => {
