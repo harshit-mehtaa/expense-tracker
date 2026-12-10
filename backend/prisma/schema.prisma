@@ -685,6 +685,13 @@ model Transaction {
   remark                 String?
   date                   DateTime
   tags                   String[]        @default([])
+  // Tags in `tags` that the app filled in from the merchant's history rather than the
+  // user. They do not vote when learning (no self-reinforcement); a tag becomes the
+  // user's own once they change the row's tags.
+  learnedTags            String[]        @default([])
+  // True when `categoryId` was filled from merchant memory, not by the user or a rule.
+  // Such rows do not vote for the merchant's category until the user changes it.
+  categoryLearned        Boolean         @default(false)
   receiptUrl             String?
   isRecurring            Boolean         @default(false)
   gstAmount              Decimal?        @db.Decimal(15, 2)

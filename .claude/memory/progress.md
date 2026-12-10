@@ -1,16 +1,22 @@
 # Progress
 
-## Task: Follow-ups — (1) category filter vs uncategorized toggle, (2) undo a statement import, (3) merchant-memory screen
-## Phase: COMMIT (approved 2026-12-10: one feat commit + separate chore commit for memory)
+## Task: Learn from manual actions — (1) learned category on manual/quick add, (2) payment mode + tags auto-fill, (3) suggest transfer/card payment, (4) suggest SIP/policy link. Refunds out of scope.
+## Phase: DONE 2026-12-10 (6d03330, 0d9220c, 4153370, review fixes af3abe3)
 
-## Findings
-- No batch link on rows: Transaction has only importHash; BankStatementImport row exists per import (statementImportService.ts:470), created AFTER the $transaction. Undo needs migration: Transaction.importId (FK SetNull) + BankStatementImport.undoneAt.
-- softDeleteTransaction (transactionService.ts:1340) = the reversal semantics to mirror: refund-link block, pair cascade, lock accounts, contributesToBalance/balanceDelta, null importHash, delete SIPTransaction.
-- Uncategorized filter: backend ignores categoryIds when uncategorized; UI (Transactions.tsx ~2500) still shows/counts category picks.
-- Merchant memory: merchantMemoryService votes; no read endpoint. Rules via POST /category-rules (KEYWORD substring, lowercase).
+## Decisions so far (user, 2026-12-10)
+- Low-risk (category, payment mode, tags): applied automatically; rules still win.
+- Money-moving / linking (transfer, SIP, policy): suggestion confirmed with one click, never silent.
+- Known blocker: 1168/1170 of user's rows have no bankAccountId (ICICI imports, no ICICI account), so transfer suggestions need linked accounts.
 
 ## Steps
-- [x] APPROVE (as planned)  [x] IMPLEMENT (BE 2859 @100%, FE 1381, live undo round-trip ok; 1 unidentified flaky FE failure in 1 of 4 runs)
-- [~] REVIEW: 3 reviewers done; accepted fixes applied (claim-first, lock-then-reread, importId filter, IMPORT_PAIRED_WITH_STATEMENT, longest-word keyword, category select, undo hidden after balance save, linkedCount, cache invalidation). Gates: BE 2868 @100%, FE 1387 + lint + coverage ok. Scratch-DB check: 20k-row undo in 0.9s, balance restored, 2nd undo 409; scratch DB dropped.
-- [x] REVIEW re-review: deadlock-on-retry fixed (single sorted lock, IMPORT_CHANGED); refund-link race, post-commit audit, no real-DB test deferred.
-- [x] COMMIT approved: feat commit + chore(orchestrator) commit
+- [x] ANALYZE (researcher: create paths, fields, modals mapped)  [x] PLAN (challenger NEEDS_WORK -> revised: never learn CASH, no import paymentMode, separate category query, suppress category when transfer/SIP/policy habit wins, owner = resolveWriteUserId / row owner, stale-response guard, touched-field tracking)  [x] APPROVE
+- Commits: (1) habits learner + GET /transactions/suggest + AddTransactionModal fill  (2) import fills learned tags  (3) transfer/SIP/policy dialogs preselect suggestion  [ ] IMPLEMENT  [ ] REVIEW  [ ] COMMIT
+- [x] (1) committed 6d03330.  [x] (2) built: applyMerchantTags (one history scan, tags only, catch-and-continue in routes/import.ts), backend 2887 tests, 100% cov; committed 0d9220c.  [x] (3) built: GET /transactions/:id/suggestion (suggestLinksForTransaction, mirrors save checks) + useSuggestedChoice in 3 dialogs; be 2901/100%, fe 1404; committed 4153370, app restarted.
+- [x] REVIEW done (compliance PARTIAL, quality PASS_WITH_NOTES, adversarial BRUISED). Fixed: modal render loop, stopped SIP/ended policy, anchor date, card adjust default, link-suggestion cache, this-row in count, loan/subscription rows, tag limits (TAGS schema 50x20), unsuggestible take-back, O(n^2) grouping. be 2907/100%, fe 1408. Committed af3abe3, app restarted.
+- Deferred: tagsSource / learned-tag feedback loop (F4); merchantKey collisions e.g. two HDFC cards (F2); 2 history scans per /suggest (F10); convert endpoint accepts inactive accounts (F8, pre-existing).
+
+## Task 2026-12-10: deferred review items (F4 learned values self-reinforce + categories, F2 key collisions, F10 one scan, F8 inactive accounts)
+- [x] ANALYZE (user undid both ICICI imports 11:38, 0 live tx; inactive accounts accepted on every write path; categorySource not persisted)
+- [x] PLAN v2 (scratchpad/deferred-plan.md)  [x] APPROVE (3 commits; item F10 dropped; user chose tag editing UI)
+- [ ] IMPLEMENT: (1) learnedTags/categoryLearned + tag edit UI + rememberedTags — built, be 2918/100%, fe 1418, awaiting COMMIT gate  (2) disambiguate link suggestions  (3) refuse inactive counterparty
+- [ ] REVIEW  [ ] COMMIT

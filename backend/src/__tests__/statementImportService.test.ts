@@ -519,6 +519,24 @@ describe('persistParsedStatement — categorized counts', () => {
     expect(result.imported).toBe(4);
     expect(result.categorizedBy).toEqual({ rule: 1, memory: 1 });
   });
+
+  it('stores what history filled in as learned, and counts tagged rows actually inserted', async () => {
+    const memory = { ...makeTx({ description: 'MEMORY ROW' }), categoryId: 'c2', categorySource: 'memory' as const, tags: ['food'], learnedTags: ['food'] };
+    const rule = { ...makeTx({ description: 'RULE ROW' }), categoryId: 'c1', categorySource: 'rule' as const };
+    const dupe = { ...makeTx({ description: 'DUPE ROW' }), tags: ['food'], learnedTags: ['food'] };
+    // A cash row becomes a transfer leg: no category, so nothing learned about one.
+    const cash = { ...makeTx({ description: 'ATM WDL', paymentMode: 'CASH' as any }), categoryId: 'c4', categorySource: 'memory' as const, tags: ['atm'], learnedTags: ['atm'] };
+    txMock.findMany.mockResolvedValueOnce([{ importHash: makeImportHash(dupe.date, dupe.amount, dupe.type, dupe.description, 'acc1') }]);
+
+    const result = await persistParsedStatement({ ...BASE, accountId: 'acc1', rowCount: 4, transactions: [memory, rule, dupe, cash] });
+
+    const rows = txClient.transaction.createMany.mock.calls[0][0].data;
+    const byDesc = (d: string) => rows.find((r: any) => r.description === d);
+    expect(byDesc('MEMORY ROW')).toMatchObject({ categoryId: 'c2', categoryLearned: true, tags: ['food'], learnedTags: ['food'] });
+    expect(byDesc('RULE ROW')).toMatchObject({ categoryId: 'c1', categoryLearned: false, learnedTags: [] });
+    expect(byDesc('ATM WDL')).toMatchObject({ categoryId: null, categoryLearned: false, learnedTags: ['atm'] });
+    expect(result.tagsLearned).toBe(2); // the duplicate is not inserted
+  });
 });
 
 describe('persistParsedStatement — no CASH rows', () => {

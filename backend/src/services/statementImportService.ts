@@ -204,6 +204,8 @@ export async function persistParsedStatement(args: PersistArgs) {
   // Counted only for rows actually inserted with their category kept, so a re-import
   // (all duplicates) or a linked-cash transfer leg never inflates "categorized by rules".
   const categorizedBy = { rule: 0, memory: 0 };
+  // Inserted rows given tags from the merchant's history (duplicates are not counted).
+  let tagsLearned = 0;
   // Matched candidate ids consumed so far — each existing transaction can absorb at
   // most ONE incoming row. Without this, two different new rows that both happen to
   // suffix-match the same single existing row (e.g. one matches on a longer narration
@@ -334,6 +336,7 @@ export async function persistParsedStatement(args: PersistArgs) {
         }
 
         if (!pairId && t.categoryId && t.categorySource) categorizedBy[t.categorySource] += 1;
+        if (t.learnedTags?.length) tagsLearned += 1;
         normalRows.push({
           userId: ownerUserId,
           bankAccountId: isCashRow && !accountId ? cashAccount!.id : (accountId ?? null),
@@ -347,6 +350,9 @@ export async function persistParsedStatement(args: PersistArgs) {
           date: t.date,
           paymentMode: t.paymentMode ?? null,
           tags: t.tags ?? [],
+          // What the app filled in, so it does not vote for itself next time.
+          learnedTags: t.learnedTags ?? [],
+          categoryLearned: !pairId && !!t.categoryId && t.categorySource === 'memory',
           balanceImpactApplied: true,
           balanceSupersededByAnchor: normalRowSuperseded,
           importHash: t.hash,
@@ -516,6 +522,7 @@ export async function persistParsedStatement(args: PersistArgs) {
     supersededByAnchorCount,
     cashLegsCreated: syntheticCashLegsCreated,
     categorizedBy,
+    tagsLearned,
     importRecord,
     warnings,
   };

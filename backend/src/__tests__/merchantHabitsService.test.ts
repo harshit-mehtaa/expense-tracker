@@ -35,7 +35,7 @@ let n = 0;
 function past(over: Record<string, unknown> = {}) {
   n += 1;
   return {
-    id: `t${n}`, description: SWIGGY, paymentMode: null, tags: [], transferPairId: null,
+    id: `t${n}`, description: SWIGGY, paymentMode: null, tags: [], learnedTags: [], transferPairId: null,
     sipId: null, insurancePolicyId: null, bankAccount: { isCashAccount: false }, ...over,
   };
 }
@@ -181,7 +181,8 @@ describe('suggestForNewTransaction', () => {
 describe('applyMerchantTags', () => {
   const row = (description: string, type: 'INCOME' | 'EXPENSE' = 'EXPENSE', over: Partial<ParsedTransaction> = {}) =>
     ({ date: new Date('2026-12-01'), description, amount: '100', type, ...over }) as unknown as ParsedTransaction;
-  const hist = (description: string, tags: string[], type = 'EXPENSE') => ({ description, type, tags });
+  const hist = (description: string, tags: string[], type = 'EXPENSE', learnedTags: string[] = []) =>
+    ({ description, type, tags, learnedTags });
 
   it('reads no history when no row has a merchant identity', async () => {
     const rows = [row('UPI/DR/123')];
@@ -346,5 +347,35 @@ describe('learned tags stay within what a client may write', () => {
     const h = await learnMerchantHabits('u1', 'EXPENSE', SWIGGY);
     expect(h!.tags).toHaveLength(MAX_TAGS);
     expect(h!.tags.map((t) => t.value)).not.toContain(long);
+  });
+});
+
+describe('learned tags abstain from the vote', () => {
+  it('a tag the app filled in neither votes for itself nor dilutes the user\'s own habit', async () => {
+    // 3 rows the user tagged "food", then 10 imported rows where the app added it.
+    const learnedRows = Array.from({ length: 10 }, () => past({ tags: ['food'], learnedTags: ['food'] }));
+    findMany.mockResolvedValueOnce([...learnedRows, past({ tags: ['Food'] }), past({ tags: ['food'] }), past({ tags: ['food'] })]);
+    const h = await learnMerchantHabits('u1', 'EXPENSE', SWIGGY);
+    expect(h!.tags).toEqual([{ value: 'Food', count: 3, total: 3 }]);
+  });
+
+  it('learned copies alone are no habit', async () => {
+    findMany.mockResolvedValueOnce([past({ tags: ['food'], learnedTags: ['FOOD'] }), past({ tags: ['food'], learnedTags: ['food'] })]);
+    expect((await learnMerchantHabits('u1', 'EXPENSE', SWIGGY))!.tags).toEqual([]);
+  });
+
+  it('a re-import keeps applying the user\'s tag, and marks it learned', async () => {
+    const learned = Array.from({ length: 10 }, () => ({ description: SWIGGY, type: 'EXPENSE', tags: ['food'], learnedTags: ['food'] }));
+    findMany.mockResolvedValueOnce([
+      ...learned,
+      { description: SWIGGY, type: 'EXPENSE', tags: ['food'], learnedTags: [] },
+      { description: SWIGGY, type: 'EXPENSE', tags: ['food'], learnedTags: [] },
+    ]);
+    const row = { date: new Date('2026-12-01'), description: SWIGGY, amount: 100, type: 'EXPENSE' as const };
+    const out = await applyMerchantTags('u1', [row]);
+    expect(out.transactions[0]).toMatchObject({ tags: ['food'], learnedTags: ['food'] });
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      select: { description: true, type: true, tags: true, learnedTags: true },
+    }));
   });
 });

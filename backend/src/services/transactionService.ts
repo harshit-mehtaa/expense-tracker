@@ -367,6 +367,22 @@ export async function getTransactionById(
   return tx;
 }
 
+const normalTag = (t: string) => t.trim().toLowerCase();
+
+/** The learned tags still present in `tags` (compared case-insensitively), spelled as in `tags`. */
+function keptLearnedTags(tags: string[], learned: string[] | undefined): string[] {
+  if (!learned?.length) return [];
+  const wanted = new Set(learned.map(normalTag));
+  return tags.filter((t) => wanted.has(normalTag(t)));
+}
+
+/** Same tags, ignoring case, spacing and order. */
+function sameTags(a: string[], b: string[]): boolean {
+  const x = new Set(a.map(normalTag).filter(Boolean));
+  const y = new Set(b.map(normalTag).filter(Boolean));
+  return x.size === y.size && [...x].every((t) => y.has(t));
+}
+
 export async function createTransaction(
   userId: string,
   data: {
@@ -380,6 +396,10 @@ export async function createTransaction(
     remark?: string | null;
     date: string;
     tags?: string[];
+    /** Of `tags`, those the add dialog filled from history and the user left as they were. */
+    learnedTags?: string[];
+    /** The add dialog filled `categoryId` from merchant memory and the user left it. */
+    categoryLearned?: boolean;
     isRecurring?: boolean;
     gstAmount?: number;
     transferToAccountId?: string; // Double-entry: destination account for TRANSFER type
@@ -568,6 +588,10 @@ export async function createTransaction(
         remark: data.remark,
         date: new Date(data.date),
         tags: data.tags ?? [],
+        // What the app filled in and the user accepted untouched: kept out of learning so
+        // it cannot reinforce itself. Only what is actually being saved counts.
+        learnedTags: keptLearnedTags(data.tags ?? [], data.learnedTags),
+        categoryLearned: !!data.categoryLearned && !!data.categoryId,
         isRecurring: data.isRecurring ?? false,
         gstAmount: data.gstAmount,
         loanId: effectiveLoanId,
@@ -801,6 +825,10 @@ export async function updateTransaction(
       data: {
         ...data,
         categoryId: categoryPatch,
+        // The user changing a field makes its value theirs: it now votes when learning.
+        // A real change only, as above: the edit form resends unchanged values.
+        categoryLearned: categoryChanged || categoryPatch === null ? false : undefined,
+        learnedTags: data.tags !== undefined && !sameTags(data.tags, original.tags) ? [] : undefined,
         type: data.type as TransactionType | undefined,
         date: data.date ? new Date(data.date) : undefined,
         insurancePolicyId: data.type && data.type !== 'EXPENSE' ? null : undefined,
@@ -945,6 +973,7 @@ export async function convertTransactionToTransfer(
         data: {
           transferPairId: pairId,
           categoryId: null,
+          categoryLearned: false,
           loanId: null,
           insurancePolicyId: null,
           balanceImpactApplied: original.balanceImpactApplied ?? true,
@@ -958,6 +987,7 @@ export async function convertTransactionToTransfer(
           data: {
             transferPairId: pairId,
             categoryId: null,
+            categoryLearned: false,
             loanId: null,
             insurancePolicyId: null,
             refundForTransactionId: null,
@@ -978,6 +1008,7 @@ export async function convertTransactionToTransfer(
             remark: original.remark,
             date: original.date,
             tags: original.tags,
+            learnedTags: original.learnedTags,
             isRecurring: false,
             gstAmount: original.gstAmount,
             transferPairId: pairId,
@@ -1024,6 +1055,7 @@ export async function convertTransactionToTransfer(
       data: {
         transferPairId: pairId,
         categoryId: null,
+        categoryLearned: false,
         loanId: null,
         insurancePolicyId: null,
         refundForTransactionId: null,
@@ -1038,6 +1070,7 @@ export async function convertTransactionToTransfer(
         data: {
           transferPairId: pairId,
           categoryId: null,
+          categoryLearned: false,
           loanId: null,
           insurancePolicyId: null,
           refundForTransactionId: null,
@@ -1058,6 +1091,7 @@ export async function convertTransactionToTransfer(
           remark: original.remark,
           date: original.date,
           tags: original.tags,
+          learnedTags: original.learnedTags,
           isRecurring: false,
           gstAmount: original.gstAmount,
           transferPairId: pairId,
@@ -1133,6 +1167,7 @@ export async function convertTransactionToSIP(
         sipId: sip.id,
         sipTransactionId,
         categoryId: null,
+        categoryLearned: false,
         loanId: null,
         insurancePolicyId: null,
         updatedAt: new Date(),
@@ -1194,6 +1229,7 @@ export async function updateTransactionSIPLink(
         sipId: sip.id,
         sipTransactionId,
         categoryId: null,
+        categoryLearned: false,
         loanId: null,
         insurancePolicyId: null,
         updatedAt: new Date(),

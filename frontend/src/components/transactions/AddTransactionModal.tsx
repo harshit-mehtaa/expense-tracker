@@ -20,6 +20,7 @@ import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import type { QuickAddDraft } from '@/lib/quickAdd';
 import { useDebounced } from '@/hooks/useDebounced';
 import { fetchTransactionSuggestion } from '@/api/transactions';
+import { parseTagInput } from '@/lib/tags';
 
 /** Fields the app may fill from the merchant's history, while the user has not set them. */
 type FillableField = 'categoryId' | 'paymentMode' | 'tags';
@@ -97,6 +98,9 @@ export function AddTransactionModal({
     filledRef.current = next;
     setFilledState(next);
   };
+  // Whether the category the app filled came from merchant memory (not a rule). Kept with
+  // the fill rather than read off `suggestion` at submit, which may be for another key.
+  const filledCategoryFromMemory = useRef(false);
   const touch = (field: FillableField) => () => {
     touched.current.add(field);
     setFilled({ ...filledRef.current, [field]: undefined });
@@ -150,6 +154,7 @@ export function AddTransactionModal({
       if (!next[field] && out[field] === undefined) continue;
       setValue(field, next[field]);
       out[field] = next[field] || undefined;
+      if (field === 'categoryId') filledCategoryFromMemory.current = suggestion.categorySource === 'memory';
     }
     setFilled(out);
   }, [suggestion, suggestible, selectedType, categories, setValue]);
@@ -176,7 +181,11 @@ export function AddTransactionModal({
     }>('/transactions', {
       ...data,
       remark: data.remark?.trim() || undefined,
-      tags: data.tags ? data.tags.split(',').map((t) => t.trim()) : [],
+      tags: parseTagInput(data.tags),
+      // What the app filled from history and the user left alone. Stored as learned, so
+      // it does not count as the user's own choice when the app learns habits later.
+      learnedTags: parseTagInput(filledRef.current.tags),
+      categoryLearned: !!filledRef.current.categoryId && filledCategoryFromMemory.current,
       loanId: data.loanId || undefined,
       // These 4 fields are `<select>`s whose empty-choice value is `''`, but the
       // backend's Zod schema types them `z.string().cuid()/.enum().optional()` — which

@@ -65,6 +65,10 @@ export async function learnMerchantCategories(userId: string): Promise<Map<strin
       userId,
       deletedAt: null,
       categoryId: { not: null },
+      // A category the app filled from memory does not vote for itself; it counts once
+      // the user changes it (updateTransaction). Filtered here, not after `take`, so
+      // learned rows never crowd confirmed ones out of the window.
+      categoryLearned: false,
       type: { in: ['INCOME', 'EXPENSE'] },
     },
     select: { description: true, type: true, categoryId: true, category: { select: { type: true } } },

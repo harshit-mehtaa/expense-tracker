@@ -48,22 +48,33 @@ function leader<T>(values: Array<T | null | undefined>, total: number): Habit<T>
 
 const normalTag = (t: string) => t.trim().toLowerCase();
 
-/** Tags on a clear share of the rows, compared case-insensitively, shown as most recently written. */
-function tagHabits(rows: Array<{ tags: string[] }>, total: number): Habit<string>[] {
+/**
+ * Tags on a clear share of the rows, compared case-insensitively, shown as most recently
+ * written. A row abstains on a tag the app filled in itself (learnedTags): it neither
+ * votes for it nor counts against it. So a learned tag never reinforces itself, and its
+ * own copies do not dilute the user's habit either (which would switch it off and on).
+ */
+function tagHabits(rows: Array<{ tags: string[]; learnedTags: string[] }>): Habit<string>[] {
   const spelling = new Map<string, string>();
   const tagCounts = new Map<string, number>();
+  const abstained = new Map<string, number>();
   for (const r of rows) {
+    const learned = new Set(r.learnedTags.map(normalTag));
+    for (const t of learned) abstained.set(t, (abstained.get(t) ?? 0) + 1);
     // A tag too long to be written today (older data) is not passed on.
-    for (const t of new Set(r.tags.map(normalTag).filter((t) => t && t.length <= MAX_TAG_LENGTH))) {
+    for (const t of new Set(r.tags.map(normalTag).filter((t) => t && t.length <= MAX_TAG_LENGTH && !learned.has(t)))) {
       tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
     }
-    for (const t of r.tags) if (normalTag(t) && !spelling.has(normalTag(t))) spelling.set(normalTag(t), t.trim());
+    for (const t of r.tags) {
+      if (normalTag(t) && !learned.has(normalTag(t)) && !spelling.has(normalTag(t))) spelling.set(normalTag(t), t.trim());
+    }
   }
   return [...tagCounts]
-    .filter(([, count]) => count >= MIN_HABIT_COUNT && count / total >= MIN_SHARE)
-    .sort((a, b) => b[1] - a[1])
+    .map(([t, count]) => ({ t, count, total: rows.length - (abstained.get(t) ?? 0) }))
+    .filter(({ count, total }) => count >= MIN_HABIT_COUNT && count / total >= MIN_SHARE)
+    .sort((a, b) => b.count - a.count)
     .slice(0, MAX_TAGS)
-    .map(([t, count]) => ({ value: spelling.get(t)!, count, total }));
+    .map(({ t, count, total }) => ({ value: spelling.get(t)!, count, total }));
 }
 
 /**
@@ -83,7 +94,7 @@ export async function learnMerchantHabits(
   const history = await prisma.transaction.findMany({
     where: { userId, deletedAt: null, type, ...(excludeId ? { id: { not: excludeId } } : {}) },
     select: {
-      id: true, description: true, paymentMode: true, tags: true, transferPairId: true,
+      id: true, description: true, paymentMode: true, tags: true, learnedTags: true, transferPairId: true,
       sipId: true, insurancePolicyId: true, bankAccount: { select: { isCashAccount: true } },
     },
     orderBy: { date: 'desc' },
@@ -97,7 +108,7 @@ export async function learnMerchantHabits(
   // minority mode; then a CASH leader is dropped rather than suggested.
   const mode = leader(rows.map((r) => r.paymentMode), total);
 
-  const tags = tagHabits(rows, total);
+  const tags = tagHabits(rows);
 
   // Only legs on a real account vote: the leg on the cash account of an imported cash
   // withdrawal or deposit would name the bank account as its own counterpart. The bank
@@ -184,11 +195,11 @@ export async function applyMerchantTags(
 
   const history = await prisma.transaction.findMany({
     where: { userId, deletedAt: null, type: { in: ['INCOME', 'EXPENSE'] } },
-    select: { description: true, type: true, tags: true },
+    select: { description: true, type: true, tags: true, learnedTags: true },
     orderBy: { date: 'desc' },
     take: HISTORY_LIMIT,
   });
-  const byMerchant = new Map<string, Array<{ tags: string[] }>>();
+  const byMerchant = new Map<string, Array<{ tags: string[]; learnedTags: string[] }>>();
   for (const h of history) {
     const key = merchantKey(h.description);
     if (!key) continue;
@@ -199,7 +210,7 @@ export async function applyMerchantTags(
   }
   const learned = new Map<string, string[]>();
   for (const [k, rows] of byMerchant) {
-    const tags = tagHabits(rows, rows.length).map((t) => t.value);
+    const tags = tagHabits(rows).map((t) => t.value);
     if (tags.length > 0) learned.set(k, tags);
   }
 
@@ -208,7 +219,8 @@ export async function applyMerchantTags(
     const tags = keys[i] ? learned.get(`${tx.type}|${keys[i]}`) : undefined;
     if (!tags) return tx;
     appliedCount += 1;
-    return { ...tx, tags };
+    // Marked as learned: stored as learnedTags, so these copies never vote.
+    return { ...tx, tags, learnedTags: tags };
   });
   return { transactions: out, appliedCount };
 }

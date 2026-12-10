@@ -416,6 +416,15 @@ describe('POST /api/transactions', () => {
     expect(createMock).toHaveBeenCalledWith('admin-id', { ...VALID_INCOME, remark: 'NEFT salary credit', tags: [], isRecurring: false });
   });
 
+  it('passes on which tags and category the add dialog filled from history', async () => {
+    createMock.mockResolvedValue({ id: 'tx-1' });
+    await request(makeApp()).post('/api/transactions')
+      .send({ ...VALID_INCOME, tags: ['Food'], learnedTags: [' food '], categoryLearned: true });
+    expect(createMock).toHaveBeenCalledWith('admin-id', expect.objectContaining({
+      tags: ['Food'], learnedTags: ['food'], categoryLearned: true,
+    }));
+  });
+
   it('returns 422 when amount is negative', async () => {
     const res = await request(makeApp()).post('/api/transactions').send({ ...VALID_INCOME, amount: -100 });
     expect(res.status).toBe(422);

@@ -3286,3 +3286,55 @@ describe('opening-balance anchor guards', () => {
     });
   });
 });
+
+describe('learned values: marked when the app filled them, confirmed when the user changes them', () => {
+  const createData = () => txMock.create.mock.calls[0][0].data;
+  const updateData = () => txMock.update.mock.calls[0][0].data;
+  const BASE = { amount: 450, type: 'EXPENSE', description: 'Swiggy', date: '2025-04-01', bankAccountId: 'acct-1' };
+
+  it('create: keeps only the learned tags actually saved, and marks a category filled from memory', async () => {
+    await createTransaction('u1', {
+      ...BASE, categoryId: 'cat-food', categoryLearned: true,
+      tags: ['Food', 'late night'], learnedTags: ['food', 'work'],
+    });
+    expect(createData()).toMatchObject({ tags: ['Food', 'late night'], learnedTags: ['Food'], categoryLearned: true });
+  });
+
+  it('create: nothing learned by default, and no learned category without a chosen one', async () => {
+    await createTransaction('u1', { ...BASE, tags: ['food'], categoryLearned: true });
+    expect(createData()).toMatchObject({ learnedTags: [], categoryLearned: false });
+  });
+
+  it('update: a description-only edit that resends the same category and tags confirms nothing', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, categoryId: 'cat-food', tags: ['Food'] });
+    await updateTransaction('tx-1', 'u1', 'MEMBER', {
+      description: 'Swiggy order', categoryId: 'cat-food', tags: [' food '], type: 'EXPENSE',
+    });
+    expect(updateData().categoryLearned).toBeUndefined();
+    expect(updateData().learnedTags).toBeUndefined();
+  });
+
+  it('update: changing the category or the tags makes them the user\'s own', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, categoryId: 'cat-food', tags: ['food'] });
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { categoryId: 'cat-rent', tags: ['food', 'work'] });
+    expect(updateData()).toMatchObject({ categoryLearned: false, learnedTags: [] });
+  });
+
+  it('update: a type change that clears a stale category also clears the flag', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, categoryId: 'cat-food' });
+    ((prisma as any).category.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({ type: 'EXPENSE' });
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'INCOME' });
+    expect(updateData()).toMatchObject({ categoryId: null, categoryLearned: false });
+  });
+
+  it('convert to transfer: the new leg keeps which tags were learned, the source loses its learned category', async () => {
+    txMock.findUnique.mockResolvedValue({
+      ...MOCK_TX, id: 'tx-l', type: 'EXPENSE', bankAccountId: 'acct-src', tags: ['food'], learnedTags: ['food'],
+    });
+    acctMock.findFirst.mockResolvedValue({ id: 'acct-dest', userId: 'u1' });
+    txMock.update.mockResolvedValue({ ...MOCK_TX, id: 'tx-l', transferPairId: 'pair-1' });
+    await convertTransactionToTransfer('tx-l', 'u1', 'MEMBER', { transferToAccountId: 'acct-dest' });
+    expect(updateData()).toMatchObject({ categoryId: null, categoryLearned: false });
+    expect(createData()).toMatchObject({ tags: ['food'], learnedTags: ['food'] });
+  });
+});

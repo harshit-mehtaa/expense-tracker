@@ -574,6 +574,17 @@ describe('POST /api/transactions/import — response shape', () => {
     expect(res.body.data.rememberedCategories).toBe(1);
   });
 
+  it('reports how many inserted rows got tags from history', async () => {
+    m(persistParsedStatement).mockResolvedValue({
+      imported: 3, duplicatesSkipped: 0, cashLegsCreated: 0, categorizedBy: { rule: 0, memory: 0 }, tagsLearned: 2,
+      importRecord: { id: 'imp-1' }, warnings: [],
+    });
+    const res = await request(mountImportRouter())
+      .post('/api/transactions/import')
+      .attach('file', Buffer.from('date,amount\n'), { filename: 'stmt.csv', contentType: 'text/csv' });
+    expect(res.body.data.rememberedTags).toBe(2);
+  });
+
   it('applies learned tags after merchant memory, for the same owner, and persists them', async () => {
     const remembered = { ...PARSED_TX, categoryId: 'cat-dining' };
     const tagged = { ...remembered, tags: ['food'] };

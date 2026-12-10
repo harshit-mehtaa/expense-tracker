@@ -48,7 +48,8 @@ describe('applyMerchantMemory', () => {
     expect(res.transactions[0].categoryId).toBe('cat-dining');
     expect(res.transactions[1].categoryId).toBe('cat-by-rule');
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ userId: 'u1', deletedAt: null, categoryId: { not: null } }),
+      // categoryLearned: false: a category memory filled in does not vote for itself.
+      where: expect.objectContaining({ userId: 'u1', deletedAt: null, categoryId: { not: null }, categoryLearned: false }),
       take: HISTORY_LIMIT,
     }));
   });

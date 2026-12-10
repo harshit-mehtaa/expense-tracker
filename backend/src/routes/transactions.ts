@@ -33,6 +33,9 @@ const createTransactionSchema = z.object({
   remark: z.string().max(1000).optional().nullable(),
   date: z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
   tags: TAGS.default([]),
+  // Which of the above the add dialog filled from history and the user left untouched.
+  learnedTags: TAGS.optional(),
+  categoryLearned: z.boolean().optional(),
   isRecurring: z.boolean().default(false),
   gstAmount: z.number().nonnegative().optional(),
   transferToAccountId: z.string().cuid().optional(), // Double-entry destination for TRANSFER type

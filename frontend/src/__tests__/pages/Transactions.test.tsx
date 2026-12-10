@@ -629,6 +629,16 @@ describe('Transactions page — import result reports merchant memory', () => {
     expect(screen.queryByText(/no saved category rules matched/i)).toBeNull();
   });
 
+  it('shows how many rows were tagged from past habits, and only when some were', async () => {
+    await importWith({ rememberedTags: 4 });
+    expect(screen.getByText(/tagged from your past habits/i)).toHaveTextContent('4');
+  });
+
+  it('says nothing about tags when history tagged no rows', async () => {
+    await importWith({ rememberedTags: 0 });
+    expect(screen.queryByText(/tagged from your past habits/i)).toBeNull();
+  });
+
   it('links to what has been learned', async () => {
     await importWith({ rememberedCategories: 1 });
     expect(screen.getByRole('link', { name: /see what has been learned/i }))
@@ -1178,6 +1188,49 @@ describe('Transactions page — category ↔ type (edit + bulk re-categorize)', 
 
     await waitFor(() => expect(body).not.toBeNull());
     expect(body.categoryId).toBeNull();
+  });
+
+  it('shows the row\'s tags, prefills them in the edit dialog, and saves edited tags as a clean list', async () => {
+    const user = userEvent.setup();
+    let body: any = null;
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        ...txHandlers({ transactions: [{ ...TX, tags: ['groceries', 'family'] }] }),
+        capturePut('tx-1', (b) => { body = b; }),
+      ],
+    });
+    await screen.findAllByText('Grocery run');
+    // Desktop row and mobile card both render in jsdom.
+    expect(screen.getAllByText('#groceries').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('#family').length).toBeGreaterThan(0);
+
+    await openEdit(user);
+    const tags = screen.getByLabelText('Tags (optional)');
+    expect(tags).toHaveValue('groceries, family');
+    await user.clear(tags);
+    await user.type(tags, ' groceries ,, weekly ');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => expect(body).not.toBeNull());
+    expect(body.tags).toEqual(['groceries', 'weekly']);
+  });
+
+  it('sends an empty tag list for a row without tags, and shows no tag chips', async () => {
+    const user = userEvent.setup();
+    let body: any = null;
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [...txHandlers(), capturePut('tx-1', (b) => { body = b; })],
+    });
+    await screen.findAllByText('Grocery run');
+    expect(screen.queryByLabelText('Tags')).toBeNull();
+    await openEdit(user);
+    expect(screen.getByLabelText('Tags (optional)')).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => expect(body).not.toBeNull());
+    expect(body.tags).toEqual([]);
   });
 
   it('resends the unchanged category on an ordinary save', async () => {

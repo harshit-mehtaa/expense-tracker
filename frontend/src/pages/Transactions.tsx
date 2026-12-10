@@ -46,11 +46,13 @@ import { MemberChips } from '@/components/shared/MemberChips';
 import { TransactionStats } from '@/components/transactions/TransactionStats';
 import { downloadTransactionsCsv, fetchLinkSuggestion, type SuggestedLink } from '@/api/transactions';
 import { draftFromParams, type QuickAddDraft } from '@/lib/quickAdd';
+import { formatTagInput, parseTagInput } from '@/lib/tags';
 
 interface Transaction {
   id: string;
   description: string;
   remark?: string | null;
+  tags?: string[];
   amount: number;
   type: 'INCOME' | 'EXPENSE' | 'TRANSFER';
   date: string;
@@ -603,6 +605,7 @@ const editTxSchema = z.object({
   date: z.string(),
   paymentMode: z.string().transform((v) => v || undefined).optional(),
   categoryId: z.string().optional(),
+  tags: z.string().optional(),
 });
 
 type EditTxForm = z.infer<typeof editTxSchema>;
@@ -692,6 +695,19 @@ function useIncomingRefundCandidates(targetUserId?: string, enabled = true) {
   });
 }
 
+function TagChips({ tags, className = '' }: { tags?: string[]; className?: string }) {
+  if (!tags?.length) return null;
+  return (
+    <div className={`mt-1 flex flex-wrap gap-1 ${className}`} aria-label="Tags">
+      {tags.map((tag) => (
+        <span key={tag} className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-normal text-muted-foreground">
+          #{tag}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -707,6 +723,7 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
       date: tx.date.slice(0, 10),
       paymentMode: tx.paymentMode ?? '',
       categoryId: tx.categoryId ?? '',
+      tags: formatTagInput(tx.tags),
     },
   });
 
@@ -743,6 +760,9 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
         // null, not undefined: "— Uncategorized —" must clear the category. The backend
         // treats an unchanged value as a no-op, so resending the stored one is harmless.
         categoryId: data.categoryId || null,
+        // Resent whole on every save; the server only treats them as the user's choice
+        // (and stops calling them learned) when they actually differ from what is stored.
+        tags: parseTagInput(data.tags),
       }),
     onSuccess: () => {
       invalidateTransactionMutationCaches(qc);
@@ -800,6 +820,10 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
                   <option key={m} value={m}>{m}</option>
                 ))}
               </select>
+            </div>
+            <div className="col-span-2 space-y-1">
+              <Label htmlFor="tx-edit-tags">Tags (optional)</Label>
+              <Input id="tx-edit-tags" {...register('tags')} placeholder="food, work, travel" />
             </div>
             <div className="col-span-2 space-y-1">
               <Label htmlFor="tx-edit-categoryId">Category (optional)</Label>
@@ -1135,6 +1159,9 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
                 {/* Older servers omit the field; it is only shown once there is something to say. */}
                 {(result.rememberedCategories ?? 0) > 0 && (
                   <p>Sorted using your past categories: <span className="font-medium">{result.rememberedCategories}</span></p>
+                )}
+                {(result.rememberedTags ?? 0) > 0 && (
+                  <p>Tagged from your past habits: <span className="font-medium">{result.rememberedTags}</span></p>
                 )}
                 {(result.categorized ?? 0) === 0 && (result.rememberedCategories ?? 0) === 0 && (
                   <p className="text-xs text-muted-foreground">No saved category rules matched this import.</p>
@@ -2817,7 +2844,10 @@ export default function TransactionsPage() {
                       <MemberBadge name={tx.memberName} color={tx.memberColor} fallbackColor={memberFallbackColors.get(tx.userId)} compact />
                     </td>
                   )}
-                  <td className="px-2 py-3 align-middle font-medium truncate" title={tx.description}>{tx.description}</td>
+                  <td className="px-2 py-3 align-middle font-medium" title={tx.description}>
+                    <div className="truncate">{tx.description}</div>
+                    <TagChips tags={tx.tags} />
+                  </td>
                   <td className="px-2 py-3 align-middle text-muted-foreground truncate" title={tx.remark || undefined}>{tx.remark || '—'}</td>
                   <td className="px-2 py-3 align-middle">
                     <BankAccountBadge accountName={tx.bankAccountName} />
@@ -2940,6 +2970,7 @@ export default function TransactionsPage() {
                 {tx.remark && (
                   <p className="text-xs text-muted-foreground truncate pl-6">{tx.remark}</p>
                 )}
+                <TagChips tags={tx.tags} className="pl-6" />
                 {/* Row 2: badges */}
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {showMemberIndicator && (

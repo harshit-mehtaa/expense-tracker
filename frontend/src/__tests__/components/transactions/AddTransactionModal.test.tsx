@@ -332,6 +332,52 @@ describe('AddTransactionModal', () => {
       await user.click(screen.getByRole('button', { name: 'Add Transaction' }));
       await waitFor(() => expect(posted).toBeDefined());
       expect(posted).toMatchObject({ categoryId: 'cat-food', paymentMode: 'UPI', tags: ['food', 'work'] });
+      // Saved as learned, so these rows do not vote for themselves next time.
+      expect(posted).toMatchObject({ learnedTags: ['food', 'work'], categoryLearned: true });
+    });
+
+    /** Types a Swiggy row, lets history fill it, runs `adjust`, submits; returns the body. */
+    async function submitSwiggy(sug: Sug, adjust: (f: ReturnType<typeof fields>, user: ReturnType<typeof userEvent.setup>) => Promise<void>) {
+      let posted: any;
+      const user = userEvent.setup();
+      const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
+        route: '/',
+        handlers: [
+          ...formHandlers(),
+          suggest({ Swiggy: sug }),
+          http.post(url('/transactions'), async ({ request }) => {
+            posted = await request.json();
+            return HttpResponse.json({ data: { id: 't1' } }, { status: 201 });
+          }),
+        ],
+      });
+      await screen.findByRole('option', { name: 'Food' });
+      await user.type(screen.getByPlaceholderText(/swiggy order/i), 'Swiggy');
+      const f = fields(container);
+      await waitFor(() => expect(f.mode).toHaveValue(sug.paymentMode ?? ''));
+      await adjust(f, user);
+      await user.type(container.querySelector('input[name="amount"]') as HTMLInputElement, '450');
+      await user.click(screen.getByRole('button', { name: 'Add Transaction' }));
+      await waitFor(() => expect(posted).toBeDefined());
+      return posted;
+    }
+
+    it('values the user changed are theirs, not learned', async () => {
+      const posted = await submitSwiggy(SWIGGY, async (f, user) => {
+        await user.type(f.tags, ', weekly');
+        await user.selectOptions(f.category, 'cat-rent');
+      });
+      expect(posted).toMatchObject({ tags: ['food', 'work', 'weekly'], learnedTags: [], categoryId: 'cat-rent', categoryLearned: false });
+    });
+
+    it('a category set by a rule is not marked as learned from history', async () => {
+      const posted = await submitSwiggy({ ...SWIGGY, categorySource: 'rule' }, async () => {});
+      expect(posted).toMatchObject({ categoryId: 'cat-food', categoryLearned: false, learnedTags: ['food', 'work'] });
+    });
+
+    it('nothing is learned when history had nothing to fill', async () => {
+      const posted = await submitSwiggy(NONE, async () => {});
+      expect(posted).toMatchObject({ tags: [], learnedTags: [], categoryLearned: false });
     });
 
     it('never overwrites what the user chose, even a field set back to blank', async () => {
