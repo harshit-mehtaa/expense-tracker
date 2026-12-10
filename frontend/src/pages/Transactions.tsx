@@ -1317,17 +1317,24 @@ function useLinkSuggestion(transactionId: string) {
 
 /**
  * Selects the suggested option once, when the field is still empty and the option is in
- * the list. Never again after that, nor once the user has picked anything, so it cannot
- * override a choice. Returns the note to show while the suggestion is still selected.
+ * the list (`nameOf` knows it). Never again after that, nor once the user has picked
+ * anything, so it cannot override a choice. Returns the note to show: why the
+ * suggestion was picked while it is still selected; or, when the history was split
+ * between two options and nothing was picked, those two, while the field is empty.
  */
-function useSuggestedChoice(
-  suggestion: (SuggestedLink & { id: string }) | null | undefined,
-  value: string,
-  setValue: (id: string) => void,
-  available: boolean,
-): string | null {
+function useSuggestedChoice({ suggestion, alternatives = [], value, setValue, nameOf, evidenceNote }: {
+  suggestion: (SuggestedLink & { id: string }) | null | undefined;
+  alternatives?: string[];
+  value: string;
+  setValue: (id: string) => void;
+  /** The option's name if it is in the dialog's list, else undefined. */
+  nameOf: (id: string) => string | undefined;
+  /** Why an option the row itself points at was picked, in this dialog's terms. */
+  evidenceNote: string;
+}): string | null {
   const settled = useRef(false);
   const [applied, setApplied] = useState<string | null>(null);
+  const available = !!suggestion && nameOf(suggestion.id) !== undefined;
   useEffect(() => {
     if (settled.current) return;
     if (value) { settled.current = true; return; }
@@ -1336,8 +1343,16 @@ function useSuggestedChoice(
     setValue(suggestion.id);
     setApplied(suggestion.id);
   }, [suggestion, available, value, setValue]);
-  if (!suggestion || !applied || value !== applied) return null;
-  return `Suggested from your history: picked for ${suggestion.count} of ${suggestion.total} earlier transactions from this merchant.`;
+  if (suggestion && applied && value === applied) {
+    if (suggestion.reason === 'evidence') return evidenceNote;
+    if (suggestion.reason === 'recent') return 'Suggested from your history: picked for the most recent transactions from this merchant.';
+    return `Suggested from your history: picked for ${suggestion.count} of ${suggestion.total} earlier transactions from this merchant.`;
+  }
+  const names = alternatives.map(nameOf);
+  if (!suggestion && !value && names.length === 2 && names.every(Boolean)) {
+    return `This merchant usually goes to ${names[0]} or ${names[1]}.`;
+  }
+  return null;
 }
 
 function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
@@ -1353,13 +1368,19 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
 
   const destinationAccounts = accounts.filter((a: any) => a.id !== tx.bankAccountId);
   const counterpartyAccount = accounts.find((a: any) => a.id === counterpartyAccountId);
-  const suggested = useLinkSuggestion(tx.id)?.transfer;
-  const suggestedNote = useSuggestedChoice(
-    suggested && { ...suggested, id: suggested.accountId },
-    counterpartyAccountId,
-    setCounterpartyAccountId,
-    !!suggested && destinationAccounts.some((a: any) => a.id === suggested.accountId),
-  );
+  const linkSuggestion = useLinkSuggestion(tx.id);
+  const suggested = linkSuggestion?.transfer;
+  const suggestedNote = useSuggestedChoice({
+    suggestion: suggested && { ...suggested, id: suggested.accountId },
+    alternatives: linkSuggestion?.alternatives?.transfer,
+    value: counterpartyAccountId,
+    setValue: setCounterpartyAccountId,
+    nameOf: (id) => {
+      const account = destinationAccounts.find((a: any) => a.id === id);
+      return account ? formatAccountOption(account) : undefined;
+    },
+    evidenceNote: "Suggested: this account's number is in the transaction's description.",
+  });
   const isCardPayment = counterpartyAccount?.accountType === 'CREDIT_CARD';
 
   // Paying a card bill genuinely does reduce what you owe, and unless you import card
@@ -1542,13 +1563,16 @@ function ConvertToSIPModal({ tx, onClose }: { tx: Transaction; onClose: () => vo
   const [units, setUnits] = useState(tx.sipUnits != null ? String(tx.sipUnits) : '');
   const [nav, setNav] = useState(tx.sipNav != null ? String(tx.sipNav) : '');
   const isEditing = !!(tx.sipId || tx.sipTransactionId);
-  const suggestedSip = useLinkSuggestion(tx.id)?.sip;
-  const sipNote = useSuggestedChoice(
-    suggestedSip && { ...suggestedSip, id: suggestedSip.sipId },
-    sipId,
-    setSipId,
-    !!suggestedSip && sips.some((sip) => sip.id === suggestedSip.sipId),
-  );
+  const linkSuggestion = useLinkSuggestion(tx.id);
+  const suggestedSip = linkSuggestion?.sip;
+  const sipNote = useSuggestedChoice({
+    suggestion: suggestedSip && { ...suggestedSip, id: suggestedSip.sipId },
+    alternatives: linkSuggestion?.alternatives?.sip,
+    value: sipId,
+    setValue: setSipId,
+    nameOf: (id) => sips.find((sip) => sip.id === id)?.fundName,
+    evidenceNote: "Suggested: the amount matches this SIP's monthly instalment.",
+  });
 
   const hasPartialUnits = (units.trim() !== '' && nav.trim() === '') || (units.trim() === '' && nav.trim() !== '');
 
@@ -1714,13 +1738,21 @@ function LinkPolicyModal({ tx, onClose }: { tx: Transaction; onClose: () => void
   const { data: policies = [], isLoading } = useInsurancePolicies(targetUserId);
   const [insurancePolicyId, setInsurancePolicyId] = useState(tx.insurancePolicyId ?? '');
   const isEditing = !!tx.insurancePolicyId;
-  const suggestedPolicy = useLinkSuggestion(tx.id)?.policy;
-  const policyNote = useSuggestedChoice(
-    suggestedPolicy && { ...suggestedPolicy, id: suggestedPolicy.insurancePolicyId },
-    insurancePolicyId,
-    setInsurancePolicyId,
-    !!suggestedPolicy && policies.some((policy) => policy.id === suggestedPolicy.insurancePolicyId),
-  );
+  const formatPolicy = (policy: InsurancePolicy) =>
+    `${policy.providerName} · ${policy.policyName} · ${formatINR(Number(policy.premiumAmount))}`;
+  const linkSuggestion = useLinkSuggestion(tx.id);
+  const suggestedPolicy = linkSuggestion?.policy;
+  const policyNote = useSuggestedChoice({
+    suggestion: suggestedPolicy && { ...suggestedPolicy, id: suggestedPolicy.insurancePolicyId },
+    alternatives: linkSuggestion?.alternatives?.policy,
+    value: insurancePolicyId,
+    setValue: setInsurancePolicyId,
+    nameOf: (id) => {
+      const policy = policies.find((p) => p.id === id);
+      return policy ? formatPolicy(policy) : undefined;
+    },
+    evidenceNote: "Suggested: the amount matches this policy's premium.",
+  });
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['transactions'] });
@@ -1761,9 +1793,6 @@ function LinkPolicyModal({ tx, onClose }: { tx: Transaction; onClose: () => void
       });
     },
   });
-
-  const formatPolicy = (policy: InsurancePolicy) =>
-    `${policy.providerName} · ${policy.policyName} · ${formatINR(Number(policy.premiumAmount))}`;
 
   return (
     <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">

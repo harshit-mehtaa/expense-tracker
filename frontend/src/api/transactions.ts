@@ -68,6 +68,12 @@ export interface TransactionSuggestion {
 export interface SuggestedLink {
   count: number;
   total: number;
+  /**
+   * 'evidence': the row points at it (account number in the description, or the exact
+   * instalment / premium amount); 'usual': the merchant's clear habit; 'recent': the
+   * merchant's last few links all went to it.
+   */
+  reason: 'evidence' | 'usual' | 'recent';
 }
 
 /** What the transfer / SIP / policy dialogs should offer first for a row; each is null when nothing is clear. */
@@ -75,6 +81,8 @@ export interface LinkSuggestion {
   transfer: (SuggestedLink & { accountId: string }) | null;
   sip: (SuggestedLink & { sipId: string }) | null;
   policy: (SuggestedLink & { insurancePolicyId: string }) | null;
+  /** When nothing is picked: the two options this merchant usually goes to (ids). Missing from older servers. */
+  alternatives?: { transfer: string[]; sip: string[]; policy: string[] };
 }
 
 export async function fetchLinkSuggestion(transactionId: string): Promise<LinkSuggestion> {

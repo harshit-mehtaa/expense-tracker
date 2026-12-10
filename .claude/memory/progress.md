@@ -18,5 +18,5 @@
 ## Task 2026-12-10: deferred review items (F4 learned values self-reinforce + categories, F2 key collisions, F10 one scan, F8 inactive accounts)
 - [x] ANALYZE (user undid both ICICI imports 11:38, 0 live tx; inactive accounts accepted on every write path; categorySource not persisted)
 - [x] PLAN v2 (scratchpad/deferred-plan.md)  [x] APPROVE (3 commits; item F10 dropped; user chose tag editing UI)
-- [ ] IMPLEMENT: (1) learnedTags/categoryLearned + tag edit UI + rememberedTags — built, be 2918/100%, fe 1418, awaiting COMMIT gate  (2) disambiguate link suggestions  (3) refuse inactive counterparty
+- [ ] IMPLEMENT: (1) learned values committed 1df7435, restarted, columns verified  (2) disambiguate link suggestions — built, be 2931/100%, fe 1425, awaiting COMMIT gate  (3) refuse inactive counterparty
 - [ ] REVIEW  [ ] COMMIT

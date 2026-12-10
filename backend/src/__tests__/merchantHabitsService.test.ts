@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { Prisma } from '@prisma/client';
 
 vi.mock('../config/prisma', () => {
   const mockPrisma = {
     transaction: { findMany: vi.fn() },
-    bankAccount: { findFirst: vi.fn() },
-    sIP: { findFirst: vi.fn() },
-    insurancePolicy: { findFirst: vi.fn() },
+    bankAccount: { findMany: vi.fn() },
+    sIP: { findMany: vi.fn() },
+    insurancePolicy: { findMany: vi.fn() },
   };
   return { default: mockPrisma, prisma: mockPrisma };
 });
@@ -125,18 +126,31 @@ describe('learnMerchantHabits', () => {
     expect(h!.transferAccountId).toBeNull();
   });
 
-  it('suggests the transfer account when it is clear, and skips the leg lookup when too few', async () => {
+  it('suggests the transfer account when it is clear, and keeps every link as a vote, newest first', async () => {
     findMany
-      .mockResolvedValueOnce([past({ transferPairId: 'p1' }), past({ transferPairId: 'p2' }), past()])
       .mockResolvedValueOnce([
-        { transferPairId: 'p1', bankAccountId: 'acc-hdfc' }, { transferPairId: 'p2', bankAccountId: 'acc-hdfc' },
+        past({ transferPairId: 'p1', sipId: 's2' }), past({ transferPairId: 'p2', insurancePolicyId: 'pol-1' }), past({ sipId: 's1' }),
+      ])
+      .mockResolvedValueOnce([
+        { transferPairId: 'p2', bankAccountId: 'acc-hdfc' }, { transferPairId: 'p1', bankAccountId: 'acc-hdfc' },
       ]);
-    expect((await learnMerchantHabits('u1', 'EXPENSE', SWIGGY))!.transferAccountId)
-      .toEqual({ value: 'acc-hdfc', count: 2, total: 3 });
+    const h = await learnMerchantHabits('u1', 'EXPENSE', SWIGGY);
+    expect(h!.transferAccountId).toEqual({ value: 'acc-hdfc', count: 2, total: 3 });
+    expect(h!.total).toBe(3);
+    expect(h!.votes).toEqual({ transfer: ['acc-hdfc', 'acc-hdfc'], sip: ['s2', 's1'], policy: ['pol-1'] });
+  });
 
-    findMany.mockResolvedValueOnce([past({ transferPairId: 'p9' }), past()]);
-    expect((await learnMerchantHabits('u1', 'EXPENSE', SWIGGY))!.transferAccountId).toBeNull();
-    expect(findMany).toHaveBeenCalledTimes(3);
+  it('reads the other leg of even a single earlier transfer (one is enough when the card number matches)', async () => {
+    findMany
+      .mockResolvedValueOnce([past({ transferPairId: 'p9' }), past()])
+      .mockResolvedValueOnce([{ transferPairId: 'p9', bankAccountId: 'card-a' }]);
+    const h = await learnMerchantHabits('u1', 'EXPENSE', SWIGGY);
+    expect(h!.transferAccountId).toBeNull(); // one row is no habit
+    expect(h!.votes.transfer).toEqual(['card-a']);
+
+    // A leg whose partner is gone casts no vote.
+    findMany.mockResolvedValueOnce([past({ transferPairId: 'p8' })]).mockResolvedValueOnce([]);
+    expect((await learnMerchantHabits('u1', 'EXPENSE', SWIGGY))!.votes.transfer).toEqual([]);
   });
 });
 
@@ -224,19 +238,30 @@ describe('applyMerchantTags', () => {
 });
 
 describe('suggestLinksForTransaction', () => {
-  const accountFind = prisma.bankAccount.findFirst as unknown as ReturnType<typeof vi.fn>;
-  const sipFind = prisma.sIP.findFirst as unknown as ReturnType<typeof vi.fn>;
-  const policyFind = prisma.insurancePolicy.findFirst as unknown as ReturnType<typeof vi.fn>;
-  const NONE = { transfer: null, sip: null, policy: null };
+  const accountFind = prisma.bankAccount.findMany as unknown as ReturnType<typeof vi.fn>;
+  const sipFind = prisma.sIP.findMany as unknown as ReturnType<typeof vi.fn>;
+  const policyFind = prisma.insurancePolicy.findMany as unknown as ReturnType<typeof vi.fn>;
+  const NO_ALTERNATIVES = { transfer: [], sip: [], policy: [] };
+  const NONE = { transfer: null, sip: null, policy: null, alternatives: NO_ALTERNATIVES };
   const row = (over: Partial<LinkableTransaction> = {}): LinkableTransaction => ({
     id: 'tx-now', userId: 'u1', date: new Date('2026-12-01T10:00:00Z'), type: 'EXPENSE', description: SWIGGY,
+    amount: new Prisma.Decimal('500.00'),
     bankAccountId: 'acc-1', transferPairId: null, sipId: null, sipTransactionId: null, insurancePolicyId: null,
     loanId: null, subscriptionId: null, refundForTransactionId: null, refunds: [], ...over,
   });
-  /** History where the merchant went to acc-2 twice, SIP s1 twice and policy p1 twice (of 2 rows). */
-  function historyWith(links: Record<string, unknown>) {
-    findMany.mockResolvedValueOnce([past(links), past(links)]);
+  /** History rows (newest first), each linked as given. */
+  function historyOf(...links: Array<Record<string, unknown>>) {
+    findMany.mockResolvedValueOnce(links.map((l) => past(l)));
   }
+  /** History of transfers to these accounts, newest first (null: an unlinked row). */
+  function transfersTo(...accounts: Array<string | null>) {
+    const rows = accounts.map((a, i) => past(a ? { transferPairId: `p${i}` } : {}));
+    findMany
+      .mockResolvedValueOnce(rows)
+      .mockResolvedValueOnce(accounts.flatMap((a, i) => (a ? [{ transferPairId: `p${i}`, bankAccountId: a }] : [])));
+  }
+  const acct = (id: string, accountNumberLast4: string | null = null, openingBalanceDate: Date | null = null) =>
+    ({ id, accountNumberLast4, openingBalanceDate });
 
   it.each([
     ['a transfer row', { type: 'TRANSFER' }],
@@ -253,89 +278,216 @@ describe('suggestLinksForTransaction', () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 
-  it('offers nothing for a merchant with no history', async () => {
+  it('offers nothing for a merchant with no history, and looks nothing up when it has no links', async () => {
     findMany.mockResolvedValueOnce([]);
     expect(await suggestLinksForTransaction(row())).toEqual(NONE);
-  });
-
-  it('offers the usual transfer account, read from the other legs, when it is active and the owner\'s', async () => {
-    findMany
-      .mockResolvedValueOnce([past({ transferPairId: 'p1' }), past({ transferPairId: 'p2' }), past()])
-      .mockResolvedValueOnce([{ transferPairId: 'p1', bankAccountId: 'acc-2' }, { transferPairId: 'p2', bankAccountId: 'acc-2' }]);
-    accountFind.mockResolvedValueOnce({ id: 'acc-2', openingBalanceDate: null });
-    expect(await suggestLinksForTransaction(row({ type: 'INCOME' }))).toEqual({
-      transfer: { accountId: 'acc-2', count: 2, total: 3 }, sip: null, policy: null,
-    });
-    expect(findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
-      where: { userId: 'u1', deletedAt: null, type: 'INCOME', id: { not: 'tx-now' } }, // this row does not count itself
-    }));
-    expect(accountFind).toHaveBeenCalledWith({
-      where: { id: 'acc-2', userId: 'u1', isActive: true }, select: { id: true, openingBalanceDate: true },
-    });
-  });
-
-  it('drops a transfer account whose opening balance is dated on or after the row (the save would refuse)', async () => {
-    const twoLegs = [{ transferPairId: 'p1', bankAccountId: 'acc-2' }, { transferPairId: 'p2', bankAccountId: 'acc-2' }];
-    const hist = () => [past({ transferPairId: 'p1' }), past({ transferPairId: 'p2' })];
-    // Row at 2026-12-01 15:30 IST; an opening balance that same IST day covers it.
-    findMany.mockResolvedValueOnce(hist()).mockResolvedValueOnce(twoLegs);
-    accountFind.mockResolvedValueOnce({ id: 'acc-2', openingBalanceDate: new Date('2026-12-01T00:00:00Z') });
-    expect((await suggestLinksForTransaction(row())).transfer).toBeNull();
-
-    findMany.mockResolvedValueOnce(hist()).mockResolvedValueOnce(twoLegs);
-    accountFind.mockResolvedValueOnce({ id: 'acc-2', openingBalanceDate: new Date('2026-11-30T00:00:00Z') });
-    expect((await suggestLinksForTransaction(row())).transfer).toEqual({ accountId: 'acc-2', count: 2, total: 2 });
-  });
-
-  it('drops a transfer account that is closed, someone else\'s, or the row\'s own account; or when the row has no account', async () => {
-    const twoLegs = [{ transferPairId: 'p1', bankAccountId: 'acc-2' }, { transferPairId: 'p2', bankAccountId: 'acc-2' }];
-    const hist = () => [past({ transferPairId: 'p1' }), past({ transferPairId: 'p2' })];
-    findMany.mockResolvedValueOnce(hist()).mockResolvedValueOnce(twoLegs);
-    accountFind.mockResolvedValueOnce(null);
-    expect((await suggestLinksForTransaction(row())).transfer).toBeNull();
-
-    findMany.mockResolvedValueOnce(hist()).mockResolvedValueOnce(twoLegs);
-    expect((await suggestLinksForTransaction(row({ bankAccountId: 'acc-2' }))).transfer).toBeNull();
-    findMany.mockResolvedValueOnce(hist()).mockResolvedValueOnce(twoLegs);
-    expect((await suggestLinksForTransaction(row({ bankAccountId: null }))).transfer).toBeNull();
-    expect(accountFind).toHaveBeenCalledTimes(1);
-  });
-
-  it('offers the usual SIP and policy for an expense when they are the owner\'s and the SIP fits the account', async () => {
-    historyWith({ sipId: 's1', insurancePolicyId: 'p1' });
-    sipFind.mockResolvedValueOnce({ id: 's1', bankAccountId: 'acc-1' });
-    policyFind.mockResolvedValueOnce({ id: 'p1' });
-    expect(await suggestLinksForTransaction(row())).toEqual({
-      transfer: null, sip: { sipId: 's1', count: 2, total: 2 }, policy: { insurancePolicyId: 'p1', count: 2, total: 2 },
-    });
-    // Only a live target: an ACTIVE SIP, a policy not ended by the row's date.
-    expect(sipFind).toHaveBeenCalledWith({
-      where: { id: 's1', userId: 'u1', status: 'ACTIVE' }, select: { id: true, bankAccountId: true },
-    });
-    expect(policyFind).toHaveBeenCalledWith({
-      where: { id: 'p1', userId: 'u1', OR: [{ endDate: null }, { endDate: { gte: new Date('2026-12-01T10:00:00Z') } }] },
-      select: { id: true },
-    });
-
-    historyWith({ sipId: 's1' });
-    sipFind.mockResolvedValueOnce({ id: 's1', bankAccountId: null }); // a SIP with no account fits any
-    expect((await suggestLinksForTransaction(row())).sip).toEqual({ sipId: 's1', count: 2, total: 2 });
-  });
-
-  it('drops a SIP on another account, a missing SIP or policy, and offers neither on income', async () => {
-    historyWith({ sipId: 's1', insurancePolicyId: 'p1' });
-    sipFind.mockResolvedValueOnce({ id: 's1', bankAccountId: 'acc-9' });
-    policyFind.mockResolvedValueOnce(null);
+    historyOf({}, {});
     expect(await suggestLinksForTransaction(row())).toEqual(NONE);
+    expect(accountFind).not.toHaveBeenCalled();
+    expect(sipFind).not.toHaveBeenCalled();
+    expect(policyFind).not.toHaveBeenCalled();
+  });
 
-    historyWith({ sipId: 's1' });
-    sipFind.mockResolvedValueOnce(null);
-    expect((await suggestLinksForTransaction(row())).sip).toBeNull();
+  describe('transfers', () => {
+    it('offers the usual account, read from the other legs, when it is active and the owner\'s', async () => {
+      transfersTo('acc-2', 'acc-2', null);
+      accountFind.mockResolvedValueOnce([acct('acc-2')]);
+      expect(await suggestLinksForTransaction(row({ type: 'INCOME' }))).toEqual({
+        ...NONE, transfer: { accountId: 'acc-2', count: 2, total: 3, reason: 'usual' },
+      });
+      expect(findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
+        where: { userId: 'u1', deletedAt: null, type: 'INCOME', id: { not: 'tx-now' } }, // this row does not count itself
+      }));
+      expect(accountFind).toHaveBeenCalledWith({
+        where: { id: { in: ['acc-2'] }, userId: 'u1', isActive: true },
+        select: { id: true, openingBalanceDate: true, accountNumberLast4: true },
+      });
+    });
 
-    historyWith({ sipId: 's1', insurancePolicyId: 'p1' });
-    expect(await suggestLinksForTransaction(row({ type: 'INCOME' }))).toEqual(NONE);
-    expect(sipFind).toHaveBeenCalledTimes(2);
-    expect(policyFind).toHaveBeenCalledTimes(1);
+    it('drops an account whose opening balance is dated on or after the row (the save would refuse)', async () => {
+      // Row at 2026-12-01 15:30 IST; an opening balance that same IST day covers it.
+      transfersTo('acc-2', 'acc-2');
+      accountFind.mockResolvedValueOnce([acct('acc-2', null, new Date('2026-12-01T00:00:00Z'))]);
+      expect((await suggestLinksForTransaction(row())).transfer).toBeNull();
+
+      transfersTo('acc-2', 'acc-2');
+      accountFind.mockResolvedValueOnce([acct('acc-2', null, new Date('2026-11-30T00:00:00Z'))]);
+      expect((await suggestLinksForTransaction(row())).transfer).toEqual({ accountId: 'acc-2', count: 2, total: 2, reason: 'usual' });
+    });
+
+    it('drops an account that is closed or someone else\'s, never offers the row\'s own, and needs the row to have one', async () => {
+      transfersTo('acc-2', 'acc-2');
+      accountFind.mockResolvedValueOnce([]);
+      expect((await suggestLinksForTransaction(row())).transfer).toBeNull();
+
+      transfersTo('acc-2', 'acc-2');
+      expect((await suggestLinksForTransaction(row({ bankAccountId: 'acc-2' }))).transfer).toBeNull();
+      transfersTo('acc-2', 'acc-2');
+      expect((await suggestLinksForTransaction(row({ bankAccountId: null }))).transfer).toBeNull();
+      expect(accountFind).toHaveBeenCalledTimes(1);
+    });
+
+    it('two cards paid from one merchant: the card number in the description decides, even with one earlier payment', async () => {
+      const desc = 'CC PAYMENT 4375XXXXXXXX1234 THANK YOU';
+      findMany
+        .mockResolvedValueOnce([
+          past({ description: desc, transferPairId: 'p1' }), past({ description: desc, transferPairId: 'p2' }),
+          past({ description: desc, transferPairId: 'p3' }),
+        ])
+        .mockResolvedValueOnce([
+          { transferPairId: 'p1', bankAccountId: 'card-a' }, { transferPairId: 'p2', bankAccountId: 'card-a' },
+          { transferPairId: 'p3', bankAccountId: 'card-b' },
+        ]);
+      accountFind.mockResolvedValueOnce([acct('card-a', '9876'), acct('card-b', '1234')]);
+      expect((await suggestLinksForTransaction(row({ description: desc }))).transfer)
+        .toEqual({ accountId: 'card-b', count: 1, total: 3, reason: 'evidence' });
+    });
+
+    it('a date in the narration is not an account number', async () => {
+      const desc = 'CC PAYMENT 05-06-2025 REF 778812';
+      findMany
+        .mockResolvedValueOnce([past({ description: desc, transferPairId: 'p1' }), past({ description: desc, transferPairId: 'p2' })])
+        .mockResolvedValueOnce([
+          { transferPairId: 'p1', bankAccountId: 'card-a' }, { transferPairId: 'p2', bankAccountId: 'card-b' },
+        ]);
+      accountFind.mockResolvedValueOnce([acct('card-a', '2025'), acct('card-b', '1234')]);
+      expect((await suggestLinksForTransaction(row({ description: desc }))).transfer).toBeNull();
+
+      // Nor are the 4 digits inside a longer number, nor an account number that is not 4 digits.
+      findMany
+        .mockResolvedValueOnce([past({ transferPairId: 'p1' })])
+        .mockResolvedValueOnce([{ transferPairId: 'p1', bankAccountId: 'card-a' }]);
+      accountFind.mockResolvedValueOnce([acct('card-a', '7788')]);
+      expect((await suggestLinksForTransaction(row({ description: 'CC PAYMENT REF 778812 05 JUN 2025' }))).transfer).toBeNull();
+      findMany
+        .mockResolvedValueOnce([past({ transferPairId: 'p1' })])
+        .mockResolvedValueOnce([{ transferPairId: 'p1', bankAccountId: 'card-a' }]);
+      accountFind.mockResolvedValueOnce([acct('card-a', '12')]);
+      expect((await suggestLinksForTransaction(row({ description: 'CC PAYMENT 12' }))).transfer).toBeNull();
+    });
+
+    it('two accounts both named in the description is no evidence', async () => {
+      const desc = 'TRANSFER 1111 TO 2222';
+      findMany
+        .mockResolvedValueOnce([past({ description: desc, transferPairId: 'p1' }), past({ description: desc, transferPairId: 'p2' })])
+        .mockResolvedValueOnce([
+          { transferPairId: 'p1', bankAccountId: 'acc-a' }, { transferPairId: 'p2', bankAccountId: 'acc-b' },
+        ]);
+      accountFind.mockResolvedValueOnce([acct('acc-a', '1111'), acct('acc-b', '2222')]);
+      expect((await suggestLinksForTransaction(row({ description: desc }))).transfer).toBeNull();
+    });
+
+    it('after a switch to a new card, the last three payments decide', async () => {
+      transfersTo('card-new', 'card-new', 'card-new', 'card-old', 'card-old', 'card-old', 'card-old');
+      accountFind.mockResolvedValueOnce([acct('card-new'), acct('card-old')]);
+      expect((await suggestLinksForTransaction(row())).transfer)
+        .toEqual({ accountId: 'card-new', count: 3, total: 7, reason: 'recent' });
+    });
+
+    it('a closed old card does not stand in the way of the one still in use', async () => {
+      transfersTo('card-new', 'card-new', 'card-old', 'card-old', 'card-old');
+      accountFind.mockResolvedValueOnce([acct('card-new')]); // card-old is closed
+      // card-new: 2 of 5 is no habit; the last three are not all card-new; card-old is not
+      // offered. So nothing, and no pair of alternatives either.
+      expect(await suggestLinksForTransaction(row())).toEqual(NONE);
+    });
+
+    it('a merchant split between two accounts gets no pick, but both are named', async () => {
+      transfersTo('acc-a', 'acc-b', 'acc-a', 'acc-b', 'acc-b');
+      accountFind.mockResolvedValueOnce([acct('acc-a'), acct('acc-b')]);
+      expect(await suggestLinksForTransaction(row())).toEqual({
+        ...NONE, alternatives: { ...NO_ALTERNATIVES, transfer: ['acc-b', 'acc-a'] },
+      });
+    });
+
+    it('a clear leader still needs no runner-up that is a habit of its own', async () => {
+      transfersTo('acc-a', 'acc-a', 'acc-b', 'acc-a', 'acc-a', 'acc-b');
+      accountFind.mockResolvedValueOnce([acct('acc-a'), acct('acc-b')]);
+      // 4 of 6 is a clear share, but acc-b's 2 are a habit too; the last three disagree.
+      expect(await suggestLinksForTransaction(row())).toEqual({
+        ...NONE, alternatives: { ...NO_ALTERNATIVES, transfer: ['acc-a', 'acc-b'] },
+      });
+    });
+
+    it('a shop only sometimes paid by transfer gets neither a recent pick nor alternatives', async () => {
+      transfersTo('acc-a', 'acc-a', 'acc-a', null, null, null, null, null, 'acc-b', 'acc-b');
+      accountFind.mockResolvedValueOnce([acct('acc-a'), acct('acc-b')]);
+      expect(await suggestLinksForTransaction(row())).toEqual(NONE);
+    });
+  });
+
+  describe('SIPs and policies', () => {
+    const sipRow = (id: string, monthlyAmount: string, bankAccountId: string | null = 'acc-1') =>
+      ({ id, bankAccountId, monthlyAmount: new Prisma.Decimal(monthlyAmount) });
+    const policyRow = (id: string, premiumAmount: string) => ({ id, premiumAmount: new Prisma.Decimal(premiumAmount) });
+
+    it('offers the usual SIP and policy for an expense when they are the owner\'s and live', async () => {
+      historyOf({ sipId: 's1', insurancePolicyId: 'p1' }, { sipId: 's1', insurancePolicyId: 'p1' });
+      sipFind.mockResolvedValueOnce([sipRow('s1', '1000')]);
+      policyFind.mockResolvedValueOnce([policyRow('p1', '9000')]);
+      expect(await suggestLinksForTransaction(row())).toEqual({
+        ...NONE,
+        sip: { sipId: 's1', count: 2, total: 2, reason: 'usual' },
+        policy: { insurancePolicyId: 'p1', count: 2, total: 2, reason: 'usual' },
+      });
+      // Only a live target: an ACTIVE SIP, a policy not ended by the row's date.
+      expect(sipFind).toHaveBeenCalledWith({
+        where: { id: { in: ['s1'] }, userId: 'u1', status: 'ACTIVE' },
+        select: { id: true, bankAccountId: true, monthlyAmount: true },
+      });
+      expect(policyFind).toHaveBeenCalledWith({
+        where: { id: { in: ['p1'] }, userId: 'u1', OR: [{ endDate: null }, { endDate: { gte: new Date('2026-12-01T10:00:00Z') } }] },
+        select: { id: true, premiumAmount: true },
+      });
+
+      historyOf({ sipId: 's1' }, { sipId: 's1' });
+      sipFind.mockResolvedValueOnce([sipRow('s1', '1000', null)]); // a SIP with no account fits any
+      expect((await suggestLinksForTransaction(row())).sip).toEqual({ sipId: 's1', count: 2, total: 2, reason: 'usual' });
+    });
+
+    it('drops a SIP on another account, a missing SIP or policy, and offers neither on income', async () => {
+      historyOf({ sipId: 's1', insurancePolicyId: 'p1' }, { sipId: 's1', insurancePolicyId: 'p1' });
+      sipFind.mockResolvedValueOnce([sipRow('s1', '1000', 'acc-9')]);
+      policyFind.mockResolvedValueOnce([]);
+      expect(await suggestLinksForTransaction(row())).toEqual(NONE);
+
+      historyOf({ sipId: 's1', insurancePolicyId: 'p1' }, { sipId: 's1', insurancePolicyId: 'p1' });
+      expect(await suggestLinksForTransaction(row({ type: 'INCOME' }))).toEqual(NONE);
+      expect(sipFind).toHaveBeenCalledTimes(1);
+      expect(policyFind).toHaveBeenCalledTimes(1);
+    });
+
+    it('two SIPs on one platform: the instalment amount decides', async () => {
+      historyOf({ sipId: 's1' }, { sipId: 's2' }, { sipId: 's1' }, { sipId: 's2' });
+      sipFind.mockResolvedValueOnce([sipRow('s1', '500.00'), sipRow('s2', '2500.00')]);
+      expect((await suggestLinksForTransaction(row({ amount: new Prisma.Decimal('500') }))).sip)
+        .toEqual({ sipId: 's1', count: 2, total: 4, reason: 'evidence' });
+    });
+
+    it('two SIPs with the same instalment are no evidence; nor is a clubbed debit of both', async () => {
+      historyOf({ sipId: 's1' }, { sipId: 's2' }, { sipId: 's1' }, { sipId: 's2' });
+      sipFind.mockResolvedValueOnce([sipRow('s1', '500'), sipRow('s2', '500')]);
+      expect(await suggestLinksForTransaction(row())).toEqual({
+        ...NONE, alternatives: { ...NO_ALTERNATIVES, sip: ['s1', 's2'] },
+      });
+
+      // One BSE debit for both SIPs: 1,000 matches neither instalment.
+      historyOf({ sipId: 's1' }, { sipId: 's2' }, { sipId: 's1' }, { sipId: 's2' });
+      sipFind.mockResolvedValueOnce([sipRow('s1', '500'), sipRow('s2', '500')]);
+      expect((await suggestLinksForTransaction(row({ amount: '1000' }))).sip).toBeNull();
+    });
+
+    it('a premium charged with GST matches no premium amount, and the usual policy still applies', async () => {
+      historyOf({ insurancePolicyId: 'p1' }, { insurancePolicyId: 'p1' }, { insurancePolicyId: 'p2' });
+      policyFind.mockResolvedValueOnce([policyRow('p1', '10000'), policyRow('p2', '25000')]);
+      expect((await suggestLinksForTransaction(row({ amount: 11800 }))).policy)
+        .toEqual({ insurancePolicyId: 'p1', count: 2, total: 3, reason: 'usual' });
+
+      historyOf({ insurancePolicyId: 'p1' }, { insurancePolicyId: 'p1' }, { insurancePolicyId: 'p2' });
+      policyFind.mockResolvedValueOnce([policyRow('p1', '10000'), policyRow('p2', '25000')]);
+      expect((await suggestLinksForTransaction(row({ amount: '25000.00' }))).policy)
+        .toEqual({ insurancePolicyId: 'p2', count: 1, total: 3, reason: 'evidence' });
+    });
   });
 });
 

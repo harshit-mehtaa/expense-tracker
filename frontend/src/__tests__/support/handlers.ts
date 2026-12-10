@@ -39,7 +39,7 @@ export function baseHandlers(user: TestUser = ADMIN_USER) {
     })),
     // The transfer / SIP / policy dialogs ask what the merchant's history suggests — nothing by default.
     http.get(url('/transactions/:id/suggestion'), () => HttpResponse.json({
-      data: { transfer: null, sip: null, policy: null },
+      data: { transfer: null, sip: null, policy: null, alternatives: { transfer: [], sip: [], policy: [] } },
     })),
     // RecentImports in Settings' Data & backup card — no imports by default.
     http.get(url('/transactions/import/history'), () => HttpResponse.json({ data: [] })),

@@ -1530,7 +1530,7 @@ describe('link dialogs: suggested from history', () => {
 
   it('transfer: selects the usual card, says why, and turns on the card balance adjustment', async () => {
     const { modal } = await openDialog('Mark as transfer', 'Mark as Transfer',
-      transferHandlers({ transfer: { accountId: 'acc-card', count: 5, total: 6 } }));
+      transferHandlers({ transfer: { accountId: 'acc-card', count: 5, total: 6, reason: 'usual' } }));
     await waitFor(() => expect(within(modal).getByRole('combobox', { name: 'To account' })).toHaveValue('acc-card'));
     expect(within(modal).getByText(FROM_HISTORY)).toBeInTheDocument();
     expect(within(modal).getByRole('checkbox')).toBeChecked();
@@ -1538,7 +1538,7 @@ describe('link dialogs: suggested from history', () => {
 
   it('transfer: the user\'s own pick replaces the suggestion and its note, and is not reverted', async () => {
     const { user, modal } = await openDialog('Mark as transfer', 'Mark as Transfer',
-      transferHandlers({ transfer: { accountId: 'acc-card', count: 5, total: 6 } }));
+      transferHandlers({ transfer: { accountId: 'acc-card', count: 5, total: 6, reason: 'usual' } }));
     const select = within(modal).getByRole('combobox', { name: 'To account' });
     await waitFor(() => expect(select).toHaveValue('acc-card'));
     await user.selectOptions(select, 'acc-1');
@@ -1552,7 +1552,7 @@ describe('link dialogs: suggested from history', () => {
 
   it('transfer: once the user sets the balance box, changing account leaves it as they set it', async () => {
     const { user, modal } = await openDialog('Mark as transfer', 'Mark as Transfer',
-      transferHandlers({ transfer: { accountId: 'acc-card', count: 5, total: 6 } }));
+      transferHandlers({ transfer: { accountId: 'acc-card', count: 5, total: 6, reason: 'usual' } }));
     const select = within(modal).getByRole('combobox', { name: 'To account' });
     await waitFor(() => expect(select).toHaveValue('acc-card'));
     const box = within(modal).getByRole('checkbox');
@@ -1564,10 +1564,89 @@ describe('link dialogs: suggested from history', () => {
 
   it('transfer: ignores a suggested account that is not offered', async () => {
     const { modal } = await openDialog('Mark as transfer', 'Mark as Transfer',
-      transferHandlers({ transfer: { accountId: 'acc-gone', count: 5, total: 6 } }));
+      transferHandlers({ transfer: { accountId: 'acc-gone', count: 5, total: 6, reason: 'usual' } }));
     await screen.findByRole('option', { name: /ICICI Card/ });
     expect(within(modal).getByRole('combobox', { name: 'To account' })).toHaveValue('');
     expect(within(modal).queryByText(FROM_HISTORY)).not.toBeInTheDocument();
+  });
+
+  it('transfer: says when the card number in the description chose the account', async () => {
+    const { modal } = await openDialog('Mark as transfer', 'Mark as Transfer',
+      transferHandlers({ transfer: { accountId: 'acc-card', count: 1, total: 6, reason: 'evidence' } }));
+    await waitFor(() => expect(within(modal).getByRole('combobox', { name: 'To account' })).toHaveValue('acc-card'));
+    expect(within(modal).getByText(/this account's number is in the transaction's description/i)).toBeInTheDocument();
+    expect(within(modal).queryByText(FROM_HISTORY)).not.toBeInTheDocument();
+  });
+
+  it('transfer: says when the most recent payments chose the account', async () => {
+    const { modal } = await openDialog('Mark as transfer', 'Mark as Transfer',
+      transferHandlers({ transfer: { accountId: 'acc-card', count: 3, total: 7, reason: 'recent' } }));
+    await waitFor(() => expect(within(modal).getByRole('combobox', { name: 'To account' })).toHaveValue('acc-card'));
+    expect(within(modal).getByText(/picked for the most recent transactions from this merchant/i)).toBeInTheDocument();
+  });
+
+  it('transfer: a merchant split between two accounts selects neither but names both, until the user picks', async () => {
+    const { user, modal } = await openDialog('Mark as transfer', 'Mark as Transfer',
+      transferHandlers({ alternatives: { transfer: ['acc-card', 'acc-1'], sip: [], policy: [] } }));
+    const note = await within(modal).findByText(/this merchant usually goes to/i);
+    expect(note).toHaveTextContent(/ICICI Card.* or .*HDFC Bank/);
+    const select = within(modal).getByRole('combobox', { name: 'To account' });
+    expect(select).toHaveValue('');
+    await user.selectOptions(select, 'acc-1');
+    expect(within(modal).queryByText(/this merchant usually goes to/i)).not.toBeInTheDocument();
+  });
+
+  it('transfer: names no alternatives when one of them is not offered', async () => {
+    const { modal } = await openDialog('Mark as transfer', 'Mark as Transfer',
+      transferHandlers({ alternatives: { transfer: ['acc-card', 'acc-gone'], sip: [], policy: [] } }));
+    await screen.findByRole('option', { name: /ICICI Card/ });
+    expect(within(modal).queryByText(/this merchant usually goes to/i)).not.toBeInTheDocument();
+  });
+
+  it('SIP: says when the amount matched the instalment', async () => {
+    const { modal } = await openDialog('Mark as SIP', 'Mark as SIP', {
+      extra: [
+        http.get(url('/investments/sip'), () => HttpResponse.json({
+          data: [{
+            id: 'sip-1', fundName: 'Index Fund', monthlyAmount: '5000.00', sipDate: 5, status: 'ACTIVE',
+            investment: { id: 'inv-1', name: 'Index Fund', investedAmount: '0', currentValue: '0' },
+          }],
+        })),
+        suggestion({ sip: { sipId: 'sip-1', count: 1, total: 6, reason: 'evidence' } }),
+      ],
+    });
+    await waitFor(() => expect(within(modal).getByRole('combobox', { name: 'SIP' })).toHaveValue('sip-1'));
+    expect(within(modal).getByText(/the amount matches this SIP's monthly instalment/i)).toBeInTheDocument();
+  });
+
+  it('policy: names two usual policies without selecting either', async () => {
+    const { modal } = await openDialog('Link policy', 'Link Policy', {
+      extra: [
+        http.get(url('/insurance'), () => HttpResponse.json({
+          data: [
+            { id: 'pol-1', providerName: 'LIC', policyName: 'Term Plan', premiumAmount: '12000.00', policyType: 'TERM' },
+            { id: 'pol-2', providerName: 'HDFC Ergo', policyName: 'Health Plus', premiumAmount: '18000.00', policyType: 'HEALTH' },
+          ],
+        })),
+        suggestion({ alternatives: { transfer: [], sip: [], policy: ['pol-2', 'pol-1'] } }),
+      ],
+    });
+    const note = await within(modal).findByText(/this merchant usually goes to/i);
+    expect(note).toHaveTextContent(/Health Plus.* or .*Term Plan/);
+    expect(within(modal).getByRole('combobox', { name: 'Insurance policy' })).toHaveValue('');
+  });
+
+  it('policy: says when the amount matched the premium', async () => {
+    const { modal } = await openDialog('Link policy', 'Link Policy', {
+      extra: [
+        http.get(url('/insurance'), () => HttpResponse.json({
+          data: [{ id: 'pol-1', providerName: 'LIC', policyName: 'Term Plan', premiumAmount: '12000.00', policyType: 'TERM' }],
+        })),
+        suggestion({ policy: { insurancePolicyId: 'pol-1', count: 1, total: 6, reason: 'evidence' } }),
+      ],
+    });
+    await waitFor(() => expect(within(modal).getByRole('combobox', { name: 'Insurance policy' })).toHaveValue('pol-1'));
+    expect(within(modal).getByText(/the amount matches this policy's premium/i)).toBeInTheDocument();
   });
 
   it('SIP: selects the usual SIP', async () => {
@@ -1579,7 +1658,7 @@ describe('link dialogs: suggested from history', () => {
             investment: { id: 'inv-1', name: 'Index Fund', investedAmount: '0', currentValue: '0' },
           }],
         })),
-        suggestion({ sip: { sipId: 'sip-1', count: 5, total: 6 } }),
+        suggestion({ sip: { sipId: 'sip-1', count: 5, total: 6, reason: 'usual' } }),
       ],
     });
     await waitFor(() => expect(within(modal).getByRole('combobox', { name: 'SIP' })).toHaveValue('sip-1'));
@@ -1592,7 +1671,7 @@ describe('link dialogs: suggested from history', () => {
         http.get(url('/insurance'), () => HttpResponse.json({
           data: [{ id: 'pol-1', providerName: 'LIC', policyName: 'Term Plan', premiumAmount: '12000.00', policyType: 'TERM' }],
         })),
-        suggestion({ policy: { insurancePolicyId: 'pol-1', count: 5, total: 6 } }),
+        suggestion({ policy: { insurancePolicyId: 'pol-1', count: 5, total: 6, reason: 'usual' } }),
       ],
     });
     await waitFor(() => expect(within(modal).getByRole('combobox', { name: 'Insurance policy' })).toHaveValue('pol-1'));

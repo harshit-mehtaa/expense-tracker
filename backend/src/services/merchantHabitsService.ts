@@ -1,4 +1,4 @@
-import type { PaymentMode } from '@prisma/client';
+import { Prisma, type PaymentMode } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import type { ParsedTransaction } from './importService';
 import { HISTORY_LIMIT, MIN_SHARE, learnMerchantCategories, merchantKey } from './merchantMemoryService';
@@ -34,6 +34,10 @@ export interface MerchantHabits {
   transferAccountId: Habit<string> | null;
   sipId: Habit<string> | null;
   insurancePolicyId: Habit<string> | null;
+  /** Rows of this merchant of this type. */
+  total: number;
+  /** Every link the merchant's rows carry, newest first, for choosing among several. */
+  votes: { transfer: string[]; sip: string[]; policy: string[] };
 }
 
 /** The value most rows share, if it is a clear habit. A tie goes to the most recent. */
@@ -115,7 +119,10 @@ export async function learnMerchantHabits(
   // leg does vote, for the cash account, so an ATM merchant suggests "to Cash".
   const pairs = rows.filter((r) => r.transferPairId && !r.bankAccount?.isCashAccount);
   let transferAccountId: Habit<string> | null = null;
-  if (pairs.length >= MIN_HABIT_COUNT) {
+  let transferVotes: string[] = [];
+  // Even one earlier transfer is read: with the card number in the description it is
+  // enough to choose by (suggestLinksForTransaction).
+  if (pairs.length > 0) {
     const others = await prisma.transaction.findMany({
       where: {
         transferPairId: { in: pairs.map((r) => r.transferPairId!) },
@@ -125,8 +132,11 @@ export async function learnMerchantHabits(
       select: { transferPairId: true, bankAccountId: true },
     });
     const otherAccount = new Map(others.map((o) => [o.transferPairId, o.bankAccountId]));
-    transferAccountId = leader(pairs.map((r) => otherAccount.get(r.transferPairId)), total);
+    const accounts = pairs.map((r) => otherAccount.get(r.transferPairId));
+    transferAccountId = leader(accounts, total);
+    transferVotes = accounts.filter((a): a is string => !!a);
   }
+  const present = (values: Array<string | null>) => values.filter((v): v is string => !!v);
 
   return {
     paymentMode: mode && mode.value !== 'CASH' ? mode : null,
@@ -134,6 +144,12 @@ export async function learnMerchantHabits(
     transferAccountId,
     sipId: leader(rows.map((r) => r.sipId), total),
     insurancePolicyId: leader(rows.map((r) => r.insurancePolicyId), total),
+    total,
+    votes: {
+      transfer: transferVotes,
+      sip: present(rows.map((r) => r.sipId)),
+      policy: present(rows.map((r) => r.insurancePolicyId)),
+    },
   };
 }
 
@@ -232,6 +248,7 @@ export interface LinkableTransaction {
   date: Date;
   type: string;
   description: string;
+  amount: Prisma.Decimal | string | number;
   bankAccountId: string | null;
   transferPairId: string | null;
   sipId: string | null;
@@ -243,24 +260,100 @@ export interface LinkableTransaction {
   refunds: unknown[];
 }
 
+/**
+ * Why an option was chosen. 'evidence': the row itself points at it (the account's
+ * number is in the description; the amount is the SIP's instalment or the premium).
+ * 'usual': the merchant's clear habit. 'recent': the merchant's last RECENT_RUN links
+ * all went to it, e.g. after switching to a new card.
+ */
+export type LinkReason = 'evidence' | 'usual' | 'recent';
+
+interface Chosen { count: number; total: number; reason: LinkReason }
+
 export interface LinkSuggestion {
   /** Mark as transfer: the other account (INCOME: where the money came from). */
-  transfer: { accountId: string; count: number; total: number } | null;
-  sip: { sipId: string; count: number; total: number } | null;
-  policy: { insurancePolicyId: string; count: number; total: number } | null;
+  transfer: (Chosen & { accountId: string }) | null;
+  sip: (Chosen & { sipId: string }) | null;
+  policy: (Chosen & { insurancePolicyId: string }) | null;
+  /**
+   * When nothing is clear but the merchant usually goes to one of two options: those
+   * two, most used first, to mention without selecting either. Empty otherwise.
+   */
+  alternatives: { transfer: string[]; sip: string[]; policy: string[] };
 }
 
-const NO_LINKS: LinkSuggestion = { transfer: null, sip: null, policy: null };
+const NO_LINKS: LinkSuggestion = {
+  transfer: null, sip: null, policy: null, alternatives: { transfer: [], sip: [], policy: [] },
+};
+
+/** How many of the most recent links must agree for recency alone to choose. */
+export const RECENT_RUN = 3;
+
+/**
+ * Picks among the options the merchant's rows were linked to (`votes`, newest first),
+ * considering only `eligible` ones (those the dialog's save would accept):
+ *   1. evidence: exactly one eligible option the row itself points at;
+ *   2. usual: a clear leader (MIN_HABIT_COUNT and MIN_SHARE), with no runner-up that is
+ *      itself a habit;
+ *   3. recent: the last RECENT_RUN links all agree;
+ *   4. otherwise nothing, but the two most used options if both are habits.
+ * Steps 3 and 4 also need the merchant to be clearly linked at all (MIN_SHARE of rows),
+ * so a shop paid by card now and then does not get a transfer offered.
+ */
+function choose(
+  votes: string[],
+  total: number,
+  eligible: string[],
+  evidence: string[],
+): { chosen: (Chosen & { id: string }) | null; alternatives: string[] } {
+  const ok = new Set(eligible);
+  const counts = new Map<string, number>();
+  for (const v of votes) if (ok.has(v)) counts.set(v, (counts.get(v) ?? 0) + 1);
+  const pick = (id: string, reason: LinkReason) => ({
+    chosen: { id, count: counts.get(id)!, total, reason }, alternatives: [],
+  });
+
+  const pointedAt = evidence.filter((id) => counts.has(id));
+  if (pointedAt.length === 1) return pick(pointedAt[0], 'evidence');
+
+  // Map order is newest first and the sort is stable, so a tie goes to the newer.
+  const ranked = [...counts].sort((a, b) => b[1] - a[1]);
+  const [top, runnerUp] = ranked;
+  if (top && top[1] >= MIN_HABIT_COUNT && top[1] / total >= MIN_SHARE
+    && !(runnerUp && runnerUp[1] >= MIN_HABIT_COUNT)) {
+    return pick(top[0], 'usual');
+  }
+
+  if (votes.length / total < MIN_SHARE) return { chosen: null, alternatives: [] };
+  const recent = votes.slice(0, RECENT_RUN);
+  if (recent.length === RECENT_RUN && recent.every((v) => v === recent[0]) && ok.has(recent[0])) {
+    return pick(recent[0], 'recent');
+  }
+  const habits = ranked.filter(([, count]) => count >= MIN_HABIT_COUNT).slice(0, 2).map(([id]) => id);
+  return { chosen: null, alternatives: habits.length === 2 ? habits : [] };
+}
+
+// Dates in a narration ("05-06-2025", "2025/06/05", "05 JUN 2025") are not account
+// numbers, though their year has four digits.
+const DATE_LIKE = /\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}|\d{1,2}[-/. ]?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-/. ]?\d{2,4}/gi;
+
+/** Whether the description names this account by its last four digits, as a number of its own. */
+function mentionsAccount(description: string, last4: string | null): boolean {
+  if (!last4 || !/^\d{4}$/.test(last4)) return false;
+  return new RegExp(`(?<![0-9])${last4}(?![0-9])`).test(description.replace(DATE_LIKE, ' '));
+}
+
+const distinct = (values: string[]) => [...new Set(values)];
 
 /**
  * What the "Mark as transfer", "Mark as SIP" and "Link policy" dialogs should offer
  * first for this row, from what the owner did with the merchant before (this row left
- * out). Each one is offered only when that dialog's save would accept it: the checks of
+ * out); see choose() for how one option is picked among several. Each option is
+ * considered only when that dialog's save would accept it: the checks of
  * convertTransactionToTransfer (including the account's opening-balance date),
- * convertTransactionToSIP and updateTransactionInsurancePolicyLink. Stricter still, it
- * offers only a live target: an active account, an ACTIVE SIP, a policy not ended by the
- * row's date; and nothing for a row linked to a loan or subscription, which the
- * conversion would unlink.
+ * convertTransactionToSIP and updateTransactionInsurancePolicyLink. Stricter still, only
+ * a live target: an active account, an ACTIVE SIP, a policy not ended by the row's date;
+ * and nothing for a row linked to a loan or subscription, which the conversion would unlink.
  */
 export async function suggestLinksForTransaction(tx: LinkableTransaction): Promise<LinkSuggestion> {
   if (tx.type !== 'INCOME' && tx.type !== 'EXPENSE') return NO_LINKS;
@@ -272,43 +365,58 @@ export async function suggestLinksForTransaction(tx: LinkableTransaction): Promi
   const habits = await learnMerchantHabits(tx.userId, tx.type, tx.description, tx.id);
   if (!habits) return NO_LINKS;
   const isExpense = tx.type === 'EXPENSE';
+  const { votes, total } = habits;
 
-  const [account, sip, policy] = await Promise.all([
-    habits.transferAccountId && tx.bankAccountId && habits.transferAccountId.value !== tx.bankAccountId
-      ? prisma.bankAccount.findFirst({
-        where: { id: habits.transferAccountId.value, userId: tx.userId, isActive: true },
-        select: { id: true, openingBalanceDate: true },
+  const accountIds = tx.bankAccountId ? distinct(votes.transfer).filter((id) => id !== tx.bankAccountId) : [];
+  const sipIds = isExpense ? distinct(votes.sip) : [];
+  const policyIds = isExpense ? distinct(votes.policy) : [];
+  const [accounts, sips, policies] = await Promise.all([
+    accountIds.length > 0
+      ? prisma.bankAccount.findMany({
+        where: { id: { in: accountIds }, userId: tx.userId, isActive: true },
+        select: { id: true, openingBalanceDate: true, accountNumberLast4: true },
       })
-      : null,
-    isExpense && habits.sipId
-      ? prisma.sIP.findFirst({
-        where: { id: habits.sipId.value, userId: tx.userId, status: 'ACTIVE' },
-        select: { id: true, bankAccountId: true },
+      : [],
+    sipIds.length > 0
+      ? prisma.sIP.findMany({
+        where: { id: { in: sipIds }, userId: tx.userId, status: 'ACTIVE' },
+        select: { id: true, bankAccountId: true, monthlyAmount: true },
       })
-      : null,
-    isExpense && habits.insurancePolicyId
-      ? prisma.insurancePolicy.findFirst({
+      : [],
+    policyIds.length > 0
+      ? prisma.insurancePolicy.findMany({
         where: {
-          id: habits.insurancePolicyId.value,
+          id: { in: policyIds },
           userId: tx.userId,
           OR: [{ endDate: null }, { endDate: { gte: tx.date } }],
         },
-        select: { id: true },
+        select: { id: true, premiumAmount: true },
       })
-      : null,
+      : [],
   ]);
 
   // The save refuses a transfer dated on or before the other account's opening balance.
-  const cutoff = account ? anchorCutoff(account.openingBalanceDate) : null;
-  const accountFits = account && !(cutoff && tx.date <= cutoff);
-  const sipFits = sip && (!sip.bankAccountId || sip.bankAccountId === tx.bankAccountId);
+  const liveAccounts = accounts.filter((a) => {
+    const cutoff = anchorCutoff(a.openingBalanceDate);
+    return !(cutoff && tx.date <= cutoff);
+  });
+  const fittingSips = sips.filter((s) => !s.bankAccountId || s.bankAccountId === tx.bankAccountId);
+  const amount = new Prisma.Decimal(tx.amount);
+  const ids = (items: Array<{ id: string }>) => items.map((i) => i.id);
+
+  const transfer = choose(votes.transfer, total, ids(liveAccounts),
+    ids(liveAccounts.filter((a) => mentionsAccount(tx.description, a.accountNumberLast4))));
+  // Two SIPs with the same instalment both match, which is no evidence at all.
+  const sip = choose(votes.sip, total, ids(fittingSips),
+    ids(fittingSips.filter((s) => amount.equals(s.monthlyAmount))));
+  const policy = choose(votes.policy, total, ids(policies),
+    ids(policies.filter((p) => amount.equals(p.premiumAmount))));
+
+  const why = (c: Chosen): Chosen => ({ count: c.count, total: c.total, reason: c.reason });
   return {
-    transfer: accountFits && habits.transferAccountId
-      ? { accountId: account.id, count: habits.transferAccountId.count, total: habits.transferAccountId.total }
-      : null,
-    sip: sipFits && habits.sipId ? { sipId: sip.id, count: habits.sipId.count, total: habits.sipId.total } : null,
-    policy: policy && habits.insurancePolicyId
-      ? { insurancePolicyId: policy.id, count: habits.insurancePolicyId.count, total: habits.insurancePolicyId.total }
-      : null,
+    transfer: transfer.chosen && { accountId: transfer.chosen.id, ...why(transfer.chosen) },
+    sip: sip.chosen && { sipId: sip.chosen.id, ...why(sip.chosen) },
+    policy: policy.chosen && { insurancePolicyId: policy.chosen.id, ...why(policy.chosen) },
+    alternatives: { transfer: transfer.alternatives, sip: sip.alternatives, policy: policy.alternatives },
   };
 }
