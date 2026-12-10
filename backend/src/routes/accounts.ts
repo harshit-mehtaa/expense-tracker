@@ -225,4 +225,54 @@ router.put(
   }),
 );
 
+// "My statement says the balance was X at the end of day D." Records an opening balance
+// that makes the figure agree with the rows already on the account, instead of
+// overwriting currentBalance (which the next row would then drift away from).
+const balanceAsOfSchema = z.object({
+  // A form posts a string; an empty string must fail rather than coerce to 0.
+  balance: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() !== '' ? Number(v) : v),
+    // The column is Decimal(15,2): anything wider is a typo, and would 500 on write.
+    z.number({ invalid_type_error: 'Balance must be a number' }).finite()
+      .gt(-1e13, 'Balance is too large').lt(1e13, 'Balance is too large'),
+  ),
+  asOf: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format')
+    // A regex-shaped date like 2026-02-30 would otherwise roll over to 2 Mar.
+    .refine((d) => {
+      const parsed = new Date(`${d}T00:00:00.000Z`);
+      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === d;
+    }, 'Not a real date'),
+}).refine(
+  (data) => getISTDateBoundary(data.asOf, 'start') <= new Date(),
+  { message: 'The statement date cannot be in the future', path: ['asOf'] },
+);
+
+router.put(
+  '/:id/balance-as-of',
+  asyncHandler(async (req: Request, res: Response) => {
+    const { balance, asOf } = balanceAsOfSchema.parse(req.body);
+    const oldAccount = await accountService.getAccountById(req.params.id, req.user!.userId, req.user!.role);
+    const { account, openingBalance, openingBalanceDate } = await accountService.setBalanceAsOf(
+      req.params.id,
+      req.user!.userId,
+      req.user!.role,
+      balance,
+      asOf,
+    );
+    await recordAuditLog({
+      performedByUserId: req.user!.userId,
+      action: 'SET_BALANCE_FROM_STATEMENT',
+      entityType: 'BankAccount',
+      entityId: account.id,
+      oldValue: oldAccount,
+      newValue: account,
+    });
+    sendSuccess(
+      res,
+      { ...account, derivedOpeningBalance: openingBalance, derivedOpeningBalanceDate: openingBalanceDate },
+      'Balance set from statement',
+    );
+  }),
+);
+
 export default router;

@@ -168,6 +168,11 @@ export function anchorCutoff(openingBalanceDate: Date | null): Date | null {
   return dayjs(openingBalanceDate).tz(IST).endOf('day').toDate();
 }
 
+/** Start (00:00 IST) of the IST calendar day before the one `date` falls on. */
+export function startOfPreviousISTDay(date: Date): Date {
+  return dayjs(date).tz(IST).subtract(1, 'day').startOf('day').toDate();
+}
+
 /** Formats a Date as its IST calendar date, e.g. "01 Jan 2026" — for user-facing messages. */
 export function formatISTDate(date: Date): string {
   return dayjs(date).tz(IST).format('DD MMM YYYY');

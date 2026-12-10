@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Building2, CreditCard, Plus, Trash2, Edit2, Eye, EyeOff, RefreshCw, CalendarClock } from 'lucide-react';
+import { AlertTriangle, Building2, CreditCard, Plus, Trash2, Edit2, Eye, EyeOff, RefreshCw, CalendarClock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -15,6 +15,8 @@ import { cn } from '@/lib/utils';
 import { ACCOUNT_TYPE_LABELS } from '@/lib/accountFormat';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import { MemberChips } from '@/components/shared/MemberChips';
+import { BalanceFromStatement } from '@/components/accounts/BalanceFromStatement';
+import { balanceWarning } from '@/lib/accountWarnings';
 
 
 const ACCOUNT_TYPE_COLORS: Record<string, string> = {
@@ -291,6 +293,7 @@ export default function AccountsPage() {
   const [anchorBalance, setAnchorBalance] = useState('');
   const [anchorDate, setAnchorDate] = useState('');
   const [anchorIsCreditBalance, setAnchorIsCreditBalance] = useState(false);
+  const [statementAccount, setStatementAccount] = useState<any>(null);
   const [anchorResult, setAnchorResult] = useState<{ supersededTransactionCount: number } | null>(null);
 
   const openingBalanceMutation = useMutation({
@@ -476,6 +479,30 @@ export default function AccountsPage() {
     );
   }
 
+  function renderBalanceWarning(account: any) {
+    // A warning about a hidden figure would reveal it; the eye toggle brings it back.
+    if (maskedBalances) return null;
+    const warning = balanceWarning(account);
+    if (!warning) return null;
+    return (
+      <div role="note" aria-label="Balance check" className="mt-3 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-2 text-xs">
+        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-ink" aria-hidden="true" />
+        <div className="space-y-1.5">
+          <p>{warning.message}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 text-xs"
+            onClick={() => (warning.fixWithStatement ? setStatementAccount(account) : openAnchorDialog(account))}
+          >
+            {warning.fixWithStatement ? 'Set balance from statement' : 'Check opening balance'}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   function renderAccountCard(account: any) {
     const balance = Number(account.currentBalance);
     const accentColor = getBankAccentColor(account);
@@ -524,6 +551,7 @@ export default function AccountsPage() {
           ) : (
             <INRDisplay amount={balance} className="text-2xl font-bold leading-tight" colorCode />
           )}
+          {renderBalanceWarning(account)}
         </div>
 
         {/* Account number / IFSC / UPI / interest are all bank-specific — a cash wallet
@@ -726,6 +754,7 @@ export default function AccountsPage() {
             </p>
           </div>
         </div>
+        {renderBalanceWarning(account)}
       </div>
     );
   }
@@ -844,6 +873,22 @@ export default function AccountsPage() {
               </div>
             </section>
           )}
+        </div>
+      )}
+
+      {/* Set balance from statement */}
+      {statementAccount && (
+        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="statement-balance-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
+            <h2 id="statement-balance-title" className="text-xl font-semibold">Set balance from statement</h2>
+            <p className="text-sm text-muted-foreground">
+              {statementAccount.bankName} {statementAccount.accountNumberLast4 ? `•••• ${statementAccount.accountNumberLast4}` : ''}
+            </p>
+            <BalanceFromStatement account={statementAccount} />
+            <div className="flex justify-end pt-2">
+              <Button variant="outline" onClick={() => setStatementAccount(null)}>Close</Button>
+            </div>
+          </div>
         </div>
       )}
 

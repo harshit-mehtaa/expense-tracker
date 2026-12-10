@@ -752,14 +752,39 @@ describe('Transactions page — import result reports merchant memory', () => {
     expect(screen.getByText(/skipped rows as duplicates of these/i)).toBeInTheDocument();
   });
 
-  it('stops offering undo once the account balance is set to the bank figure', async () => {
-    server.use(http.put(url('/accounts/acc-1'), () => HttpResponse.json({ data: {} })));
-    await importWith({ importId: 'imp-9' }, { linkAccount: true });
+  it('ties the balance to the statement instead of overwriting it, then stops offering undo', async () => {
+    const bodies: unknown[] = [];
+    const overwrite = vi.fn();
+    server.use(
+      http.put(url('/accounts/acc-1/balance-as-of'), async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ data: {
+          currentBalance: '45230.50', derivedOpeningBalance: '50000', derivedOpeningBalanceDate: '2026-05-31T18:30:00.000Z',
+        } });
+      }),
+      http.put(url('/accounts/acc-1'), () => { overwrite(); return HttpResponse.json({ data: {} }); }),
+    );
+    await importWith(
+      // The statement ends later than the rows it inserted (its last days were duplicates).
+      { importId: 'imp-9', dateRange: { from: '2026-06-01T04:00:00.000Z', to: '2026-06-20T04:00:00.000Z' }, statementEnd: '2026-06-30T20:00:00.000Z' },
+      { linkAccount: true },
+    );
     const user = userEvent.setup();
     expect(screen.getByRole('button', { name: /undo import/i })).toBeInTheDocument();
-    await user.type(screen.getByPlaceholderText('e.g. 45230.50'), '45230.50');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText("Balance on the statement's last day")).toBeInTheDocument();
+    // The statement's last row is 1 Jul in IST (20:00 UTC on 30 Jun).
+    expect(screen.getByLabelText('Statement date')).toHaveValue('2026-07-01');
+    await user.type(screen.getByLabelText('Statement balance'), '45230.50');
+    await user.click(screen.getByRole('button', { name: 'Set balance' }));
+    expect(await screen.findByRole('status', { name: 'Statement balance' })).toHaveTextContent('Opening balance set to ₹50,000.00 on 01/06/2026');
+    expect(bodies).toEqual([{ balance: 45230.5, asOf: '2026-07-01' }]);
+    expect(overwrite).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole('button', { name: /undo import/i })).toBeNull());
+  });
+
+  it('offers no statement balance when no account was linked', async () => {
+    await importWith({ importId: 'imp-9' });
+    expect(screen.queryByLabelText('Statement balance')).toBeNull();
   });
 
   it('offers no undo when nothing was imported, or the server sent no import id', async () => {

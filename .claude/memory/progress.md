@@ -20,3 +20,15 @@
 - [x] PLAN v2 (scratchpad/deferred-plan.md)  [x] APPROVE (3 commits; item F10 dropped; user chose tag editing UI)
 - [x] IMPLEMENT + COMMIT: 1df7435 learned values (migration applied), 63afd31 link disambiguation, 75c7fe7 inactive counterparty; app restarted after each. Adjacent: create on an inactive source account still accepted.
 - [x] REVIEW: compliance COMPLIANT, quality FAIL (src inactive), adversarial BRUISED. 7 accepted fixes built: labelled card numbers, inactive source+import, recency <= row date, tags sent only when edited, tag count skips legs, merge comment. be 2945/100%, fe 1427. Deferred: confirm action for learned values (F5). Committed; task DONE 2026-12-10.
+
+## Task 2026-12-10: (1) import FY hint, (2) bulk Set account, (3) transfer dialog reasons
+- [x] ANALYZE: Mark-as-transfer hidden when no bankAccountId (canConvertToTransfer); no account change path exists; importHash scoped by account but fuzzy dedupe covers re-import; accounts list carries openingBalanceDate; live data: 0 unlinked rows, ICICI has no opening date.
+- [x] PLAN (assign only unlinked rows; skip transfer/SIP; owner must match account; lock first; anchorCutoff for supersede)  [x] APPROVE  [x] IMPLEMENT  [x] REVIEW (compliance PARTIAL-wording, quality FAIL->fixed rehash, adversarial BRUISED->fixed same-acct, row lock, superseded note)  [x] COMMIT 88f5c51, 17b86b5; app restarted. DONE 2026-12-10
+- Deferred: updateTransaction/softDelete/undo of an UNLINKED row take no row lock; racing Set account can drift balance (pre-existing, shared with cash auto-link).
+
+## Task 2026-12-10: item 4 — balance from statement (no more overwrite) + card warnings
+- [x] ANALYZE (import box PUT currentBalance overwrites; applyAnchor is sole recompute; ICICI no anchor)  [x] PLAN  [x] APPROVE (as planned; direct-edit block deferred)
+- [x] IMPLEMENT: balance-as-of endpoint (runAnchorTransaction + recomputeFromAnchor shared w/ applyAnchor), BalanceFromStatement form, import box, hasImportedRows + card warnings. be 3008/100%, fe 1473.
+- [x] REVIEW (compliance COMPLIANT, quality PASS_WITH_NOTES, adversarial BRUISED). Fixed: import locks + re-reads anchors under lock (race), statementEnd default date, cash wallet no warning, refresh on 409 + inline error, 'earlier rows won't count' note, balance max, real-date check, 2dp rounding, filter-match test. be 3016/100%, fe 1476.
+- Deferred: undo of an import after tying the balance leaves opening balance off (Settings undo); unconfirmed transfer legs excluded from derivation (same as anchors).
+- [ ] COMMIT

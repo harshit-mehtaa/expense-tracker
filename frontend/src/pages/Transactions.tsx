@@ -7,6 +7,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useFY } from '@/contexts/FYContext';
 import { UndoImportButton } from '@/components/imports/UndoImportButton';
 import { ImportDateRangeNote } from '@/components/imports/ImportDateRangeNote';
+import { BalanceFromStatement } from '@/components/accounts/BalanceFromStatement';
 import type { UndoImportResult } from '@/api/imports';
 import { Link, useSearchParams } from 'react-router-dom';
 import { INRDisplay } from '@/components/shared/INRDisplay';
@@ -914,7 +915,6 @@ function deriveBankHintFromBankName(bankName: string | null | undefined): string
 
 function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUserId?: string }) {
   const qc = useQueryClient();
-  const { toast } = useToast();
   const { data: accounts = [] } = useAccounts(targetUserId);
   const { data: categories = [] } = useCategories();
   const { data: rules = [] } = useCategoryRules(targetUserId);
@@ -927,10 +927,9 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
   const [result, setResult] = useState<any>(null);
   const [undone, setUndone] = useState<UndoImportResult | null>(null);
   const [showRules, setShowRules] = useState(false);
-  const [newBalance, setNewBalance] = useState('');
-  const [savingBalance, setSavingBalance] = useState(false);
-  // Once the balance is set to the bank's figure, undoing here would move it off that
-  // figure again, so the dialog stops offering undo (Settings still lists the import).
+  // Once the balance is tied to the statement, undoing here would take away rows the
+  // derived opening balance assumed, so the dialog stops offering undo (Settings still
+  // lists the import).
   const [balanceSaved, setBalanceSaved] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -942,6 +941,7 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
   const resolvedAccountId = bankAccountId === AUTO_DETECT
     ? (autoDetectResult.ambiguous ? '' : autoDetectResult.account?.id ?? '')
     : bankAccountId;
+  const linkedAccount = resolvedAccountId ? accounts.find((a: any) => a.id === resolvedAccountId) : undefined;
 
   // Pure filename-based bank detection — stabilised with useMemo so it's safe in effect deps.
   const filenameBankHint = useMemo(
@@ -1218,43 +1218,15 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
                 />
               )
             )}
-            {/* Balance update — only shown when an account was actually linked (resolvedAccountId is a real ID) */}
-            {resolvedAccountId && !undone && (
-              <div className="space-y-1">
-                <Label>Update account balance (optional)</Label>
-                <p className="text-xs text-muted-foreground">Enter the current balance shown in your bank app to keep it in sync.</p>
-                <div className="flex gap-2">
-                  <Input
-                    type="number"
-                    step="0.01"
-                    placeholder="e.g. 45230.50"
-                    value={newBalance}
-                    onChange={(e) => setNewBalance(e.target.value)}
-                  />
-                  {newBalance && (
-                    <Button
-                      variant="outline"
-                      disabled={savingBalance}
-                      onClick={async () => {
-                        setSavingBalance(true);
-                        try {
-                          await api.put(`/accounts/${resolvedAccountId}`, { currentBalance: Number(newBalance) });
-                          qc.invalidateQueries({ queryKey: ['accounts'] });
-                          toast({ title: 'Account balance updated', variant: 'success' });
-                          setNewBalance('');
-                          setBalanceSaved(true);
-                        } catch {
-                          toast({ title: 'Failed to update balance', variant: 'error' });
-                        } finally {
-                          setSavingBalance(false);
-                        }
-                      }}
-                    >
-                      {savingBalance ? 'Saving…' : 'Save'}
-                    </Button>
-                  )}
-                </div>
-              </div>
+            {/* Statement balance — only when an account was actually linked (resolvedAccountId is a real ID).
+                Records an opening balance rather than overwriting the figure, so the next row
+                doesn't drift it away from the bank's. */}
+            {resolvedAccountId && !undone && linkedAccount && (
+              <BalanceFromStatement
+                account={linkedAccount}
+                defaultAsOf={result.statementEnd ? getISTDateKey(result.statementEnd) : undefined}
+                onSaved={() => setBalanceSaved(true)}
+              />
             )}
             <div className="flex gap-3">
               <Button className="w-full" onClick={onClose}>Done</Button>

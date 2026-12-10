@@ -578,12 +578,14 @@ describe('POST /api/transactions/import — response shape', () => {
     m(persistParsedStatement).mockResolvedValue({
       imported: 2, duplicatesSkipped: 0, cashLegsCreated: 0, categorizedBy: { rule: 0, memory: 0 },
       dateRange: { from: new Date('2025-04-02T00:00:00.000Z'), to: new Date('2026-03-31T00:00:00.000Z') },
+      statementEnd: new Date('2026-03-31T00:00:00.000Z'),
       importRecord: { id: 'imp-1' }, warnings: [],
     });
     const res = await request(mountImportRouter())
       .post('/api/transactions/import')
       .attach('file', Buffer.from('date,amount\n'), { filename: 'stmt.csv', contentType: 'text/csv' });
     expect(res.body.data.dateRange).toEqual({ from: '2025-04-02T00:00:00.000Z', to: '2026-03-31T00:00:00.000Z' });
+    expect(res.body.data.statementEnd).toBe('2026-03-31T00:00:00.000Z');
   });
 
   it('sends a null date range when nothing was inserted', async () => {
@@ -591,6 +593,7 @@ describe('POST /api/transactions/import — response shape', () => {
       .post('/api/transactions/import')
       .attach('file', Buffer.from('date,amount\n'), { filename: 'stmt.csv', contentType: 'text/csv' });
     expect(res.body.data.dateRange).toBeNull();
+    expect(res.body.data.statementEnd).toBeNull();
   });
 
   it('reports how many inserted rows got tags from history', async () => {

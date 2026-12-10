@@ -24,6 +24,7 @@ vi.mock('../../services/accountService', () => ({
   deleteAccount: vi.fn(),
   reconcileAccount: vi.fn(),
   applyAnchor: vi.fn(),
+  setBalanceAsOf: vi.fn(),
 }));
 
 import accountsRouter from '../../routes/accounts';
@@ -40,6 +41,7 @@ const updateMock = svc.updateAccount as ReturnType<typeof vi.fn>;
 const deleteMock = svc.deleteAccount as ReturnType<typeof vi.fn>;
 const reconcileMock = svc.reconcileAccount as ReturnType<typeof vi.fn>;
 const applyAnchorMock = svc.applyAnchor as ReturnType<typeof vi.fn>;
+const balanceAsOfMock = svc.setBalanceAsOf as ReturnType<typeof vi.fn>;
 const auditMock = recordAuditLog as ReturnType<typeof vi.fn>;
 
 const MOCK_ACCOUNT = { id: 'acc-1', bankName: 'HDFC', accountType: 'SAVINGS', currentBalance: 50000 };
@@ -52,6 +54,12 @@ beforeEach(() => {
   updateMock.mockResolvedValue(MOCK_ACCOUNT);
   deleteMock.mockResolvedValue(undefined);
   reconcileMock.mockResolvedValue({ ...MOCK_ACCOUNT, currentBalance: 45000 });
+  balanceAsOfMock.mockResolvedValue({
+    account: { ...MOCK_ACCOUNT, currentBalance: 37177.13 },
+    supersededTransactionCount: 0,
+    openingBalance: '157177.13',
+    openingBalanceDate: new Date('2026-03-31T18:30:00.000Z'),
+  });
   applyAnchorMock.mockResolvedValue({ account: { ...MOCK_ACCOUNT, openingBalance: 50000, openingBalanceDate: new Date('2026-01-01') }, supersededTransactionCount: 3 });
 });
 
@@ -340,5 +348,54 @@ describe('PUT /api/accounts/:id/opening-balance', () => {
   it('audit-logs with action SET_OPENING_BALANCE', async () => {
     await request(app).put('/api/accounts/acc-1/opening-balance').send({ openingBalance: 50000, openingBalanceDate: '2026-01-01' });
     expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'SET_OPENING_BALANCE', entityType: 'BankAccount' }));
+  });
+});
+
+describe('PUT /api/accounts/:id/balance-as-of', () => {
+  it('returns 200 with the account and the derived opening balance and date', async () => {
+    const res = await request(app).put('/api/accounts/acc-1/balance-as-of').send({ balance: 37177.13, asOf: '2026-11-30' });
+    expect(res.status).toBe(200);
+    expect(balanceAsOfMock).toHaveBeenCalledWith('acc-1', 'u1', 'ADMIN', 37177.13, '2026-11-30');
+    expect(res.body.data.currentBalance).toBe(37177.13);
+    expect(res.body.data.derivedOpeningBalance).toBe('157177.13');
+    expect(res.body.data.derivedOpeningBalanceDate).toBe('2026-03-31T18:30:00.000Z');
+  });
+
+  it('accepts a numeric string balance (form input)', async () => {
+    const res = await request(app).put('/api/accounts/acc-1/balance-as-of').send({ balance: '-250.50', asOf: '2026-11-30' });
+    expect(res.status).toBe(200);
+    expect(balanceAsOfMock).toHaveBeenCalledWith('acc-1', 'u1', 'ADMIN', -250.5, '2026-11-30');
+  });
+
+  it.each([
+    ['missing balance', { asOf: '2026-11-30' }],
+    ['empty balance', { balance: '', asOf: '2026-11-30' }],
+    ['non-numeric balance', { balance: 'abc', asOf: '2026-11-30' }],
+    ['malformed date', { balance: 100, asOf: '30-11-2026' }],
+    ['missing date', { balance: 100 }],
+    ['impossible date', { balance: 100, asOf: '2026-02-30' }],
+    ['balance wider than the column', { balance: 1e13, asOf: '2026-11-30' }],
+    ['negative balance wider than the column', { balance: -1e13, asOf: '2026-11-30' }],
+  ])('returns 422 for %s', async (_label, body) => {
+    const res = await request(app).put('/api/accounts/acc-1/balance-as-of').send(body);
+    expect(res.status).toBe(422);
+    expect(balanceAsOfMock).not.toHaveBeenCalled();
+  });
+
+  it('returns 422 for a future date', async () => {
+    const future = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const res = await request(app).put('/api/accounts/acc-1/balance-as-of').send({ balance: 100, asOf: future });
+    expect(res.status).toBe(422);
+    expect(balanceAsOfMock).not.toHaveBeenCalled();
+  });
+
+  it('audit-logs with action SET_BALANCE_FROM_STATEMENT, old and new account', async () => {
+    await request(app).put('/api/accounts/acc-1/balance-as-of').send({ balance: 100, asOf: '2026-11-30' });
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'SET_BALANCE_FROM_STATEMENT',
+      entityType: 'BankAccount',
+      entityId: 'acc-1',
+      oldValue: MOCK_ACCOUNT,
+    }));
   });
 });

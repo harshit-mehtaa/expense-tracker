@@ -426,3 +426,87 @@ describe('Accounts page — clearing a field sends null, not omission', () => {
     expect(body).not.toHaveProperty('creditLimit');
   });
 });
+
+describe('Accounts page — balance checks', () => {
+  const ICICI = {
+    id: 'acc-icici', bankName: 'ICICI Bank', accountType: 'SAVINGS', currentBalance: '-11981818.31',
+    userId: 'u-admin', isActive: true, hasImportedRows: true, openingBalance: null, openingBalanceDate: null,
+  };
+
+  async function showBalances() {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /show balances/i }));
+    return user;
+  }
+
+  it('flags an imported account with no opening balance, and fixes it from the statement figure', async () => {
+    const bodies: unknown[] = [];
+    renderPage(<AccountsPage />, {
+      route: '/accounts',
+      handlers: [
+        ...accountHandlers([ICICI]),
+        http.put(url('/accounts/acc-icici/balance-as-of'), async ({ request }) => {
+          bodies.push(await request.json());
+          return HttpResponse.json({ data: {
+            currentBalance: '37177.13', derivedOpeningBalance: '12056172.57', derivedOpeningBalanceDate: '2026-03-31T18:30:00.000Z',
+          } });
+        }),
+      ],
+    });
+    await screen.findByText('ICICI Bank');
+    // Hidden balances hide the warning too, since it would reveal the sign.
+    expect(screen.queryByRole('note', { name: 'Balance check' })).toBeNull();
+    const user = await showBalances();
+    const note = screen.getByRole('note', { name: 'Balance check' });
+    expect(note).toHaveTextContent(/below zero and isn't tied to a statement/);
+    await user.click(screen.getByRole('button', { name: 'Set balance from statement' }));
+    const dialog = screen.getByRole('dialog', { name: 'Set balance from statement' });
+    expect(dialog).toBeInTheDocument();
+    await user.clear(screen.getByLabelText('Statement date'));
+    await user.type(screen.getByLabelText('Statement date'), '2026-11-30');
+    await user.type(screen.getByLabelText('Statement balance'), '37177.13');
+    await user.click(screen.getByRole('button', { name: 'Set balance' }));
+    expect(await screen.findByRole('status', { name: 'Statement balance' })).toHaveTextContent('Balance now ₹37,177.13');
+    expect(bodies).toEqual([{ balance: 37177.13, asOf: '2026-11-30' }]);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Set balance from statement' })).toBeNull();
+  });
+
+  it('sends a negative account that already has an opening balance to the opening-balance dialog', async () => {
+    renderPage(<AccountsPage />, {
+      route: '/accounts',
+      handlers: accountHandlers([{ ...ICICI, hasImportedRows: false, openingBalance: '100', openingBalanceDate: '2026-03-31T18:30:00.000Z' }]),
+    });
+    await screen.findByText('ICICI Bank');
+    const user = await showBalances();
+    expect(screen.getByRole('note', { name: 'Balance check' })).toHaveTextContent(/opening balance or its date is wrong/);
+    await user.click(screen.getByRole('button', { name: 'Check opening balance' }));
+    expect(screen.getByRole('heading', { name: 'Opening Balance' })).toBeInTheDocument();
+  });
+
+  it('says nothing for a healthy account, a card in debt, or the cash wallet', async () => {
+    renderPage(<AccountsPage />, {
+      route: '/accounts',
+      handlers: accountHandlers([
+        ...ACCOUNTS,
+        { id: 'acc-cash', bankName: 'Cash', accountType: 'CASH', isCashAccount: true, currentBalance: '-500', userId: 'u-admin', isActive: true, hasImportedRows: true },
+        { id: 'acc-cc', bankName: 'Axis Bank', accountType: 'CREDIT_CARD', currentBalance: '-40000', userId: 'u-admin', isActive: true },
+      ]),
+    });
+    await screen.findByText(/HDFC Bank/);
+    await showBalances();
+    expect(screen.queryByRole('note', { name: 'Balance check' })).toBeNull();
+  });
+
+  it('flags an unanchored imported credit card under the card', async () => {
+    renderPage(<AccountsPage />, {
+      route: '/accounts',
+      handlers: accountHandlers([
+        { id: 'acc-cc', bankName: 'Axis Bank', accountType: 'CREDIT_CARD', currentBalance: '-40000', userId: 'u-admin', isActive: true, hasImportedRows: true },
+      ]),
+    });
+    await screen.findAllByText('Axis Bank');
+    await showBalances();
+    expect(screen.getByRole('note', { name: 'Balance check' })).toHaveTextContent(/comes from imported transactions/);
+  });
+});

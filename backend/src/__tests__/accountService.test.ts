@@ -24,6 +24,7 @@ vi.mock('../config/prisma', () => {
       updateMany: vi.fn(),
       groupBy: vi.fn(),
       count: vi.fn(),
+      findFirst: vi.fn(),
     },
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
@@ -42,6 +43,7 @@ import {
   deleteAccount,
   ensureCashAccount,
   applyAnchor,
+  setBalanceAsOf,
 } from '../services/accountService';
 
 const acctMock = (prisma as any).bankAccount;
@@ -74,15 +76,29 @@ beforeEach(() => {
 
 describe('getAccounts', () => {
   it('MEMBER: always scopes to requesterId regardless of userId arg', async () => {
-    acctMock.findMany.mockResolvedValue([MOCK_ACCOUNT]);
+    acctMock.findMany.mockResolvedValue([{ ...MOCK_ACCOUNT, _count: { transactions: 0 } }]);
     await getAccounts('u2', 'u1', 'MEMBER'); // userId='u2', requesterId='u1'
     expect(acctMock.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { userId: 'u1', isActive: true } }),
     );
   });
 
+  it('reports hasImportedRows from a count of live imported rows, without leaking _count', async () => {
+    acctMock.findMany.mockResolvedValue([
+      { ...MOCK_ACCOUNT, _count: { transactions: 600 } },
+      { ...MOCK_ACCOUNT, id: 'acct-2', _count: { transactions: 0 } },
+    ]);
+    const result = await getAccounts(undefined, 'u1', 'MEMBER');
+    expect(acctMock.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      include: { _count: { select: { transactions: { where: { importHash: { not: null }, deletedAt: null } } } } },
+    }));
+    expect((result[0] as any).hasImportedRows).toBe(true);
+    expect((result[1] as any).hasImportedRows).toBe(false);
+    expect((result[0] as any)._count).toBeUndefined();
+  });
+
   it('ADMIN with userId: scopes to the specified userId', async () => {
-    acctMock.findMany.mockResolvedValue([MOCK_ACCOUNT]);
+    acctMock.findMany.mockResolvedValue([{ ...MOCK_ACCOUNT, _count: { transactions: 0 } }]);
     await getAccounts('u2', 'admin-1', 'ADMIN');
     expect(acctMock.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { userId: 'u2', isActive: true } }),
@@ -91,13 +107,16 @@ describe('getAccounts', () => {
 
   it('ADMIN with undefined userId: family-wide query (no userId filter), includes user owner fields', async () => {
     acctMock.findMany.mockResolvedValue([
-      { id: 'acct-1', bankName: 'HDFC', userId: 'u1', isActive: true, user: { name: 'Alice', colorTag: '#0ea5e9' } },
+      { id: 'acct-1', bankName: 'HDFC', userId: 'u1', isActive: true, user: { name: 'Alice', colorTag: '#0ea5e9' }, _count: { transactions: 0 } },
     ]);
     const result = await getAccounts(undefined, 'admin-1', 'ADMIN');
     const call = acctMock.findMany.mock.calls[0][0];
     expect(call.where).not.toHaveProperty('userId');
     expect(call.where).toEqual({ isActive: true, user: { isActive: true, deletedAt: null } });
-    expect(call.include).toEqual({ user: { select: { name: true, colorTag: true } } });
+    expect(call.include).toEqual({
+      user: { select: { name: true, colorTag: true } },
+      _count: { select: { transactions: { where: { importHash: { not: null }, deletedAt: null } } } },
+    });
     expect((result[0] as any).userName).toBe('Alice');
     expect((result[0] as any).userColorTag).toBe('#0ea5e9');
     expect((result[0] as any).user).toBeUndefined();
@@ -112,7 +131,7 @@ describe('getAccounts', () => {
 
   it('ADMIN family-wide: falls back to empty string when user.name is null (line 29 ?? branch)', async () => {
     acctMock.findMany.mockResolvedValue([
-      { id: 'acct-1', bankName: 'HDFC', userId: 'u1', isActive: true, user: { name: null } },
+      { id: 'acct-1', bankName: 'HDFC', userId: 'u1', isActive: true, user: { name: null }, _count: { transactions: 0 } },
     ]);
     const result = await getAccounts(undefined, 'admin-1', 'ADMIN');
     expect((result[0] as any).userName).toBe('');
@@ -813,5 +832,170 @@ describe('applyAnchor — defensive null _sum handling', () => {
     txMock.groupBy.mockResolvedValue([{ type: 'INCOME', _sum: { amount: null } }]);
     const { account } = await applyAnchor('acct-1', 'u1', 'MEMBER', 1000, '2026-01-01');
     expect(Number(account.currentBalance)).toBe(1000);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// setBalanceAsOf — "the statement says the balance was X on day D"
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('setBalanceAsOf', () => {
+  // Earliest row: 2 Apr 2026, 10:30 IST. The derived opening date is the IST day before.
+  const EARLIEST = new Date('2026-04-02T05:00:00.000Z');
+  const APR1_IST_START = new Date('2026-03-31T18:30:00.000Z');
+  const APR1_IST_END = new Date('2026-04-01T18:29:59.999Z');
+  const NOV30_IST_END = new Date('2026-11-30T18:29:59.999Z');
+  const NOV30_IST_START = new Date('2026-11-29T18:30:00.000Z');
+
+  beforeEach(() => {
+    acctMock.findUnique.mockResolvedValue(MOCK_ACCOUNT);
+    acctMock.findUniqueOrThrow.mockResolvedValue({ ...MOCK_ACCOUNT, openingBalance: null, openingBalanceDate: null });
+    acctMock.update.mockImplementation(async ({ data }: any) => ({ ...MOCK_ACCOUNT, ...data }));
+    txMock.findFirst.mockResolvedValue({ date: EARLIEST });
+  });
+
+  it('derives the opening balance on the day before the earliest row so the balance on asOf matches the statement', async () => {
+    const sums = [
+      { type: 'INCOME', _sum: { amount: new Prisma.Decimal('1000.00') } },
+      { type: 'EXPENSE', _sum: { amount: new Prisma.Decimal('121000.00') } },
+    ];
+    // First groupBy: the rows between the opening date and asOf (derivation).
+    // Second groupBy: applyAnchor-style recompute over every counted row.
+    txMock.groupBy.mockResolvedValueOnce(sums).mockResolvedValueOnce(sums);
+
+    const result = await setBalanceAsOf('acct-1', 'u1', 'MEMBER', 37177.13, '2026-11-30');
+
+    expect(txMock.groupBy).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      by: ['type'],
+      where: {
+        bankAccountId: 'acct-1',
+        deletedAt: null,
+        balanceImpactApplied: true,
+        date: { gt: APR1_IST_END, lte: NOV30_IST_END },
+      },
+    }));
+    expect(result.openingBalanceDate).toEqual(APR1_IST_START);
+    // 37177.13 - (1000 - 121000) = 157177.13
+    expect(result.openingBalance.toString()).toBe('157177.13');
+    expect(acctMock.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ openingBalanceDate: APR1_IST_START }),
+    }));
+    expect(Number(result.account.currentBalance)).toBeCloseTo(37177.13, 10);
+    // The recompute supersedes nothing at the derived cutoff (no row is that early) and
+    // sums the same counted rows the derivation used, so the two can't disagree.
+    expect(txMock.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { bankAccountId: 'acct-1', deletedAt: null, date: { lte: APR1_IST_END } },
+      data: { balanceSupersededByAnchor: true },
+    });
+    expect(txMock.groupBy).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      where: { bankAccountId: 'acct-1', deletedAt: null, balanceImpactApplied: true, balanceSupersededByAnchor: false },
+    }));
+  });
+
+  it('rounds the statement balance to paise before deriving', async () => {
+    txMock.groupBy.mockResolvedValue([]);
+    txMock.findFirst.mockResolvedValue(null);
+    const result = await setBalanceAsOf('acct-1', 'u1', 'MEMBER', 100.005, '2026-11-30');
+    expect(result.openingBalance.toString()).toBe('100.01');
+  });
+
+  it('counts rows dated after asOf in the new balance but not in the derivation', async () => {
+    txMock.groupBy
+      .mockResolvedValueOnce([{ type: 'EXPENSE', _sum: { amount: new Prisma.Decimal('100') } }])
+      .mockResolvedValueOnce([{ type: 'EXPENSE', _sum: { amount: new Prisma.Decimal('150') } }]);
+    const result = await setBalanceAsOf('acct-1', 'u1', 'MEMBER', 900, '2026-11-30');
+    expect(result.openingBalance.toString()).toBe('1000');
+    // A further 50 was spent after 30 Nov.
+    expect(Number(result.account.currentBalance)).toBe(850);
+  });
+
+  it('with no rows on the account, the opening balance is the given balance on asOf', async () => {
+    txMock.findFirst.mockResolvedValue(null);
+    txMock.groupBy.mockResolvedValue([]);
+    const result = await setBalanceAsOf('acct-1', 'u1', 'MEMBER', 5000, '2026-11-30');
+    expect(result.openingBalanceDate).toEqual(NOV30_IST_START);
+    expect(result.openingBalance.toString()).toBe('5000');
+    expect(Number(result.account.currentBalance)).toBe(5000);
+    // Only the recompute sums; nothing to derive.
+    expect(txMock.groupBy).toHaveBeenCalledTimes(1);
+  });
+
+  it('when every row is dated after asOf, the opening date is asOf itself', async () => {
+    txMock.findFirst.mockResolvedValue({ date: new Date('2026-12-05T05:00:00.000Z') });
+    txMock.groupBy.mockResolvedValue([]);
+    const result = await setBalanceAsOf('acct-1', 'u1', 'MEMBER', 5000, '2026-11-30');
+    expect(result.openingBalanceDate).toEqual(NOV30_IST_START);
+    expect(result.openingBalance.toString()).toBe('5000');
+  });
+
+  it('keeps Decimal precision (no float drift)', async () => {
+    txMock.groupBy
+      .mockResolvedValueOnce([{ type: 'INCOME', _sum: { amount: new Prisma.Decimal('0.2') } }])
+      .mockResolvedValueOnce([{ type: 'INCOME', _sum: { amount: new Prisma.Decimal('0.2') } }]);
+    const result = await setBalanceAsOf('acct-1', 'u1', 'MEMBER', 0.3, '2026-11-30');
+    expect(result.openingBalance.toString()).toBe('0.1');
+    expect(result.account.currentBalance.toString()).toBe('0.3');
+  });
+
+  it('treats a null aggregate as zero', async () => {
+    txMock.groupBy
+      .mockResolvedValueOnce([{ type: 'EXPENSE', _sum: { amount: null } }])
+      .mockResolvedValueOnce([]);
+    const result = await setBalanceAsOf('acct-1', 'u1', 'MEMBER', 700, '2026-11-30');
+    expect(result.openingBalance.toString()).toBe('700');
+  });
+
+  it('refuses when the account already has an opening balance, pointing at Reconcile', async () => {
+    acctMock.findUniqueOrThrow.mockResolvedValue({
+      ...MOCK_ACCOUNT,
+      openingBalance: new Prisma.Decimal('50000'),
+      openingBalanceDate: APR1_IST_START,
+    });
+    const err = await setBalanceAsOf('acct-1', 'u1', 'MEMBER', 900, '2026-11-30').catch((e) => e);
+    expect(err.statusCode).toBe(409);
+    expect(err.message).toMatch(/already starts from/i);
+    expect(err.message).toMatch(/₹50,000\.00 on 01 Apr 2026/);
+    expect(err.message).toMatch(/Reconcile/);
+    expect(acctMock.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses an inactive account', async () => {
+    acctMock.findUniqueOrThrow.mockResolvedValue({ ...MOCK_ACCOUNT, isActive: false, openingBalanceDate: null });
+    await expect(setBalanceAsOf('acct-1', 'u1', 'MEMBER', 900, '2026-11-30')).rejects.toThrow(/inactive/i);
+    expect(acctMock.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a member acting on another member's account", async () => {
+    acctMock.findUnique.mockResolvedValue({ ...MOCK_ACCOUNT, userId: 'u2' });
+    await expect(setBalanceAsOf('acct-1', 'u1', 'MEMBER', 900, '2026-11-30')).rejects.toMatchObject({ statusCode: 403 });
+    expect((prisma as any).$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a future date before opening a transaction', async () => {
+    const future = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    await expect(setBalanceAsOf('acct-1', 'u1', 'MEMBER', 900, future)).rejects.toThrow(/cannot be in the future/i);
+    expect((prisma as any).$transaction).not.toHaveBeenCalled();
+  });
+
+  it('takes the account lock before reading the anchor or the rows', async () => {
+    txMock.groupBy.mockResolvedValue([]);
+    await setBalanceAsOf('acct-1', 'u1', 'MEMBER', 900, '2026-11-30');
+    const lockOrder = (prisma as any).$queryRaw.mock.invocationCallOrder[0];
+    expect(lockOrder).toBeLessThan(acctMock.findUniqueOrThrow.mock.invocationCallOrder[0]);
+    expect(lockOrder).toBeLessThan(txMock.findFirst.mock.invocationCallOrder[0]);
+  });
+
+  it('retries a serialization failure like applyAnchor does', async () => {
+    txMock.groupBy.mockResolvedValue([]);
+    let attempt = 0;
+    (prisma as any).$transaction.mockImplementation(async (fn: any) => {
+      attempt += 1;
+      if (attempt === 1) {
+        throw new Prisma.PrismaClientKnownRequestError('conflict', { code: 'P2034', clientVersion: '5.22.0' });
+      }
+      return fn(prisma);
+    });
+    await expect(setBalanceAsOf('acct-1', 'u1', 'MEMBER', 900, '2026-11-30')).resolves.toBeDefined();
+    expect(attempt).toBe(2);
   });
 });

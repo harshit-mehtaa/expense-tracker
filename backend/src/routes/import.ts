@@ -110,7 +110,7 @@ router.post(
       return { transactions: remembered.transactions, appliedCount: 0 };
     });
 
-    const { imported, duplicatesSkipped, cashLegsCreated, categorizedBy, tagsLearned, dateRange, importRecord, warnings: persistWarnings } = await persistParsedStatement({
+    const { imported, duplicatesSkipped, cashLegsCreated, categorizedBy, tagsLearned, dateRange, statementEnd, importRecord, warnings: persistWarnings } = await persistParsedStatement({
       ownerUserId,
       accountId,
       bank: result.bank,
@@ -142,6 +142,7 @@ router.post(
       rememberedTags: tagsLearned,
       // First and last date of the inserted rows; null when nothing was inserted.
       dateRange: dateRange ?? null,
+      statementEnd: statementEnd ?? null,
       // Retained for API stability. Always [] now: a partial batch failure is impossible
       // ($transaction is atomic) and a total failure throws before reaching here.
       errors: [],

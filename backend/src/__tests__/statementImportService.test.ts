@@ -236,9 +236,21 @@ describe('persistParsedStatement — dedup outcomes', () => {
     expect(result.dateRange).toEqual({ from: fresh.date, to: fresh.date });
   });
 
+  it("reports the statement's last day counting duplicates, for the closing-balance date", async () => {
+    const fresh = makeTx({ description: 'New', date: new Date('2025-06-01T00:00:00.000Z') });
+    const lastDup = makeTx({ description: 'Dup', date: new Date('2025-06-30T00:00:00.000Z') });
+    txMock.findMany.mockResolvedValueOnce([
+      { importHash: makeImportHash(lastDup.date, lastDup.amount, lastDup.type, lastDup.description, 'u1') },
+    ]);
+    const result = await persistParsedStatement({ ...BASE, rowCount: 2, transactions: [lastDup, fresh] });
+    expect(result.dateRange).toEqual({ from: fresh.date, to: fresh.date });
+    expect(result.statementEnd).toEqual(lastDup.date);
+  });
+
   it('has no date range when nothing was inserted', async () => {
     const result = await persistParsedStatement({ ...BASE, rowCount: 0, transactions: [] });
     expect(result.dateRange).toBeNull();
+    expect(result.statementEnd).toBeNull();
   });
 
   it('handles an empty transaction list', async () => {

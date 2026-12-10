@@ -12,6 +12,7 @@ import {
   isValidFY,
   getMonthStart,
   getISTDateBoundary,
+  startOfPreviousISTDay,
 } from '../utils/financialYear';
 
 describe('getCurrentFY', () => {
@@ -244,3 +245,15 @@ describe('validateFY — range', () => {
   });
 });
 
+
+describe('startOfPreviousISTDay', () => {
+  it('returns 00:00 IST of the previous IST calendar day', () => {
+    // 2 Apr 2026 10:30 IST -> 1 Apr 2026 00:00 IST
+    expect(startOfPreviousISTDay(new Date('2026-04-02T05:00:00.000Z'))).toEqual(new Date('2026-03-31T18:30:00.000Z'));
+  });
+
+  it('uses the IST day, not the UTC day, near midnight', () => {
+    // 20:00 UTC on 1 Apr is already 2 Apr 01:30 IST, so the day before is 1 Apr.
+    expect(startOfPreviousISTDay(new Date('2026-04-01T20:00:00.000Z'))).toEqual(new Date('2026-03-31T18:30:00.000Z'));
+  });
+});

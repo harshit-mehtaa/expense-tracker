@@ -266,6 +266,12 @@ export async function persistParsedStatement(args: PersistArgs) {
     }),
     { from: toCreate[0].date, to: toCreate[0].date },
   );
+  // The statement's own last day, duplicates included: the closing balance printed on
+  // a statement is as of its last row, even when overlapping rows were already imported.
+  const statementEnd = transactions.length === 0 ? null : transactions.reduce(
+    (latest, t) => (t.date > latest ? t.date : latest),
+    transactions[0].date,
+  );
   let importRecord!: Awaited<ReturnType<typeof prisma.bankStatementImport.create>>;
 
   try {
@@ -552,6 +558,7 @@ export async function persistParsedStatement(args: PersistArgs) {
     categorizedBy,
     tagsLearned,
     dateRange,
+    statementEnd,
     importRecord,
     warnings,
   };

@@ -1,7 +1,8 @@
 import { AccountType, Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
 import { AppError } from '../utils/AppError';
-import { anchorCutoff, getISTDateBoundary } from '../utils/financialYear';
+import { formatINR } from '../utils/indianFormat';
+import { anchorCutoff, formatISTDate, getISTDateBoundary, startOfPreviousISTDay } from '../utils/financialYear';
 
 // Prisma's direct-Postgres (non-Data-Proxy) client does not auto-retry a Serializable
 // transaction's write-conflict — the caller must. P2034 is the client's error code for
@@ -100,32 +101,46 @@ function getLast4(value: string | null | undefined): string | null | undefined {
   return value ? value.slice(-4) : undefined;
 }
 
+// Live imported rows per account, so the UI can tell an account whose balance came from
+// a statement import but was never tied to the statement's figures.
+const IMPORTED_ROW_COUNT = {
+  _count: { select: { transactions: { where: { importHash: { not: null }, deletedAt: null } } } },
+} as const;
+
+function withImportFlag<T extends { _count: { transactions: number } }>({ _count, ...rest }: T) {
+  return { ...rest, hasImportedRows: _count.transactions > 0 };
+}
+
 export async function getAccounts(userId: string | undefined, requesterId: string, requesterRole: string) {
   // MEMBER: always own accounts only
   if (requesterRole !== 'ADMIN') {
-    return prisma.bankAccount.findMany({
+    const accounts = await prisma.bankAccount.findMany({
       where: { userId: requesterId, isActive: true },
+      include: IMPORTED_ROW_COUNT,
       orderBy: { bankName: 'asc' },
     });
+    return accounts.map(withImportFlag);
   }
 
   // ADMIN viewing a specific member
   if (userId) {
-    return prisma.bankAccount.findMany({
+    const accounts = await prisma.bankAccount.findMany({
       where: { userId, isActive: true },
+      include: IMPORTED_ROW_COUNT,
       orderBy: { bankName: 'asc' },
     });
+    return accounts.map(withImportFlag);
   }
 
   // ADMIN family-wide: all accounts for active users, include owner name
   const accounts = await prisma.bankAccount.findMany({
     where: { isActive: true, user: { isActive: true, deletedAt: null } },
-    include: { user: { select: { name: true, colorTag: true } } },
+    include: { user: { select: { name: true, colorTag: true } }, ...IMPORTED_ROW_COUNT },
     orderBy: [{ user: { name: 'asc' } }, { bankName: 'asc' }],
   });
 
   return accounts.map(({ user, ...rest }) => ({
-    ...rest,
+    ...withImportFlag(rest),
     userName: user?.name ?? '',
     userColorTag: user?.colorTag ?? null,
   }));
@@ -343,84 +358,180 @@ export async function applyAnchor(
   if (anchorDate && anchorDate > new Date()) {
     throw AppError.badRequest('Opening-balance date cannot be in the future');
   }
+
+  return runAnchorTransaction(async (tx) => {
+    // Lock first — this is what makes every OTHER balance-mutating transaction in
+    // the app (which run at READ COMMITTED, not Serializable) safe against this
+    // one: a concurrent create/update/delete that also touches this BankAccount
+    // row blocks until this transaction commits, so it never reads a state this
+    // recompute is about to invalidate, and never writes into a snapshot this
+    // recompute is about to overwrite.
+    await lockAccountsForBalanceWrite(tx, [accountId]);
+    return recomputeFromAnchor(
+      tx,
+      accountId,
+      openingBalance === null ? null : new Prisma.Decimal(openingBalance),
+      anchorDate,
+    );
+  });
+}
+
+// Signed sum of grouped amounts: INCOME adds; EXPENSE and single-leg TRANSFER rows both
+// subtract, matching transactionService.ts's balanceDelta() sign convention.
+function netOfTypeSums(sums: Array<{ type: string; _sum: { amount: Prisma.Decimal | null } }>): Prisma.Decimal {
+  let net = new Prisma.Decimal(0);
+  for (const row of sums) {
+    const rowSum = row._sum.amount ?? new Prisma.Decimal(0);
+    net = row.type === 'INCOME' ? net.plus(rowSum) : net.minus(rowSum);
+  }
+  return net;
+}
+
+// Runs an anchor write in a Serializable transaction, retrying a write-conflict. The
+// caller's callback must take lockAccountsForBalanceWrite as its first statement — the
+// lock is the real safety mechanism; Serializable + retry is a belt-and-braces second
+// layer against genuine Serializable-vs-Serializable conflicts (e.g. two concurrent
+// anchor writes on the same account). Explicit timeout matches statementImportService's
+// precedent (commit b6f0d94) for the only other long-running, potentially-full-table-
+// scoped transaction.
+async function runAnchorTransaction<T>(
+  fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  attempt = 1,
+): Promise<T> {
+  try {
+    return await prisma.$transaction(fn, {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      timeout: 30_000,
+      maxWait: 10_000,
+    });
+  } catch (error) {
+    const isSerializationFailure =
+      error instanceof Prisma.PrismaClientKnownRequestError && error.code === SERIALIZATION_FAILURE_CODE;
+    if (isSerializationFailure && attempt < MAX_ANCHOR_RETRIES) return runAnchorTransaction(fn, attempt + 1);
+    if (isSerializationFailure) {
+      throw AppError.conflict('This account is being updated concurrently — please retry.');
+    }
+    throw error;
+  }
+}
+
+// The single recompute: re-flags every row's balanceSupersededByAnchor from scratch and
+// absolute-sets currentBalance = opening + net(counted rows after the cutoff). Callers
+// must already hold the account lock.
+async function recomputeFromAnchor(
+  tx: Prisma.TransactionClient,
+  accountId: string,
+  openingBalance: Prisma.Decimal | null,
+  anchorDate: Date | null,
+) {
   const cutoff = anchorCutoff(anchorDate);
 
-  for (let attempt = 1; attempt <= MAX_ANCHOR_RETRIES; attempt++) {
-    try {
-      return await prisma.$transaction(
-        async (tx) => {
-          // Lock first — this is what makes every OTHER balance-mutating transaction in
-          // the app (which run at READ COMMITTED, not Serializable) safe against this
-          // one: a concurrent create/update/delete that also touches this BankAccount
-          // row blocks until this transaction commits, so it never reads a state this
-          // recompute is about to invalidate, and never writes into a snapshot this
-          // recompute is about to overwrite.
-          await lockAccountsForBalanceWrite(tx, [accountId]);
-
-          // Recompute the supersede flag for every row from scratch — this is what
-          // makes set/edit/clear a single idempotent code path (DQ5): moving the cutoff
-          // later suppresses more rows, moving it earlier or clearing resurrects them.
-          await tx.transaction.updateMany({
-            where: { bankAccountId: accountId, deletedAt: null },
-            data: { balanceSupersededByAnchor: false },
-          });
-          let supersededTransactionCount = 0;
-          if (cutoff) {
-            ({ count: supersededTransactionCount } = await tx.transaction.updateMany({
-              where: { bankAccountId: accountId, deletedAt: null, date: { lte: cutoff } },
-              data: { balanceSupersededByAnchor: true },
-            }));
-          }
-
-          const sums = await tx.transaction.groupBy({
-            by: ['type'],
-            where: {
-              bankAccountId: accountId,
-              deletedAt: null,
-              balanceImpactApplied: true,
-              balanceSupersededByAnchor: false,
-            },
-            _sum: { amount: true },
-          });
-
-          let currentBalance = new Prisma.Decimal(openingBalance ?? 0);
-          for (const row of sums) {
-            const rowSum = row._sum.amount ?? new Prisma.Decimal(0);
-            // INCOME adds; EXPENSE and single-leg TRANSFER rows both subtract, matching
-            // transactionService.ts's balanceDelta() sign convention.
-            currentBalance = row.type === 'INCOME' ? currentBalance.plus(rowSum) : currentBalance.minus(rowSum);
-          }
-
-          const account = await tx.bankAccount.update({
-            where: { id: accountId },
-            data: {
-              openingBalance: openingBalance === null ? null : new Prisma.Decimal(openingBalance),
-              openingBalanceDate: anchorDate,
-              currentBalance,
-            },
-          });
-
-          return { account, supersededTransactionCount };
-        },
-        // The lock above is the real safety mechanism now; Serializable + retry is a
-        // belt-and-braces second layer against genuine Serializable-vs-Serializable
-        // conflicts (e.g. two concurrent applyAnchor calls on the same account).
-        // Explicit timeout matches statementImportService's precedent (commit b6f0d94)
-        // for the only other long-running, potentially-full-table-scoped transaction.
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000, maxWait: 10_000 },
-      );
-    } catch (error) {
-      const isSerializationFailure =
-        error instanceof Prisma.PrismaClientKnownRequestError && error.code === SERIALIZATION_FAILURE_CODE;
-      if (isSerializationFailure && attempt < MAX_ANCHOR_RETRIES) continue;
-      if (isSerializationFailure) {
-        throw AppError.conflict('This account is being updated concurrently — please retry.');
-      }
-      throw error;
-    }
+  // Recompute the supersede flag for every row from scratch — this is what makes
+  // set/edit/clear a single idempotent code path (DQ5): moving the cutoff later
+  // suppresses more rows, moving it earlier or clearing resurrects them.
+  await tx.transaction.updateMany({
+    where: { bankAccountId: accountId, deletedAt: null },
+    data: { balanceSupersededByAnchor: false },
+  });
+  let supersededTransactionCount = 0;
+  if (cutoff) {
+    ({ count: supersededTransactionCount } = await tx.transaction.updateMany({
+      where: { bankAccountId: accountId, deletedAt: null, date: { lte: cutoff } },
+      data: { balanceSupersededByAnchor: true },
+    }));
   }
-  /* istanbul ignore next -- unreachable: the loop always returns or throws */
-  throw new Error('applyAnchor: retry loop exited without resolving');
+
+  const sums = await tx.transaction.groupBy({
+    by: ['type'],
+    where: {
+      bankAccountId: accountId,
+      deletedAt: null,
+      balanceImpactApplied: true,
+      balanceSupersededByAnchor: false,
+    },
+    _sum: { amount: true },
+  });
+
+  const currentBalance = (openingBalance ?? new Prisma.Decimal(0)).plus(netOfTypeSums(sums));
+
+  const account = await tx.bankAccount.update({
+    where: { id: accountId },
+    data: {
+      openingBalance,
+      openingBalanceDate: anchorDate,
+      currentBalance,
+    },
+  });
+
+  return { account, supersededTransactionCount };
+}
+
+// "My statement says the balance was `balance` at the end of `asOf`." For an account with
+// no opening balance yet, this records one instead of overwriting currentBalance: the
+// opening date is the IST day before the account's earliest live row (or asOf itself when
+// no row is on or before asOf), and the opening balance is whatever makes the balance at
+// the end of asOf equal `balance` given the rows already on the account. Rows dated after
+// asOf still count on top. An account that already has an opening balance is refused —
+// moving a checked starting point silently is worse than asking the user to reconcile.
+export async function setBalanceAsOf(
+  accountId: string,
+  requesterId: string,
+  requesterRole: string,
+  balance: number,
+  asOf: string,
+) {
+  await getAccountById(accountId, requesterId, requesterRole);
+  const asOfStart = getISTDateBoundary(asOf, 'start');
+  if (asOfStart > new Date()) {
+    throw AppError.badRequest('The statement date cannot be in the future');
+  }
+  const asOfEnd = getISTDateBoundary(asOf, 'end');
+  // Rounded once here so the opening and current balances can't round apart in the
+  // Decimal(15,2) columns.
+  const target = new Prisma.Decimal(balance).toDecimalPlaces(2);
+
+  return runAnchorTransaction(async (tx) => {
+    await lockAccountsForBalanceWrite(tx, [accountId]);
+    // Re-read under the lock: the anchor may have been set since the access check.
+    const account = await tx.bankAccount.findUniqueOrThrow({ where: { id: accountId } });
+    if (!account.isActive) {
+      throw AppError.badRequest('This account is inactive');
+    }
+    if (account.openingBalanceDate) {
+      // Display only — the figure is not used for arithmetic.
+      const opening = formatINR(Number(account.openingBalance));
+      throw AppError.conflict(
+        `This account already starts from an opening balance of ${opening} on ${formatISTDate(account.openingBalanceDate)}. ` +
+          'If the statement disagrees, use Reconcile in Accounts.',
+      );
+    }
+
+    const earliest = await tx.transaction.findFirst({
+      where: { bankAccountId: accountId, deletedAt: null },
+      orderBy: { date: 'asc' },
+      select: { date: true },
+    });
+
+    let anchorDate = asOfStart;
+    let openingBalance = target;
+    if (earliest && earliest.date <= asOfEnd) {
+      anchorDate = startOfPreviousISTDay(earliest.date);
+      const between = await tx.transaction.groupBy({
+        by: ['type'],
+        where: {
+          bankAccountId: accountId,
+          deletedAt: null,
+          balanceImpactApplied: true,
+          date: { gt: anchorCutoff(anchorDate)!, lte: asOfEnd },
+        },
+        _sum: { amount: true },
+      });
+      openingBalance = target.minus(netOfTypeSums(between));
+    }
+
+    const result = await recomputeFromAnchor(tx, accountId, openingBalance, anchorDate);
+    return { ...result, openingBalance, openingBalanceDate: anchorDate };
+  });
 }
 
 export async function deleteAccount(accountId: string, requesterId: string, requesterRole: string) {
