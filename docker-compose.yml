@@ -58,7 +58,9 @@ services:
     image: nginx:alpine
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8080:80"
+      # Host port is configurable via APP_PORT in .env (default 8080). If you change it,
+      # update FRONTEND_URL and VITE_API_URL to match — CORS and cookies key off FRONTEND_URL.
+      - "127.0.0.1:${APP_PORT:-8080}:80"
     depends_on:
       - backend
       - frontend

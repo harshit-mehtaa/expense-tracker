@@ -4,7 +4,8 @@
 
 start:
 	docker compose up -d
-	@echo "✓ App running at http://localhost:8080"
+	@port=$$(grep -E "^APP_PORT=" .env 2>/dev/null | cut -d= -f2); \
+	  echo "✓ App running at http://localhost:$${port:-8080}"
 	@echo "  Default login: harshit@mehta.local / Admin@1234"
 
 stop:
@@ -23,6 +24,8 @@ reset-db:
 	@sleep 3
 	docker compose down -v
 	docker compose up -d
+	@port=$$(grep -E "^APP_PORT=" .env 2>/dev/null | cut -d= -f2); \
+	  echo "✓ App running at http://localhost:$${port:-8080}"
 	@echo "✓ Database reset complete"
 
 seed:
