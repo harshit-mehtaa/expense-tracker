@@ -206,7 +206,7 @@ export default function DashboardPage() {
       {/* Page header */}
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">Dashboard</h1>
+          <h1 className="page-title">Dashboard</h1>
           <p className="text-muted-foreground">
             Financial overview for FY {selectedFY}
             {isAdmin && viewUserId

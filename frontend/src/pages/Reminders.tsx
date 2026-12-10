@@ -41,7 +41,7 @@ export default function RemindersPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Reminders</h1>
+          <h1 className="page-title">Reminders</h1>
           {/* Not FY-scoped — getUpcomingAlerts is a rolling ~30-day window off
               today's date, unlike most other pages' FY-year subtitle. */}
           <p className="text-muted-foreground text-sm mt-1">

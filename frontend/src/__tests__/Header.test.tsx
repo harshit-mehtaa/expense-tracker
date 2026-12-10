@@ -8,10 +8,11 @@
  * here: a "View all" footer link to /reminders, for consistency now that a canonical
  * destination exists.
  *
- * Also: the account menu (UserMenu, which replaced the avatar + standalone Logout button)
- * and the dark-mode toggle that stays beside it.
+ * Also: the search field (opens the ⌘K palette), the mobile navigation button, Add, and
+ * the dark-mode toggle. The account menu moved to the foot of the sidebar.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { useLocation } from 'react-router-dom';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -53,28 +54,40 @@ describe('Header — notifications dropdown', () => {
   });
 });
 
+function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="location">{location.pathname + location.search}</div>;
+}
+
 const alertsHandler = () => http.get(url('/dashboard/upcoming-alerts'), () => HttpResponse.json({ data: ALERTS }));
 
-describe('Header — account menu', () => {
-  it('has an account menu and no standalone Logout button', async () => {
-    renderPage(<Header />, { route: '/', handlers: [alertsHandler()] });
-    expect(await screen.findByRole('button', { name: /account menu for asha/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^logout$/i })).toBeNull();
+describe('Header — search and navigation triggers', () => {
+  it('the search field opens the palette', async () => {
+    const user = userEvent.setup();
+    const onOpenSearch = vi.fn();
+    renderPage(<Header onOpenSearch={onOpenSearch} />, { route: '/', handlers: [alertsHandler()] });
+    await user.click(await screen.findByRole('button', { name: /search transactions/i }));
+    expect(onOpenSearch).toHaveBeenCalledTimes(1);
   });
 
-  it('opening the account menu closes an open notifications popover', async () => {
-    // Radix's trigger preventDefaults pointerdown, which suppresses the mousedown the
-    // popover used to listen for — both overlays stayed open.
+  it('shows a navigation button only when a drawer handler is given', async () => {
     const user = userEvent.setup();
-    renderPage(<Header />, { route: '/', handlers: [alertsHandler()] });
+    const onOpenMenu = vi.fn();
+    const { unmount } = renderPage(<Header />, { route: '/', handlers: [alertsHandler()] });
+    await screen.findByRole('button', { name: /notifications/i });
+    expect(screen.queryByRole('button', { name: /open navigation/i })).toBeNull();
+    unmount();
 
-    await user.click(await screen.findByRole('button', { name: /Notifications/i }));
-    expect(await screen.findByText('Home loan EMI')).toBeInTheDocument();
+    renderPage(<Header onOpenMenu={onOpenMenu} />, { route: '/', handlers: [alertsHandler()] });
+    await user.click(await screen.findByRole('button', { name: /open navigation/i }));
+    expect(onOpenMenu).toHaveBeenCalledTimes(1);
+  });
 
-    await user.click(screen.getByRole('button', { name: /account menu for asha/i }));
-
-    await screen.findByRole('menu');
-    expect(screen.queryByText('Home loan EMI')).toBeNull();
+  it('Add opens the add-transaction deep link', async () => {
+    const user = userEvent.setup();
+    renderPage(<><Header /><LocationProbe /></>, { route: '/', handlers: [alertsHandler()] });
+    await user.click(await screen.findByRole('button', { name: /add transaction/i }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/transactions?add=1');
   });
 });
 

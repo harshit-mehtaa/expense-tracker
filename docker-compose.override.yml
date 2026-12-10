@@ -61,6 +61,9 @@ services:
       # which decides the format of every native <input type="date"> -- went on rendering
       # mm/dd/yyyy after it had already been fixed.
       - ./frontend/index.html:/app/index.html
+      # Same trap for the Tailwind theme: the design tokens (colours, fonts, radii) live in
+      # tailwind.config.ts, so an unmounted copy keeps generating the old palette's classes.
+      - ./frontend/tailwind.config.ts:/app/tailwind.config.ts
       # Mounted so the install above sees dependencies added on the host. node_modules is
       # deliberately NOT mounted — it must stay Linux-native inside the container rather
       # than the macOS host's copy.

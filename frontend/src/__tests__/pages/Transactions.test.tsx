@@ -514,6 +514,18 @@ describe('Transactions page — URL-driven tabs', () => {
     });
   });
 
+  it('?import=1 (the sidebar\'s "Import statement") opens the import dialog and is stripped from the URL', async () => {
+    renderPage(<><TransactionsPage /><SearchParamsProbe /></>, {
+      route: '/transactions?import=1',
+      handlers: txHandlers(),
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Import Bank Statement' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId('search-params')).toHaveTextContent(/^$/);
+    });
+  });
+
   it('?add=1 opens the add modal for a MEMBER', async () => {
     renderPage(<TransactionsPage />, {
       route: '/transactions?add=1',

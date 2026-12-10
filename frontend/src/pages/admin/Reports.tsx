@@ -223,7 +223,7 @@ export default function ReportsPage() {
     <div className="space-y-8">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold">Reports</h1>
+        <h1 className="page-title">Reports</h1>
         <p className="text-muted-foreground text-sm mt-1">FY {selectedFY} · {scopeLabel}</p>
       </div>
 

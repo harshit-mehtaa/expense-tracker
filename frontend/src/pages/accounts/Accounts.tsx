@@ -733,7 +733,7 @@ export default function AccountsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Accounts & Cards</h1>
+          <h1 className="page-title">Accounts & Cards</h1>
           <p className="text-muted-foreground text-sm mt-1">
             {accounts.length} account{accounts.length !== 1 ? 's' : ''}
             {isAdmin && viewUserId ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}` : isAdmin ? ' · All Family' : ''}

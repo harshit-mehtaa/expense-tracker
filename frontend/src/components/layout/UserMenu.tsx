@@ -1,18 +1,18 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { ChevronDown, LogOut, Settings } from 'lucide-react';
+import { ChevronsUpDown, LogOut, Settings } from 'lucide-react';
 import { Link, useMatch } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLogout } from '@/hooks/useLogout';
 import { cn } from '@/lib/utils';
+import { avatarInitial, resolveAvatarColor } from '@/lib/memberAvatar';
 import { destructiveMenuItemClass, menuContentClass, menuItemClass } from '@/components/ui/menuItemClasses';
 
 const ROLE_LABEL = { ADMIN: 'Admin', MEMBER: 'Member' } as const;
 
 /**
- * Account menu under the header avatar: who is signed in, Settings, Log out.
- * Settings lives here rather than in the sidebar; while on any Settings tab the trigger
- * shows a ring and the item is marked current, standing in for the sidebar's active link.
+ * Account menu: the user block at the foot of the sidebar (who is signed in, Settings,
+ * Log out). While on any Settings tab the trigger is highlighted and the item is marked
+ * current, standing in for a sidebar link to Settings.
  */
 export function UserMenu() {
   const { user } = useAuth();
@@ -26,30 +26,38 @@ export function UserMenu() {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
-        <Button
-          variant="ghost"
+        <button
+          type="button"
           aria-label={`Account menu for ${user.name}`}
           data-active={onSettings || undefined}
-          className={cn('h-8 gap-2 px-1.5', onSettings && 'ring-2 ring-primary/40')}
+          className={cn(
+            'flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-muted',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            onSettings && 'bg-primary/[0.08]',
+          )}
         >
           <span
-            className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold text-white shadow-sm"
-            style={{ backgroundColor: user.colorTag ?? '#7c3aed' }}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[13px] font-bold text-white"
+            style={{ backgroundColor: resolveAvatarColor(user.colorTag, '#2343D0') }}
             aria-hidden="true"
           >
-            {user.name?.[0]?.toUpperCase() ?? 'U'}
+            {avatarInitial(user.name ?? '') || 'U'}
           </span>
-          <span className="hidden max-w-32 truncate text-sm font-medium text-foreground xl:block">{user.name}</span>
-          <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-        </Button>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-sm font-semibold text-foreground">{user.name}</span>
+            <span className="truncate text-xs text-muted-foreground">{ROLE_LABEL[user.role]}</span>
+          </span>
+          <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
-          align="end"
-          sideOffset={6}
+          side="top"
+          align="start"
+          sideOffset={8}
           className={cn(menuContentClass, 'w-64')}
         >
-          <DropdownMenu.Label className="px-2 py-1.5">
+          <DropdownMenu.Label className="px-2.5 py-2">
             <p className="truncate text-sm font-medium" title={user.name}>{user.name}</p>
             <p className="truncate text-xs text-muted-foreground" title={user.email}>
               {user.email} · {ROLE_LABEL[user.role]}

@@ -86,7 +86,7 @@ export default function BudgetsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Budgets</h1>
+          <h1 className="page-title">Budgets</h1>
           <p className="text-muted-foreground text-sm mt-1">
             FY {selectedFY}
             {isAdmin && viewUserId

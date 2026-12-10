@@ -313,7 +313,7 @@ export default function TaxCentrePage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Tax Centre</h1>
+          <h1 className="page-title">Tax Centre</h1>
           <p className="text-muted-foreground text-sm mt-1">
             FY {selectedFY} · {isViewingOther ? `Viewing: ${selectedMemberName}` : 'Indian Tax Planning'}
           </p>

@@ -324,7 +324,7 @@ export default function CategoriesPage() {
       {/* Header */}
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Categories</h1>
+          <h1 className="page-title">Categories</h1>
           <p className="text-muted-foreground text-sm mt-1">
             Manage categories shared across your family.
           </p>

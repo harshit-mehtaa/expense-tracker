@@ -709,7 +709,7 @@ export default function InvestmentsPage() {
                 IN
               </span>
               <div>
-                <h1 className="text-2xl font-bold">Portfolio Command Center</h1>
+                <h1 className="page-title">Portfolio Command Center</h1>
                 <p className="text-sm text-muted-foreground">
                   {scopeLabel} · {holdingsTotal} holdings · {activeSIPs.length} active SIPs · {activeFDs.length + activeRDs.length} active deposits
                 </p>

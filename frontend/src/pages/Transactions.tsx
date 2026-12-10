@@ -2155,10 +2155,14 @@ export default function TransactionsPage() {
         setShowAdd(true);
       }
     }
+    // ?import=1 — the sidebar's "Import statement" button deep-links here.
+    if (searchParams.get('import') === '1') {
+      setShowImport(true);
+    }
     if (searchParams.get('startDate') || searchParams.get('endDate')) {
       setShowFilters(true);
     }
-    if (searchParams.get('add') || searchParams.get('startDate') || searchParams.get('endDate')) {
+    if (searchParams.get('add') || searchParams.get('import') || searchParams.get('startDate') || searchParams.get('endDate')) {
       setSearchParams((prev) => {
         const next = new URLSearchParams();
         const tab = prev.get('tab');
@@ -2357,7 +2361,7 @@ export default function TransactionsPage() {
     <div className="min-w-0 space-y-4">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold">Transactions</h1>
+          <h1 className="page-title">Transactions</h1>
           {activeTab === 'transactions' && (
             <p className="text-muted-foreground">
               {/* Not "0" while the first page is still loading. */}

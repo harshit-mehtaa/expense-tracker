@@ -1,124 +1,103 @@
 import type { ElementType } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import {
-  LayoutDashboard,
-  Receipt,
-  Building2,
+  Home,
+  ArrowDownUp,
+  Landmark,
   TrendingUp,
-  Shield,
-  Target,
-  CreditCard,
-  FileText,
-  IndianRupee,
   Gem,
+  Percent,
+  Shield,
+  ReceiptText,
+  PieChart,
+  FileText,
+  Upload,
+  IndianRupee,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { UserMenu } from './UserMenu';
 
 interface NavEntry { to: string; icon: ElementType; label: string; exact?: boolean }
 
-// Grouped under section labels. Moved out of the sidebar (old URLs redirect, App.tsx):
-// Reminders → the header bell's "View all"; Subscriptions → a Transactions tab;
-// Categories and Family Members (admin-only) → Settings tabs. Settings itself → the
-// header's account menu (UserMenu).
-const NAV_GROUPS: Array<{ label: string | null; items: NavEntry[] }> = [
-  { label: null, items: [{ to: '/', icon: LayoutDashboard, label: 'Dashboard', exact: true }] },
-  {
-    label: 'Money',
-    items: [
-      { to: '/transactions', icon: Receipt, label: 'Transactions' },
-      { to: '/budgets', icon: Target, label: 'Budgets' },
-    ],
-  },
-  {
-    label: 'Wealth',
-    items: [
-      { to: '/accounts', icon: Building2, label: 'Accounts & Deposits' },
-      { to: '/investments', icon: TrendingUp, label: 'Investments' },
-      { to: '/assets', icon: Gem, label: 'Assets' },
-    ],
-  },
-  {
-    // Not "Liabilities": elsewhere in the app that means loans only (net worth), and
-    // insurance never counts toward net worth.
-    label: 'Protection & Debt',
-    items: [
-      { to: '/loans', icon: CreditCard, label: 'Loans & EMIs' },
-      { to: '/insurance', icon: Shield, label: 'Insurance' },
-    ],
-  },
-  {
-    label: 'Planning',
-    items: [
-      { to: '/tax', icon: IndianRupee, label: 'Tax Centre' },
-      { to: '/reports', icon: FileText, label: 'Reports' },
-    ],
-  },
+// One flat list, in the reskin mock's order, plus the two pages the mock omits (Assets,
+// Reports) so nothing becomes unreachable. Moved out of the sidebar earlier (old URLs
+// redirect in App.tsx): Reminders → the header bell's "View all"; Subscriptions → a
+// Transactions tab; Categories and Family Members (admin-only) → Settings tabs.
+// Settings itself lives in the account menu at the foot of this rail (UserMenu).
+export const NAV_ITEMS: NavEntry[] = [
+  { to: '/', icon: Home, label: 'Home', exact: true },
+  { to: '/transactions', icon: ArrowDownUp, label: 'Transactions' },
+  { to: '/accounts', icon: Landmark, label: 'Accounts' },
+  { to: '/investments', icon: TrendingUp, label: 'Investments' },
+  { to: '/assets', icon: Gem, label: 'Assets' },
+  { to: '/loans', icon: Percent, label: 'Loans' },
+  { to: '/insurance', icon: Shield, label: 'Insurance' },
+  { to: '/tax', icon: ReceiptText, label: 'Tax Centre' },
+  { to: '/budgets', icon: PieChart, label: 'Budgets' },
+  { to: '/reports', icon: FileText, label: 'Reports' },
 ];
-
-const groupId = (label: string) => `nav-group-${label.toLowerCase().replace(/[^a-z]+/g, '-')}`;
 
 // Renders an <li>; must be used inside a <ul>/<ol> or the browser default list
 // marker (disc) shows up, since Tailwind preflight only resets list-style on ul/ol.
-function NavItem({ to, icon: Icon, label, exact }: { to: string; icon: ElementType; label: string; exact?: boolean }) {
+function NavItem({ to, icon: Icon, label, exact, onNavigate }: NavEntry & { onNavigate?: () => void }) {
   return (
     <li>
       <NavLink
         to={to}
         end={exact}
+        onClick={onNavigate}
         className={({ isActive }) =>
           cn(
-            'group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+            'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors',
             isActive
-              ? 'bg-primary/10 text-primary'
-              : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+              ? 'bg-primary/[0.08] font-bold text-primary-text'
+              : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
           )
         }
       >
-        {({ isActive }) => (
-          <>
-            {isActive && (
-              <span className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-primary" />
-            )}
-            <Icon className={cn('h-4 w-4 shrink-0 transition-colors', isActive ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground')} />
-            {label}
-          </>
-        )}
+        <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
+        {label}
       </NavLink>
     </li>
   );
 }
 
-export function Sidebar() {
+/** The app's mark: rupee glyph on the accent tile. */
+export function BrandMark({ className }: { className?: string }) {
   return (
-    <aside className="flex h-full w-60 flex-col bg-background border-r border-border/60">
-      {/* Logo */}
-      <div className="flex h-14 items-center gap-2.5 px-5 border-b border-border/60">
-        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary shadow-violet-md">
-          <IndianRupee className="h-4 w-4 text-white" />
-        </div>
-        <span className="text-sm font-semibold tracking-tight text-foreground">Family Finance</span>
+    <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-primary', className)} aria-hidden="true">
+      <IndianRupee className="h-[18px] w-[18px] text-primary-foreground" strokeWidth={2.4} />
+    </span>
+  );
+}
+
+export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
+  return (
+    <aside className="flex h-full w-64 flex-col gap-7 border-r border-border bg-card px-4 py-6">
+      <div className="flex items-center gap-3 px-2">
+        <BrandMark />
+        <span className="font-display text-lg font-bold leading-tight tracking-[-0.02em] text-foreground">
+          Family Finance
+        </span>
       </div>
 
-      {/* Navigation — each labelled group is a nested list named by its (non-heading) label */}
-      <nav aria-label="Main" className="flex-1 overflow-y-auto py-3 px-3">
-        <ul className="space-y-4">
-          {NAV_GROUPS.map(({ label, items }) => (
-            <li key={label ?? 'top'}>
-              {label && (
-                <p
-                  id={groupId(label)}
-                  className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/60"
-                >
-                  {label}
-                </p>
-              )}
-              <ul className="space-y-0.5" aria-labelledby={label ? groupId(label) : undefined}>
-                {items.map((item) => <NavItem key={item.to} {...item} />)}
-              </ul>
-            </li>
-          ))}
+      <nav aria-label="Main" className="-mx-1 flex-1 overflow-y-auto px-1">
+        <ul className="space-y-0.5">
+          {NAV_ITEMS.map((item) => <NavItem key={item.to} {...item} onNavigate={onNavigate} />)}
         </ul>
       </nav>
+
+      <div className="flex flex-col gap-3">
+        <Link
+          to="/transactions?import=1"
+          onClick={onNavigate}
+          className="flex h-11 items-center justify-center gap-2.5 rounded-xl border border-dashed border-border-strong text-sm font-semibold text-foreground transition-colors hover:border-primary hover:text-primary-text"
+        >
+          <Upload className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
+          Import statement
+        </Link>
+        <UserMenu />
+      </div>
     </aside>
   );
 }

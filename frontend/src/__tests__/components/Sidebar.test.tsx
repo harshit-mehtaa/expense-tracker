@@ -4,7 +4,8 @@
  * ancestor keeps the browser's default disc marker. Every <li> in the sidebar must
  * have a ul/ol ancestor, or the marker silently reappears.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { screen, within } from '@testing-library/react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { renderPage } from '../support/renderPage';
@@ -14,7 +15,7 @@ describe('Sidebar', () => {
   it('renders every <li> inside a <ul>/<ol> ancestor, for both roles', async () => {
     for (const user of [ADMIN_USER, MEMBER_USER]) {
       const { container, unmount } = renderPage(<Sidebar />, { user });
-      await screen.findByRole('link', { name: /^dashboard$/i });
+      await screen.findByRole('link', { name: /^home$/i });
 
       const items = container.querySelectorAll('li');
       expect(items.length).toBeGreaterThan(0);
@@ -29,7 +30,7 @@ describe('Sidebar', () => {
   it('has no dedicated Gold nav item — Gold moved under the Assets tab', async () => {
     for (const user of [ADMIN_USER, MEMBER_USER]) {
       const { unmount } = renderPage(<Sidebar />, { user });
-      await screen.findByRole('link', { name: /^dashboard$/i });
+      await screen.findByRole('link', { name: /^home$/i });
 
       expect(screen.queryByRole('link', { name: /^gold$/i })).not.toBeInTheDocument();
       expect(screen.queryAllByRole('link').map((l) => l.getAttribute('href'))).not.toContain('/gold');
@@ -39,32 +40,55 @@ describe('Sidebar', () => {
     }
   });
 
-  it('groups the navigation under section labels, each naming its own list of links', async () => {
+  it('is one flat list in the reskin order, keeping Assets and Reports', async () => {
     for (const user of [ADMIN_USER, MEMBER_USER]) {
       const { unmount } = renderPage(<Sidebar />, { user });
-      await screen.findByRole('link', { name: /^dashboard$/i });
+      await screen.findByRole('link', { name: /^home$/i });
 
       const nav = screen.getByRole('navigation', { name: 'Main' });
-      const group = (name: string) => within(within(nav).getByRole('list', { name }))
-        .getAllByRole('link').map((l) => l.textContent);
-      expect(group('Money')).toEqual(['Transactions', 'Budgets']);
-      expect(group('Wealth')).toEqual(['Accounts & Deposits', 'Investments', 'Assets']);
-      expect(group('Protection & Debt')).toEqual(['Loans & EMIs', 'Insurance']);
-      expect(group('Planning')).toEqual(['Tax Centre', 'Reports']);
-      expect(within(nav).getByRole('link', { name: /^dashboard$/i })).toHaveAttribute('href', '/');
+      const links = within(nav).getAllByRole('link');
+      expect(links.map((l) => l.textContent)).toEqual([
+        'Home', 'Transactions', 'Accounts', 'Investments', 'Assets',
+        'Loans', 'Insurance', 'Tax Centre', 'Budgets', 'Reports',
+      ]);
+      expect(links.map((l) => l.getAttribute('href'))).toEqual([
+        '/', '/transactions', '/accounts', '/investments', '/assets',
+        '/loans', '/insurance', '/tax', '/budgets', '/reports',
+      ]);
 
       unmount();
     }
   });
 
+  it('offers "Import statement", deep-linking into the Transactions import dialog', async () => {
+    renderPage(<Sidebar />);
+    expect(await screen.findByRole('link', { name: /import statement/i })).toHaveAttribute('href', '/transactions?import=1');
+  });
+
+  it('ends with the account menu (Settings and Log out live there)', async () => {
+    renderPage(<Sidebar />, { user: ADMIN_USER });
+    expect(await screen.findByRole('button', { name: /account menu for asha/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^logout$/i })).toBeNull();
+  });
+
+  it('calls onNavigate when a link is followed (closes the mobile drawer)', async () => {
+    const onNavigate = vi.fn();
+    const user = userEvent.setup();
+    renderPage(<Sidebar onNavigate={onNavigate} />);
+    await user.click(await screen.findByRole('link', { name: /^budgets$/i }));
+    await user.click(screen.getByRole('link', { name: /import statement/i }));
+    expect(onNavigate).toHaveBeenCalledTimes(2);
+  });
+
   it('has no Reminders, Subscriptions or Family Members items, and no Admin block', async () => {
     for (const user of [ADMIN_USER, MEMBER_USER]) {
       const { unmount } = renderPage(<Sidebar />, { user });
-      await screen.findByRole('link', { name: /^dashboard$/i });
+      await screen.findByRole('link', { name: /^home$/i });
 
       const hrefs = screen.queryAllByRole('link').map((l) => l.getAttribute('href'));
       for (const moved of ['/reminders', '/subscriptions', '/family']) expect(hrefs).not.toContain(moved);
-      expect(screen.queryByText(/^admin$/i)).toBeNull();
+      // Scoped to the nav: the account block below it legitimately shows the role "Admin".
+      expect(within(screen.getByRole('navigation', { name: 'Main' })).queryByText(/^admin$/i)).toBeNull();
 
       unmount();
     }
@@ -75,10 +99,10 @@ describe('Sidebar', () => {
     expect(await screen.findByRole('link', { name: /^transactions$/i })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('has no Settings item — Settings lives in the header account menu', async () => {
+  it('has no Settings link until the account menu is opened', async () => {
     for (const user of [ADMIN_USER, MEMBER_USER]) {
       const { unmount } = renderPage(<Sidebar />, { user });
-      await screen.findByRole('link', { name: /^dashboard$/i });
+      await screen.findByRole('link', { name: /^home$/i });
 
       expect(screen.queryByRole('link', { name: /^settings$/i })).toBeNull();
       expect(screen.queryAllByRole('link').map((l) => l.getAttribute('href'))).not.toContain('/settings');
@@ -90,7 +114,7 @@ describe('Sidebar', () => {
   it('has no dedicated Categories nav item — Categories moved under Settings', async () => {
     for (const user of [ADMIN_USER, MEMBER_USER]) {
       const { unmount } = renderPage(<Sidebar />, { user });
-      await screen.findByRole('link', { name: /^dashboard$/i });
+      await screen.findByRole('link', { name: /^home$/i });
 
       expect(screen.queryByRole('link', { name: /^categories$/i })).not.toBeInTheDocument();
       expect(screen.queryAllByRole('link').map((l) => l.getAttribute('href'))).not.toContain('/categories');
@@ -102,7 +126,7 @@ describe('Sidebar', () => {
   it('has no dedicated Real Estate nav item — Real Estate moved under the Assets tab', async () => {
     for (const user of [ADMIN_USER, MEMBER_USER]) {
       const { unmount } = renderPage(<Sidebar />, { user });
-      await screen.findByRole('link', { name: /^dashboard$/i });
+      await screen.findByRole('link', { name: /^home$/i });
 
       expect(screen.queryByRole('link', { name: /real estate/i })).not.toBeInTheDocument();
       expect(screen.queryAllByRole('link').map((l) => l.getAttribute('href'))).not.toContain('/real-estate');

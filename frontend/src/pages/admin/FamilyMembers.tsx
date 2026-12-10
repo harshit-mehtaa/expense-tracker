@@ -142,7 +142,7 @@ export default function FamilyMembersPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Family Members</h1>
+          <h1 className="page-title">Family Members</h1>
           <p className="text-muted-foreground text-sm mt-1">Manage who has access to this family finance tracker</p>
         </div>
         {isAdmin && (

@@ -117,7 +117,7 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Settings</h1>
+      <h1 className="page-title">Settings</h1>
 
       <div role="tablist" aria-label="Settings sections" className="flex border-b border-border">
         {visibleTabs.map((tab) => {

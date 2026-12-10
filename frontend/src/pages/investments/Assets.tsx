@@ -348,7 +348,7 @@ export default function AssetsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Assets</h1>
+          <h1 className="page-title">Assets</h1>
           {activeTab === 'assets' && (
             <p className="text-muted-foreground text-sm mt-1">Vehicles and other items you own outright.</p>
           )}

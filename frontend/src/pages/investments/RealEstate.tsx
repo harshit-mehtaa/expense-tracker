@@ -222,7 +222,7 @@ export default function RealEstatePage({ viewUserId }: { viewUserId?: string }) 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Real Estate</h1>
+        <h1 className="page-title">Real Estate</h1>
         {!isViewingFamilyWide && (
           <Button size="sm" onClick={openAddPropertyForm}><Plus className="h-4 w-4 mr-1" /> Add Property</Button>
         )}
