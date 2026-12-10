@@ -45,10 +45,6 @@ services:
     build:
       context: ./frontend
       target: builder
-    # The dev server reads this at start for the sidebar's version footer. The Makefile
-    # exports the current commit; a bare `docker compose up` leaves it empty ("development").
-    environment:
-      APP_COMMIT: ${APP_COMMIT:-}
     # `npm install` before Vite, for the same reason the backend runs `prisma generate`
     # here: node_modules comes from the image while the source is bind-mounted, so adding
     # a dependency on the host leaves the container unable to resolve it and the whole app
@@ -68,6 +64,8 @@ services:
       # Same trap for the Tailwind theme: the design tokens (colours, fonts, radii) live in
       # tailwind.config.ts, so an unmounted copy keeps generating the old palette's classes.
       - ./frontend/tailwind.config.ts:/app/tailwind.config.ts
+      # And for vite.config.ts, which fixes the sidebar's version footer at dev-server start.
+      - ./frontend/vite.config.ts:/app/vite.config.ts
       # Mounted so the install above sees dependencies added on the host. node_modules is
       # deliberately NOT mounted — it must stay Linux-native inside the container rather
       # than the macOS host's copy.
@@ -77,3 +75,6 @@ services:
       NODE_ENV: development
       # CHOKIDAR_USEPOLLING: same virtiofs fix for Vite's chokidar file watcher
       CHOKIDAR_USEPOLLING: "true"
+      # Read at dev-server start for the sidebar's version footer. The Makefile exports the
+      # current commit; a bare `docker compose up` leaves it empty ("development").
+      APP_COMMIT: ${APP_COMMIT:-}
