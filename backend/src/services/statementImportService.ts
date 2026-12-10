@@ -96,8 +96,9 @@ export async function persistParsedStatement(args: PersistArgs) {
   // Verify the account belongs to the owner before writing anything against it.
   let linkedAccountAnchorCutoff: Date | null = null;
   if (accountId) {
+    // isActive: a statement is never imported into a deleted account.
     const account = await prisma.bankAccount.findFirst({
-      where: { id: accountId, userId: ownerUserId },
+      where: { id: accountId, userId: ownerUserId, isActive: true },
     });
     if (!account) throw AppError.notFound('Bank account');
     // A bank statement inherently describes a real account's activity — importing one
@@ -336,7 +337,8 @@ export async function persistParsedStatement(args: PersistArgs) {
         }
 
         if (!pairId && t.categoryId && t.categorySource) categorizedBy[t.categorySource] += 1;
-        if (t.learnedTags?.length) tagsLearned += 1;
+        // Counted like categories: a transfer leg is reported as a transfer, not as a tagged row.
+        if (!pairId && t.learnedTags?.length) tagsLearned += 1;
         normalRows.push({
           userId: ownerUserId,
           bankAccountId: isCashRow && !accountId ? cashAccount!.id : (accountId ?? null),

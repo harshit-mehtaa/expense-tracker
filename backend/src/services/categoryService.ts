@@ -321,6 +321,7 @@ export async function deleteCategory(id: string, reassignToId?: string | null) {
     if (reassignToId) {
       // Move everything that would otherwise be orphaned. Budgets are already ruled out
       // above, so only these three can still point here.
+      // categoryLearned is left as it is: moving rows to another category confirms none of them.
       await tx.transaction.updateMany({ where: { categoryId: id }, data: { categoryId: reassignToId } });
       await tx.categoryRule.updateMany({ where: { categoryId: id }, data: { categoryId: reassignToId } });
       await tx.recurringRule.updateMany({ where: { categoryId: id }, data: { categoryId: reassignToId } });
@@ -371,6 +372,7 @@ export async function mergeCategories(sourceId: string, targetId: string) {
   }
 
   return prisma.$transaction(async (tx) => {
+    // categoryLearned is left as it is: moving rows to another category confirms none of them.
     await tx.transaction.updateMany({ where: { categoryId: sourceId }, data: { categoryId: targetId } });
     await tx.budget.updateMany({ where: { categoryId: sourceId }, data: { categoryId: targetId } });
     await tx.categoryRule.updateMany({ where: { categoryId: sourceId }, data: { categoryId: targetId } });

@@ -1106,6 +1106,12 @@ describe('createTransaction — TRANSFER', () => {
     await expect(createTransaction('u1', TRANSFER_DATA)).rejects.toThrow(/not found/i);
   });
 
+  it('refuses a deleted (inactive) source account the same way', async () => {
+    acctMock.findFirst.mockResolvedValueOnce(null);
+    await expect(createTransaction('u1', TRANSFER_DATA)).rejects.toThrow(/^Bank account not found/i);
+    expect(acctMock.findFirst).toHaveBeenCalledWith({ where: { id: 'acct-src', userId: 'u1', isActive: true } });
+  });
+
   it('refuses a deleted (inactive) destination account: it is looked up among active accounts only', async () => {
     acctMock.findFirst
       .mockResolvedValueOnce({ id: 'acct-src', userId: 'u1' })

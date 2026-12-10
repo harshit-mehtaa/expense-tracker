@@ -713,7 +713,7 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
   const { toast } = useToast();
   const { data: categories = [] } = useCategories();
 
-  const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm<EditTxForm>({
+  const { register, handleSubmit, watch, setValue, formState: { errors, dirtyFields } } = useForm<EditTxForm>({
     resolver: zodResolver(editTxSchema),
     defaultValues: {
       description: tx.description,
@@ -760,9 +760,10 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
         // null, not undefined: "— Uncategorized —" must clear the category. The backend
         // treats an unchanged value as a no-op, so resending the stored one is harmless.
         categoryId: data.categoryId || null,
-        // Resent whole on every save; the server only treats them as the user's choice
-        // (and stops calling them learned) when they actually differ from what is stored.
-        tags: parseTagInput(data.tags),
+        // Sent only when the field was edited: an older row can hold a tag today's limits
+        // (or the comma split) would not round-trip, and must still save. The server
+        // treats tags as the user's choice only when they differ from what is stored.
+        tags: dirtyFields.tags ? parseTagInput(data.tags) : undefined,
       }),
     onSuccess: () => {
       invalidateTransactionMutationCaches(qc);
@@ -1345,7 +1346,7 @@ function useSuggestedChoice({ suggestion, alternatives = [], value, setValue, na
   }, [suggestion, available, value, setValue]);
   if (suggestion && applied && value === applied) {
     if (suggestion.reason === 'evidence') return evidenceNote;
-    if (suggestion.reason === 'recent') return 'Suggested from your history: picked for the most recent transactions from this merchant.';
+    if (suggestion.reason === 'recent') return 'Suggested from your history: the last 3 times you linked this merchant, you picked this.';
     return `Suggested from your history: picked for ${suggestion.count} of ${suggestion.total} earlier transactions from this merchant.`;
   }
   const names = alternatives.map(nameOf);

@@ -27,6 +27,8 @@ export interface Habit<T> {
   total: number;
 }
 
+export interface Vote { value: string; date: Date }
+
 export interface MerchantHabits {
   paymentMode: Habit<PaymentMode> | null;
   tags: Habit<string>[];
@@ -36,8 +38,8 @@ export interface MerchantHabits {
   insurancePolicyId: Habit<string> | null;
   /** Rows of this merchant of this type. */
   total: number;
-  /** Every link the merchant's rows carry, newest first, for choosing among several. */
-  votes: { transfer: string[]; sip: string[]; policy: string[] };
+  /** Every link the merchant's rows carry, with the row's date, newest first, for choosing among several. */
+  votes: { transfer: Vote[]; sip: Vote[]; policy: Vote[] };
 }
 
 /** The value most rows share, if it is a clear habit. A tie goes to the most recent. */
@@ -98,7 +100,7 @@ export async function learnMerchantHabits(
   const history = await prisma.transaction.findMany({
     where: { userId, deletedAt: null, type, ...(excludeId ? { id: { not: excludeId } } : {}) },
     select: {
-      id: true, description: true, paymentMode: true, tags: true, learnedTags: true, transferPairId: true,
+      id: true, date: true, description: true, paymentMode: true, tags: true, learnedTags: true, transferPairId: true,
       sipId: true, insurancePolicyId: true, bankAccount: { select: { isCashAccount: true } },
     },
     orderBy: { date: 'desc' },
@@ -119,7 +121,7 @@ export async function learnMerchantHabits(
   // leg does vote, for the cash account, so an ATM merchant suggests "to Cash".
   const pairs = rows.filter((r) => r.transferPairId && !r.bankAccount?.isCashAccount);
   let transferAccountId: Habit<string> | null = null;
-  let transferVotes: string[] = [];
+  let transferVotes: Vote[] = [];
   // Even one earlier transfer is read: with the card number in the description it is
   // enough to choose by (suggestLinksForTransaction).
   if (pairs.length > 0) {
@@ -134,9 +136,10 @@ export async function learnMerchantHabits(
     const otherAccount = new Map(others.map((o) => [o.transferPairId, o.bankAccountId]));
     const accounts = pairs.map((r) => otherAccount.get(r.transferPairId));
     transferAccountId = leader(accounts, total);
-    transferVotes = accounts.filter((a): a is string => !!a);
+    transferVotes = pairs.flatMap((r, i) => (accounts[i] ? [{ value: accounts[i]!, date: r.date }] : []));
   }
-  const present = (values: Array<string | null>) => values.filter((v): v is string => !!v);
+  const present = (pick: (r: (typeof rows)[number]) => string | null) =>
+    rows.flatMap((r) => (pick(r) ? [{ value: pick(r)!, date: r.date }] : []));
 
   return {
     paymentMode: mode && mode.value !== 'CASH' ? mode : null,
@@ -147,8 +150,8 @@ export async function learnMerchantHabits(
     total,
     votes: {
       transfer: transferVotes,
-      sip: present(rows.map((r) => r.sipId)),
-      policy: present(rows.map((r) => r.insurancePolicyId)),
+      sip: present((r) => r.sipId),
+      policy: present((r) => r.insurancePolicyId),
     },
   };
 }
@@ -295,13 +298,15 @@ export const RECENT_RUN = 3;
  *   1. evidence: exactly one eligible option the row itself points at;
  *   2. usual: a clear leader (MIN_HABIT_COUNT and MIN_SHARE), with no runner-up that is
  *      itself a habit;
- *   3. recent: the last RECENT_RUN links all agree;
+ *   3. recent: the last RECENT_RUN links made up to the row's own date (`recent`) all
+ *      agree; a link made later, e.g. to a card opened since, says nothing about this row;
  *   4. otherwise nothing, but the two most used options if both are habits.
  * Steps 3 and 4 also need the merchant to be clearly linked at all (MIN_SHARE of rows),
  * so a shop paid by card now and then does not get a transfer offered.
  */
 function choose(
   votes: string[],
+  recentVotes: string[],
   total: number,
   eligible: string[],
   evidence: string[],
@@ -325,7 +330,7 @@ function choose(
   }
 
   if (votes.length / total < MIN_SHARE) return { chosen: null, alternatives: [] };
-  const recent = votes.slice(0, RECENT_RUN);
+  const recent = recentVotes.slice(0, RECENT_RUN);
   if (recent.length === RECENT_RUN && recent.every((v) => v === recent[0]) && ok.has(recent[0])) {
     return pick(recent[0], 'recent');
   }
@@ -333,14 +338,16 @@ function choose(
   return { chosen: null, alternatives: habits.length === 2 ? habits : [] };
 }
 
-// Dates in a narration ("05-06-2025", "2025/06/05", "05 JUN 2025") are not account
-// numbers, though their year has four digits.
-const DATE_LIKE = /\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}|\d{1,2}[-/. ]?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-/. ]?\d{2,4}/gi;
+// Four digits on their own are too common in a narration to mean an account: amounts
+// (1234.00), years, UPI handles (PAY-1234@APL), reference numbers. They count only where
+// the narration marks them as an account number: after a mask (XX1234, **1234,
+// 4375XXXXXXXX1234, XXXX 1234) or a label (A/C 1234, A/C NO. 1234, CARD 1234, ENDING 1234).
+const ACCOUNT_MARK = String.raw`(?:[x*]{2,} ?|\ba\/?c\.?(?: ?no\.?)? ?[:-]? ?|\bcard(?: ?no\.?)? ?[:-]? ?|\bending(?: in)? ?)`;
 
-/** Whether the description names this account by its last four digits, as a number of its own. */
+/** Whether the description names this account by its last four digits, masked or labelled. */
 function mentionsAccount(description: string, last4: string | null): boolean {
   if (!last4 || !/^\d{4}$/.test(last4)) return false;
-  return new RegExp(`(?<![0-9])${last4}(?![0-9])`).test(description.replace(DATE_LIKE, ' '));
+  return new RegExp(`${ACCOUNT_MARK}${last4}(?![0-9])`, 'i').test(description);
 }
 
 const distinct = (values: string[]) => [...new Set(values)];
@@ -367,9 +374,11 @@ export async function suggestLinksForTransaction(tx: LinkableTransaction): Promi
   const isExpense = tx.type === 'EXPENSE';
   const { votes, total } = habits;
 
-  const accountIds = tx.bankAccountId ? distinct(votes.transfer).filter((id) => id !== tx.bankAccountId) : [];
-  const sipIds = isExpense ? distinct(votes.sip) : [];
-  const policyIds = isExpense ? distinct(votes.policy) : [];
+  const values = (list: Vote[]) => list.map((v) => v.value);
+  const upToRow = (list: Vote[]) => values(list.filter((v) => v.date <= tx.date));
+  const accountIds = tx.bankAccountId ? distinct(values(votes.transfer)).filter((id) => id !== tx.bankAccountId) : [];
+  const sipIds = isExpense ? distinct(values(votes.sip)) : [];
+  const policyIds = isExpense ? distinct(values(votes.policy)) : [];
   const [accounts, sips, policies] = await Promise.all([
     accountIds.length > 0
       ? prisma.bankAccount.findMany({
@@ -404,12 +413,12 @@ export async function suggestLinksForTransaction(tx: LinkableTransaction): Promi
   const amount = new Prisma.Decimal(tx.amount);
   const ids = (items: Array<{ id: string }>) => items.map((i) => i.id);
 
-  const transfer = choose(votes.transfer, total, ids(liveAccounts),
+  const transfer = choose(values(votes.transfer), upToRow(votes.transfer), total, ids(liveAccounts),
     ids(liveAccounts.filter((a) => mentionsAccount(tx.description, a.accountNumberLast4))));
   // Two SIPs with the same instalment both match, which is no evidence at all.
-  const sip = choose(votes.sip, total, ids(fittingSips),
+  const sip = choose(values(votes.sip), upToRow(votes.sip), total, ids(fittingSips),
     ids(fittingSips.filter((s) => amount.equals(s.monthlyAmount))));
-  const policy = choose(votes.policy, total, ids(policies),
+  const policy = choose(values(votes.policy), upToRow(votes.policy), total, ids(policies),
     ids(policies.filter((p) => amount.equals(p.premiumAmount))));
 
   const why = (c: Chosen): Chosen => ({ count: c.count, total: c.total, reason: c.reason });

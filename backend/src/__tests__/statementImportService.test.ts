@@ -83,8 +83,9 @@ afterEach(() => {
 describe('persistParsedStatement — account ownership', () => {
   it('queries the account scoped to the owner and proceeds when it matches', async () => {
     await persistParsedStatement({ ...BASE, accountId: 'acc1', transactions: [makeTx()] });
+    // Active accounts only: a deleted account takes no statement.
     expect(acctMock.findFirst).toHaveBeenCalledWith({
-      where: { id: 'acc1', userId: 'u1' },
+      where: { id: 'acc1', userId: 'u1', isActive: true },
     });
     expect(txClient.transaction.createMany).toHaveBeenCalledTimes(1);
     expect(txClient.transaction.createMany.mock.calls[0][0].data).toHaveLength(1);
@@ -520,7 +521,7 @@ describe('persistParsedStatement — categorized counts', () => {
     expect(result.categorizedBy).toEqual({ rule: 1, memory: 1 });
   });
 
-  it('stores what history filled in as learned, and counts tagged rows actually inserted', async () => {
+  it('stores what history filled in as learned, and counts tagged rows actually inserted (not transfer legs)', async () => {
     const memory = { ...makeTx({ description: 'MEMORY ROW' }), categoryId: 'c2', categorySource: 'memory' as const, tags: ['food'], learnedTags: ['food'] };
     const rule = { ...makeTx({ description: 'RULE ROW' }), categoryId: 'c1', categorySource: 'rule' as const };
     const dupe = { ...makeTx({ description: 'DUPE ROW' }), tags: ['food'], learnedTags: ['food'] };
@@ -535,7 +536,8 @@ describe('persistParsedStatement — categorized counts', () => {
     expect(byDesc('MEMORY ROW')).toMatchObject({ categoryId: 'c2', categoryLearned: true, tags: ['food'], learnedTags: ['food'] });
     expect(byDesc('RULE ROW')).toMatchObject({ categoryId: 'c1', categoryLearned: false, learnedTags: [] });
     expect(byDesc('ATM WDL')).toMatchObject({ categoryId: null, categoryLearned: false, learnedTags: ['atm'] });
-    expect(result.tagsLearned).toBe(2); // the duplicate is not inserted
+    // The duplicate is not inserted; the cash row is reported as a transfer, not a tagged row.
+    expect(result.tagsLearned).toBe(1);
   });
 });
 

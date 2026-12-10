@@ -32,11 +32,14 @@ const learned = learnMerchantCategories as unknown as ReturnType<typeof vi.fn>;
 
 const SWIGGY = 'UPI/DR/1/SWIGGY/YESB/swiggy@ybl';
 let n = 0;
+/** Before the row suggestions are made for (2026-12-01), unless a test says otherwise. */
+const PAST_DATE = new Date('2026-06-01T00:00:00Z');
+const v = (value: string, date = PAST_DATE) => ({ value, date });
 /** A past row as the learner reads it (newest first in the arrays below). */
 function past(over: Record<string, unknown> = {}) {
   n += 1;
   return {
-    id: `t${n}`, description: SWIGGY, paymentMode: null, tags: [], learnedTags: [], transferPairId: null,
+    id: `t${n}`, date: PAST_DATE, description: SWIGGY, paymentMode: null, tags: [], learnedTags: [], transferPairId: null,
     sipId: null, insurancePolicyId: null, bankAccount: { isCashAccount: false }, ...over,
   };
 }
@@ -137,7 +140,9 @@ describe('learnMerchantHabits', () => {
     const h = await learnMerchantHabits('u1', 'EXPENSE', SWIGGY);
     expect(h!.transferAccountId).toEqual({ value: 'acc-hdfc', count: 2, total: 3 });
     expect(h!.total).toBe(3);
-    expect(h!.votes).toEqual({ transfer: ['acc-hdfc', 'acc-hdfc'], sip: ['s2', 's1'], policy: ['pol-1'] });
+    expect(h!.votes).toEqual({
+      transfer: [v('acc-hdfc'), v('acc-hdfc')], sip: [v('s2'), v('s1')], policy: [v('pol-1')],
+    });
   });
 
   it('reads the other leg of even a single earlier transfer (one is enough when the card number matches)', async () => {
@@ -146,7 +151,7 @@ describe('learnMerchantHabits', () => {
       .mockResolvedValueOnce([{ transferPairId: 'p9', bankAccountId: 'card-a' }]);
     const h = await learnMerchantHabits('u1', 'EXPENSE', SWIGGY);
     expect(h!.transferAccountId).toBeNull(); // one row is no habit
-    expect(h!.votes.transfer).toEqual(['card-a']);
+    expect(h!.votes.transfer).toEqual([v('card-a')]);
 
     // A leg whose partner is gone casts no vote.
     findMany.mockResolvedValueOnce([past({ transferPairId: 'p8' })]).mockResolvedValueOnce([]);
@@ -367,7 +372,7 @@ describe('suggestLinksForTransaction', () => {
     });
 
     it('two accounts both named in the description is no evidence', async () => {
-      const desc = 'TRANSFER 1111 TO 2222';
+      const desc = 'TRANSFER A/C XX1111 TO A/C XX2222';
       findMany
         .mockResolvedValueOnce([past({ description: desc, transferPairId: 'p1' }), past({ description: desc, transferPairId: 'p2' })])
         .mockResolvedValueOnce([
@@ -375,6 +380,64 @@ describe('suggestLinksForTransaction', () => {
         ]);
       accountFind.mockResolvedValueOnce([acct('acc-a', '1111'), acct('acc-b', '2222')]);
       expect((await suggestLinksForTransaction(row({ description: desc }))).transfer).toBeNull();
+    });
+
+    it.each([
+      ['an amount', 'ATM WDL 1234.00 05JUN25'],
+      ['a UPI handle', 'UPI-AMAZON PAY-1234@APL'],
+      ['a reference number', 'UPI/512345678912/MERCHANT/1234'],
+      ['a bare number', 'HDFCBANK CC PAYMENT 1234'],
+    ])('four digits in %s are not an account number: only a masked or labelled one is', async (_l, desc) => {
+      // card-b was used once; savings is the clear habit. Evidence must not override it.
+      findMany
+        .mockResolvedValueOnce([
+          past({ description: desc, transferPairId: 'p1' }), past({ description: desc, transferPairId: 'p2' }),
+          past({ description: desc, transferPairId: 'p3' }), past({ description: desc, transferPairId: 'p4' }),
+        ])
+        .mockResolvedValueOnce([
+          { transferPairId: 'p1', bankAccountId: 'savings' }, { transferPairId: 'p2', bankAccountId: 'savings' },
+          { transferPairId: 'p3', bankAccountId: 'savings' }, { transferPairId: 'p4', bankAccountId: 'card-b' },
+        ]);
+      accountFind.mockResolvedValueOnce([acct('savings', '5555'), acct('card-b', '1234')]);
+      expect((await suggestLinksForTransaction(row({ description: desc }))).transfer)
+        .toEqual({ accountId: 'savings', count: 3, total: 4, reason: 'usual' });
+    });
+
+    it.each([
+      ['XX1234 JAN25', 'CC PAYMENT XX1234 JAN25'],
+      ['a mask before a merchant word', 'POS 3 DECATHLON XX1234'],
+      ['A/C with a date after it', 'HDFCBANK A/C XX1234/12.06.2025'],
+      ['A/C NO.', 'NEFT TO A/C NO. 1234 HDFC'],
+      ['a spaced card mask', 'HDFCBANK CARD NO 4375 XXXX XXXX 1234'],
+      ['CARD', 'BILLPAY CARD 1234'],
+      ['ENDING', 'CREDIT CARD ENDING 1234'],
+    ])('a masked or labelled account number counts: %s', async (_l, desc) => {
+      findMany
+        .mockResolvedValueOnce([past({ description: desc, transferPairId: 'p1' }), past({ description: desc, transferPairId: 'p2' })])
+        .mockResolvedValueOnce([
+          { transferPairId: 'p1', bankAccountId: 'savings' }, { transferPairId: 'p2', bankAccountId: 'card-b' },
+        ]);
+      accountFind.mockResolvedValueOnce([acct('savings', '5555'), acct('card-b', '1234')]);
+      expect((await suggestLinksForTransaction(row({ description: desc }))).transfer?.reason).toBe('evidence');
+    });
+
+    it('recency only looks at links made up to the row\'s own date', async () => {
+      // Reconciling an old row: the three newest links (to a card opened since) came after it.
+      const later = new Date('2027-02-01T00:00:00Z');
+      findMany
+        .mockResolvedValueOnce([
+          past({ transferPairId: 'p0', date: later }), past({ transferPairId: 'p1', date: later }),
+          past({ transferPairId: 'p2', date: later }), past({ transferPairId: 'p3' }),
+          past({ transferPairId: 'p4' }), past({ transferPairId: 'p5' }),
+        ])
+        .mockResolvedValueOnce([
+          { transferPairId: 'p0', bankAccountId: 'card-new' }, { transferPairId: 'p1', bankAccountId: 'card-new' },
+          { transferPairId: 'p2', bankAccountId: 'card-new' }, { transferPairId: 'p3', bankAccountId: 'card-old' },
+          { transferPairId: 'p4', bankAccountId: 'card-old' }, { transferPairId: 'p5', bankAccountId: 'card-old' },
+        ]);
+      accountFind.mockResolvedValueOnce([acct('card-new'), acct('card-old')]);
+      expect((await suggestLinksForTransaction(row())).transfer)
+        .toEqual({ accountId: 'card-old', count: 3, total: 6, reason: 'recent' });
     });
 
     it('after a switch to a new card, the last three payments decide', async () => {

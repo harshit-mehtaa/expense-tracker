@@ -434,7 +434,8 @@ export async function createTransaction(
 
     // Validate source account ownership
     if (data.bankAccountId) {
-      const account = await tx.bankAccount.findFirst({ where: { id: data.bankAccountId, userId } });
+      // isActive: a deleted account takes no new rows, which no list would show again.
+      const account = await tx.bankAccount.findFirst({ where: { id: data.bankAccountId, userId, isActive: true } });
       if (!account) throw AppError.notFound('Bank account');
     }
 

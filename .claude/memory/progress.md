@@ -18,5 +18,5 @@
 ## Task 2026-12-10: deferred review items (F4 learned values self-reinforce + categories, F2 key collisions, F10 one scan, F8 inactive accounts)
 - [x] ANALYZE (user undid both ICICI imports 11:38, 0 live tx; inactive accounts accepted on every write path; categorySource not persisted)
 - [x] PLAN v2 (scratchpad/deferred-plan.md)  [x] APPROVE (3 commits; item F10 dropped; user chose tag editing UI)
-- [ ] IMPLEMENT: (1) learned values committed 1df7435, restarted, columns verified  (2) committed 63afd31  (3) refuse inactive counterparty — built, be 2932/100%, fe 1426, awaiting COMMIT gate. Adjacent: source bankAccountId on create still accepts an inactive account (not in plan)
-- [ ] REVIEW  [ ] COMMIT
+- [x] IMPLEMENT + COMMIT: 1df7435 learned values (migration applied), 63afd31 link disambiguation, 75c7fe7 inactive counterparty; app restarted after each. Adjacent: create on an inactive source account still accepted.
+- [x] REVIEW: compliance COMPLIANT, quality FAIL (src inactive), adversarial BRUISED. 7 accepted fixes built: labelled card numbers, inactive source+import, recency <= row date, tags sent only when edited, tag count skips legs, merge comment. be 2945/100%, fe 1427. Deferred: confirm action for learned values (F5). Committed; task DONE 2026-12-10.

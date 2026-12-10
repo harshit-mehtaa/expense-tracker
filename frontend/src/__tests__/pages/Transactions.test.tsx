@@ -1216,21 +1216,28 @@ describe('Transactions page — category ↔ type (edit + bulk re-categorize)', 
     expect(body.tags).toEqual(['groceries', 'weekly']);
   });
 
-  it('sends an empty tag list for a row without tags, and shows no tag chips', async () => {
+  it('leaves tags out of the save when the field was not edited, so an older row still saves', async () => {
     const user = userEvent.setup();
     let body: any = null;
+    // Over today's 50-character limit and holding a comma: neither would round-trip.
+    const legacy = ['x'.repeat(60), 'rent, march'];
     renderPage(<TransactionsPage />, {
       route: '/transactions',
-      handlers: [...txHandlers(), capturePut('tx-1', (b) => { body = b; })],
+      handlers: [...txHandlers({ transactions: [{ ...TX, tags: legacy }] }), capturePut('tx-1', (b) => { body = b; })],
     });
     await screen.findAllByText('Grocery run');
-    expect(screen.queryByLabelText('Tags')).toBeNull();
     await openEdit(user);
-    expect(screen.getByLabelText('Tags (optional)')).toHaveValue('');
+    await user.type(screen.getByPlaceholderText('Bank transaction remark or note'), 'note');
     await user.click(screen.getByRole('button', { name: /save changes/i }));
 
     await waitFor(() => expect(body).not.toBeNull());
-    expect(body.tags).toEqual([]);
+    expect(body).not.toHaveProperty('tags');
+  });
+
+  it('shows no tag chips for a row without tags', async () => {
+    renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers() });
+    await screen.findAllByText('Grocery run');
+    expect(screen.queryByLabelText('Tags')).toBeNull();
   });
 
   it('resends the unchanged category on an ordinary save', async () => {
@@ -1612,7 +1619,7 @@ describe('link dialogs: suggested from history', () => {
     const { modal } = await openDialog('Mark as transfer', 'Mark as Transfer',
       transferHandlers({ transfer: { accountId: 'acc-card', count: 3, total: 7, reason: 'recent' } }));
     await waitFor(() => expect(within(modal).getByRole('combobox', { name: 'To account' })).toHaveValue('acc-card'));
-    expect(within(modal).getByText(/picked for the most recent transactions from this merchant/i)).toBeInTheDocument();
+    expect(within(modal).getByText(/the last 3 times you linked this merchant, you picked this/i)).toBeInTheDocument();
   });
 
   it('transfer: a merchant split between two accounts selects neither but names both, until the user picks', async () => {
