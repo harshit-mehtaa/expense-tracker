@@ -226,7 +226,7 @@ export default function BudgetsPage() {
       {/* Add Budget Form */}
       {showForm && (
         <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm p-6">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6">
             <h2 className="text-xl font-semibold mb-4">Add Budget</h2>
             <form onSubmit={handleSubmit((data) => createMutation.mutate({ ...data, fyYear: selectedFY }))} className="space-y-4">
               <div className="space-y-1">

@@ -263,7 +263,7 @@ export default function GoldPage({ viewUserId }: { viewUserId?: string }) {
 
       {sellingHolding && (
         <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm p-6 space-y-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <h2 className="text-lg font-semibold">
               Record sale — {sellingHolding.description || GOLD_TYPES[sellingHolding.type] || sellingHolding.type}
             </h2>
@@ -301,7 +301,7 @@ export default function GoldPage({ viewUserId }: { viewUserId?: string }) {
 
       {showGoldForm && (
         <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
             <h2 className="text-xl font-semibold mb-4">Add Gold Holding</h2>
             <form onSubmit={goldForm.handleSubmit((data) => createGoldMutation.mutate(data))} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
@@ -334,7 +334,7 @@ export default function GoldPage({ viewUserId }: { viewUserId?: string }) {
 
       {editingGoldHolding && (
         <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
             <h2 className="text-xl font-semibold mb-4">Edit Gold Holding</h2>
             <form onSubmit={editGoldForm.handleSubmit((data) => updateGoldMutation.mutate({ id: editingGoldHolding.id, ...data }))} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">

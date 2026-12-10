@@ -978,7 +978,7 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
 
   return (
     <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6 space-y-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">Import Bank Statement</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
@@ -1148,9 +1148,20 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
                 {result.errors?.length > 0 && <p className="text-warning-ink">Errors: {result.errors.length}</p>}
               </div>
               {result.warnings?.length > 0 && (
-                <div className="flex items-start gap-2 text-warning-ink text-xs mt-2">
-                  <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
-                  <span>{result.warnings.join(' ')}</span>
+                // A PDF can produce many warnings: list them one per line in their own
+                // scroll box, so the counts above and the buttons below stay in view.
+                <div className="mt-2 text-warning-ink text-xs">
+                  <p className="flex items-center gap-2 font-medium">
+                    <AlertCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
+                    {result.warnings.length === 1 ? '1 warning' : `${result.warnings.length} warnings`}
+                  </p>
+                  <ul
+                    aria-label="Import warnings"
+                    tabIndex={0}
+                    className="mt-1 max-h-32 overflow-y-auto space-y-1 break-words pl-6 list-disc"
+                  >
+                    {result.warnings.map((w: string, i: number) => <li key={i}>{w}</li>)}
+                  </ul>
                 </div>
               )}
             </div>
@@ -1241,7 +1252,7 @@ function DeleteConfirmModal({ tx, onClose }: { tx: Transaction; onClose: () => v
 
   return (
     <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm p-6 space-y-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
         <h2 className="text-lg font-semibold">Delete Transaction</h2>
         <p className="text-sm text-muted-foreground">
           Delete <span className="font-medium text-foreground">"{tx.description}"</span>? This cannot be undone.
@@ -1337,7 +1348,7 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
 
   return (
     <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6 space-y-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">{isIncomingPayment ? 'Mark as Card Payment' : 'Mark as Transfer'}</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
@@ -1511,7 +1522,7 @@ function ConvertToSIPModal({ tx, onClose }: { tx: Transaction; onClose: () => vo
 
   return (
     <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6 space-y-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">{isEditing ? 'Change SIP Link' : 'Mark as SIP'}</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
@@ -1657,7 +1668,7 @@ function LinkPolicyModal({ tx, onClose }: { tx: Transaction; onClose: () => void
 
   return (
     <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6 space-y-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">{isEditing ? 'Change Policy Link' : 'Link Policy'}</h2>
           <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
@@ -1809,7 +1820,7 @@ function LinkRefundModal({ tx, onClose }: { tx: Transaction; onClose: () => void
 
   return (
     <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md p-6 space-y-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">
             {isOriginalExpense ? 'Link Refund Credit' : isEditing ? 'Change Refund Link' : 'Mark as Refund'}
@@ -2011,7 +2022,7 @@ function TransactionDocumentsModal({ tx, onClose }: { tx: Transaction; onClose: 
 
   return (
     <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg p-6 space-y-4">
+      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-xl font-semibold">Documents</h2>

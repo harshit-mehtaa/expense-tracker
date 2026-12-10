@@ -648,6 +648,23 @@ describe('Transactions page — import result reports merchant memory', () => {
     expect(screen.queryByRole('button', { name: /undo import/i })).toBeNull();
   });
 
+  it('lists many PDF warnings in their own scroll box, inside a dialog that stays on screen', async () => {
+    const warnings = Array.from({ length: 40 }, (_, i) => `Page ${i + 1}: a row could not be read and was skipped.`);
+    await importWith({ warnings });
+    expect(screen.getByText('40 warnings')).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: 'Import warnings' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(40);
+    expect(list).toHaveClass('max-h-32', 'overflow-y-auto');
+    // The dialog itself is capped to the viewport and scrolls, so Done is always reachable.
+    expect(screen.getByRole('dialog')).toHaveClass('max-h-[90vh]', 'overflow-y-auto');
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+  });
+
+  it('says "1 warning" for a single warning', async () => {
+    await importWith({ warnings: ['Opening balance row ignored.'] });
+    expect(screen.getByText('1 warning')).toBeInTheDocument();
+  });
+
   it('counts the linked cash legs in what undo would remove', async () => {
     await importWith({ importId: 'imp-9', imported: 10, linkedCount: 12 });
     const user = userEvent.setup();

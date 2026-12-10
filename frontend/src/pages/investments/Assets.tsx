@@ -406,7 +406,7 @@ export default function AssetsPage() {
 
       {sellingAsset && (
         <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm p-6 space-y-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <h2 className="text-lg font-semibold">Record sale — {sellingAsset.name}</h2>
             <p className="text-xs text-muted-foreground">
               This stays on the record, not erased. The item stops counting toward net

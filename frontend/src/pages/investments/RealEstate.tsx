@@ -368,7 +368,7 @@ export default function RealEstatePage({ viewUserId }: { viewUserId?: string }) 
 
       {sellingProperty && (
         <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm p-6 space-y-4">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <h2 className="text-lg font-semibold">Record sale — {sellingProperty.propertyName}</h2>
             <p className="text-xs text-muted-foreground">
               This stays on the record — purchase price, date and location are kept, not
@@ -491,7 +491,7 @@ export default function RealEstatePage({ viewUserId }: { viewUserId?: string }) 
 
       {editingOwnersProperty && (
         <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-xl p-6">
+          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-xl max-h-[90vh] overflow-y-auto p-6">
             <h2 className="text-xl font-semibold mb-1">Edit Owners</h2>
             <p className="text-sm text-muted-foreground mb-4">{editingOwnersProperty.propertyName}</p>
             <form
