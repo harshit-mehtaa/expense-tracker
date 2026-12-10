@@ -39,6 +39,10 @@ vi.mock('../../services/transactionService', () => ({
   getTransferCounterpartCandidates: vi.fn(),
 }));
 
+vi.mock('../../services/merchantHabitsService', () => ({
+  suggestForNewTransaction: vi.fn(),
+}));
+
 vi.mock('../../services/auditService', () => ({
   recordAuditLog: vi.fn(),
 }));
@@ -52,6 +56,7 @@ vi.mock('../../config/prisma', () => {
 import transactionsRouter from '../../routes/transactions';
 import * as txSvc from '../../services/transactionService';
 import { recordAuditLog } from '../../services/auditService';
+import { suggestForNewTransaction } from '../../services/merchantHabitsService';
 import { prisma } from '../../config/prisma';
 import { errorHandler } from '../../middleware/errorHandler';
 
@@ -665,5 +670,34 @@ describe('GET /api/transactions/:id/transfer-counterpart-candidates', () => {
     const res = await request(makeApp())
       .get('/api/transactions/tx-1/transfer-counterpart-candidates');
     expect(res.status).toBe(422);
+  });
+});
+
+describe('GET /api/transactions/suggest', () => {
+  const suggestMock = suggestForNewTransaction as unknown as ReturnType<typeof vi.fn>;
+  const SUGGESTION = { categoryId: 'cat-1', categorySource: 'memory', paymentMode: 'UPI', tags: ['food'] };
+
+  it("suggests for the requester's own transaction (not routed to GET /:id)", async () => {
+    suggestMock.mockResolvedValue(SUGGESTION);
+    const res = await request(makeMemberApp()).get('/api/transactions/suggest?description=%20Swiggy%20order&type=EXPENSE');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(SUGGESTION);
+    expect(suggestMock).toHaveBeenCalledWith('member-id', { description: 'Swiggy order', type: 'EXPENSE' });
+    expect(getByIdMock).not.toHaveBeenCalled();
+  });
+
+  it("uses the family member's history when an admin adds for them", async () => {
+    suggestMock.mockResolvedValue(SUGGESTION);
+    userFindFirstMock.mockResolvedValue({ id: 'clm1234567890abcdefghij' });
+    const res = await request(makeApp())
+      .get('/api/transactions/suggest?description=Swiggy&type=INCOME&targetUserId=clm1234567890abcdefghij');
+    expect(res.status).toBe(200);
+    expect(suggestMock).toHaveBeenCalledWith('clm1234567890abcdefghij', { description: 'Swiggy', type: 'INCOME' });
+  });
+
+  it('rejects a missing description or a transfer', async () => {
+    expect((await request(makeApp()).get('/api/transactions/suggest?description=%20&type=EXPENSE')).status).toBe(422);
+    expect((await request(makeApp()).get('/api/transactions/suggest?description=x&type=TRANSFER')).status).toBe(422);
+    expect(suggestMock).not.toHaveBeenCalled();
   });
 });

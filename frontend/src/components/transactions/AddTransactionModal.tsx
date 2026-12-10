@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -18,6 +18,11 @@ import { PAYMENT_MODES } from '@/lib/paymentModes';
 import { formatAccountOption } from '@/lib/accountFormat';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import type { QuickAddDraft } from '@/lib/quickAdd';
+import { useDebounced } from '@/hooks/useDebounced';
+import { fetchTransactionSuggestion } from '@/api/transactions';
+
+/** Fields the app may fill from the merchant's history, while the user has not set them. */
+type FillableField = 'categoryId' | 'paymentMode' | 'tags';
 
 const txSchema = z.object({
   description: z.string().min(1, 'Required'),
@@ -72,11 +77,70 @@ export function AddTransactionModal({
 
   const amount = watch('amount');
   const selectedType = watch('type');
+  const description = watch('description') ?? '';
+
+  // Fields the user has set themselves are never overwritten by a suggestion, even if
+  // they set one back to blank. Tracked by change events, not by "differs from default".
+  const touched = useRef(new Set<FillableField>());
+  // What the app last filled into each field, to label it and to take it back when the
+  // description changes to a merchant with no such habit. Mirrored in a ref so effects
+  // read the latest value without re-running on it.
+  const [filled, setFilledState] = useState<Partial<Record<FillableField, string>>>({});
+  const filledRef = useRef(filled);
+  const setFilled = (next: Partial<Record<FillableField, string>>) => {
+    filledRef.current = next;
+    setFilledState(next);
+  };
+  const touch = (field: FillableField) => () => {
+    touched.current.add(field);
+    setFilled({ ...filledRef.current, [field]: undefined });
+  };
 
   // Reset categoryId when transaction type changes so a stale cross-type category is never submitted
   useEffect(() => {
     setValue('categoryId', '');
+    // The user's category choice was for the other type: the new type may be suggested.
+    touched.current.delete('categoryId');
+    setFilled({ ...filledRef.current, categoryId: undefined });
   }, [selectedType, setValue]);
+
+  // Suggestions follow the description (debounced) and type. React Query answers for the
+  // current key only, so a late answer for an earlier description or the other type is
+  // never applied.
+  const typed = useDebounced(description.trim(), 400);
+  const suggestible = (selectedType === 'INCOME' || selectedType === 'EXPENSE') && typed.length >= 2;
+  const { data: suggestion } = useQuery({
+    queryKey: ['transaction-suggest', typed, selectedType, targetUserId],
+    queryFn: () => fetchTransactionSuggestion(typed, selectedType as 'INCOME' | 'EXPENSE', targetUserId),
+    enabled: suggestible,
+    staleTime: 60_000,
+  });
+
+  // Declared after the type-reset effect so, when both run, the suggestion lands last.
+  useEffect(() => {
+    if (!suggestible || !suggestion) return;
+    const categoryOk = categories.some((c: any) => c.id === suggestion.categoryId && c.type === selectedType);
+    const next: Record<FillableField, string> = {
+      categoryId: categoryOk ? suggestion.categoryId! : '',
+      paymentMode: suggestion.paymentMode ?? '',
+      tags: suggestion.tags.join(', '),
+    };
+    const out = { ...filledRef.current };
+    for (const field of Object.keys(next) as FillableField[]) {
+      if (touched.current.has(field)) continue;
+      // Only take back a value the app put there itself.
+      if (!next[field] && out[field] === undefined) continue;
+      setValue(field, next[field]);
+      out[field] = next[field] || undefined;
+    }
+    setFilled(out);
+  }, [suggestion, suggestible, selectedType, categories, setValue]);
+
+  const filledNote = (field: FillableField) => (filled[field] ? (
+    <p className="text-xs text-primary-text">
+      {field === 'categoryId' && suggestion?.categorySource === 'rule' ? 'Set by your category rule' : 'Filled from your history'}
+    </p>
+  ) : null);
 
   const transactionCategories = categories.filter((c: any) => {
     if (selectedType === 'INCOME') return c.type === 'INCOME';
@@ -190,24 +254,29 @@ export function AddTransactionModal({
             </div>
             <div className="space-y-1">
               <Label>Payment Mode (optional)</Label>
-              <select {...register('paymentMode')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+              <select
+                {...register('paymentMode', { onChange: touch('paymentMode') })}
+                aria-label="Payment Mode"
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              >
                 <option value="">— Select —</option>
                 {PAYMENT_MODES.map((m) => (
                   <option key={m} value={m}>{m}</option>
                 ))}
               </select>
+              {filledNote('paymentMode')}
             </div>
             <div className="space-y-1">
               <Label htmlFor="tx-add-categoryId">Category (optional)</Label>
-              <select id="tx-add-categoryId" {...register('categoryId')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+              <select id="tx-add-categoryId" {...register('categoryId', { onChange: touch('categoryId') })} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
                 <option value="">— Uncategorized —</option>
                 {toCategoryTreeOptions(transactionCategories).map(({ category: c, depth }) => (
                   <option key={c.id} value={c.id}>{getCategoryTreeOptionLabel(c, depth)}</option>
                 ))}
               </select>
-              {selectedType !== 'TRANSFER' && (
+              {filledNote('categoryId') ?? (selectedType !== 'TRANSFER' && (
                 <p className="text-xs text-muted-foreground">Leave blank to auto-assign using matching rules.</p>
-              )}
+              ))}
             </div>
             <div className="col-span-2 space-y-1">
               <Label>{selectedType === 'TRANSFER' ? 'From Account (optional)' : 'Bank Account (optional)'}</Label>
@@ -240,7 +309,8 @@ export function AddTransactionModal({
             )}
             <div className="col-span-2 space-y-1">
               <Label>Tags (comma-separated, optional)</Label>
-              <Input {...register('tags')} placeholder="food, work, travel" />
+              <Input {...register('tags', { onChange: touch('tags') })} aria-label="Tags" placeholder="food, work, travel" />
+              {filledNote('tags')}
             </div>
           </div>
           <div className="flex justify-end gap-3 pt-2">

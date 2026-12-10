@@ -13,7 +13,7 @@
  * rather than `getByLabelText`.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { AddTransactionModal } from '@/components/transactions/AddTransactionModal';
@@ -287,4 +287,146 @@ describe('AddTransactionModal', () => {
     await waitFor(() => expect(seenParams).not.toBeNull());
     expect(seenParams!.has('targetUserId')).toBe(false);
   });
+
+  describe('fills in from the merchant\'s history', () => {
+    type Sug = { categoryId: string | null; categorySource: 'rule' | 'memory' | null; paymentMode: string | null; tags: string[] };
+    const NONE: Sug = { categoryId: null, categorySource: null, paymentMode: null, tags: [] };
+    /** Answers per description; records every request. */
+    function suggest(byDescription: Record<string, Sug>, seen: URLSearchParams[] = []) {
+      return http.get(url('/transactions/suggest'), ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        seen.push(params);
+        return HttpResponse.json({ data: byDescription[params.get('description')!] ?? NONE });
+      });
+    }
+    const SWIGGY: Sug = { categoryId: 'cat-food', categorySource: 'memory', paymentMode: 'UPI', tags: ['food', 'work'] };
+    const fields = (c: HTMLElement) => ({
+      category: c.querySelector('select[name="categoryId"]') as HTMLSelectElement,
+      mode: c.querySelector('select[name="paymentMode"]') as HTMLSelectElement,
+      tags: c.querySelector('input[name="tags"]') as HTMLInputElement,
+    });
+
+    it('fills category, payment mode and tags, says so, and submits them', async () => {
+      let posted: any;
+      const user = userEvent.setup();
+      const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
+        route: '/',
+        handlers: [
+          ...formHandlers(),
+          suggest({ Swiggy: SWIGGY }),
+          http.post(url('/transactions'), async ({ request }) => {
+            posted = await request.json();
+            return HttpResponse.json({ data: { id: 't1' } }, { status: 201 });
+          }),
+        ],
+      });
+      await screen.findByRole('option', { name: 'Food' });
+      await user.type(screen.getByPlaceholderText(/swiggy order/i), 'Swiggy');
+      const f = fields(container);
+      await waitFor(() => expect(f.category).toHaveValue('cat-food'));
+      expect(f.mode).toHaveValue('UPI');
+      expect(f.tags).toHaveValue('food, work');
+      expect(screen.getAllByText('Filled from your history')).toHaveLength(3);
+
+      await user.type(container.querySelector('input[name="amount"]') as HTMLInputElement, '450');
+      await user.click(screen.getByRole('button', { name: 'Add Transaction' }));
+      await waitFor(() => expect(posted).toBeDefined());
+      expect(posted).toMatchObject({ categoryId: 'cat-food', paymentMode: 'UPI', tags: ['food', 'work'] });
+    });
+
+    it('never overwrites what the user chose, even a field set back to blank', async () => {
+      const user = userEvent.setup();
+      const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
+        route: '/', handlers: [...formHandlers(), suggest({ Swiggy: SWIGGY })],
+      });
+      await screen.findByRole('option', { name: 'Food' });
+      const f = fields(container);
+      await user.selectOptions(f.mode, 'CARD');
+      await user.selectOptions(f.category, 'cat-rent');
+      await user.selectOptions(f.category, '');
+      await user.type(screen.getByPlaceholderText(/swiggy order/i), 'Swiggy');
+      await waitFor(() => expect(f.tags).toHaveValue('food, work'));
+      expect(f.mode).toHaveValue('CARD');
+      expect(f.category).toHaveValue('');
+      expect(screen.getAllByText('Filled from your history')).toHaveLength(1);
+    });
+
+    it('takes back its own fill when the description moves to a merchant with no history', async () => {
+      const user = userEvent.setup();
+      const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
+        route: '/', handlers: [...formHandlers(), suggest({ Swiggy: SWIGGY })],
+      });
+      await screen.findByRole('option', { name: 'Food' });
+      const input = screen.getByPlaceholderText(/swiggy order/i);
+      await user.type(input, 'Swiggy');
+      const f = fields(container);
+      await waitFor(() => expect(f.mode).toHaveValue('UPI'));
+      await user.clear(input);
+      await user.type(input, 'Zomato');
+      await waitFor(() => expect(f.mode).toHaveValue(''));
+      expect(f.category).toHaveValue('');
+      expect(f.tags).toHaveValue('');
+      expect(screen.queryByText('Filled from your history')).toBeNull();
+    });
+
+    it('labels a category that came from a rule, and asks for the member being added for', async () => {
+      const seen: URLSearchParams[] = [];
+      const user = userEvent.setup();
+      const { container } = renderPage(
+        <AddTransactionModal onClose={vi.fn()} budgetActuals={[]} targetUserId="member-2" />,
+        {
+          route: '/',
+          handlers: [...formHandlers(), suggest({ Rent: { ...NONE, categoryId: 'cat-rent', categorySource: 'rule' } }, seen)],
+        },
+      );
+      await screen.findByRole('option', { name: 'Rent' });
+      await user.type(screen.getByPlaceholderText(/swiggy order/i), 'Rent');
+      await waitFor(() => expect(fields(container).category).toHaveValue('cat-rent'));
+      expect(screen.getByText('Set by your category rule')).toBeInTheDocument();
+      expect(seen.at(-1)!.get('targetUserId')).toBe('member-2');
+      expect(seen.at(-1)!.get('type')).toBe('EXPENSE');
+    });
+
+    it('re-suggests for the new type, ignores a category of the wrong type, and skips transfers', async () => {
+      const seen: URLSearchParams[] = [];
+      const user = userEvent.setup();
+      const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
+        route: '/',
+        handlers: [
+          ...formHandlers(),
+          http.get(url('/transactions/suggest'), ({ request }) => {
+            const params = new URL(request.url).searchParams;
+            seen.push(params);
+            // Food is an expense category: never applied to an income.
+            return HttpResponse.json({ data: { ...NONE, categoryId: params.get('type') === 'INCOME' ? 'cat-food' : 'cat-rent', categorySource: 'memory' } });
+          }),
+        ],
+      });
+      await screen.findByRole('option', { name: 'Food' });
+      await user.type(screen.getByPlaceholderText(/swiggy order/i), 'Acme');
+      const f = fields(container);
+      await waitFor(() => expect(f.category).toHaveValue('cat-rent'));
+
+      const type = container.querySelector('select[name="type"]') as HTMLSelectElement;
+      await user.selectOptions(type, 'INCOME');
+      await waitFor(() => expect(seen.at(-1)!.get('type')).toBe('INCOME'));
+      expect(f.category).toHaveValue('');
+
+      const before = seen.length;
+      await user.selectOptions(type, 'TRANSFER');
+      await user.type(screen.getByPlaceholderText(/swiggy order/i), ' corp');
+      // Past the 400 ms debounce: a transfer never asks.
+      await act(() => new Promise((r) => setTimeout(r, 500)));
+      expect(seen.length).toBe(before);
+    });
+
+    it('fills from a quick-add draft as soon as the form opens', async () => {
+      const { container } = renderPage(
+        <AddTransactionModal onClose={vi.fn()} budgetActuals={[]} prefill={{ description: 'Swiggy', amount: 450 }} />,
+        { route: '/', handlers: [...formHandlers(), suggest({ Swiggy: SWIGGY })] },
+      );
+      await waitFor(() => expect(fields(container).category).toHaveValue('cat-food'));
+    });
+  });
 });
+

@@ -1,0 +1,159 @@
+import type { PaymentMode } from '@prisma/client';
+import { prisma } from '../config/prisma';
+import { HISTORY_LIMIT, MIN_SHARE, learnMerchantCategories, merchantKey } from './merchantMemoryService';
+import { resolveCategoryForTransaction } from './categoryRuleService';
+
+/**
+ * Merchant habits: besides its category (merchantMemoryService), what the user usually
+ * does with one merchant's transactions — the payment mode, the tags, and whether they
+ * mark it as a transfer, a SIP instalment or an insurance premium.
+ *
+ * Same principle as category memory: only a clear habit counts. A value must be on at
+ * least MIN_SHARE of the merchant's recent rows of that type, and on at least
+ * MIN_HABIT_COUNT of them (one row is a coincidence, not a habit).
+ *
+ * Cash is never learned as a payment mode: a CASH row is moved onto the cash account
+ * (createTransaction), so a wrong guess would quietly move money.
+ */
+export const MIN_HABIT_COUNT = 2;
+
+export interface Habit<T> {
+  value: T;
+  /** Rows of this merchant with this value, and rows of this merchant in all. */
+  count: number;
+  total: number;
+}
+
+export interface MerchantHabits {
+  paymentMode: Habit<PaymentMode> | null;
+  tags: Habit<string>[];
+  /** The other account of a transfer: where the money went (EXPENSE) or came from (INCOME). */
+  transferAccountId: Habit<string> | null;
+  sipId: Habit<string> | null;
+  insurancePolicyId: Habit<string> | null;
+}
+
+/** The value most rows share, if it is a clear habit. A tie goes to the most recent. */
+function leader<T>(values: Array<T | null | undefined>, total: number): Habit<T> | null {
+  const counts = new Map<T, number>();
+  for (const v of values) if (v !== null && v !== undefined) counts.set(v, (counts.get(v) ?? 0) + 1);
+  let best: Habit<T> | null = null;
+  // Map keeps first-insertion order and rows are newest first, so `>` keeps the newer on a tie.
+  for (const [value, count] of counts) if (!best || count > best.count) best = { value, count, total };
+  return best && best.count >= MIN_HABIT_COUNT && best.count / total >= MIN_SHARE ? best : null;
+}
+
+const normalTag = (t: string) => t.trim().toLowerCase();
+
+/**
+ * What the user usually does with this merchant's transactions of this type. Null when
+ * the description has no merchant identity or the merchant has no history.
+ */
+export async function learnMerchantHabits(
+  userId: string,
+  type: 'INCOME' | 'EXPENSE',
+  description: string,
+): Promise<MerchantHabits | null> {
+  const key = merchantKey(description);
+  if (!key) return null;
+
+  const history = await prisma.transaction.findMany({
+    where: { userId, deletedAt: null, type },
+    select: {
+      id: true, description: true, paymentMode: true, tags: true, transferPairId: true,
+      sipId: true, insurancePolicyId: true, bankAccount: { select: { isCashAccount: true } },
+    },
+    orderBy: { date: 'desc' },
+    take: HISTORY_LIMIT,
+  });
+  const rows = history.filter((h) => merchantKey(h.description) === key);
+  if (rows.length === 0) return null;
+  const total = rows.length;
+
+  // Counted with CASH included, so a merchant mostly paid in cash never yields its
+  // minority mode; then a CASH leader is dropped rather than suggested.
+  const mode = leader(rows.map((r) => r.paymentMode), total);
+
+  // Tags by their normalised form, shown as most recently written.
+  const spelling = new Map<string, string>();
+  const tagCounts = new Map<string, number>();
+  for (const r of rows) {
+    for (const t of new Set(r.tags.map(normalTag).filter(Boolean))) {
+      tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
+    }
+    for (const t of r.tags) if (normalTag(t) && !spelling.has(normalTag(t))) spelling.set(normalTag(t), t.trim());
+  }
+  const tags = [...tagCounts]
+    .filter(([, count]) => count >= MIN_HABIT_COUNT && count / total >= MIN_SHARE)
+    .sort((a, b) => b[1] - a[1])
+    .map(([t, count]) => ({ value: spelling.get(t)!, count, total }));
+
+  // A leg on the cash account is the synthetic side of a cash withdrawal or deposit
+  // (statement import), not a choice the user made, so it does not vote.
+  const pairs = rows.filter((r) => r.transferPairId && !r.bankAccount?.isCashAccount);
+  let transferAccountId: Habit<string> | null = null;
+  if (pairs.length >= MIN_HABIT_COUNT) {
+    const others = await prisma.transaction.findMany({
+      where: {
+        transferPairId: { in: pairs.map((r) => r.transferPairId!) },
+        id: { notIn: pairs.map((r) => r.id) },
+        deletedAt: null,
+      },
+      select: { transferPairId: true, bankAccountId: true },
+    });
+    const otherAccount = new Map(others.map((o) => [o.transferPairId, o.bankAccountId]));
+    transferAccountId = leader(pairs.map((r) => otherAccount.get(r.transferPairId)), total);
+  }
+
+  return {
+    paymentMode: mode && mode.value !== 'CASH' ? mode : null,
+    tags,
+    transferAccountId,
+    sipId: leader(rows.map((r) => r.sipId), total),
+    insurancePolicyId: leader(rows.map((r) => r.insurancePolicyId), total),
+  };
+}
+
+export interface NewTransactionSuggestion {
+  categoryId: string | null;
+  /** 'rule': a category rule matched; 'memory': learned from this merchant's history. */
+  categorySource: 'rule' | 'memory' | null;
+  paymentMode: PaymentMode | null;
+  tags: string[];
+}
+
+const NOTHING: NewTransactionSuggestion = { categoryId: null, categorySource: null, paymentMode: null, tags: [] };
+
+/**
+ * What to fill in on a transaction being added by hand. Rules decide the category first
+ * (exactly what createTransaction would apply), memory only when none matches. A merchant
+ * that is usually a transfer, SIP or premium gets no remembered category: those rows
+ * carry none, so the few categorized ones would be a misleading minority.
+ */
+export async function suggestForNewTransaction(
+  userId: string,
+  tx: { type: 'INCOME' | 'EXPENSE'; description: string },
+): Promise<NewTransactionSuggestion> {
+  const [ruleCategory, habits] = await Promise.all([
+    resolveCategoryForTransaction(userId, tx),
+    learnMerchantHabits(userId, tx.type, tx.description),
+  ]);
+  let categoryId = ruleCategory ?? null;
+  let categorySource: NewTransactionSuggestion['categorySource'] = categoryId ? 'rule' : null;
+  const linkedHabit = habits && (habits.transferAccountId || habits.sipId || habits.insurancePolicyId);
+  if (!categoryId && !linkedHabit) {
+    const key = merchantKey(tx.description);
+    const learned = key ? (await learnMerchantCategories(userId)).get(`${tx.type}|${key}`) : undefined;
+    if (learned) {
+      categoryId = learned.categoryId;
+      categorySource = 'memory';
+    }
+  }
+  if (!habits) return { ...NOTHING, categoryId, categorySource };
+  return {
+    categoryId,
+    categorySource,
+    paymentMode: habits.paymentMode?.value ?? null,
+    tags: habits.tags.map((t) => t.value),
+  };
+}

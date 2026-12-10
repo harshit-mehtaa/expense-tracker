@@ -33,6 +33,10 @@ export function baseHandlers(user: TestUser = ADMIN_USER) {
     http.get(url('/category-rules'), () => HttpResponse.json({ data: [] })),
     // LearnedCategories sits under the rules on the Categories page — nothing learned by default.
     http.get(url('/category-rules/learned'), () => HttpResponse.json({ data: [] })),
+    // AddTransactionModal asks what to fill in from the merchant's history — nothing by default.
+    http.get(url('/transactions/suggest'), () => HttpResponse.json({
+      data: { categoryId: null, categorySource: null, paymentMode: null, tags: [] },
+    })),
     // RecentImports in Settings' Data & backup card — no imports by default.
     http.get(url('/transactions/import/history'), () => HttpResponse.json({ data: [] })),
   ];

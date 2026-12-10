@@ -10,6 +10,7 @@ import { prisma } from '../config/prisma';
 import { recordAuditLog } from '../services/auditService';
 import { resolveTargetUserId, resolveWriteUserId } from '../utils/resolveTargetUserId';
 import { PAYMENT_MODE } from '../constants/paymentModes';
+import { suggestForNewTransaction } from '../services/merchantHabitsService';
 import {
   commaList, optionalQuery, optionalQueryCuid, optionalQueryDate, optionalQueryFY, optionalQueryInt,
   optionalQueryNumber, optionalQueryString,
@@ -109,6 +110,23 @@ router.get(
       },
     );
     sendPaginated(res, items, meta);
+  }),
+);
+
+// What to fill in on a transaction being added by hand: the category (a rule first, else
+// learned), plus the payment mode and tags this merchant usually gets. For the owner the
+// transaction is being added for (an admin may add for a family member), like POST /.
+// Declared before GET /:id, which would otherwise take "suggest" as an id.
+const suggestQuerySchema = z.object({
+  description: z.string().trim().min(1).max(500),
+  type: z.enum(['INCOME', 'EXPENSE']),
+});
+router.get(
+  '/suggest',
+  asyncHandler(async (req: Request, res: Response) => {
+    const q = suggestQuerySchema.parse(req.query);
+    const ownerUserId = await resolveWriteUserId(req);
+    sendSuccess(res, await suggestForNewTransaction(ownerUserId, q));
   }),
 );
 

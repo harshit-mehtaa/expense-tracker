@@ -54,3 +54,24 @@ export async function downloadTransactionsCsv(fy: string, targetUserId?: string)
   });
   saveBlob(res.data as Blob, `transactions-${fy}.csv`);
 }
+
+/** GET /transactions/suggest (merchantHabitsService.suggestForNewTransaction). */
+export interface TransactionSuggestion {
+  categoryId: string | null;
+  /** 'rule': a category rule matched; 'memory': learned from this merchant's history. */
+  categorySource: 'rule' | 'memory' | null;
+  paymentMode: string | null;
+  tags: string[];
+}
+
+/** What to fill in on a transaction being added, from the owner's rules and history. */
+export async function fetchTransactionSuggestion(
+  description: string,
+  type: 'INCOME' | 'EXPENSE',
+  targetUserId?: string,
+): Promise<TransactionSuggestion> {
+  const res = await api.get<{ data: TransactionSuggestion }>('/transactions/suggest', {
+    params: { description, type, ...(targetUserId ? { targetUserId } : {}) },
+  });
+  return res.data.data;
+}
