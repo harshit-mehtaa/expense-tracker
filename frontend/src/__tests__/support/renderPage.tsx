@@ -7,6 +7,7 @@ import { server } from '../mswServer';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { FYProvider } from '@/contexts/FYContext';
+import { ThemeProvider } from '@/contexts/ThemeContext';
 import { baseHandlers } from './handlers';
 import type { TestUser } from './fixtures';
 
@@ -55,15 +56,17 @@ export function renderPage(
   });
 
   const result = render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[route]}>
-        <ToastProvider>
-          <AuthProvider>
-            <FYProvider>{ui}</FYProvider>
-          </AuthProvider>
-        </ToastProvider>
-      </MemoryRouter>
-    </QueryClientProvider>,
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[route]}>
+          <ToastProvider>
+            <AuthProvider>
+              <FYProvider>{ui}</FYProvider>
+            </AuthProvider>
+          </ToastProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ThemeProvider>,
   );
 
   return Object.assign(result, { queryClient });

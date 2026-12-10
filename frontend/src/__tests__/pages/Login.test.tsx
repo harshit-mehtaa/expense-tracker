@@ -10,7 +10,7 @@
  * Uses anonHandlers() — Login is an unauthenticated page, and the real AuthProvider
  * still fires its session-restore pair on mount, which must 401 rather than succeed.
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -153,40 +153,6 @@ describe('Login page — smoke', () => {
     await screen.findByRole('heading', { level: 2, name: /welcome back/i });
     expect(document.documentElement.classList.contains('dark')).toBe(false);
   });
-
-  it('falls back to the OS colour-scheme preference when nothing is stored', async () => {
-    // No stored theme -> the effect reads the media query. Override the setup.ts stub so
-    // this exercises the matches:true arm and registers the change listener.
-    const listeners: Array<(e: MediaQueryListEvent) => void> = [];
-    const addEventListener = vi.fn((_: string, fn: (e: MediaQueryListEvent) => void) => {
-      listeners.push(fn);
-    });
-    const removeEventListener = vi.fn();
-    vi.spyOn(window, 'matchMedia').mockReturnValue({
-      matches: true,
-      media: '(prefers-color-scheme: dark)',
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener,
-      removeEventListener,
-      dispatchEvent: vi.fn(),
-    } as unknown as MediaQueryList);
-
-    const { unmount } = mount();
-    await screen.findByRole('heading', { level: 2, name: /welcome back/i });
-
-    expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(addEventListener).toHaveBeenCalledWith('change', expect.any(Function));
-
-    // The registered handler flips the class when the OS preference changes.
-    listeners[0]({ matches: false } as MediaQueryListEvent);
-    expect(document.documentElement.classList.contains('dark')).toBe(false);
-
-    // And it is cleaned up on unmount.
-    unmount();
-    expect(removeEventListener).toHaveBeenCalledWith('change', expect.any(Function));
-
-    vi.mocked(window.matchMedia).mockRestore();
-  });
+  // OS-preference fallback and live switching are ThemeContext's job now; see
+  // __tests__/ThemeContext.test.tsx.
 });

@@ -4,28 +4,28 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center whitespace-nowrap rounded-lg text-sm font-medium ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 select-none',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-semibold ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 select-none',
   {
     variants: {
       variant: {
         default:
-          'bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-violet-md active:scale-[0.98]',
+          'bg-primary font-bold text-primary-foreground hover:bg-primary-hover active:scale-[0.98]',
         destructive:
           'bg-destructive text-destructive-foreground hover:bg-destructive/90 active:scale-[0.98]',
         outline:
-          'border border-input bg-background hover:bg-muted hover:text-foreground active:scale-[0.98]',
+          'border border-border bg-card text-foreground hover:bg-muted active:scale-[0.98]',
         secondary:
           'bg-secondary text-secondary-foreground hover:bg-secondary/70 active:scale-[0.98]',
         ghost:
-          'hover:bg-muted hover:text-foreground',
+          'text-muted-foreground hover:bg-muted hover:text-foreground',
         link:
-          'text-primary underline-offset-4 hover:underline p-0 h-auto',
+          'text-primary-text underline-offset-4 hover:text-primary-hover hover:underline p-0 h-auto',
       },
       size: {
-        default: 'h-9 px-4 py-2',
-        sm: 'h-8 px-3 text-xs',
-        lg: 'h-11 px-6',
-        icon: 'h-9 w-9',
+        default: 'h-10 px-4',
+        sm: 'h-8 rounded-lg px-3 text-xs',
+        lg: 'h-11 px-5',
+        icon: 'h-10 w-10',
       },
     },
     defaultVariants: {

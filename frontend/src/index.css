@@ -3,49 +3,128 @@
 @tailwind utilities;
 
 @layer base {
+  /*
+    Design tokens — the "v1 · Reskin" palette (cool neutrals, one blue accent).
+    shadcn-style names (background, card, primary…) are kept so every existing component
+    re-themes for free. Semantic colours below are named by MEANING, not hue: use
+    `success` for income/gains/paid, `danger` for expense/overdue/loss, `warning` for
+    due-soon/attention, `info` for neutral highlights. Each has a base (dots, bars, fills),
+    an `-ink` shade that passes 4.5:1 as text on `card`, and a soft tint via
+    `bg-success/12` etc. Chart series use chart-1…chart-5 in that order.
+  */
   :root {
-    --background: 0 0% 100%;
-    --foreground: 240 10% 10%;
+    --background: 216 33% 97%;
+    --foreground: 222 45% 10%;
     --card: 0 0% 100%;
-    --card-foreground: 240 10% 10%;
+    --card-foreground: 222 45% 10%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 10%;
-    --primary: 262 83% 58%;
+    --popover-foreground: 222 45% 10%;
+    --primary: 229 71% 48%;
+    --primary-hover: 229 73% 38%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 240 5% 96%;
-    --secondary-foreground: 240 10% 10%;
-    --muted: 240 5% 96%;
-    --muted-foreground: 240 4% 46%;
-    --accent: 262 83% 97%;
-    --accent-foreground: 262 83% 40%;
-    --destructive: 0 84% 60%;
+    --primary-text: 229 71% 48%;
+    --secondary: 214 33% 96%;
+    --secondary-foreground: 222 45% 10%;
+    --muted: 214 33% 96%;
+    --muted-foreground: 218 13% 37%;
+    --faint: 221 13% 46%;
+    --subtle-foreground: 217 20% 23%;
+    --accent: 229 71% 96%;
+    --accent-foreground: 229 71% 42%;
+    --destructive: 358 75% 59%;
     --destructive-foreground: 0 0% 100%;
-    --border: 240 5% 90%;
-    --input: 240 5% 90%;
-    --ring: 262 83% 58%;
+    --border: 218 24% 91%;
+    --border-strong: 216 22% 86%;
+    --input: 216 22% 86%;
+    --track: 216 29% 93%;
+    --ring: 229 71% 48%;
     --radius: 0.75rem;
+
+    --success: 146 80% 35%;
+    --success-ink: 146 83% 26%;
+    --danger: 358 75% 59%;
+    --danger-ink: 358 65% 46%;
+    --warning: 27 88% 52%;
+    --warning-ink: 25 89% 37%;
+    --caution: 43 100% 44%;
+    --caution-ink: 43 100% 27%;
+    --info: 229 71% 48%;
+    --info-ink: 229 71% 48%;
+    --violet: 255 64% 61%;
+    --violet-ink: 253 51% 50%;
+    --pink: 322 65% 55%;
+    --pink-ink: 322 62% 41%;
+    --cyan: 191 87% 42%;
+    --cyan-ink: 192 89% 29%;
+
+    --chart-1: 229 71% 48%;
+    --chart-2: 255 64% 61%;
+    --chart-3: 191 87% 42%;
+    --chart-4: 27 88% 52%;
+    --chart-5: 43 100% 44%;
+    --chart-6: 146 80% 35%;
+    --chart-7: 322 65% 55%;
+    --chart-8: 358 75% 59%;
+
+    --dot: 222 45% 10% / 0.07;
+    color-scheme: light;
   }
 
   .dark {
-    --background: 240 10% 5%;
-    --foreground: 0 0% 98%;
-    --card: 240 10% 8%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 10% 8%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 262 83% 65%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 240 5% 15%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 5% 15%;
-    --muted-foreground: 240 5% 60%;
-    --accent: 262 50% 20%;
-    --accent-foreground: 262 83% 80%;
-    --destructive: 0 63% 35%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 240 5% 18%;
-    --input: 240 5% 18%;
-    --ring: 262 83% 65%;
+    --background: 222 39% 6%;
+    --foreground: 220 36% 95%;
+    --card: 223 37% 11%;
+    --card-foreground: 220 36% 95%;
+    --popover: 222 32% 15%;
+    --popover-foreground: 220 36% 95%;
+    --primary: 226 100% 75%;
+    --primary-hover: 227 100% 87%;
+    --primary-foreground: 222 39% 6%;
+    --primary-text: 226 100% 81%;
+    --secondary: 222 32% 15%;
+    --secondary-foreground: 220 36% 95%;
+    --muted: 222 32% 15%;
+    --muted-foreground: 222 16% 69%;
+    --faint: 221 14% 59%;
+    --subtle-foreground: 220 21% 83%;
+    --accent: 226 60% 18%;
+    --accent-foreground: 226 100% 81%;
+    --destructive: 358 100% 71%;
+    --destructive-foreground: 222 39% 6%;
+    --border: 221 27% 18%;
+    --border-strong: 220 23% 23%;
+    --input: 220 23% 23%;
+    --track: 221 27% 18%;
+    --ring: 226 100% 75%;
+
+    --success: 151 65% 54%;
+    --success-ink: 151 68% 63%;
+    --danger: 358 100% 71%;
+    --danger-ink: 358 100% 77%;
+    --warning: 28 100% 65%;
+    --warning-ink: 27 100% 72%;
+    --caution: 44 90% 61%;
+    --caution-ink: 44 90% 69%;
+    --info: 226 100% 75%;
+    --info-ink: 226 100% 81%;
+    --violet: 256 100% 77%;
+    --violet-ink: 256 100% 83%;
+    --pink: 321 82% 72%;
+    --pink-ink: 321 82% 78%;
+    --cyan: 191 75% 60%;
+    --cyan-ink: 191 77% 68%;
+
+    --chart-1: 226 100% 75%;
+    --chart-2: 256 100% 77%;
+    --chart-3: 191 75% 60%;
+    --chart-4: 28 100% 65%;
+    --chart-5: 44 90% 61%;
+    --chart-6: 151 65% 54%;
+    --chart-7: 321 82% 72%;
+    --chart-8: 358 100% 71%;
+
+    --dot: 0 0% 100% / 0.05;
+    color-scheme: dark;
   }
 }
 
@@ -54,9 +133,17 @@
     @apply border-border;
   }
   body {
-    @apply bg-background text-foreground antialiased;
-    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11", "rlig" 1, "calt" 1;
+    @apply bg-background font-sans text-foreground antialiased;
+    font-size: 14px;
+    line-height: 1.45;
+    /* Money columns must line up: tabular figures everywhere, as in the mock. */
+    font-variant-numeric: tabular-nums;
+  }
+  input::placeholder, textarea::placeholder {
+    color: hsl(var(--faint));
+  }
+  a {
+    text-underline-offset: 3px;
   }
 
   @media not print {
@@ -75,7 +162,40 @@
 
 @layer components {
   .input {
-    @apply w-full rounded-xl border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring;
+    @apply w-full rounded-xl border border-input bg-card px-3.5 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring;
+  }
+  /* Page title: display face, as every artboard's <h1>. */
+  .page-title {
+    @apply font-display text-3xl font-semibold leading-[1.05] tracking-[-0.035em] md:text-[2.625rem];
+  }
+  /* Card/section eyebrow heading: small caps label above a section's content. */
+  .eyebrow {
+    @apply text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground;
+  }
+  /* Large figure (net worth, totals) in the display face. */
+  .figure {
+    @apply font-display font-semibold tracking-[-0.02em];
+  }
+  /* Dot-grid hero surface (net-worth card). */
+  .dot-grid {
+    background-image: radial-gradient(hsl(var(--dot)) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  /* Data tables: quiet header, hairline rows. Opt in with className="data-table". */
+  .data-table {
+    @apply w-full text-sm;
+  }
+  .data-table thead th {
+    @apply border-b border-border px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground;
+  }
+  .data-table tbody td {
+    @apply border-b border-border px-3 py-3 align-middle;
+  }
+  .data-table tbody tr:last-child td {
+    @apply border-b-0;
+  }
+  .data-table tbody tr {
+    @apply transition-colors hover:bg-muted/60;
   }
   .field-required::after {
     content: " *";
