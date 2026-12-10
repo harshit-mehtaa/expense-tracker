@@ -44,7 +44,7 @@ import { AddTransactionModal } from '@/components/transactions/AddTransactionMod
 import { CategoryRulesManager, useCategoryRules } from '@/components/categories/CategoryRulesManager';
 import { MemberChips } from '@/components/shared/MemberChips';
 import { TransactionStats } from '@/components/transactions/TransactionStats';
-import { downloadTransactionsCsv } from '@/api/transactions';
+import { downloadTransactionsCsv, fetchLinkSuggestion, type SuggestedLink } from '@/api/transactions';
 import { draftFromParams, type QuickAddDraft } from '@/lib/quickAdd';
 
 interface Transaction {
@@ -1277,6 +1277,39 @@ function DeleteConfirmModal({ tx, onClose }: { tx: Transaction; onClose: () => v
   );
 }
 
+/** What the owner usually did with this row's merchant, for the link dialogs to offer first. */
+function useLinkSuggestion(transactionId: string) {
+  return useQuery({
+    queryKey: ['transaction-link-suggestion', transactionId],
+    queryFn: () => fetchLinkSuggestion(transactionId),
+  }).data;
+}
+
+/**
+ * Selects the suggested option once, when the field is still empty and the option is in
+ * the list. Never again after that, nor once the user has picked anything, so it cannot
+ * override a choice. Returns the note to show while the suggestion is still selected.
+ */
+function useSuggestedChoice(
+  suggestion: (SuggestedLink & { id: string }) | null | undefined,
+  value: string,
+  setValue: (id: string) => void,
+  available: boolean,
+): string | null {
+  const settled = useRef(false);
+  const [applied, setApplied] = useState<string | null>(null);
+  useEffect(() => {
+    if (settled.current) return;
+    if (value) { settled.current = true; return; }
+    if (!suggestion || !available) return;
+    settled.current = true;
+    setValue(suggestion.id);
+    setApplied(suggestion.id);
+  }, [suggestion, available, value, setValue]);
+  if (!suggestion || !applied || value !== applied) return null;
+  return `Suggested from your history: picked for ${suggestion.count} of ${suggestion.total} earlier transactions from this merchant.`;
+}
+
 function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -1290,6 +1323,13 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
 
   const destinationAccounts = accounts.filter((a: any) => a.id !== tx.bankAccountId);
   const counterpartyAccount = accounts.find((a: any) => a.id === counterpartyAccountId);
+  const suggested = useLinkSuggestion(tx.id)?.transfer;
+  const suggestedNote = useSuggestedChoice(
+    suggested && { ...suggested, id: suggested.accountId },
+    counterpartyAccountId,
+    setCounterpartyAccountId,
+    !!suggested && destinationAccounts.some((a: any) => a.id === suggested.accountId),
+  );
   const isCardPayment = counterpartyAccount?.accountType === 'CREDIT_CARD';
 
   // Paying a card bill genuinely does reduce what you owe, and unless you import card
@@ -1367,6 +1407,7 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
         <div className="space-y-1">
           <Label required>{isIncomingPayment ? 'From Account' : 'To Account'}</Label>
           <select
+            aria-label={isIncomingPayment ? 'From account' : 'To account'}
             value={counterpartyAccountId}
             onChange={(e) => setCounterpartyAccountId(e.target.value)}
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
@@ -1378,6 +1419,7 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
               </option>
             ))}
           </select>
+          {suggestedNote && <p className="text-xs text-muted-foreground">{suggestedNote}</p>}
         </div>
 
         <label className="flex items-start gap-2 text-sm">
@@ -1462,6 +1504,13 @@ function ConvertToSIPModal({ tx, onClose }: { tx: Transaction; onClose: () => vo
   const [units, setUnits] = useState(tx.sipUnits != null ? String(tx.sipUnits) : '');
   const [nav, setNav] = useState(tx.sipNav != null ? String(tx.sipNav) : '');
   const isEditing = !!(tx.sipId || tx.sipTransactionId);
+  const suggestedSip = useLinkSuggestion(tx.id)?.sip;
+  const sipNote = useSuggestedChoice(
+    suggestedSip && { ...suggestedSip, id: suggestedSip.sipId },
+    sipId,
+    setSipId,
+    !!suggestedSip && sips.some((sip) => sip.id === suggestedSip.sipId),
+  );
 
   const hasPartialUnits = (units.trim() !== '' && nav.trim() === '') || (units.trim() === '' && nav.trim() !== '');
 
@@ -1540,6 +1589,7 @@ function ConvertToSIPModal({ tx, onClose }: { tx: Transaction; onClose: () => vo
         <div className="space-y-1">
           <Label required>SIP</Label>
           <select
+            aria-label="SIP"
             value={sipId}
             onChange={(e) => setSipId(e.target.value)}
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
@@ -1555,6 +1605,7 @@ function ConvertToSIPModal({ tx, onClose }: { tx: Transaction; onClose: () => vo
           {!isLoading && sips.length === 0 && (
             <p className="text-xs text-muted-foreground">Add the SIP under Investments before linking this debit.</p>
           )}
+          {sipNote && <p className="text-xs text-muted-foreground">{sipNote}</p>}
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -1623,6 +1674,13 @@ function LinkPolicyModal({ tx, onClose }: { tx: Transaction; onClose: () => void
   const { data: policies = [], isLoading } = useInsurancePolicies(targetUserId);
   const [insurancePolicyId, setInsurancePolicyId] = useState(tx.insurancePolicyId ?? '');
   const isEditing = !!tx.insurancePolicyId;
+  const suggestedPolicy = useLinkSuggestion(tx.id)?.policy;
+  const policyNote = useSuggestedChoice(
+    suggestedPolicy && { ...suggestedPolicy, id: suggestedPolicy.insurancePolicyId },
+    insurancePolicyId,
+    setInsurancePolicyId,
+    !!suggestedPolicy && policies.some((policy) => policy.id === suggestedPolicy.insurancePolicyId),
+  );
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['transactions'] });
@@ -1688,6 +1746,7 @@ function LinkPolicyModal({ tx, onClose }: { tx: Transaction; onClose: () => void
         <div className="space-y-1">
           <Label required>Insurance Policy</Label>
           <select
+            aria-label="Insurance policy"
             value={insurancePolicyId}
             onChange={(e) => setInsurancePolicyId(e.target.value)}
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
@@ -1703,6 +1762,7 @@ function LinkPolicyModal({ tx, onClose }: { tx: Transaction; onClose: () => void
           {!isLoading && policies.length === 0 && (
             <p className="text-xs text-muted-foreground">Add the policy under Insurance before linking this debit.</p>
           )}
+          {policyNote && <p className="text-xs text-muted-foreground">{policyNote}</p>}
         </div>
 
         {linkMutation.isError && (

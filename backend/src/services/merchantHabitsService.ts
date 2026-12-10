@@ -203,3 +203,70 @@ export async function applyMerchantTags(
   });
   return { transactions: out, appliedCount };
 }
+
+/** The row a link suggestion is for, as getTransactionById loads it (access already checked). */
+export interface LinkableTransaction {
+  userId: string;
+  type: string;
+  description: string;
+  bankAccountId: string | null;
+  transferPairId: string | null;
+  sipId: string | null;
+  sipTransactionId: string | null;
+  insurancePolicyId: string | null;
+  refundForTransactionId: string | null;
+  refunds: unknown[];
+}
+
+export interface LinkSuggestion {
+  /** Mark as transfer: the other account (INCOME: where the money came from). */
+  transfer: { accountId: string; count: number; total: number } | null;
+  sip: { sipId: string; count: number; total: number } | null;
+  policy: { insurancePolicyId: string; count: number; total: number } | null;
+}
+
+const NO_LINKS: LinkSuggestion = { transfer: null, sip: null, policy: null };
+
+/**
+ * What the "Mark as transfer", "Mark as SIP" and "Link policy" dialogs should offer
+ * first for this row, from what the owner did with the merchant before. Each one is
+ * offered only when that dialog's save would accept it (the same checks as
+ * convertTransactionToTransfer, convertTransactionToSIP and
+ * updateTransactionInsurancePolicyLink), so a suggestion never leads to a refusal.
+ */
+export async function suggestLinksForTransaction(tx: LinkableTransaction): Promise<LinkSuggestion> {
+  if (tx.type !== 'INCOME' && tx.type !== 'EXPENSE') return NO_LINKS;
+  if (tx.refundForTransactionId || tx.refunds.length > 0) return NO_LINKS;
+  const unlinked = !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !tx.insurancePolicyId;
+  if (!unlinked) return NO_LINKS;
+
+  const habits = await learnMerchantHabits(tx.userId, tx.type, tx.description);
+  if (!habits) return NO_LINKS;
+  const isExpense = tx.type === 'EXPENSE';
+
+  const [account, sip, policy] = await Promise.all([
+    habits.transferAccountId && tx.bankAccountId && habits.transferAccountId.value !== tx.bankAccountId
+      ? prisma.bankAccount.findFirst({
+        where: { id: habits.transferAccountId.value, userId: tx.userId, isActive: true },
+        select: { id: true },
+      })
+      : null,
+    isExpense && habits.sipId
+      ? prisma.sIP.findFirst({ where: { id: habits.sipId.value, userId: tx.userId }, select: { id: true, bankAccountId: true } })
+      : null,
+    isExpense && habits.insurancePolicyId
+      ? prisma.insurancePolicy.findFirst({ where: { id: habits.insurancePolicyId.value, userId: tx.userId }, select: { id: true } })
+      : null,
+  ]);
+
+  const sipFits = sip && (!sip.bankAccountId || sip.bankAccountId === tx.bankAccountId);
+  return {
+    transfer: account && habits.transferAccountId
+      ? { accountId: account.id, count: habits.transferAccountId.count, total: habits.transferAccountId.total }
+      : null,
+    sip: sipFits && habits.sipId ? { sipId: sip.id, count: habits.sipId.count, total: habits.sipId.total } : null,
+    policy: policy && habits.insurancePolicyId
+      ? { insurancePolicyId: policy.id, count: habits.insurancePolicyId.count, total: habits.insurancePolicyId.total }
+      : null,
+  };
+}

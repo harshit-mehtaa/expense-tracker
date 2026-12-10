@@ -1446,6 +1446,93 @@ describe('Transactions page — edit/delete/import/bulk/convert cache invalidati
   });
 });
 
+// ─── Link dialogs pre-select what the merchant's history suggests ─────────────
+describe('link dialogs: suggested from history', () => {
+  const CARD = { ...ACCOUNTS[0], id: 'acc-card', bankName: 'ICICI Card', accountType: 'CREDIT_CARD', accountNumberMasked: 'XXXX9999' };
+  const FROM_HISTORY = /suggested from your history: picked for 5 of 6 earlier transactions/i;
+  const suggestion = (data: Record<string, unknown>) =>
+    http.get(url('/transactions/tx-1/suggestion'), () => HttpResponse.json({
+      data: { transfer: null, sip: null, policy: null, ...data },
+    }));
+
+  async function openDialog(menuItem: string, heading: string, handlers: Parameters<typeof txHandlers>[0] & { extra: any[] }) {
+    const user = userEvent.setup();
+    const { extra, ...opts } = handlers;
+    renderPage(<TransactionsPage />, { route: '/transactions', handlers: [...extra, ...txHandlers(opts)] }); // first match wins: extra overrides
+    await screen.findAllByText('Grocery run');
+    await user.click(screen.getAllByTitle('Transaction actions')[0]);
+    await user.click(await screen.findByText(menuItem));
+    const modal = (await screen.findByRole('heading', { name: heading })).closest('div.space-y-4') as HTMLElement;
+    return { user, modal };
+  }
+
+  const transferHandlers = (data: Record<string, unknown>) => ({
+    transactions: [{ ...TX, bankAccountId: 'acc-source' }],
+    extra: [
+      http.get(url('/accounts'), () => HttpResponse.json({ data: [...ACCOUNTS, CARD] })),
+      http.get(url('/transactions/tx-1/transfer-counterpart-candidates'), () => HttpResponse.json({ data: [] })),
+      suggestion(data),
+    ],
+  });
+
+  it('transfer: selects the usual card, says why, and turns on the card balance adjustment', async () => {
+    const { modal } = await openDialog('Mark as transfer', 'Mark as Transfer',
+      transferHandlers({ transfer: { accountId: 'acc-card', count: 5, total: 6 } }));
+    await waitFor(() => expect(within(modal).getByRole('combobox', { name: 'To account' })).toHaveValue('acc-card'));
+    expect(within(modal).getByText(FROM_HISTORY)).toBeInTheDocument();
+    expect(within(modal).getByRole('checkbox')).toBeChecked();
+  });
+
+  it('transfer: the user\'s own pick replaces the suggestion and its note, and is not reverted', async () => {
+    const { user, modal } = await openDialog('Mark as transfer', 'Mark as Transfer',
+      transferHandlers({ transfer: { accountId: 'acc-card', count: 5, total: 6 } }));
+    const select = within(modal).getByRole('combobox', { name: 'To account' });
+    await waitFor(() => expect(select).toHaveValue('acc-card'));
+    await user.selectOptions(select, 'acc-1');
+    expect(select).toHaveValue('acc-1');
+    expect(within(modal).queryByText(FROM_HISTORY)).not.toBeInTheDocument();
+    await user.selectOptions(select, '');
+    expect(select).toHaveValue('');
+  });
+
+  it('transfer: ignores a suggested account that is not offered', async () => {
+    const { modal } = await openDialog('Mark as transfer', 'Mark as Transfer',
+      transferHandlers({ transfer: { accountId: 'acc-gone', count: 5, total: 6 } }));
+    await screen.findByRole('option', { name: /ICICI Card/ });
+    expect(within(modal).getByRole('combobox', { name: 'To account' })).toHaveValue('');
+    expect(within(modal).queryByText(FROM_HISTORY)).not.toBeInTheDocument();
+  });
+
+  it('SIP: selects the usual SIP', async () => {
+    const { modal } = await openDialog('Mark as SIP', 'Mark as SIP', {
+      extra: [
+        http.get(url('/investments/sip'), () => HttpResponse.json({
+          data: [{
+            id: 'sip-1', fundName: 'Index Fund', monthlyAmount: '5000.00', sipDate: 5, status: 'ACTIVE',
+            investment: { id: 'inv-1', name: 'Index Fund', investedAmount: '0', currentValue: '0' },
+          }],
+        })),
+        suggestion({ sip: { sipId: 'sip-1', count: 5, total: 6 } }),
+      ],
+    });
+    await waitFor(() => expect(within(modal).getByRole('combobox', { name: 'SIP' })).toHaveValue('sip-1'));
+    expect(within(modal).getByText(FROM_HISTORY)).toBeInTheDocument();
+  });
+
+  it('policy: selects the usual policy', async () => {
+    const { modal } = await openDialog('Link policy', 'Link Policy', {
+      extra: [
+        http.get(url('/insurance'), () => HttpResponse.json({
+          data: [{ id: 'pol-1', providerName: 'LIC', policyName: 'Term Plan', premiumAmount: '12000.00', policyType: 'TERM' }],
+        })),
+        suggestion({ policy: { insurancePolicyId: 'pol-1', count: 5, total: 6 } }),
+      ],
+    });
+    await waitFor(() => expect(within(modal).getByRole('combobox', { name: 'Insurance policy' })).toHaveValue('pol-1'));
+    expect(within(modal).getByText(FROM_HISTORY)).toBeInTheDocument();
+  });
+});
+
 // ─── Browser-side upload size check ───────────────────────────────────────────
 // An oversized file must never start uploading: nginx rejects bodies over its cap
 // early, which a browser can surface as a connection reset rather than a 413. No POST

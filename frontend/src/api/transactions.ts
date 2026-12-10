@@ -64,6 +64,24 @@ export interface TransactionSuggestion {
   tags: string[];
 }
 
+/** One suggested choice and how often the owner made it for this merchant. */
+export interface SuggestedLink {
+  count: number;
+  total: number;
+}
+
+/** What the transfer / SIP / policy dialogs should offer first for a row; each is null when nothing is clear. */
+export interface LinkSuggestion {
+  transfer: (SuggestedLink & { accountId: string }) | null;
+  sip: (SuggestedLink & { sipId: string }) | null;
+  policy: (SuggestedLink & { insurancePolicyId: string }) | null;
+}
+
+export async function fetchLinkSuggestion(transactionId: string): Promise<LinkSuggestion> {
+  const res = await api.get<{ data: LinkSuggestion }>(`/transactions/${transactionId}/suggestion`);
+  return res.data.data;
+}
+
 /** What to fill in on a transaction being added, from the owner's rules and history. */
 export async function fetchTransactionSuggestion(
   description: string,

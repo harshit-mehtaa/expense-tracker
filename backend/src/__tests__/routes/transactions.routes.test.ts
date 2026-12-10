@@ -41,6 +41,7 @@ vi.mock('../../services/transactionService', () => ({
 
 vi.mock('../../services/merchantHabitsService', () => ({
   suggestForNewTransaction: vi.fn(),
+  suggestLinksForTransaction: vi.fn(),
 }));
 
 vi.mock('../../services/auditService', () => ({
@@ -56,7 +57,7 @@ vi.mock('../../config/prisma', () => {
 import transactionsRouter from '../../routes/transactions';
 import * as txSvc from '../../services/transactionService';
 import { recordAuditLog } from '../../services/auditService';
-import { suggestForNewTransaction } from '../../services/merchantHabitsService';
+import { suggestForNewTransaction, suggestLinksForTransaction } from '../../services/merchantHabitsService';
 import { prisma } from '../../config/prisma';
 import { errorHandler } from '../../middleware/errorHandler';
 
@@ -699,5 +700,29 @@ describe('GET /api/transactions/suggest', () => {
     expect((await request(makeApp()).get('/api/transactions/suggest?description=%20&type=EXPENSE')).status).toBe(422);
     expect((await request(makeApp()).get('/api/transactions/suggest?description=x&type=TRANSFER')).status).toBe(422);
     expect(suggestMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/transactions/:id/suggestion', () => {
+  const linksMock = suggestLinksForTransaction as unknown as ReturnType<typeof vi.fn>;
+  const LINKS = { transfer: { accountId: 'acc-2', count: 5, total: 6 }, sip: null, policy: null };
+
+  it('loads the row with the requester\'s access check and suggests from it', async () => {
+    const row = { id: 'tx-1', userId: 'member-id' };
+    getByIdMock.mockResolvedValue(row);
+    linksMock.mockResolvedValue(LINKS);
+    const res = await request(makeMemberApp()).get('/api/transactions/tx-1/suggestion');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(LINKS);
+    expect(getByIdMock).toHaveBeenCalledWith('tx-1', 'member-id', 'MEMBER');
+    expect(linksMock).toHaveBeenCalledWith(row);
+  });
+
+  it('suggests nothing for a row the requester may not read', async () => {
+    const { AppError } = await import('../../utils/AppError');
+    getByIdMock.mockRejectedValue(AppError.forbidden());
+    const res = await request(makeMemberApp()).get('/api/transactions/tx-9/suggestion');
+    expect(res.status).toBe(403);
+    expect(linksMock).not.toHaveBeenCalled();
   });
 });

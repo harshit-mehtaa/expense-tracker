@@ -10,7 +10,7 @@ import { prisma } from '../config/prisma';
 import { recordAuditLog } from '../services/auditService';
 import { resolveTargetUserId, resolveWriteUserId } from '../utils/resolveTargetUserId';
 import { PAYMENT_MODE } from '../constants/paymentModes';
-import { suggestForNewTransaction } from '../services/merchantHabitsService';
+import { suggestForNewTransaction, suggestLinksForTransaction } from '../services/merchantHabitsService';
 import {
   commaList, optionalQuery, optionalQueryCuid, optionalQueryDate, optionalQueryFY, optionalQueryInt,
   optionalQueryNumber, optionalQueryString,
@@ -275,6 +275,16 @@ router.post(
       newValue: tx,
     });
     sendSuccess(res, tx, 'Transaction marked as transfer');
+  }),
+);
+
+// What the transfer / SIP / policy dialogs should offer first for this row, learned
+// from the owner's history with the merchant. Same access rule as reading the row.
+router.get(
+  '/:id/suggestion',
+  asyncHandler(async (req: Request, res: Response) => {
+    const tx = await transactionService.getTransactionById(req.params.id, req.user!.userId, req.user!.role);
+    sendSuccess(res, await suggestLinksForTransaction(tx));
   }),
 );
 
