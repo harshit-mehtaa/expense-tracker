@@ -201,6 +201,8 @@ const updateTransactionSchema = z.object({
   categoryId: z.string().cuid().optional().nullable(),
   tags: TAGS.optional(),
   gstAmount: z.number().nonnegative().optional(),
+  /** Sent by the Edit dialog: saving it confirms the row's learned category and tags. */
+  confirmLearned: z.boolean().optional(),
 });
 
 const convertToTransferSchema = z.object({

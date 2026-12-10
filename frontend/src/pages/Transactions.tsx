@@ -764,6 +764,9 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
         // (or the comma split) would not round-trip, and must still save. The server
         // treats tags as the user's choice only when they differ from what is stored.
         tags: dirtyFields.tags ? parseTagInput(data.tags) : undefined,
+        // Saving this dialog confirms what the app had filled in (category, tags): the
+        // user has seen it and kept it, so it now counts as their own habit.
+        confirmLearned: true,
       }),
     onSuccess: () => {
       invalidateTransactionMutationCaches(qc);

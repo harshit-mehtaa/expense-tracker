@@ -3345,6 +3345,20 @@ describe('learned values: marked when the app filled them, confirmed when the us
     expect(updateData()).toMatchObject({ categoryLearned: false, learnedTags: [] });
   });
 
+  it('update: saving the edit dialog (confirmLearned) makes the row\'s values the user\'s own, even unchanged', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, categoryId: 'cat-food', tags: ['food'], learnedTags: ['food'], categoryLearned: true });
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { description: 'Swiggy order', categoryId: 'cat-food', confirmLearned: true });
+    expect(updateData()).toMatchObject({ categoryLearned: false, learnedTags: [] });
+    expect(updateData()).not.toHaveProperty('confirmLearned'); // not a column: Prisma would reject it
+  });
+
+  it('update: without confirmLearned (other callers), an unchanged value stays learned', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, categoryId: 'cat-food', categoryLearned: true });
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { description: 'Swiggy order', confirmLearned: false });
+    expect(updateData().categoryLearned).toBeUndefined();
+    expect(updateData().learnedTags).toBeUndefined();
+  });
+
   it('update: a type change that clears a stale category also clears the flag', async () => {
     txMock.findUnique.mockResolvedValue({ ...MOCK_TX, categoryId: 'cat-food' });
     ((prisma as any).category.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({ type: 'EXPENSE' });

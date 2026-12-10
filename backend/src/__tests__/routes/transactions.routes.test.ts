@@ -459,6 +459,13 @@ describe('PUT /api/transactions/:id', () => {
     expect(updateMock).toHaveBeenCalledWith('tx-1', 'admin-id', 'ADMIN', { description: 'Updated', remark: 'Updated remark' });
   });
 
+  it('passes confirmLearned through to the service, and rejects a non-boolean', async () => {
+    const res = await request(makeApp()).put('/api/transactions/tx-1').send({ description: 'Updated', confirmLearned: true });
+    expect(res.status).toBe(200);
+    expect(updateMock).toHaveBeenCalledWith('tx-1', 'admin-id', 'ADMIN', { description: 'Updated', confirmLearned: true });
+    expect((await request(makeApp()).put('/api/transactions/tx-1').send({ confirmLearned: 'yes' })).status).toBe(422);
+  });
+
   it('returns 422 when type TRANSFER is passed (TRANSFER edits not supported)', async () => {
     const res = await request(makeApp()).put('/api/transactions/tx-1').send({ type: 'TRANSFER' });
     expect(res.status).toBe(422);

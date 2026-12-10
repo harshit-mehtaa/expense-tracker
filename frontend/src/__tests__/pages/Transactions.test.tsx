@@ -1232,6 +1232,8 @@ describe('Transactions page — category ↔ type (edit + bulk re-categorize)', 
 
     await waitFor(() => expect(body).not.toBeNull());
     expect(body).not.toHaveProperty('tags');
+    // Saving the dialog still confirms the row's learned category and tags.
+    expect(body.confirmLearned).toBe(true);
   });
 
   it('shows no tag chips for a row without tags', async () => {

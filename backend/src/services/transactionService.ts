@@ -682,6 +682,12 @@ export async function updateTransaction(
     date: string;
     tags: string[];
     gstAmount: number;
+    /**
+     * The user saved the row in the Edit dialog, having seen its category and tags:
+     * what the app had filled in is now theirs, changed or not. Other callers (bulk
+     * re-categorize, API clients) leave it out and confirm only what they change.
+     */
+    confirmLearned: boolean;
   }>,
 ) {
   return prisma.$transaction(async (ptx) => {
@@ -823,15 +829,18 @@ export async function updateTransaction(
       }
     }
 
+    // confirmLearned is an instruction, not a column: kept out of the row data.
+    const { confirmLearned, ...fields } = data;
     const updated = await ptx.transaction.update({
       where: { id: transactionId },
       data: {
-        ...data,
+        ...fields,
         categoryId: categoryPatch,
         // The user changing a field makes its value theirs: it now votes when learning.
-        // A real change only, as above: the edit form resends unchanged values.
-        categoryLearned: categoryChanged || categoryPatch === null ? false : undefined,
-        learnedTags: data.tags !== undefined && !sameTags(data.tags, original.tags) ? [] : undefined,
+        // A real change only, as above (callers may resend unchanged values), unless the
+        // save itself confirms the row (confirmLearned).
+        categoryLearned: confirmLearned || categoryChanged || categoryPatch === null ? false : undefined,
+        learnedTags: confirmLearned || (data.tags !== undefined && !sameTags(data.tags, original.tags)) ? [] : undefined,
         type: data.type as TransactionType | undefined,
         date: data.date ? new Date(data.date) : undefined,
         insurancePolicyId: data.type && data.type !== 'EXPENSE' ? null : undefined,
