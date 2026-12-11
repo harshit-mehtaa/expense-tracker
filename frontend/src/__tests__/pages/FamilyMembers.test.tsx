@@ -5,7 +5,7 @@
  * Bar deviation, documented: leg 4 (money) does not apply — this page renders a user
  * roster, no currency.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -60,7 +60,7 @@ describe('Family Members page — smoke', () => {
   it('renders the page heading', async () => {
     renderPage(<FamilyMembersPage />, { route: '/family', handlers: memberHandlers() });
     expect(
-      await screen.findByRole('heading', { level: 2, name: /family members/i }),
+      await screen.findByRole('heading', { level: 2, name: 'Members' }),
     ).toBeInTheDocument();
   });
 
@@ -68,8 +68,8 @@ describe('Family Members page — smoke', () => {
     renderPage(<FamilyMembersPage />, { route: '/family', handlers: memberHandlers() });
     await screen.findByText('asha@example.com');
 
-    expect(screen.getByText('ADMIN')).toBeInTheDocument();
-    expect(screen.getByText('MEMBER')).toBeInTheDocument();
+    expect(screen.getByText('Admin')).toBeInTheDocument();
+    expect(screen.getByText('Member')).toBeInTheDocument();
   });
 
   it('marks a deactivated member as inactive', async () => {
@@ -92,9 +92,9 @@ describe('Family Members page — smoke', () => {
     // session restore — a DIFFERENT async source than the users list. Awaiting only the
     // list can leave auth unresolved and the button unrendered (passed locally, failed
     // on CI's slower runner).
-    await user.click(await screen.findByRole('button', { name: /add member/i }));
+    await user.click(await screen.findByRole('button', { name: 'Add member' }));
 
-    expect(await screen.findByRole('heading', { name: /add family member/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /add a family member/i })).toBeInTheDocument();
   });
 
   it('surfaces an error toast when the members request fails', async () => {
@@ -151,22 +151,22 @@ async function renderRoster(opts?: Parameters<typeof writeHandlers>[0]) {
 }
 
 async function openMenuFor(user: ReturnType<typeof userEvent.setup>, name: string) {
-  await user.click(await screen.findByRole('button', { name: `Actions for ${name}` }));
+  await user.click(await screen.findByRole('button', { name: `Manage ${name}` }));
 }
 
 describe('Family Members page — add member', () => {
   it('creates a member with the entered details and closes the form', async () => {
     const { user, calls } = await renderRoster();
-    await user.click(await screen.findByRole('button', { name: /add member/i }));
-    const dialog = (await screen.findByRole('heading', { name: /add family member/i })).parentElement!;
+    await user.click(await screen.findByRole('button', { name: 'Add member' }));
+    const dialog = (await screen.findByRole('heading', { name: /add a family member/i })).parentElement!;
 
     const inputs = within(dialog).getAllByRole('textbox');
     await user.type(inputs[0], 'Meera');
     await user.type(inputs[1], 'meera@example.com');
     await user.type(dialog.querySelector('input[type="password"]')!, 'TempPass#1');
-    await user.click(within(dialog).getByRole('button', { name: /^add member$/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add Member' }));
 
-    await waitFor(() => expect(screen.queryByRole('heading', { name: /add family member/i })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /add a family member/i })).toBeNull());
     expect(calls).toEqual([{
       method: 'POST',
       path: '/admin/users',
@@ -176,14 +176,14 @@ describe('Family Members page — add member', () => {
 
   it('blocks a password shorter than 8 characters without sending anything', async () => {
     const { user, calls } = await renderRoster();
-    await user.click(await screen.findByRole('button', { name: /add member/i }));
-    const dialog = (await screen.findByRole('heading', { name: /add family member/i })).parentElement!;
+    await user.click(await screen.findByRole('button', { name: 'Add member' }));
+    const dialog = (await screen.findByRole('heading', { name: /add a family member/i })).parentElement!;
 
     const inputs = within(dialog).getAllByRole('textbox');
     await user.type(inputs[0], 'Meera');
     await user.type(inputs[1], 'meera@example.com');
     await user.type(dialog.querySelector('input[type="password"]')!, 'short');
-    await user.click(within(dialog).getByRole('button', { name: /^add member$/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add Member' }));
 
     expect(await within(dialog).findByText('Minimum 8 characters')).toBeInTheDocument();
     expect(calls).toEqual([]);
@@ -191,9 +191,9 @@ describe('Family Members page — add member', () => {
 
   it('cancel closes the form', async () => {
     const { user } = await renderRoster();
-    await user.click(await screen.findByRole('button', { name: /add member/i }));
+    await user.click(await screen.findByRole('button', { name: 'Add member' }));
     await user.click(screen.getByRole('button', { name: /cancel/i }));
-    expect(screen.queryByRole('heading', { name: /add family member/i })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /add a family member/i })).toBeNull();
   });
 });
 
@@ -201,23 +201,23 @@ describe('Family Members page — row actions', () => {
   it('Escape closes an open actions menu', async () => {
     const { user } = await renderRoster();
     await openMenuFor(user, 'Ravi');
-    expect(screen.getByText('Edit Details')).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Edit details' })).toBeInTheDocument();
 
     await user.keyboard('{Escape}');
-    expect(screen.queryByText('Edit Details')).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Edit details' })).toBeNull();
   });
 
   it('does not offer "Delete Member" on your own row', async () => {
     const { user } = await renderRoster();
     await openMenuFor(user, 'Asha');
-    expect(screen.getByText('Edit Details')).toBeInTheDocument();
-    expect(screen.queryByText('Delete Member')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Edit details' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Delete member' })).toBeNull();
   });
 
   it('edit: prefills the member, saves the change and closes', async () => {
     const { user, calls } = await renderRoster();
     await openMenuFor(user, 'Ravi');
-    await user.click(screen.getByText('Edit Details'));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit details' }));
     const dialog = (await screen.findByRole('heading', { name: /edit member details/i })).parentElement!;
 
     const name = within(dialog).getByDisplayValue('Ravi');
@@ -236,7 +236,7 @@ describe('Family Members page — row actions', () => {
   it('edit: shows the server error inline and keeps the form open', async () => {
     const { user } = await renderRoster({ putStatus: 409, message: 'Email already in use' });
     await openMenuFor(user, 'Ravi');
-    await user.click(screen.getByText('Edit Details'));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit details' }));
     const dialog = (await screen.findByRole('heading', { name: /edit member details/i })).parentElement!;
     await user.click(within(dialog).getByRole('button', { name: /save changes/i }));
 
@@ -247,7 +247,7 @@ describe('Family Members page — row actions', () => {
   it('edit: you cannot change your own role', async () => {
     const { user } = await renderRoster();
     await openMenuFor(user, 'Asha');
-    await user.click(screen.getByText('Edit Details'));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit details' }));
     const dialog = (await screen.findByRole('heading', { name: /edit member details/i })).parentElement!;
 
     expect(within(dialog).getByRole('combobox')).toBeDisabled();
@@ -257,7 +257,7 @@ describe('Family Members page — row actions', () => {
   it('activate: re-activates an inactive member', async () => {
     const { user, calls } = await renderRoster();
     await openMenuFor(user, 'Ravi');
-    await user.click(screen.getByText('Activate'));
+    await user.click(screen.getByRole('menuitem', { name: 'Activate' }));
 
     await waitFor(() => expect(calls).toEqual([{ method: 'PUT', path: '/admin/users/u-member', body: { isActive: true } }]));
   });
@@ -265,7 +265,7 @@ describe('Family Members page — row actions', () => {
   it('reset password: requires 8+ characters, then sends it and closes', async () => {
     const { user, calls } = await renderRoster();
     await openMenuFor(user, 'Ravi');
-    await user.click(screen.getByText('Reset Password'));
+    await user.click(screen.getByRole('menuitem', { name: 'Reset password' }));
     await screen.findByRole('heading', { name: /reset password/i });
 
     const submit = screen.getByRole('button', { name: /^reset password$/i });
@@ -281,7 +281,7 @@ describe('Family Members page — row actions', () => {
   it('delete: confirms, deletes and closes', async () => {
     const { user, calls } = await renderRoster();
     await openMenuFor(user, 'Ravi');
-    await user.click(screen.getByText('Delete Member'));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete member' }));
     const dialog = (await screen.findByRole('heading', { name: /^delete member$/i })).parentElement!;
     expect(within(dialog).getByText('Ravi')).toBeInTheDocument();
 
@@ -294,11 +294,47 @@ describe('Family Members page — row actions', () => {
   it('delete: shows the server error inline and keeps the dialog open', async () => {
     const { user } = await renderRoster({ deleteStatus: 400, message: 'Member still owns accounts' });
     await openMenuFor(user, 'Ravi');
-    await user.click(screen.getByText('Delete Member'));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete member' }));
     const dialog = (await screen.findByRole('heading', { name: /^delete member$/i })).parentElement!;
 
     await user.click(within(dialog).getByRole('button', { name: /^delete member$/i }));
 
     expect(await within(dialog).findByText('Member still owns accounts')).toBeInTheDocument();
+  });
+});
+
+describe('Family Members page — reskin card', () => {
+  it('counts active people, notes the inactive, and says what each role can see', async () => {
+    renderPage(<FamilyMembersPage />, {
+      route: '/family',
+      handlers: memberHandlers([
+        { ...USERS[0], _count: { accounts: 3, transactions: 120 } },
+        USERS[1],
+      ]),
+    });
+    expect(await screen.findByText('1 person · 1 inactive')).toBeInTheDocument();
+    expect(screen.getByText('Sees everyone’s money')).toBeInTheDocument();
+    expect(screen.getByText('Sees only their own money')).toBeInTheDocument();
+    expect(screen.getByText('3 accounts · 120 transactions')).toBeInTheDocument();
+  });
+
+  it('Manage is a menu button that reports whether it is open', async () => {
+    const { user } = await renderRoster();
+    const manage = screen.getByRole('button', { name: 'Manage Ravi' });
+    expect(manage).toHaveAttribute('aria-haspopup', 'menu');
+    expect(manage).toHaveAttribute('aria-expanded', 'false');
+    await user.click(manage);
+    expect(manage).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+  });
+
+  it('when the page header owns the invite button, the card has none and the form follows addOpen', async () => {
+    const onAddOpenChange = vi.fn();
+    renderPage(<FamilyMembersPage addOpen onAddOpenChange={onAddOpenChange} />, { route: '/family', handlers: memberHandlers() });
+    await screen.findByText('ravi@example.com');
+    expect(screen.queryByRole('button', { name: 'Add member' })).toBeNull();
+    expect(screen.getByRole('heading', { name: /add a family member/i })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: /cancel/i }));
+    expect(onAddOpenChange).toHaveBeenCalledWith(false);
   });
 });

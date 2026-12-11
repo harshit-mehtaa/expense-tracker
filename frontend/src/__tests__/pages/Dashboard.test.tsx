@@ -349,11 +349,11 @@ describe('Dashboard page — smoke', () => {
     expect(await screen.findAllByTestId('spend-category-row', {}, { timeout: 3000 })).toHaveLength(3);
   });
 
-  it('a MEMBER (not just ADMIN) sees the Spend by Category widget', async () => {
+  it('a MEMBER (not just ADMIN) sees spending by category, on their own Home', async () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers(), user: MEMBER_USER });
-    await screen.findByText('56%');
-
-    expect(await screen.findByRole('heading', { level: 2, name: /^Where \w+ went$/ })).toBeInTheDocument();
+    const month = await card(/^\w+ so far$/);
+    expect(within(within(month).getByRole('list', { name: 'Spending by category' })).getAllByRole('listitem')
+      .map((li) => li.textContent)).toEqual(['Food₹50,000', 'Rent₹30,000', 'Travel₹10,000']);
   });
 
   it('a negative-total category (net refund) renders a 0-width bar, not negative/NaN CSS', async () => {
@@ -569,7 +569,6 @@ describe('Dashboard page — smoke', () => {
 
   it('offers a single Add in the title row, not separate Add Expense/Add Income buttons', async () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers(), user: MEMBER_USER });
-    await screen.findByText('56%');
     await settled();
 
     expect(screen.queryByRole('button', { name: /Add Expense/i })).toBeNull();
@@ -834,5 +833,146 @@ describe('Dashboard page — Home cards', () => {
     // G 2,000 + H 1,000.
     expect(within(where).getByText(/^\+ G and 1 more/)).toHaveTextContent('+ G and 1 more · ₹3,000');
     expect(within(where).getByRole('link', { name: 'Budgets' })).toHaveAttribute('href', '/budgets');
+  });
+});
+
+// ── Member Home ───────────────────────────────────────────────────────────────
+
+const MEMBER_STATEMENT = {
+  ...STATEMENT,
+  netWorth: 8750000,
+  bankAccounts: [{ bankName: 'SBI', accountNumberLast4: '1188', accountType: 'SAVINGS', currentBalance: 312940 }],
+  fdItems: [{ bankName: 'HDFC', amount: 750000 }],
+  rdItems: [],
+  investmentItems: [{ name: 'Mid cap fund', currentValue: 1124610 }],
+  goldItems: [],
+  realEstateItems: [{ propertyName: 'Flat 1502', currentValue: 7400000, sharePercent: 50 }],
+  otherAssetItems: [],
+  creditCardAccounts: [{ bankName: 'Axis', accountNumberLast4: '5519', currentBalance: -18460 }],
+  liabilities: { HOME: 1910000 },
+};
+
+describe('Dashboard — a MEMBER’s Home', () => {
+  const memberHome = () => renderPage(<DashboardPage />, {
+    route: '/', handlers: dashboardHandlers({ statement: MEMBER_STATEMENT }), user: MEMBER_USER,
+  });
+
+  it('greets them as a Member and says, truthfully, what they see', async () => {
+    memberHome();
+    await settled();
+    expect(screen.getByText(/signed in as a Member/)).toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent(/your own money, plus loans and property you co-own/i);
+    // Not the admin's dashboard.
+    expect(screen.queryByRole('heading', { name: 'Your financial year' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Whose money to show' })).toBeNull();
+  });
+
+  it('lists what makes up their net worth, owed amounts in red', async () => {
+    memberHome();
+    const nw = await card('My net worth');
+    expect(within(nw).getByText('₹87,50,000')).toBeInTheDocument();
+    const rows = within(within(nw).getByRole('list', { name: 'What makes up your net worth' })).getAllByRole('listitem');
+    expect(rows.map((r) => r.textContent)).toEqual([
+      'SBI ··1188₹3,12,940',
+      'HDFC FD₹7,50,000',
+      'Mid cap fund₹11,24,610',
+      'Flat 1502 · your 50%₹74,00,000',
+      'Axis card ··5519−₹18,460',
+      'Home loan−₹19,10,000',
+    ]);
+    expect(within(rows[5]).getByText('−₹19,10,000')).toHaveClass('text-danger-ink');
+    expect(within(nw).getByRole('link', { name: 'Details' })).toHaveAttribute('href', '/reports');
+  });
+
+  it('lists what is coming up for them, and what members can’t do', async () => {
+    memberHome();
+    const upcoming = await card('Coming up for you');
+    expect(within(upcoming).getByText('Home loan EMI')).toBeInTheDocument();
+    expect(within(upcoming).getByText('5 Apr')).toBeInTheDocument();
+    expect(within(upcoming).getByText('₹25,000')).toBeInTheDocument();
+    const limits = await card('What members can’t do');
+    expect(within(limits).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'See other members’ own accounts and spending',
+      'Add people, change roles or reset passwords',
+      'Download a backup or read the audit log',
+      'Set currency exchange rates',
+    ]);
+  });
+
+  it('never shows the Welcome checklist, even with nothing recorded', async () => {
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: [http.get(url('/accounts'), () => HttpResponse.json({ data: [] })), ...dashboardHandlers({ statement: STATEMENT })],
+      user: MEMBER_USER,
+    });
+    await settled();
+    expect(screen.queryByRole('list', { name: 'Setup steps' })).toBeNull();
+  });
+});
+
+// ── Welcome (an admin's empty family) ─────────────────────────────────────────
+
+const CASH_ONLY = [{ id: 'acc-cash', bankName: 'Cash', accountType: 'CASH', isCashAccount: true, isActive: true, currentBalance: '0.00' }];
+
+describe('Dashboard — Welcome, for an admin whose family is empty', () => {
+  function welcome(extra: NonNullable<NonNullable<Parameters<typeof renderPage>[1]>['handlers']> = []) {
+    return renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: [...extra, http.get(url('/accounts'), () => HttpResponse.json({ data: CASH_ONLY })), ...dashboardHandlers()],
+    });
+  }
+  const welcomed = () => screen.findByRole('heading', { level: 1, name: 'Welcome to Family Finance, Asha.' });
+
+  it('replaces the dashboard when there is only the cash wallet and no transaction', async () => {
+    welcome();
+    await welcomed();
+    expect(screen.getByText('Nothing is here yet. Five short steps and your dashboard fills itself in.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /net worth/i })).toBeNull();
+  });
+
+  it('marks steps done from real data and puts the next one first in line', async () => {
+    welcome();
+    await welcomed();
+    // Password changed (the session says so) and a second member exists (MEMBERS has two).
+    expect(await screen.findByText('2 of 5 done')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: '2 of 5 done' })).toHaveAttribute('aria-valuenow', '2');
+    const steps = within(screen.getByRole('list', { name: 'Setup steps' })).getAllByRole('listitem');
+    expect(steps.map((s) => s.hasAttribute('data-done'))).toEqual([true, false, true, false, false]);
+    expect(steps[1]).toHaveAttribute('aria-current', 'step');
+    expect(within(steps[1]).getByRole('link', { name: 'Add account: Add your first bank account' })).toHaveAttribute('href', '/accounts');
+    expect(within(steps[3]).getByRole('link', { name: /^Review/ })).toHaveAttribute('href', '/settings?tab=categories');
+    expect(within(steps[4]).getByRole('link', { name: /^Import/ })).toHaveAttribute('href', '/transactions?tab=import');
+    // The family's own categories, from the API.
+    await waitFor(() => expect(steps[3]).toHaveTextContent('You start with 2, like Food and Rent.'));
+    // Done steps offer no button.
+    expect(within(steps[0]).queryByRole('link')).toBeNull();
+  });
+
+  it('counts an import as the last step done, and shows when the family was set up', async () => {
+    welcome([
+      http.get(url('/transactions/import/history'), () => HttpResponse.json({ data: [{ id: 'imp-1' }] })),
+      http.get(url('/admin/users'), () => HttpResponse.json({ data: [
+        { id: 'u-admin', name: 'Asha', createdAt: '2026-12-05T04:00:00.000Z' },
+      ] })),
+    ]);
+    await welcomed();
+    expect(await screen.findByText('Set up 5 December')).toBeInTheDocument();
+    // Import done; family not (one member).
+    expect(await screen.findByText('2 of 5 done')).toBeInTheDocument();
+    const steps = within(screen.getByRole('list', { name: 'Setup steps' })).getAllByRole('listitem');
+    expect(steps[2]).not.toHaveAttribute('data-done');
+    expect(steps[4]).toHaveAttribute('data-done');
+  });
+
+  it('gives way to the dashboard once any transaction exists', async () => {
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: [
+        http.get(url('/accounts'), () => HttpResponse.json({ data: CASH_ONLY })),
+        ...dashboardHandlers({ recent: [{ id: 't1', description: 'Tea', amount: '20', type: 'EXPENSE', date: '2025-04-01' }] }),
+      ],
+    });
+    await settled();
+    expect(screen.queryByRole('list', { name: 'Setup steps' })).toBeNull();
   });
 });

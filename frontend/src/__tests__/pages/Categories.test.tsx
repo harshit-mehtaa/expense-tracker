@@ -106,12 +106,11 @@ describe('Categories page — smoke', () => {
     renderPage(<CategoriesPage />, { route: '/categories', handlers: categoryHandlers() });
     await screen.findByText('Food', NOT_OPTION);
 
-    await user.click(screen.getByRole('button', { name: /add category/i }));
+    await user.click(screen.getByRole('button', { name: /new category/i }));
 
-    // The form's submit button reuses the "Add Category" label, so match the modal
-    // heading (h2) rather than a button name that is deliberately ambiguous.
+    // Match the modal heading (h2): the dialog's own submit says "Add category".
     expect(
-      await screen.findByRole('heading', { level: 2, name: /add category/i }),
+      await screen.findByRole('heading', { level: 2, name: /new category/i }),
     ).toBeInTheDocument();
   });
 });
@@ -138,6 +137,12 @@ const TREE = [
   },
 ];
 
+/** Sub-categories start folded away, as in the reskin; open Food to reach Groceries. */
+async function openFood(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Food sub-categories' }));
+  await screen.findByText('Groceries');
+}
+
 describe('Categories page — usage and hierarchy', () => {
   it('marks a never-used category so dead ones are findable', async () => {
     renderPage(<CategoriesPage />, { route: '/categories', handlers: categoryHandlers(TREE) });
@@ -151,18 +156,25 @@ describe('Categories page — usage and hierarchy', () => {
     renderPage(<CategoriesPage />, { route: '/categories', handlers: categoryHandlers(TREE) });
 
     await screen.findByText('Food');
-    expect(screen.getAllByText(/4 txns/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/4 transactions/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/via sub-categories/i)).toBeInTheDocument();
   });
 
-  it('nests a child under its parent and can collapse it', async () => {
+  it('nests a child under its parent, folded until the parent is opened', async () => {
     const user = userEvent.setup();
     renderPage(<CategoriesPage />, { route: '/categories', handlers: categoryHandlers(TREE) });
 
-    await screen.findByText('Food');
-    expect(screen.getByText('Groceries')).toBeInTheDocument();
+    const toggle = await screen.findByRole('button', { name: 'Food sub-categories' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Groceries')).not.toBeInTheDocument();
+    expect(screen.getByText('1 sub-category')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /collapse food/i }));
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const kids = screen.getByRole('list', { name: 'Sub-categories of Food' });
+    expect(within(kids).getByText('Groceries')).toBeInTheDocument();
+
+    await user.click(toggle);
     expect(screen.queryByText('Groceries')).not.toBeInTheDocument();
   });
 });
@@ -174,7 +186,7 @@ describe('Categories page — safe delete', () => {
     const user = userEvent.setup();
     renderPage(<CategoriesPage />, { route: '/categories', handlers: categoryHandlers(TREE) });
 
-    await screen.findByText('Groceries');
+    await openFood(user);
     await user.click(screen.getByRole('button', { name: /actions for groceries/i }));
     await user.click(screen.getByRole('button', { name: /^delete$/i }));
 
@@ -198,7 +210,7 @@ describe('Categories page — safe delete', () => {
       ],
     });
 
-    await screen.findByText('Groceries');
+    await openFood(user);
     await user.click(screen.getByRole('button', { name: /actions for groceries/i }));
     await user.click(screen.getByRole('button', { name: /^delete$/i }));
 
@@ -239,12 +251,12 @@ describe('Categories page — merge', () => {
       ],
     });
 
-    await screen.findByText('Groceries');
+    await openFood(user);
     await user.click(screen.getByRole('button', { name: /actions for groceries/i }));
     await user.click(screen.getByRole('button', { name: /merge into/i }));
 
     // A merge cannot be undone, so the count has to be visible before confirming.
-    expect(await screen.findByText(/4 transactions/i)).toBeInTheDocument();
+    expect(within(await screen.findByRole('dialog')).getByText(/4 transactions/i)).toBeInTheDocument();
     expect(screen.getByText(/cannot be undone/i)).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText(/merge into/i), 'fuel');
@@ -264,7 +276,7 @@ describe('Categories page — merge', () => {
     });
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
-    await screen.findByText('Groceries');
+    await openFood(user);
     await user.click(screen.getByRole('button', { name: /actions for groceries/i }));
     await user.click(screen.getByRole('button', { name: /merge into/i }));
     await user.selectOptions(await screen.findByLabelText(/merge into/i), 'fuel');
@@ -277,7 +289,7 @@ describe('Categories page — merge', () => {
     const user = userEvent.setup();
     renderPage(<CategoriesPage />, { route: '/categories', handlers: categoryHandlers(TREE) });
 
-    await screen.findByText('Groceries');
+    await openFood(user);
     await user.click(screen.getByRole('button', { name: /actions for groceries/i }));
     await user.click(screen.getByRole('button', { name: /merge into/i }));
 
@@ -381,11 +393,9 @@ describe('Categories page — a new category is not forced to a default colour',
     });
 
     await screen.findByText('Food');
-    await user.click(screen.getByRole('button', { name: /add category/i }));
+    await user.click(screen.getByRole('button', { name: /new category/i }));
     await user.type(await screen.findByLabelText(/^name/i), 'Hotstar');
-    // The dialog's submit shares its label with the toolbar trigger that opened it.
-    const submit = screen.getAllByRole('button', { name: /^add category$/i })
-      .find((b) => b.getAttribute('type') === 'submit')!;
+    const submit = screen.getByRole('button', { name: /^add category$/i });
     await user.click(submit);
 
     await waitFor(() => expect(body).not.toBeNull());
@@ -433,11 +443,13 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
     });
 
   const dialog = (name: string) => within(screen.getByRole('heading', { name }).parentElement!);
+  // The edit form is a panel beside the list now, not a modal.
+  const panel = () => within(screen.getByRole('region', { name: /^edit · /i }));
 
   async function openAdd(user: ReturnType<typeof userEvent.setup>) {
     await screen.findByText('Food', { ignore: 'option, script, style' });
-    await user.click(screen.getByRole('button', { name: /add category/i }));
-    const d = dialog('Add Category');
+    await user.click(screen.getByRole('button', { name: /new category/i }));
+    const d = dialog('New category');
     await user.type(d.getByLabelText(/^name/i), 'Quick Commerce');
     return d;
   }
@@ -461,7 +473,7 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
 
     await user.click(d.getByRole('button', { name: /^add category$/i }));
 
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Add Category' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'New category' })).toBeNull());
     expect(api.calls).toEqual([
       'POST category',
       'POST rule ^upi/.*blinkit → cat-new',
@@ -482,7 +494,7 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
     const d = await openAdd(user);
     await user.click(d.getByRole('button', { name: /^add category$/i }));
 
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Add Category' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'New category' })).toBeNull());
     expect(api.calls).toEqual(['POST category']);
   });
 
@@ -510,7 +522,7 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
     await waitFor(() => expect(calls).toEqual(['POST category']));
     expect(d.getByRole('button', { name: /saving/i })).toBeDisabled();
     release();
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Add Category' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'New category' })).toBeNull());
   });
 
   it('locks the staged rules (and Cancel) while saving, so what is saved is what was shown', async () => {
@@ -537,7 +549,7 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
     expect(d.getByRole('button', { name: 'Remove rule blinkit' })).toBeDisabled();
     expect(d.getByRole('button', { name: /cancel/i })).toBeDisabled();
     release();
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Add Category' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'New category' })).toBeNull());
   });
 
   it('if a rule still fails after the category is created, opens the new category\'s Edit dialog saying which', async () => {
@@ -552,11 +564,12 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
     await user.type(d.getByLabelText('Pattern'), 'zepto{Enter}');
     await user.click(d.getByRole('button', { name: /^add category$/i }));
 
-    const edit = await screen.findByRole('heading', { name: 'Edit Category' });
-    expect(within(edit.parentElement!).getByText(
+    // The new category opens in the edit panel, even before the refetched list has it.
+    const edit = within(await screen.findByRole('region', { name: 'Edit · Quick Commerce' }));
+    expect(edit.getByText(
       'Category created, but 1 rule could not be saved: "zepto" (A regex rule for "x" already exists)',
     )).toBeInTheDocument();
-    expect(within(edit.parentElement!).getByLabelText(/^name/i)).toHaveValue('Quick Commerce');
+    expect(edit.getByLabelText(/^name/i)).toHaveValue('Quick Commerce');
   });
 
   it('does not post rules when the category itself is rejected, and keeps them staged', async () => {
@@ -589,7 +602,7 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
     expect(d.queryByLabelText('Pattern')).toBeNull();
     expect(d.getByText("1 staged rule won't be saved — rules can only assign income or expense categories.")).toBeInTheDocument();
     await user.click(d.getByRole('button', { name: /^add category$/i }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Add Category' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'New category' })).toBeNull());
     expect(api.calls).toEqual(['POST category']);
   });
 
@@ -603,8 +616,8 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
     let d = await openAdd(user);
     await user.type(d.getByLabelText('Pattern'), 'blinkit{Enter}');
     await user.click(d.getByRole('button', { name: /cancel/i }));
-    await user.click(screen.getByRole('button', { name: /add category/i }));
-    d = dialog('Add Category');
+    await user.click(screen.getByRole('button', { name: /new category/i }));
+    d = dialog('New category');
     expect(d.queryByRole('list', { name: 'Rules to add' })).toBeNull();
   });
 
@@ -626,7 +639,7 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
     await screen.findByText('Food', { ignore: 'option, script, style' });
     await user.click(screen.getByRole('button', { name: /actions for food/i }));
     await user.click(screen.getByRole('button', { name: /^edit$/i }));
-    const d = dialog('Edit Category');
+    const d = panel();
 
     const scoped = await d.findByRole('list', { name: 'Rules for this category' });
     expect(within(scoped).getAllByRole('listitem')).toHaveLength(1);
@@ -640,7 +653,7 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
     await user.click(d.getByRole('button', { name: 'Delete rule ^upi/.*swiggy' }));
     await waitFor(() => expect(section().queryByText('/^upi/.*swiggy/')).toBeNull());
 
-    expect(screen.getByRole('heading', { name: 'Edit Category' })).toBeInTheDocument(); // still open
+    expect(screen.getByRole('region', { name: /^edit · food$/i })).toBeInTheDocument(); // still open
     expect(puts).toEqual([]); // rule changes never save the category form
     expect(api.calls).toEqual(['POST rule blinkit → food', 'DELETE rule r-1']);
   });
@@ -655,7 +668,7 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
     await screen.findByText('Food', { ignore: 'option, script, style' });
     await user.click(screen.getByRole('button', { name: /actions for food/i }));
     await user.click(screen.getByRole('button', { name: /^edit$/i }));
-    const d = dialog('Edit Category');
+    const d = panel();
 
     expect(d.queryByText(/can't change type/i)).toBeNull();
     await user.selectOptions(d.getByLabelText(/^type/i), 'INCOME');
@@ -671,7 +684,7 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
     await screen.findByText('Food', { ignore: 'option, script, style' });
     await user.click(screen.getByRole('button', { name: /actions for food/i }));
     await user.click(screen.getByRole('button', { name: /^edit$/i }));
-    const d = dialog('Edit Category');
+    const d = panel();
     await d.findByText('No rules for this category yet.');
     await user.selectOptions(d.getByLabelText(/^type/i), 'INCOME');
     expect(d.queryByText(/can't change type/i)).toBeNull();
@@ -683,10 +696,97 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
       route: '/categories',
       handlers: [...categoryHandlers([FOOD_CAT, GOLD_CAT]), ...rulesApi().handlers],
     });
-    await screen.findByText('Gold', { ignore: 'option, script, style' });
-    await user.click(screen.getByRole('button', { name: /actions for gold/i }));
-    await user.click(screen.getByRole('button', { name: /^edit$/i }));
-    expect(dialog('Edit Category').queryByRole('list', { name: 'Rules for this category' })).toBeNull();
-    expect(dialog('Edit Category').queryByLabelText('Pattern')).toBeNull();
+    // Assets are hidden by the default Type filter, one click away; their chip edits them.
+    await user.click(await screen.findByRole('button', { name: 'Show everything' }));
+    await user.click(screen.getByRole('button', { name: 'Gold' }));
+    expect(screen.getByRole('button', { name: 'Gold' })).toHaveAttribute('aria-pressed', 'true');
+    expect(panel().queryByRole('list', { name: 'Rules for this category' })).toBeNull();
+    expect(panel().queryByLabelText('Pattern')).toBeNull();
+  });
+});
+
+describe('Categories page — reskin layout', () => {
+  it('states the real category count in the banner', async () => {
+    renderPage(<CategoriesPage />, { route: '/categories', handlers: categoryHandlers(TREE) });
+    expect(await screen.findByText(/under these 3 categories/)).toBeInTheDocument();
+    // Any member may edit categories (no admin guard on the routes), so it doesn't claim otherwise.
+    expect(screen.getByText(/any member can add, rename, recolour, merge or delete them/i)).toBeInTheDocument();
+  });
+
+  it('search keeps a parent whose sub-category matches and opens it; Clear resets', async () => {
+    const user = userEvent.setup();
+    renderPage(<CategoriesPage />, { route: '/categories', handlers: categoryHandlers(TREE) });
+    await screen.findByText('Fuel');
+    const clear = screen.getByRole('button', { name: 'Clear' });
+    expect(clear).toBeDisabled();
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search categories' }), 'groc');
+    expect(screen.queryByText('Fuel')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Food sub-categories' })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(screen.getByRole('list', { name: 'Sub-categories of Food' })).getByText('Groceries')).toBeInTheDocument();
+
+    await user.click(clear);
+    expect(screen.getByRole('searchbox', { name: 'Search categories' })).toHaveValue('');
+    expect(screen.getByText('Fuel')).toBeInTheDocument();
+  });
+
+  it('the Type filter hides spending, and Clear brings it back', async () => {
+    const user = userEvent.setup();
+    renderPage(<CategoriesPage />, { route: '/categories', handlers: categoryHandlers() });
+    await screen.findByText('Food', NOT_OPTION);
+    await user.selectOptions(screen.getByLabelText('Type', { selector: 'select' }), 'INCOME');
+    expect(screen.queryByRole('list', { name: 'Spending categories' })).toBeNull();
+    expect(within(screen.getByRole('list', { name: 'Income categories' })).getByRole('button', { name: 'Salary' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByRole('list', { name: 'Spending categories' })).toBeInTheDocument();
+  });
+
+  it('"Add sub-category" opens the new-category dialog with the parent chosen', async () => {
+    const user = userEvent.setup();
+    let body: any = null;
+    renderPage(<CategoriesPage />, {
+      route: '/categories',
+      handlers: [
+        http.post(url('/categories'), async ({ request }) => {
+          body = await request.json();
+          return HttpResponse.json({ data: { ...TREE[2], id: 'snacks', name: 'Snacks', parentId: 'food' } }, { status: 201 });
+        }),
+        ...categoryHandlers(TREE),
+      ],
+    });
+    await openFood(user);
+    await user.click(screen.getByRole('button', { name: 'Add sub-category under Food' }));
+    const d = within(screen.getByRole('dialog', { name: 'New sub-category of Food' }));
+    expect(d.getByLabelText(/parent category/i)).toHaveValue('food');
+    await user.type(d.getByLabelText(/^name/i), 'Snacks');
+    await user.click(d.getByRole('button', { name: /^add category$/i }));
+    await waitFor(() => expect(body).toMatchObject({ name: 'Snacks', parentId: 'food', type: 'EXPENSE' }));
+  });
+
+  it('the edit panel marks the chosen colour with aria-pressed, saves it, and stays open', async () => {
+    const user = userEvent.setup();
+    let body: any = null;
+    renderPage(<CategoriesPage />, {
+      route: '/categories',
+      handlers: [
+        http.put(url('/categories/fuel'), async ({ request }) => {
+          body = await request.json();
+          return HttpResponse.json({ data: TREE[2] });
+        }),
+        ...categoryHandlers(TREE),
+      ],
+    });
+    expect(await screen.findByText(/choose a category to rename it/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Fuel' }));
+    const p = within(screen.getByRole('region', { name: 'Edit · Fuel' }));
+    expect(p.getByLabelText(/^parent$/i)).toHaveValue('');
+    const violet = p.getByRole('button', { name: 'Violet' });
+    expect(violet).toHaveAttribute('aria-pressed', 'false');
+    await user.click(violet);
+    expect(violet).toHaveAttribute('aria-pressed', 'true');
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(body?.color).toBe('#8b5cf6'));
+    expect(await p.findByRole('status')).toHaveTextContent('Saved.');
+    expect(screen.getByRole('region', { name: 'Edit · Fuel' })).toBeInTheDocument();
   });
 });

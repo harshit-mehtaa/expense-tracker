@@ -1,5 +1,4 @@
-import { useEffect } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { keepPreviousFYOf } from '@/lib/queryPlaceholders';
 import {
   AreaChart,
@@ -15,8 +14,8 @@ import { CHART_PALETTE, useChartGradients, CustomTooltip, AXIS_STYLE, reportCate
 import { toDateInputValue } from '@/lib/dateFormat';
 import { ArrowUpRight, ArrowDownRight, Plus } from 'lucide-react';
 import { useFY } from '@/contexts/FYContext';
-import { getCurrentFY, getISTMonthKey } from '@/lib/financialYear';
-import { fetchDashboardSummary, fetchCashflow, fetchUpcomingAlerts, fetchNetWorthHistory, upsertNetWorthSnapshot, fetchSpendingByCategory, fetchNetWorthStatement, type CashflowMonth, type UpcomingAlert } from '@/api/dashboard';
+import { getCurrentFY } from '@/lib/financialYear';
+import { fetchDashboardSummary, fetchCashflow, fetchUpcomingAlerts, fetchSpendingByCategory, fetchNetWorthStatement, type CashflowMonth, type UpcomingAlert } from '@/api/dashboard';
 import { useAuth } from '@/contexts/AuthContext';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
@@ -47,6 +46,11 @@ import { useBudgetsVsActuals } from '@/hooks/useBudgetsVsActuals';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import api from '@/lib/api';
+import { isNewFamily, type WelcomeAccount } from '@/lib/welcomeSteps';
+import { useNetWorthSnapshots } from '@/components/home/useNetWorthSnapshots';
+import { WelcomeHome } from '@/components/home/WelcomeHome';
+import { MemberHome } from '@/components/home/MemberHome';
 
 /**
  * Named + exported (not inlined in the AreaChart's onClick prop) so it can be unit
@@ -99,7 +103,45 @@ const ALERT_KIND: Record<UpcomingAlert['type'], string> = {
   SUBSCRIPTION_RENEWAL: 'Subscription renews',
 };
 
+/**
+ * Home. Three states of one page:
+ *   - a MEMBER gets their own Home (MemberHome): their money, what's due, what they can't do;
+ *   - an ADMIN of a family with nothing in it yet gets the Welcome checklist — the
+ *     trigger is isNewFamily (lib/welcomeSteps): no bank account but the cash wallet,
+ *     and no transaction by anyone;
+ *   - otherwise an ADMIN gets the dashboard below (AdminHome), unchanged.
+ */
 export default function DashboardPage() {
+  const { user } = useAuth();
+  // ProtectedRoute only renders Home with a user; this covers the restore in between.
+  if (!user) return <PageLoader />;
+  if (user.role === 'MEMBER') return <MemberHome />;
+  return <AdminDashboard />;
+}
+
+function AdminDashboard() {
+  // Family-wide on purpose (no userId): Welcome is about the family being empty, not
+  // whichever member the Showing switch is on. ['accounts', undefined] is the Accounts
+  // page's family-wide key, so the two share one fetch.
+  const accounts = useQuery({
+    queryKey: ['accounts', undefined],
+    queryFn: () => api.get<{ data: WelcomeAccount[] }>('/accounts').then((r) => r.data.data),
+  });
+  // Under ['dashboard'], which every transaction write invalidates, so the first
+  // transaction (or import) swaps Welcome for the dashboard.
+  const anyTransaction = useQuery({
+    queryKey: ['dashboard', 'has-transactions'],
+    queryFn: () => api.get<{ data: unknown[] }>('/transactions', { params: { limit: 1 } }).then((r) => (r.data.data ?? []).length > 0),
+  });
+  if (accounts.isLoading || anyTransaction.isLoading) return <PageLoader />;
+  // A failed check shows the dashboard: better than a checklist over real data.
+  if (accounts.data && anyTransaction.data !== undefined && isNewFamily(accounts.data, anyTransaction.data)) {
+    return <WelcomeHome accounts={accounts.data} />;
+  }
+  return <AdminHome />;
+}
+
+function AdminHome() {
   const { selectedFY } = useFY();
   const { user } = useAuth();
   const { gradIds, GradDefs } = useChartGradients();
@@ -155,33 +197,7 @@ export default function DashboardPage() {
     queryFn: () => fetchRecentTransactions(selectedFY, viewUserId),
   });
 
-  const queryClient = useQueryClient();
-  const { data: netWorthHistory } = useQuery({
-    queryKey: ['net-worth-history'],
-    queryFn: fetchNetWorthHistory,
-  });
-  // Fire upsert only if the current month snapshot is absent — avoids write-on-read on every load
-  const { mutate: triggerSnapshot } = useMutation({
-    mutationFn: upsertNetWorthSnapshot,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['net-worth-history'] }),
-  });
-  // `s.snapshotDate` is always "1st of month 00:00 IST", which serializes to
-  // "previous UTC day 18:30 UTC" — a raw ISO slice on either side reads one
-  // calendar month early, correctly only ~5.5h/month by coincidence. Both sides
-  // must be read via the same IST-aware key, not compared as raw UTC strings.
-  const currentMonthKey = getISTMonthKey(new Date());
-  const hasCurrentMonthSnapshot = netWorthHistory?.some(
-    (s) => getISTMonthKey(new Date(s.snapshotDate)) === currentMonthKey,
-  );
-  // Fire upsert in an effect (not render body) to avoid React side-effect violations
-  useEffect(() => {
-    if (netWorthHistory !== undefined && !hasCurrentMonthSnapshot) {
-      triggerSnapshot();
-    }
-    // triggerSnapshot is the mutate fn from useMutation and is referentially stable;
-    // including it would add churn without changing behaviour.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [netWorthHistory, hasCurrentMonthSnapshot]);
+  const netWorthHistory = useNetWorthSnapshots();
 
   const netWorthChartData = (netWorthHistory ?? []).slice(-12).map((s) => ({
     month: new Date(s.snapshotDate).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' }),

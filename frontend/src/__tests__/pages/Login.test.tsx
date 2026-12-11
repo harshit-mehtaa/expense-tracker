@@ -161,8 +161,19 @@ describe('Login page — smoke', () => {
     localStorage.setItem('theme', 'light');
     mount();
 
-    await user.click(await screen.findByRole('button', { name: 'Toggle dark mode' }));
+    await user.click(await screen.findByRole('button', { name: 'Switch to dark mode' }));
     expect(document.documentElement.classList.contains('dark')).toBe(true);
     expect(localStorage.getItem('theme')).toBe('dark');
+  });
+
+  it('says the data stays on the server, without claiming nothing leaves (fonts come from Google)', async () => {
+    mount();
+    await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+    expect(screen.getByText('Your data stays on this server.')).toBeInTheDocument();
+    expect(screen.queryByText(/nothing is sent to the cloud/i)).toBeNull();
+    expect(screen.getByText(/ask a family admin to reset it/i)).toBeInTheDocument();
+    // The brand panel: name, headline and promise (the mosaic is decorative, aria-hidden).
+    expect(screen.getAllByText('Family Finance').length).toBeGreaterThan(0);
+    expect(screen.getByText('Every rupee, the whole family, one place.')).toBeInTheDocument();
   });
 });

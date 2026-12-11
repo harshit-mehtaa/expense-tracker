@@ -7,13 +7,13 @@
  *     auth-resolving rather than a data fetch.
  *   - Leg 4 (money) does not apply: the page renders no currency.
  *
- * Query note: the <Label> elements carry no htmlFor and the <Input>s no id, so
- * getByLabelText cannot associate them. The three password fields are therefore
- * selected positionally, which is what the DOM actually offers.
+ * The three password fields are selected by their labels (each Label has a htmlFor).
+ * The rules and strength meter come from lib/passwordRules, unit-tested on their own;
+ * here they are only checked as the page shows them.
  */
 import { describe, it, expect } from 'vitest';
 import { Route, Routes } from 'react-router-dom';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import ChangePasswordPage from '@/pages/ChangePassword';
@@ -27,13 +27,18 @@ const changeFails = (message = 'Current password is incorrect') =>
     HttpResponse.json({ message }, { status: 400 }));
 
 function fields() {
-  const inputs = document.querySelectorAll<HTMLInputElement>('input[type="password"]');
-  return { current: inputs[0], next: inputs[1], confirm: inputs[2] };
+  return {
+    current: screen.getByLabelText(/current password/i),
+    next: screen.getByLabelText(/^new password/i),
+    confirm: screen.getByLabelText(/confirm new password/i),
+  };
 }
 
 async function mounted() {
-  return screen.findByRole('heading', { level: 1, name: /change password/i });
+  return screen.findByRole('heading', { level: 1, name: /set your own password/i });
 }
+
+const submit = () => screen.getByRole('button', { name: /save and continue/i });
 
 /**
  * Text of the inline error paragraphs only.
@@ -62,7 +67,7 @@ describe('ChangePassword page — smoke', () => {
     expect(current).toBeInTheDocument();
     expect(next).toBeInTheDocument();
     expect(confirm).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /change password/i })).toBeInTheDocument();
+    expect(submit()).toBeInTheDocument();
   });
 
   it('posts oldPassword/newPassword on submit, then logs out', async () => {
@@ -95,7 +100,7 @@ describe('ChangePassword page — smoke', () => {
     await user.type(current, 'OldPass@1');
     await user.type(next, 'NewPass@1');
     await user.type(confirm, 'NewPass@1');
-    await user.click(screen.getByRole('button', { name: /change password/i }));
+    await user.click(submit());
 
     // The field names are remapped on the way out — currentPassword -> oldPassword.
     await waitFor(() => {
@@ -116,7 +121,7 @@ describe('ChangePassword page — smoke', () => {
     await user.type(current, 'WrongOld@1');
     await user.type(next, 'NewPass@1');
     await user.type(confirm, 'NewPass@1');
-    await user.click(screen.getByRole('button', { name: /change password/i }));
+    await user.click(submit());
 
     await expectInlineError(/Current password is incorrect/i);
   });
@@ -135,7 +140,7 @@ describe('ChangePassword page — smoke', () => {
     await user.type(current, 'OldPass@1');
     await user.type(next, 'NewPass@1');
     await user.type(confirm, 'NewPass@1');
-    await user.click(screen.getByRole('button', { name: /change password/i }));
+    await user.click(submit());
 
     await expectInlineError(/Failed to change password/i);
   });
@@ -149,9 +154,9 @@ describe('ChangePassword page — smoke', () => {
     await user.type(current, 'OldPass@1');
     await user.type(next, 'Ab1');
     await user.type(confirm, 'Ab1');
-    await user.click(screen.getByRole('button', { name: /change password/i }));
+    await user.click(submit());
 
-    await expectInlineError(/Must be at least 8 characters/i);
+    await expectInlineError(/doesn.t meet the rules/i);
   });
 
   it('requires an uppercase letter in the new password', async () => {
@@ -163,9 +168,9 @@ describe('ChangePassword page — smoke', () => {
     await user.type(current, 'OldPass@1');
     await user.type(next, 'lowercase1');
     await user.type(confirm, 'lowercase1');
-    await user.click(screen.getByRole('button', { name: /change password/i }));
+    await user.click(submit());
 
-    await expectInlineError(/Must contain an uppercase letter/i);
+    await expectInlineError(/doesn.t meet the rules/i);
   });
 
   it('requires a digit in the new password', async () => {
@@ -177,9 +182,56 @@ describe('ChangePassword page — smoke', () => {
     await user.type(current, 'OldPass@1');
     await user.type(next, 'NoDigitsHere');
     await user.type(confirm, 'NoDigitsHere');
-    await user.click(screen.getByRole('button', { name: /change password/i }));
+    await user.click(submit());
 
-    await expectInlineError(/Must contain a number/i);
+    await expectInlineError(/doesn.t meet the rules/i);
+  });
+
+  it('refuses a new password that is the email, which only this page checks', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    renderPage(<ChangePasswordPage />, {
+      route: '/change-password',
+      handlers: [http.post(url('/auth/change-password'), () => { calls += 1; return HttpResponse.json({ data: {} }); })],
+    });
+    await mounted();
+    // Wait for the session, whose email the rule compares against.
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Password rules' })).getAllByRole('listitem')).toHaveLength(4));
+
+    const { current, next, confirm } = fields();
+    await user.type(current, 'OldPass@1');
+    await user.type(next, 'Asha@example.com1');
+    await user.type(confirm, 'Asha@example.com1');
+    await user.click(submit());
+
+    await expectInlineError(/doesn.t meet the rules/i);
+    expect(screen.getByText('Not your email')).toHaveTextContent('(not met)');
+    expect(calls).toBe(0);
+  });
+
+  it('rates the new password as it is typed, and ticks the rules', async () => {
+    const user = userEvent.setup();
+    renderPage(<ChangePasswordPage />, { route: '/change-password' });
+    await mounted();
+    const rules = () => within(screen.getByRole('list', { name: 'Password rules' })).getAllByRole('listitem').map((li) => li.textContent);
+    expect(rules()).toEqual([
+      '8+ characters (not met)', 'An uppercase letter (not met)', 'A number (not met)', 'Not your email (not met)',
+    ]);
+
+    await user.type(fields().next, 'newpass');
+    expect(screen.getByText(/password strength/i).parentElement).toHaveTextContent('Weak');
+
+    await user.type(fields().next, 'W0r!');
+    expect(screen.getByText(/password strength/i).parentElement).toHaveTextContent('Good');
+    expect(rules()).toEqual([
+      '8+ characters (met)', 'An uppercase letter (met)', 'A number (met)', 'Not your email (met)',
+    ]);
+  });
+
+  it('says every signed-in device is signed out, which the server does', async () => {
+    renderPage(<ChangePasswordPage />, { route: '/change-password' });
+    await mounted();
+    expect(screen.getByText(/every device signed in with this account will be signed out/i)).toBeInTheDocument();
   });
 
   it('rejects a mismatched confirmation', async () => {
@@ -191,7 +243,7 @@ describe('ChangePassword page — smoke', () => {
     await user.type(current, 'OldPass@1');
     await user.type(next, 'NewPass@1');
     await user.type(confirm, 'Different@1');
-    await user.click(screen.getByRole('button', { name: /change password/i }));
+    await user.click(submit());
 
     await expectInlineError(/Passwords do not match/i);
   });
@@ -204,7 +256,7 @@ describe('ChangePassword page — smoke', () => {
     const { next, confirm } = fields();
     await user.type(next, 'NewPass@1');
     await user.type(confirm, 'NewPass@1');
-    await user.click(screen.getByRole('button', { name: /change password/i }));
+    await user.click(submit());
 
     await expectInlineError(/Required/i);
   });
@@ -234,6 +286,6 @@ describe('ChangePassword — unauthenticated visitor', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: /login page/i }))
       .toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /change password/i })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /set your own password/i })).toBeNull();
   });
 });

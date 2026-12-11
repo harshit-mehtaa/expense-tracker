@@ -1,91 +1,112 @@
 /**
- * Reports page — smoke.
+ * Reports page — one scrolling report (it used to be four tabs).
  *
- * One of only two pages with a genuine `if (isLoading) return <PageLoader />`
- * (the `isLoading = isPnLLoading || (isAdmin && isMembersLoading)` gate), so awaiting
- * the <h1> here really does prove the transition. The sentinel is still data-derived
- * for consistency with every other page test.
+ * One of only two pages with a genuine `if (isLoading) return <PageLoader />`, so
+ * awaiting the <h1> really does prove the transition. Recharts renders at 0×0 under
+ * jsdom, so assertions target text: tiles, the heatmap table, legends and each chart's
+ * text alternative, never SVG internals.
  *
- * The trial-balance query is gated on `enabled: activeTab === 'trialbalance'`, so its
- * handler must be registered before the tab is clicked — with onUnhandledRequest:'error'
- * a missing one is a hard failure, not a silent empty table.
- *
- * Handler count: 4 page-specific + 6 base = 10.
+ * The statements (trial balance, balance sheet) fetch only once their READY-MADE row is
+ * opened; with onUnhandledRequest:'error' a request made too early would fail loudly.
  */
-import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
 import ReportsPage from '@/pages/admin/Reports';
 import { renderPage, failOnConsoleError } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { MEMBER_USER } from '../support/fixtures';
-import { listFYOptions } from '@/lib/financialYear';
+import { listFYOptions, getCurrentFY } from '@/lib/financialYear';
+import { elapsedMonths } from '@/lib/reportMaths';
+import { readBlobText } from '@/lib/download';
 
 failOnConsoleError();
 
-/** Mirrors the literal `tabs` array in Reports.tsx. */
-// `marker` must appear ONLY in the tab BODY. Matching the tab label instead would be
-// satisfied by the button itself, which is on screen before the click — the assertion
-// would pass even with tab switching completely broken.
-const TABS = [
-  { id: 'pl', label: 'P&L', marker: /Total Income/ },
-  { id: 'spending', label: 'Spending Analysis', marker: /Spending by Category/ },
-  { id: 'networth', label: 'Net Worth (Balance Sheet)', marker: /^Assets$/ },
-  { id: 'trialbalance', label: 'Trial Balance', marker: /Trial Balance — FY/ },
-] as const;
+afterEach(() => vi.restoreAllMocks());
+
+const FY = getCurrentFY();
+const ELAPSED = elapsedMonths(FY);
+const twelve = (first: number, second = 0) => [first, second, ...new Array(10).fill(0)];
 
 const PNL = {
-  fy: '2025-26',
+  fy: FY,
   summary: { totalIncome: 900000, totalExpense: 400000, netSavings: 500000, savingsRate: 55.5 },
-  monthly: [
-    { month: "Apr '25", monthIndex: 3, year: 2025, income: 75000, expense: 40000, net: 35000 },
-  ],
+  monthly: ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'].map((month, i) => ({
+    month, monthIndex: i, year: 2026, income: i === 0 ? 75000 : 0, expense: i === 0 ? 40000 : 0, net: i === 0 ? 35000 : 0,
+  })),
   expenseCategories: [{ categoryId: 'cat-food', categoryName: 'Food', total: 40000 }],
-  incomeCategories: [{ categoryId: 'cat-sal', categoryName: 'Salary', total: 75000 }],
+  incomeCategories: [{ categoryId: 'cat-sal', categoryName: 'Salary', total: 720000 }],
 };
 
-const SPENDING = [{ categoryId: 'cat-food', categoryName: 'Food', total: 40000, txCount: 12 }];
+// Two members, two categories (fixtures: cat-food, cat-rent). Rent is the bigger row.
+const SPEND_ROWS = [
+  { userId: 'u-admin', categoryId: 'cat-rent', months: twelve(25000, 25000) },
+  { userId: 'u-member', categoryId: 'cat-food', months: twelve(4000, 6000) },
+];
+
+const SUMMARY = {
+  fyYear: FY, netWorth: 1000000, totalIncome: 900000, totalExpense: 400000, savingsRate: 55.5,
+  totalAssets: 1200000, totalLiabilities: 200000,
+};
 
 const NET_WORTH_STATEMENT = {
-  assets: [{ label: 'Bank Accounts', value: 125000 }],
-  liabilities: [{ label: 'Home Loan', value: 25000 }],
+  assets: { bankBalances: 125000 },
+  liabilities: { HOME: 25000 },
+  bankAccounts: [{ bankName: 'Test Bank', accountNumberLast4: '1234', accountType: 'SAVINGS', currentBalance: 125000 }],
   totalAssets: 125000,
   totalLiabilities: 25000,
   netWorth: 100000,
 };
 
 const TRIAL_BALANCE = {
-  fy: '2025-26',
+  fy: FY,
   entries: [{ accountName: 'Salary', type: 'CREDIT' as const, debit: 0, credit: 75000 }],
-  totals: {
-    totalDebits: 40000, totalCredits: 75000, netSavings: 35000,
-    rawTotalIncome: 75000, rawTotalExpenses: 40000,
-  },
+  totals: { totalDebits: 40000, totalCredits: 75000, netSavings: 35000, rawTotalIncome: 75000, rawTotalExpenses: 40000 },
 };
 
-function reportHandlers() {
+function reportHandlers(opts: { budgets?: unknown[]; rows?: unknown[] } = {}) {
   return [
     http.get(url('/reports/profit-and-loss'), () => HttpResponse.json({ data: PNL })),
-    http.get(url('/reports/spending-by-category'), () => HttpResponse.json({ data: SPENDING })),
-    http.get(url('/reports/net-worth-statement'), () =>
-      HttpResponse.json({ data: NET_WORTH_STATEMENT })),
-    http.get(url('/reports/trial-balance'), () => HttpResponse.json({ data: TRIAL_BALANCE })),
+    http.get(url('/reports/spending-by-month'), () => HttpResponse.json({ data: { fy: FY, rows: opts.rows ?? SPEND_ROWS } })),
+    http.get(url('/reports/net-worth-statement'), () => HttpResponse.json({ data: NET_WORTH_STATEMENT })),
+    http.get(url('/dashboard/summary'), () => HttpResponse.json({ data: SUMMARY })),
+    http.get(url('/budgets'), () => HttpResponse.json({ data: opts.budgets ?? [] })),
+    http.get(url('/snapshots/net-worth'), () => HttpResponse.json({ data: [] })),
   ];
 }
 
-describe('Reports page — smoke', () => {
-  it('shows loading, then renders P&L data (the loading->loaded transition)', async () => {
-    renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
+async function ready() {
+  await screen.findByRole('heading', { level: 1, name: /reports/i });
+  // The heatmap is the last thing to fill in; waitFor because the page re-renders once
+  // the member list loads.
+  await waitFor(() => expect(screen.getByRole('table', { name: /spending by category and month/i })).toBeInTheDocument());
+}
 
-    // Real PageLoader here, unlike most pages.
+describe('Reports page — smoke', () => {
+  it('shows loading, then the year at a glance (the loading -> loaded transition)', async () => {
+    renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
     expect(screen.getByRole('status')).toBeInTheDocument();
 
     expect(await screen.findByRole('heading', { level: 1, name: /reports/i })).toBeInTheDocument();
     expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByText(new RegExp(`Financial year ${FY.replace('-', '–')} · 1 April to`))).toBeInTheDocument();
+    expect(screen.getByText('₹9,00,000')).toBeInTheDocument();
+    expect(screen.getByText('55.6% of income')).toBeInTheDocument();
+    expect(screen.getByText('Salary is 80% of it')).toBeInTheDocument();
+    // Family-wide: no snapshot to compare against, so the tile says so instead of a change.
+    expect(screen.getByText('No 1 April figure to compare with yet')).toBeInTheDocument();
   });
 
-  it('keeps the FY select focused while a new FY loads, with the old P&L dimmed and busy', async () => {
+  it('has no PDF download and no filters the API cannot apply', async () => {
+    renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
+    await ready();
+    expect(screen.queryByRole('button', { name: /pdf/i })).toBeNull();
+    expect(screen.queryByText(/include transfers/i)).toBeNull();
+    expect(screen.queryByRole('combobox', { name: /accounts/i })).toBeNull();
+  });
+
+  it('keeps the FY select focused while a new FY loads, with the old figures dimmed and busy', async () => {
     const user = userEvent.setup();
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => { release = r; });
@@ -107,228 +128,229 @@ describe('Reports page — smoke', () => {
     await user.selectOptions(select, listFYOptions(5)[1]);
     expect(screen.getByRole('combobox', { name: 'Financial year' })).toBe(select);
     expect(select).toHaveFocus();
-    const stale = document.querySelector('[aria-busy="true"]');
-    expect(stale).toHaveClass('opacity-50');
+    expect(document.querySelector('[aria-busy="true"]')).toHaveClass('opacity-50');
     release();
     await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
   });
 
-  it('renders every tab control', async () => {
-    renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
-    await screen.findByRole('heading', { level: 1, name: /reports/i });
-
-    // waitFor around the WHOLE assertion, not just findBy. The page re-enters loading
-    // once isAdmin flips true and enables the members query, so a node findBy has already
-    // resolved can be unmounted before toBeInTheDocument runs — which is precisely how
-    // this passed locally and failed on CI.
-    for (const t of TABS) {
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: t.label })).toBeInTheDocument();
-      });
-    }
+  it('shows its own retriable banner, and the toast, when the P&L request fails', async () => {
+    renderPage(<ReportsPage />, {
+      route: '/reports',
+      handlers: [
+        http.get(url('/reports/profit-and-loss'), () => HttpResponse.json({ message: 'Server exploded' }, { status: 500 })),
+        ...reportHandlers(),
+      ],
+    });
+    await waitFor(() => expect(screen.getByText(/Server exploded/i)).toBeInTheDocument());
+    expect(await screen.findByText(/Failed to load this year.s income and spending/)).toBeInTheDocument();
   });
 
-  it.each(TABS)('mounts the $label tab body', async ({ label, marker }) => {
+  it('compares with another FY on the tiles, and Clear puts the usual notes back', async () => {
     const user = userEvent.setup();
+    const prev = listFYOptions(5).find((fy) => fy !== FY)!;
     renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
-    await screen.findByRole('heading', { level: 1, name: /reports/i });
+    await ready();
+    await user.selectOptions(screen.getByRole('combobox', { name: /compare with/i }), prev);
+    expect(await screen.findAllByText(new RegExp(`FY ${prev.replace('-', '–')}:`))).toHaveLength(3);
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.queryByText(new RegExp(`FY ${prev.replace('-', '–')}:`))).toBeNull();
+    expect(screen.getByText('55.6% of income')).toBeInTheDocument();
+  });
+});
 
-    await user.click(await screen.findByRole('button', { name: label }));
-
-    // Assert a string from the tab BODY. Asserting the tab button still exists would
-    // pass with tab switching entirely disabled — verified by mutation.
-    expect(await screen.findByText(marker)).toBeInTheDocument();
+describe('Reports page — spending by category and month', () => {
+  it('rows are categories (largest first), columns are elapsed months, with totals', async () => {
+    renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
+    await ready();
+    const table = screen.getByRole('table', { name: /spending by category and month/i });
+    const rows = within(table).getAllByRole('row');
+    // header, Rent, Food, Total
+    expect(rows).toHaveLength(4);
+    expect(within(rows[1]).getByRole('rowheader')).toHaveTextContent('Rent');
+    expect(within(rows[1]).getAllByText('25.0k', { selector: 'td' })).toHaveLength(ELAPSED >= 2 ? 2 : 1);
+    expect(within(rows[2]).getByRole('rowheader')).toHaveTextContent('Food');
+    expect(within(rows[3]).getByRole('rowheader')).toHaveTextContent('Total');
+    // Column headers stop at the current month.
+    expect(within(rows[0]).getAllByRole('columnheader')).toHaveLength(ELAPSED + 2);
+    expect(within(rows[1]).getByText('₹50,000')).toBeInTheDocument();
   });
 
-  it('fetches the trial balance only after its tab is selected', async () => {
+  it('shows a retriable banner on failure, not the empty state, and recovers on Retry', async () => {
+    const user = userEvent.setup();
+    let call = 0;
+    renderPage(<ReportsPage />, {
+      route: '/reports',
+      handlers: [
+        http.get(url('/reports/spending-by-month'), () => {
+          call += 1;
+          if (call === 1) return HttpResponse.json({ message: 'Spending blew up' }, { status: 500 });
+          return HttpResponse.json({ data: { fy: FY, rows: SPEND_ROWS } });
+        }),
+        ...reportHandlers(),
+      ],
+    });
+    expect((await screen.findAllByText('Failed to load spending')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('No spending recorded for this financial year')).toBeNull();
+    await user.click(screen.getAllByRole('button', { name: 'Retry' })[0]);
+    await ready();
+    expect(screen.queryByText('Failed to load spending')).toBeNull();
+  });
+
+  it('shows a loading state while in flight, then the empty state for a year with no spending', async () => {
+    renderPage(<ReportsPage />, {
+      route: '/reports',
+      handlers: [
+        http.get(url('/reports/spending-by-month'), async () => {
+          await delay(150);
+          return HttpResponse.json({ data: { fy: FY, rows: [] } });
+        }),
+        ...reportHandlers(),
+      ],
+    });
+    expect((await screen.findAllByText('Loading spending…')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('No spending recorded for this financial year')).length).toBe(2);
+  });
+
+  it('downloads the table as CSV', async () => {
+    const user = userEvent.setup();
+    const createUrl = vi.fn(() => 'blob:x');
+    Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
+    await ready();
+    await user.click(screen.getByRole('button', { name: 'Download category by month as CSV' }));
+    expect(createUrl).toHaveBeenCalledTimes(1);
+    const blob = (createUrl.mock.calls[0] as unknown as [Blob])[0];
+    const text = await readBlobText(blob);
+    expect(text.split('\n')[0]).toMatch(/^Category,Apr/);
+    expect(text).toContain('Rent,25000');
+  });
+});
+
+describe('Reports page — budget, members and statements', () => {
+  it('without budgets, says so rather than drawing an empty chart', async () => {
+    renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
+    await ready();
+    expect(screen.getByText('No budgets to measure against')).toBeInTheDocument();
+  });
+
+  it('with a budget, tracks covered spending against its pace', async () => {
+    renderPage(<ReportsPage />, {
+      route: '/reports',
+      handlers: reportHandlers({ budgets: [{ userId: 'u-admin', categoryId: 'cat-rent', amount: '20000.00', period: 'MONTHLY' }] }),
+    });
+    await ready();
+    const spent = ELAPSED >= 2 ? 50000 : 25000;
+    const gap = spent - 20000 * ELAPSED;
+    const verdict = await screen.findByText(/pace by the end of/);
+    expect(verdict).toHaveTextContent(`₹${Math.abs(gap).toLocaleString('en-IN')} ${gap > 0 ? 'over' : 'under'} pace`);
+  });
+
+  it('family-wide, an ADMIN sees each member\'s share — and no "Shared" row', async () => {
+    renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
+    await ready();
+    const card = screen.getByRole('region', { name: /by family member/i });
+    expect(within(card).getByText('Asha')).toBeInTheDocument();
+    expect(within(card).getByText('Ravi')).toBeInTheDocument();
+    expect(within(card).getByText('83%')).toBeInTheDocument();
+    expect(within(card).queryByText(/shared/i)).toBeNull();
+  });
+
+  it('a MEMBER sees no per-member split', async () => {
+    renderPage(<ReportsPage />, { route: '/reports', user: MEMBER_USER, handlers: reportHandlers() });
+    await ready();
+    expect(screen.queryByRole('region', { name: /by family member/i })).toBeNull();
+  });
+
+  it('fetches the trial balance only once its row is opened', async () => {
     let tbCalls = 0;
     const user = userEvent.setup();
     renderPage(<ReportsPage />, {
       route: '/reports',
       handlers: [
-        http.get(url('/reports/trial-balance'), () => {
-          tbCalls += 1;
-          return HttpResponse.json({ data: TRIAL_BALANCE });
-        }),
+        http.get(url('/reports/trial-balance'), () => { tbCalls += 1; return HttpResponse.json({ data: TRIAL_BALANCE }); }),
         ...reportHandlers(),
       ],
     });
-    await screen.findByRole('heading', { level: 1, name: /reports/i });
-
-    // Gated by `enabled: activeTab === 'trialbalance'`.
+    await ready();
     expect(tbCalls).toBe(0);
-
-    await user.click(screen.getByRole('button', { name: 'Trial Balance' }));
-
-    await waitFor(() => expect(tbCalls).toBe(1));
+    const view = screen.getByRole('button', { name: /view trial balance/i });
+    expect(view).toHaveAttribute('aria-expanded', 'false');
+    await user.click(view);
+    expect(view).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByText(/Total debits always equal total credits/)).toBeInTheDocument();
+    expect(tbCalls).toBe(1);
   });
 
-  it('surfaces an error toast when the P&L request fails', async () => {
-    renderPage(<ReportsPage />, {
-      route: '/reports',
-      handlers: [
-        http.get(url('/reports/profit-and-loss'), () =>
-          HttpResponse.json({ message: 'Server exploded' }, { status: 500 })),
-        ...reportHandlers(),
-      ],
-    });
-
-    // Two independent signals on the same failure: the global toast (this app's
-    // interceptor-driven `api:error` dispatch, NOT the dormant queryCache handler —
-    // renderPage's test QueryClient has no queryCache at all) fires the raw server
-    // message, while the page's OWN inline banner (rendered from `isPnLError`) shows
-    // its own fixed copy. Both must be asserted — a toast firing doesn't prove the
-    // in-page error state (with its Retry button) actually rendered.
-    await waitFor(() => {
-      expect(screen.getByText(/Server exploded/i)).toBeInTheDocument();
-    });
-    expect(await screen.findByText('Failed to load P&L data')).toBeInTheDocument();
+  it('opens the balance sheet and the income sources', async () => {
+    const user = userEvent.setup();
+    renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
+    await ready();
+    await user.click(screen.getByRole('button', { name: /view balance sheet/i }));
+    expect(await screen.findByText('Total Assets')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /view income by source/i }));
+    expect(screen.getAllByText('Salary').length).toBeGreaterThan(0);
   });
 });
 
-describe('Reports page — Spending Analysis error/loading states', () => {
-  it('shows a persistent, retriable banner on failure — not the misleading empty state', async () => {
+describe('Reports page — deep links', () => {
+  it('?tab=trialbalance opens the trial balance; ?tab=networth the balance sheet', async () => {
     renderPage(<ReportsPage />, {
-      // Deliberately NOT ?targetUserId= — that would re-key the query and defeat any
-      // call-counting in a sibling test relying on the same handler shape.
-      route: '/reports?tab=spending',
-      handlers: [
-        // Deliberately a DIFFERENT message than the banner's own fixed copy: if they
-        // matched, the assertion below could be satisfied by the transient global
-        // toast instead of the actual in-page banner — a false-green that wouldn't
-        // catch a regression where the banner itself never renders.
-        http.get(url('/reports/spending-by-category'), () =>
-          HttpResponse.json({ message: 'Spending blew up' }, { status: 500 })),
-        ...reportHandlers(),
-      ],
+      route: '/reports?tab=trialbalance',
+      handlers: [http.get(url('/reports/trial-balance'), () => HttpResponse.json({ data: TRIAL_BALANCE })), ...reportHandlers()],
     });
-
-    expect(await screen.findByText('Failed to load spending data')).toBeInTheDocument();
-    expect(screen.queryByText('No spending data for this FY')).not.toBeInTheDocument();
+    expect(await screen.findByText(/Total debits always equal total credits/)).toBeInTheDocument();
   });
 
-  it('shows a loading state while in flight — not the misleading empty state', async () => {
-    renderPage(<ReportsPage />, {
-      route: '/reports?tab=spending',
-      handlers: [
-        http.get(url('/reports/spending-by-category'), async () => {
-          await delay(200);
-          return HttpResponse.json({ data: SPENDING });
-        }),
-        ...reportHandlers(),
-      ],
-    });
-
-    expect(await screen.findByText(/Loading spending data/)).toBeInTheDocument();
-    expect(screen.queryByText('No spending data for this FY')).not.toBeInTheDocument();
-
-    expect(await screen.findByText('Food')).toBeInTheDocument();
-  });
-
-  it('Retry actually refetches — recovers to real data, or correctly falls through to the empty state', async () => {
-    const user = userEvent.setup();
-    let call = 0;
-    renderPage(<ReportsPage />, {
-      route: '/reports?tab=spending',
-      handlers: [
-        http.get(url('/reports/spending-by-category'), () => {
-          call += 1;
-          if (call === 1) return HttpResponse.json({ message: 'Spending blew up' }, { status: 500 });
-          return HttpResponse.json({ data: SPENDING });
-        }),
-        ...reportHandlers(),
-      ],
-    });
-
-    await screen.findByText('Failed to load spending data');
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-
-    // Legend list text, not chart internals — recharts' ResponsiveContainer renders at
-    // 0x0 under jsdom regardless of data, so it can never be a meaningful assertion
-    // target here.
-    expect(await screen.findByText('Food')).toBeInTheDocument();
-    expect(screen.queryByText('Failed to load spending data')).not.toBeInTheDocument();
-    expect(call).toBe(2);
-  });
-
-  it('Retry succeeding with genuinely empty data falls through to the empty state, not the banner', async () => {
-    const user = userEvent.setup();
-    let call = 0;
-    renderPage(<ReportsPage />, {
-      route: '/reports?tab=spending',
-      handlers: [
-        http.get(url('/reports/spending-by-category'), () => {
-          call += 1;
-          if (call === 1) return HttpResponse.json({ message: 'Spending blew up' }, { status: 500 });
-          return HttpResponse.json({ data: [] });
-        }),
-        ...reportHandlers(),
-      ],
-    });
-
-    await screen.findByText('Failed to load spending data');
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-
-    expect(await screen.findByText('No spending data for this FY')).toBeInTheDocument();
-    expect(screen.queryByText('Failed to load spending data')).not.toBeInTheDocument();
-  });
-});
-
-describe('Reports page — deep link from Dashboard\'s family-spending chart', () => {
-  it('an ADMIN arriving via ?tab=spending&targetUserId=X lands on Spending Analysis, scoped to that member', async () => {
-    let seenTargetUserId: string | null | undefined;
+  it('an ADMIN arriving via ?tab=spending&targetUserId=X is scoped to that member, and lands on the table', async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    let seen: string | null | undefined;
     renderPage(<ReportsPage />, {
       route: '/reports?tab=spending&targetUserId=u-member',
       handlers: [
-        http.get(url('/reports/spending-by-category'), ({ request }) => {
-          seenTargetUserId = new URL(request.url).searchParams.get('targetUserId');
-          return HttpResponse.json({ data: SPENDING });
+        http.get(url('/reports/spending-by-month'), ({ request }) => {
+          seen = new URL(request.url).searchParams.get('targetUserId');
+          return HttpResponse.json({ data: { fy: FY, rows: SPEND_ROWS } });
         }),
         ...reportHandlers(),
       ],
     });
-
-    // Lands on Spending Analysis without clicking the tab button.
-    expect(await screen.findByText(/Spending by Category/)).toBeInTheDocument();
-    await waitFor(() => expect(seenTargetUserId).toBe('u-member'));
+    await waitFor(() => expect(seen).toBe('u-member'));
+    await waitFor(() => expect(scrolled).toHaveBeenCalled());
   });
 
-  it('a MEMBER visiting the same deep link also lands on Spending Analysis, but targetUserId is never sent (own data only)', async () => {
-    let seenTargetUserId: string | null | undefined = 'not-called';
+  it('a MEMBER following the same link never sends targetUserId', async () => {
+    let seen: string | null | undefined = 'not-called';
     renderPage(<ReportsPage />, {
       route: '/reports?tab=spending&targetUserId=u-member',
       user: MEMBER_USER,
       handlers: [
-        http.get(url('/reports/spending-by-category'), ({ request }) => {
-          seenTargetUserId = new URL(request.url).searchParams.get('targetUserId');
-          return HttpResponse.json({ data: SPENDING });
+        http.get(url('/reports/spending-by-month'), ({ request }) => {
+          seen = new URL(request.url).searchParams.get('targetUserId');
+          return HttpResponse.json({ data: { fy: FY, rows: SPEND_ROWS } });
         }),
         ...reportHandlers(),
       ],
     });
-
-    expect(await screen.findByText(/Spending by Category/)).toBeInTheDocument();
-    await waitFor(() => expect(seenTargetUserId).toBeNull());
+    await ready();
+    await waitFor(() => expect(seen).toBeNull());
   });
 
-  it('ignores a targetUserId that is not in the loaded members list (stale/bookmarked link to a since-removed member)', async () => {
-    let seenTargetUserId: string | null | undefined = 'not-called';
+  it('ignores a targetUserId that is not a current member', async () => {
+    let seen: string | null | undefined = 'not-called';
     renderPage(<ReportsPage />, {
-      route: '/reports?tab=spending&targetUserId=u-deleted-or-deactivated',
+      route: '/reports?tab=spending&targetUserId=u-deleted',
       handlers: [
-        http.get(url('/reports/spending-by-category'), ({ request }) => {
-          seenTargetUserId = new URL(request.url).searchParams.get('targetUserId');
-          return HttpResponse.json({ data: SPENDING });
+        http.get(url('/reports/spending-by-month'), ({ request }) => {
+          seen = new URL(request.url).searchParams.get('targetUserId');
+          return HttpResponse.json({ data: { fy: FY, rows: SPEND_ROWS } });
         }),
         ...reportHandlers(),
       ],
     });
-
-    // Still lands on the Spending tab (tab-switch isn't gated on validity) — the point
-    // is that the unrecognized id is never applied as the scope, not that navigation
-    // fails outright.
-    expect(await screen.findByText(/Spending by Category/)).toBeInTheDocument();
-    await waitFor(() => expect(seenTargetUserId).toBeNull());
+    await ready();
+    await waitFor(() => expect(seen).toBeNull());
   });
 
   it('reflects the scoped member in the sidebar switch after arriving via the deep link', async () => {
@@ -338,8 +360,7 @@ describe('Reports page — deep link from Dashboard\'s family-spending chart', (
       handlers: reportHandlers(),
       memberSwitch: true,
     });
-
-    await screen.findByText(/Spending by Category/);
+    await screen.findByRole('heading', { level: 1, name: /reports/i });
     const sw = await screen.findByRole('button', { name: 'Whose money to show' });
     await waitFor(() => expect(sw).toHaveTextContent(/Showing\s*Ravi/));
     await user.click(sw);

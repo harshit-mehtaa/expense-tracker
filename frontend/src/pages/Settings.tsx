@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { RecentImports } from '@/components/imports/RecentImports';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { Globe, RefreshCw, Download, DatabaseBackup } from 'lucide-react';
+import { Globe, RefreshCw, Download, DatabaseBackup, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,6 +17,8 @@ import FamilyMembersPage from '@/pages/admin/FamilyMembers';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { FYSelect } from '@/components/shared/FYSelect';
 import { PageTabs, tabPanelProps, usePanelId } from '@/components/shared/PageTabs';
+import { PermissionsCard } from '@/components/settings/PermissionsCard';
+import { FamilyCard } from '@/components/settings/FamilyCard';
 
 function ExchangeRateSettings() {
   const qc = useQueryClient();
@@ -37,8 +39,8 @@ function ExchangeRateSettings() {
   });
 
   return (
-    <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-4">
-      <h2 className="font-semibold flex items-center gap-2"><Globe className="h-4 w-4" /> Exchange Rates (₹ per 1 unit)</h2>
+    <div data-card="" className="rounded-3xl border border-border bg-card p-5 sm:p-7 space-y-4">
+      <h2 className="eyebrow flex items-center gap-2"><Globe className="h-4 w-4" aria-hidden="true" /> Exchange rates (₹ per 1 unit)</h2>
       <p className="text-sm text-muted-foreground">Used for foreign equity INR valuation. Update periodically for accurate portfolio values.</p>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
         {rates.map((r: any) => (
@@ -98,6 +100,8 @@ export default function SettingsPage() {
   const isAdmin = user?.role === 'ADMIN';
   const [searchParams, setSearchParams] = useSearchParams();
   const panelId = usePanelId();
+  // Above the early return below: hooks must run in the same order on every render.
+  const [inviting, setInviting] = useState(false);
   const visibleTabs = TABS.filter((tab) => !ADMIN_ONLY_TABS.has(tab) || isAdmin);
   const defaultTab = visibleTabs[0];
   const rawTab = searchParams.get('tab');
@@ -118,10 +122,20 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Shared by the whole family"
+        // Not "only admins can change these": any member may edit categories (the
+        // category routes have no admin guard). Members and backups are admin-only.
+        eyebrow={isAdmin ? 'Shared by the whole family · members and backups are admin-only' : 'Shared by the whole family'}
         title="Family settings"
-        // The CSV export on Data & backup is per financial year.
-        actions={activeTab === 'data' ? <FYSelect /> : undefined}
+        actions={activeTab === 'data'
+          // The CSV export on Data & backup is per financial year.
+          ? <FYSelect />
+          : activeTab === 'members' && isAdmin
+            ? (
+              <Button className="h-11 rounded-xl px-5" onClick={() => setInviting(true)}>
+                <Plus className="mr-2 h-4 w-4" aria-hidden="true" /> Add member
+              </Button>
+            )
+            : undefined}
       />
 
       <PageTabs
@@ -132,14 +146,37 @@ export default function SettingsPage() {
         panelId={panelId}
       />
 
-      <div {...tabPanelProps(panelId, activeTab)}>{TAB_CONTENT[activeTab]()}</div>
+      <div {...tabPanelProps(panelId, activeTab)}>
+        {activeTab === 'members'
+          ? <MembersTab inviting={inviting} setInviting={setInviting} />
+          : TAB_CONTENT[activeTab]()}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Members, as the reskin lays it out: the roster and the permissions table on the left,
+ * the family's fixed conventions and the backup on the right.
+ */
+function MembersTab({ inviting, setInviting }: { inviting: boolean; setInviting: (open: boolean) => void }) {
+  return (
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <div className="min-w-0 space-y-5">
+        <FamilyMembersPage addOpen={inviting} onAddOpenChange={setInviting} />
+        <PermissionsCard />
+      </div>
+      <div className="min-w-0 space-y-5">
+        <FamilyCard />
+        <DataBackupSettings compact />
+      </div>
     </div>
   );
 }
 
 // A map, not a ternary: a new tab id can't silently fall through to another tab.
-const TAB_CONTENT: Record<SettingsTab, () => JSX.Element> = {
-  members: () => <FamilyMembersPage />,
+// Members is drawn by MembersTab above, since it shares the header's invite state.
+const TAB_CONTENT: Record<Exclude<SettingsTab, 'members'>, () => JSX.Element> = {
   categories: () => <CategoriesPage />,
   data: () => (
     <div className="grid gap-5 xl:grid-cols-2">
@@ -152,9 +189,10 @@ const TAB_CONTENT: Record<SettingsTab, () => JSX.Element> = {
 /**
  * Exports and backups. Deliberately says nothing about when a backup last ran: nothing
  * schedules one, so any "backed up today" line would be invented. Restore is a server
- * command, not a button (see backupService.ts for why).
+ * command, not a button (see backupService.ts for why). `compact` is the Members tab's
+ * card: the two downloads and a warning, with the details left to the Data tab.
  */
-function DataBackupSettings() {
+function DataBackupSettings({ compact = false }: { compact?: boolean }) {
   const { user } = useAuth();
   const { selectedFY } = useFY();
   const isAdmin = user?.role === 'ADMIN';
@@ -172,9 +210,47 @@ function DataBackupSettings() {
     }
   }
 
+  const backupButton = (
+    <Button variant="outline" disabled={busy !== null} onClick={() => run('backup', downloadDatabaseBackup)}>
+      <DatabaseBackup className="h-4 w-4 mr-2" aria-hidden="true" />
+      {busy === 'backup' ? 'Preparing…' : 'Download backup'}
+    </Button>
+  );
+  const csvButton = (
+    <Button variant="outline" disabled={busy !== null} onClick={() => run('csv', () => downloadTransactionsCsv(selectedFY))}>
+      <Download className="h-4 w-4 mr-2" aria-hidden="true" />
+      {busy === 'csv' ? 'Exporting…' : 'Export CSV'}
+    </Button>
+  );
+
+  if (compact) {
+    return (
+      <div data-card="" className="rounded-3xl border border-border bg-card p-5 sm:p-7 space-y-4">
+        <h2 className="eyebrow">Data &amp; backup</h2>
+        <div className="flex items-center gap-3">
+          <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-success/[0.12] text-success-ink">
+            <DatabaseBackup className="h-5 w-5" />
+          </span>
+          <div className="min-w-0">
+            <p className="font-semibold">Back up on demand</p>
+            <p className="text-xs text-muted-foreground">Nothing backs up on a schedule; download a copy when you need one.</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {isAdmin && backupButton}
+          {csvButton}
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {isAdmin ? 'Backups hold every member’s records and sign-in details. Keep them off shared drives. ' : ''}
+          The CSV is FY {selectedFY}&apos;s transactions.
+        </p>
+      </div>
+    );
+  }
+
   return (
-    <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-5">
-      <h2 className="font-semibold">Data &amp; backup</h2>
+    <div data-card="" className="rounded-3xl border border-border bg-card p-5 sm:p-7 space-y-5">
+      <h2 className="eyebrow">Data &amp; backup</h2>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
@@ -183,15 +259,7 @@ function DataBackupSettings() {
             Every FY {selectedFY} transaction{isAdmin ? ' for the whole family' : ''}, as a CSV for a spreadsheet.
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy !== null}
-          onClick={() => run('csv', () => downloadTransactionsCsv(selectedFY))}
-        >
-          <Download className="h-4 w-4 mr-2" aria-hidden="true" />
-          {busy === 'csv' ? 'Exporting…' : 'Export CSV'}
-        </Button>
+        {csvButton}
       </div>
 
       {isAdmin && (
@@ -203,15 +271,7 @@ function DataBackupSettings() {
                 A complete copy of the database: every member's records and sign-in details. Keep it somewhere private.
               </p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy !== null}
-              onClick={() => run('backup', downloadDatabaseBackup)}
-            >
-              <DatabaseBackup className="h-4 w-4 mr-2" aria-hidden="true" />
-              {busy === 'backup' ? 'Preparing…' : 'Download backup'}
-            </Button>
+            {backupButton}
           </div>
           <p className="text-xs text-muted-foreground">
             Uploaded documents are not included. To restore, run{' '}

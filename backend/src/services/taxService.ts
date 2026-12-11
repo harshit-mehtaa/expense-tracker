@@ -79,7 +79,9 @@ function calcNewRegimeTax(taxableIncome: number, fy: string): number {
   const tax = slab.calc(taxableIncome);
   // Sec 87A: full rebate if taxable income ≤ rebateThreshold
   if (taxableIncome <= slab.rebateThreshold) return 0;
-  return tax;
+  // Marginal relief: just above the threshold, tax can't exceed the income above it —
+  // otherwise ₹1 over ₹12L would cost ₹60,000.
+  return Math.min(tax, taxableIncome - slab.rebateThreshold);
 }
 
 function addSurchargeAndCess(tax: number, income: number, regime: 'OLD' | 'NEW' = 'OLD'): number {

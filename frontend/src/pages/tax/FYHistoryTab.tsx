@@ -1,155 +1,136 @@
 import { useQueries } from '@tanstack/react-query';
-import { TrendingUp, TrendingDown } from 'lucide-react';
-import { INRDisplay } from '@/components/shared/INRDisplay';
+import { OwnDataNote } from '@/components/shared/OwnDataNote';
+import { Rupees, compactRupees } from '@/components/investments/parts';
+import { MemberScopeSelect, RegimePill, TaxFrame, tdClass, thClass } from '@/components/tax/parts';
+import { summaryKey, useTaxPeople, type TaxSummary } from '@/components/tax/useTaxPeople';
 import { taxApi } from '@/api/tax';
+import { useFY } from '@/contexts/FYContext';
+import { getCurrentFY } from '@/lib/financialYear';
 import { cn } from '@/lib/utils';
-import { formatINR } from '@/lib/indianFormat';
-import { CHIP_COLOR_FALLBACK, REGIME_COLORS } from '@/lib/chipColors';
 
-interface FYHistoryTabProps {
-  fyOptions: string[];
-  viewUserId?: string;
-}
+const dash = (fy: string) => fy.replace('-', '–');
 
-export default function FYHistoryTab({ fyOptions, viewUserId }: FYHistoryTabProps) {
+/**
+ * FY history: the tax on one person's salary for each of the last few years, as bars and
+ * as a table. The current year is still an estimate, so its bar is dashed. Only years
+ * with a saved profile are drawn; the app keeps no filing dates, so there's no Filed column.
+ */
+export default function FYHistoryTab() {
+  const { fyOptions } = useFY();
+  const { scoped, familyWide } = useTaxPeople();
+  const target = scoped?.target;
+  const current = getCurrentFY();
+  // Oldest first, as the chart reads left to right.
+  const years = [...fyOptions].reverse();
+
   const results = useQueries({
-    queries: fyOptions.map((fy) => ({
-      queryKey: ['tax-summary', fy, viewUserId] as const,
-      queryFn: () => taxApi.getSummary(fy, viewUserId),
-      staleTime: 5 * 60 * 1000, // 5 min — avoid refetch on every tab switch
+    queries: years.map((fy) => ({
+      queryKey: summaryKey(fy, target),
+      queryFn: () => taxApi.getSummary(fy, target) as Promise<TaxSummary>,
+      enabled: !!scoped,
+      staleTime: 5 * 60 * 1000, // a past year rarely changes; don't refetch on every tab switch
     })),
   });
 
-  const rows = fyOptions.map((fy, i) => ({
-    fy,
-    result: results[i],
-  }));
+  const loading = results.some((r) => r.isLoading);
+  const rows = years.flatMap((fy, i) => {
+    const s = results[i].data;
+    // The backend zero-fills a year with no profile: nothing to chart.
+    if (!s || s.grossSalary <= 0) return [];
+    const elected = s.electedRegime === 'NEW' ? s.newRegime : s.oldRegime;
+    return [{ fy, s, elected, estimate: fy === current }];
+  });
+  const failed = years.filter((_, i) => results[i].isError);
+  const max = Math.max(...rows.map((r) => r.elected.tax), 1);
+  const name = scoped?.firstName ?? '';
 
-  const isAnyLoading = results.some((r) => r.isLoading);
+  const chartLabel = rows.length === 0
+    ? 'No years with a tax profile'
+    : rows.map((r) => `${dash(r.fy)}${r.estimate ? ' (estimate)' : ''}: ${compactRupees(r.elected.tax)}`).join(', ');
 
   return (
-    <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Year-over-year comparison of your tax position across the last {fyOptions.length} financial years.
-      </p>
+    <TaxFrame
+      eyebrow={<>Tax Centre · {name} · last {fyOptions.length} years</>}
+      title="Tax Centre"
+      actions={<MemberScopeSelect allowEveryone={false} />}
+      note={familyWide && <OwnDataNote reason="tax history is one person’s." />}
+    >
+      <section data-card="" aria-labelledby="fy-chart-title" className="rounded-3xl border border-border bg-card p-5 sm:p-7">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="fy-chart-title" className="eyebrow">Tax for each year</h2>
+          {rows.some((r) => r.estimate) && <span className="text-sm text-muted-foreground">Dashed bar is this year’s estimate</span>}
+        </div>
+        {loading ? (
+          <p className="mt-6 text-sm text-muted-foreground">Loading tax history…</p>
+        ) : rows.length === 0 ? (
+          <p className="mt-6 rounded-2xl bg-muted/60 p-4 text-sm text-muted-foreground">
+            No tax profile saved for any of these years yet. Add one on the Overview to start the history.
+          </p>
+        ) : (
+          <div role="img" aria-label={`Tax on salary by year — ${chartLabel}`} className="mt-6 flex h-[230px] items-end gap-3 sm:gap-4">
+            {rows.map((r) => (
+              <div key={r.fy} className="flex min-w-0 flex-1 flex-col items-center gap-2" aria-hidden="true">
+                <span className="text-xs font-bold tabular-nums">{compactRupees(r.elected.tax).replace('₹', '')}</span>
+                <div
+                  className={cn(
+                    'w-full max-w-[64px] rounded-t-lg rounded-b-sm',
+                    r.estimate ? 'border-2 border-dashed border-primary bg-primary/10' : 'bg-primary',
+                  )}
+                  style={{ height: `${Math.max((r.elected.tax / max) * 165, 4)}px` }}
+                />
+                <span className="text-xs text-muted-foreground">{dash(r.fy)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
-      <div data-card="" className="rounded-[18px] border border-border bg-card overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b bg-muted/30">
-              <th className="text-left px-4 py-3 font-medium">FY</th>
-              <th className="text-left px-4 py-3 font-medium">Regime</th>
-              <th className="text-right px-4 py-3 font-medium">Gross Salary</th>
-              <th className="text-right px-4 py-3 font-medium">Taxable Income</th>
-              <th className="text-right px-4 py-3 font-medium">Tax</th>
-              <th className="text-right px-4 py-3 font-medium">Eff. Rate</th>
-              <th className="text-right px-4 py-3 font-medium">Refund / Due</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {rows.map(({ fy, result }, idx) => {
-              if (result.isLoading || (isAnyLoading && !result.data)) {
-                return (
-                  <tr key={fy} className="animate-pulse">
-                    <td className="px-4 py-3 font-medium">{fy}</td>
-                    {Array.from({ length: 6 }).map((_, i) => (
-                      <td key={i} className="px-4 py-3">
-                        <div className="h-4 bg-muted rounded w-20 ml-auto" />
-                      </td>
-                    ))}
-                  </tr>
-                );
-              }
-
-              if (result.isError) {
-                return (
-                  <tr key={fy}>
-                    <td className="px-4 py-3 font-medium">{fy}</td>
-                    <td colSpan={6} className="px-4 py-3 text-destructive text-xs">Failed to load</td>
-                  </tr>
-                );
-              }
-
-              const data = result.data;
-
-              // Backend returns zero-filled summary when no profile exists
-              if (!data || data.grossSalary === 0) {
-                return (
-                  <tr key={fy} className="text-muted-foreground">
-                    <td className="px-4 py-3 font-medium text-foreground">{fy}</td>
-                    <td colSpan={6} className="px-4 py-3 text-xs italic">No profile saved for this year</td>
-                  </tr>
-                );
-              }
-
-              const electedData = data.electedRegime === 'NEW' ? data.newRegime : data.oldRegime;
-              const effectiveRate = data.grossSalary > 0
-                ? ((electedData.tax / data.grossSalary) * 100).toFixed(1)
-                : '—';
-
-              // YoY delta: compare against next row (idx+1 = one year earlier)
-              let taxDelta: number | null = null;
-              if (idx + 1 < rows.length) {
-                const prevResult = rows[idx + 1].result;
-                if (prevResult.data && prevResult.data.grossSalary > 0) {
-                  const prevData = prevResult.data;
-                  const prevElected = prevData.electedRegime === 'NEW' ? prevData.newRegime : prevData.oldRegime;
-                  taxDelta = electedData.tax - prevElected.tax;
-                }
-              }
-
-              return (
-                <tr key={fy} className="hover:bg-muted/20 transition-colors">
-                  <td className="px-4 py-3 font-medium">{fy}</td>
-                  <td className="px-4 py-3">
-                    <span className={cn(
-                      'inline-block rounded-full px-2 py-0.5 text-xs font-medium',
-                      REGIME_COLORS[data.electedRegime] ?? CHIP_COLOR_FALLBACK,
-                    )}>
-                      {data.electedRegime === 'OLD' ? 'Old' : 'New'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <INRDisplay amount={data.grossSalary} />
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <INRDisplay amount={electedData.taxableIncome} />
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <INRDisplay amount={electedData.tax} className="font-medium" />
-                      {taxDelta !== null && taxDelta !== 0 && (
-                        <span className={cn(
-                          'flex items-center gap-0.5 text-xs',
-                          taxDelta > 0 ? 'text-danger-ink' : 'text-success-ink',
-                        )}>
-                          {taxDelta > 0
-                            ? <TrendingUp className="h-3 w-3" />
-                            : <TrendingDown className="h-3 w-3" />
-                          }
-                          {formatINR(Math.abs(taxDelta))}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-right text-muted-foreground">{effectiveRate}%</td>
-                  <td className="px-4 py-3 text-right">
-                    {electedData.refund > 0 ? (
-                      <INRDisplay amount={electedData.refund} className="text-success-ink font-medium" />
-                    ) : (
-                      <INRDisplay amount={electedData.taxAfterPaid} className="text-warning-ink font-medium" />
-                    )}
+      <section data-card="" aria-labelledby="fy-returns-title" className="rounded-3xl border border-border bg-card p-5 sm:p-7">
+        <h2 id="fy-returns-title" className="eyebrow">Returns</h2>
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-sm">
+            <caption className="sr-only">{name}’s tax for each financial year</caption>
+            <thead>
+              <tr className="border-b border-border">
+                <th scope="col" className={`${thClass} text-left`}>Financial year</th>
+                <th scope="col" className={`${thClass} text-left`}>Regime</th>
+                <th scope="col" className={`${thClass} text-right`}>Gross salary</th>
+                <th scope="col" className={`${thClass} text-right`}>Tax</th>
+                <th scope="col" className={`${thClass} text-right`}>Effective rate</th>
+                <th scope="col" className={`${thClass} text-right`}>Result</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {[...rows].reverse().map(({ fy, s, elected, estimate }) => (
+                <tr key={fy}>
+                  <th scope="row" className={`${tdClass} text-left font-semibold`}>{dash(fy)}</th>
+                  <td className={tdClass}><RegimePill regime={s.electedRegime} suffix="" /></td>
+                  <td className={`${tdClass} text-right`}><Rupees amount={s.grossSalary} /></td>
+                  <td className={`${tdClass} text-right`}><Rupees amount={elected.tax} /></td>
+                  <td className={`${tdClass} text-right tabular-nums`}>{((elected.tax / s.grossSalary) * 100).toFixed(1)}%</td>
+                  <td className={`${tdClass} text-right`}>
+                    {elected.refund > 0
+                      ? <span className="font-semibold text-success-ink">Refund <Rupees amount={elected.refund} /></span>
+                      : elected.taxAfterPaid > 0
+                        ? <span className="font-semibold text-warning-ink">{estimate ? 'To pay' : 'Due'} <Rupees amount={elected.taxAfterPaid} /></span>
+                        : <span className="text-muted-foreground">Settled</span>}
+                    {estimate && <span className="ml-2 text-xs text-muted-foreground">Estimate</span>}
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Tax delta (▲/▼) shows change vs the previous year. Green = tax decreased, Red = tax increased.
-        All figures based on your saved tax profile for each year.
-      </p>
-    </div>
+              ))}
+              {!loading && rows.length === 0 && (
+                <tr><td colSpan={6} className={`${tdClass} text-muted-foreground`}>No years to show.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {failed.length > 0 && (
+          <p role="alert" className="mt-3 text-sm text-danger-ink">Couldn’t load FY {failed.map(dash).join(', ')}.</p>
+        )}
+        <p className="mt-4 text-sm text-muted-foreground">
+          Tax on salary from the profile saved for each year, on the regime chosen that year. Years with no profile are left out.
+        </p>
+      </section>
+    </TaxFrame>
   );
 }

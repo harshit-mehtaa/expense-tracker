@@ -96,7 +96,7 @@ describe('App routing — ProtectedRoute', () => {
     renderPage(<App />, { route: '/', handlers: shellHandlers() });
 
     expect(
-      await screen.findByRole('heading', { level: 1, name: /Change Password/i }),
+      await screen.findByRole('heading', { level: 1, name: /set your own password/i }),
     ).toBeInTheDocument();
   });
 });
@@ -169,7 +169,7 @@ describe('App routing — legacy /categories redirect', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: /^family settings$/i })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/settings?tab=categories');
-    expect(await screen.findByRole('button', { name: /add category/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /new category/i })).toBeInTheDocument();
   });
 });
 
@@ -201,7 +201,7 @@ describe('App routing — legacy /family redirect (Family Members is Family sett
     authState.isAuthenticated = true;
     renderPage(<><App /><LocationProbe /></>, { route: '/family', handlers: shellHandlers() });
 
-    expect(await screen.findByRole('heading', { level: 2, name: /^family members$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: /^members$/i })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/settings?tab=members');
   });
 

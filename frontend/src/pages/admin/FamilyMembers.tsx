@@ -3,14 +3,15 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Users, Plus, MoreVertical, UserX, Key, Pencil, Trash2 } from 'lucide-react';
+import { Users, Plus, UserX, Key, Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import api from '@/lib/api';
-import { formatDate } from '@/lib/dateFormat';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
+import { MemberAvatar } from '@/components/shared/MemberAvatar';
+import { SectionCard } from '@/components/investments/parts';
 
 function useUsers() {
   return useQuery({
@@ -41,7 +42,16 @@ type EditUserForm = z.infer<typeof editUserSchema>;
 
 const MEMBER_COLORS = ['#FF9933', '#138808', '#000080', '#9B2335', '#2E86C1', '#8E44AD', '#117A65', '#784212'];
 
-export default function FamilyMembersPage() {
+/**
+ * The MEMBERS card of Family settings, plus the add, edit, reset-password and delete
+ * dialogs behind it. There are no email invites: "Add member" adds the member with a
+ * temporary password they change at first sign-in.
+ */
+export default function FamilyMembersPage({ addOpen, onAddOpenChange }: {
+  /** Controlled by the page header's "Add member" button when given. */
+  addOpen?: boolean;
+  onAddOpenChange?: (open: boolean) => void;
+} = {}) {
   const qc = useQueryClient();
   // Both member lists: this page's (admin-users) and the one behind the sidebar's
   // Showing switch and the owner pickers (family-members).
@@ -50,7 +60,12 @@ export default function FamilyMembersPage() {
     qc.invalidateQueries({ queryKey: ['family-members'] });
   };
   const { user: currentUser } = useAuth();
-  const [showForm, setShowForm] = useState(false);
+  const [showFormLocal, setShowFormLocal] = useState(false);
+  // The header's "Add member" button drives the form when Settings passes it in;
+  // rendered on its own, the card carries the button itself.
+  const controlled = addOpen !== undefined;
+  const showForm = controlled ? addOpen : showFormLocal;
+  const setShowForm = (open: boolean) => (controlled ? onAddOpenChange?.(open) : setShowFormLocal(open));
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const [resetPwdUser, setResetPwdUser] = useState<{ id: string; name: string } | null>(null);
   const [newPwd, setNewPwd] = useState('');
@@ -143,115 +158,107 @@ export default function FamilyMembersPage() {
   };
 
   const isAdmin = currentUser?.role === 'ADMIN';
+  const activeCount = users.filter((u: any) => u.isActive).length;
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="font-display text-xl font-semibold tracking-tight">Family Members</h2>
-          <p className="text-muted-foreground text-sm mt-1">Manage who has access to this family finance tracker</p>
-        </div>
-        {isAdmin && (
-          <Button onClick={() => setShowForm(true)}><Plus className="h-4 w-4 mr-2" /> Add Member</Button>
+      <SectionCard
+        title="Members"
+        titleId="family-members-title"
+        aside={(
+          <span className="flex items-center gap-3">
+            {!isLoading && (
+              <span>
+                {activeCount} {activeCount === 1 ? 'person' : 'people'}
+                {users.length > activeCount && ` · ${users.length - activeCount} inactive`}
+              </span>
+            )}
+            {isAdmin && !controlled && (
+              <Button size="sm" onClick={() => setShowForm(true)}><Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Add member</Button>
+            )}
+          </span>
         )}
-      </div>
-
-      {isLoading ? (
-        <div className="text-center py-12 text-muted-foreground">Loading members…</div>
-      ) : (
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {users.map((user: any) => (
-            <div key={user.id} className={cn('rounded-lg border bg-card p-5 space-y-3', !user.isActive && 'opacity-60')}>
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <div
-                    className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-lg"
-                    style={{ backgroundColor: user.colorTag ?? '#666' }}
-                  >
-                    {user.name[0].toUpperCase()}
-                  </div>
-                  <div>
-                    <p className="font-semibold">{user.name}</p>
-                    <p className="text-sm text-muted-foreground">{user.email}</p>
-                  </div>
+      >
+        {isLoading ? (
+          <div className="py-12 text-center text-muted-foreground">Loading members…</div>
+        ) : users.length === 0 ? (
+          <div className="py-12 text-center">
+            <Users className="mx-auto mb-4 h-12 w-12 text-muted-foreground" aria-hidden="true" />
+            <p className="font-medium">No family members added yet</p>
+          </div>
+        ) : (
+          <ul className="mt-3 divide-y divide-border">
+            {users.map((user: any) => (
+              <li key={user.id} className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 py-4', !user.isActive && 'opacity-70')}>
+                <MemberAvatar name={user.name} color={user.colorTag} className="h-10 w-10 text-[13px]" />
+                <div className="min-w-0 flex-1 basis-40">
+                  <p className="truncate font-semibold">{user.name}</p>
+                  <p className="truncate text-xs text-muted-foreground">{user.email}</p>
                 </div>
-                {isAdmin && (
-                  <div className="relative">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Actions for ${user.name}`}
-                      aria-expanded={activeMenu === user.id}
-                      onClick={() => setActiveMenu(activeMenu === user.id ? null : user.id)}
-                    >
-                      <MoreVertical className="h-4 w-4" />
-                    </Button>
-                    {activeMenu === user.id && (
-                      <div className="absolute right-0 top-8 bg-background border rounded-md shadow-lg z-10 py-1 w-48">
-                        <button
-                          className="w-full text-left px-4 py-2 text-sm hover:bg-muted flex items-center gap-2"
-                          onClick={() => openEditModal(user)}
-                        >
-                          <Pencil className="h-3 w-3" /> Edit Details
-                        </button>
-                        <button
-                          className="w-full text-left px-4 py-2 text-sm hover:bg-muted flex items-center gap-2"
-                          onClick={() => { setResetPwdUser({ id: user.id, name: user.name }); setActiveMenu(null); }}
-                        >
-                          <Key className="h-3 w-3" /> Reset Password
-                        </button>
-                        <button
-                          className="w-full text-left px-4 py-2 text-sm hover:bg-muted flex items-center gap-2"
-                          onClick={() => { toggleActiveMutation.mutate({ id: user.id, isActive: !user.isActive }); setActiveMenu(null); }}
-                        >
-                          <UserX className="h-3 w-3" /> {user.isActive ? 'Deactivate' : 'Activate'}
-                        </button>
-                        {user.id !== currentUser?.id && (
-                          <button
-                            className="w-full text-left px-4 py-2 text-sm hover:bg-muted flex items-center gap-2 text-destructive"
-                            onClick={() => openDeleteModal(user)}
-                          >
-                            <Trash2 className="h-3 w-3" /> Delete Member
+                <div className="min-w-0 basis-44 text-sm sm:flex-1">
+                  {/* What the role means for whose money they see: admins every member's,
+                      members only their own (the server scopes every read by role). */}
+                  <p>{user.role === 'ADMIN' ? 'Sees everyone’s money' : 'Sees only their own money'}</p>
+                  {user._count && (
+                    <p className="text-xs text-muted-foreground">
+                      {user._count.accounts} account{user._count.accounts === 1 ? '' : 's'} · {user._count.transactions} transaction{user._count.transactions === 1 ? '' : 's'}
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {!user.isActive && <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">Inactive</span>}
+                  <span className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold',
+                    user.role === 'ADMIN' ? 'bg-primary/[0.1] text-primary-text' : 'bg-track text-muted-foreground',
+                  )}>
+                    {user.role === 'ADMIN' && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />}
+                    {user.role === 'ADMIN' ? 'Admin' : 'Member'}
+                  </span>
+                  {isAdmin && (
+                    <div className="relative">
+                      <Button
+                        variant="outline"
+                        aria-label={`Manage ${user.name}`}
+                        aria-haspopup="menu"
+                        aria-expanded={activeMenu === user.id}
+                        onClick={() => setActiveMenu(activeMenu === user.id ? null : user.id)}
+                      >
+                        Manage
+                      </Button>
+                      {activeMenu === user.id && (
+                        <div role="menu" className="absolute right-0 top-11 z-10 w-52 rounded-xl border border-border bg-popover py-1 shadow-popover">
+                          <button role="menuitem" className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted" onClick={() => openEditModal(user)}>
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit details
                           </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex gap-2">
-                <span className={cn(
-                  'text-xs font-medium px-2 py-0.5 rounded-full',
-                  user.role === 'ADMIN' ? 'bg-warning/[0.12] text-warning-ink' : 'bg-info/[0.12] text-info-ink',
-                )}>
-                  {user.role}
-                </span>
-                {!user.isActive && <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">Inactive</span>}
-              </div>
-
-              {user._count && (
-                <p className="text-xs text-muted-foreground">
-                  {user._count.accounts} accounts · {user._count.transactions} transactions
-                </p>
-              )}
-
-              {user.lastLoginAt && (
-                <p className="text-xs text-muted-foreground">
-                  Last login: {formatDate(user.lastLoginAt)}
-                </p>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {users.length === 0 && !isLoading && (
-        <div className="text-center py-12 border rounded-lg">
-          <Users className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-          <p className="font-medium">No family members added yet</p>
-        </div>
-      )}
+                          <button
+                            role="menuitem"
+                            className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
+                            onClick={() => { setResetPwdUser({ id: user.id, name: user.name }); setActiveMenu(null); }}
+                          >
+                            <Key className="h-3.5 w-3.5" aria-hidden="true" /> Reset password
+                          </button>
+                          <button
+                            role="menuitem"
+                            className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
+                            onClick={() => { toggleActiveMutation.mutate({ id: user.id, isActive: !user.isActive }); setActiveMenu(null); }}
+                          >
+                            <UserX className="h-3.5 w-3.5" aria-hidden="true" /> {user.isActive ? 'Deactivate' : 'Activate'}
+                          </button>
+                          {user.id !== currentUser?.id && (
+                            <button role="menuitem" className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-danger-ink hover:bg-muted" onClick={() => openDeleteModal(user)}>
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete member
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionCard>
 
       {/* ── Transparent overlay to close dropdown on outside click ─────── */}
       {activeMenu && (
@@ -262,7 +269,8 @@ export default function FamilyMembersPage() {
       {showForm && (
         <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
           <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
-            <h2 className="text-xl font-semibold mb-4">Add Family Member</h2>
+            <h2 className="text-xl font-semibold mb-1">Add a family member</h2>
+            <p className="mb-4 text-sm text-muted-foreground">They sign in with this email and the temporary password, then choose their own.</p>
             <form onSubmit={handleSubmit((data) => createMutation.mutate(data))} className="space-y-4">
               <div className="space-y-1"><Label required>Name</Label><Input {...register('name')} /></div>
               <div className="space-y-1">
@@ -290,6 +298,8 @@ export default function FamilyMembersPage() {
                     <button
                       key={color}
                       type="button"
+                      aria-label={`Colour ${color}`}
+                      aria-pressed={selectedColor === color}
                       onClick={() => setValue('colorTag', color)}
                       className={cn(
                         'w-7 h-7 rounded-full border-2 transition-all',
@@ -350,6 +360,8 @@ export default function FamilyMembersPage() {
                     <button
                       key={color}
                       type="button"
+                      aria-label={`Colour ${color}`}
+                      aria-pressed={editSelectedColor === color}
                       onClick={() => editSetValue('colorTag', color)}
                       className={cn(
                         'w-7 h-7 rounded-full border-2 transition-all',

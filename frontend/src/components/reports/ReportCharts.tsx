@@ -1,0 +1,129 @@
+import {
+  ComposedChart, Bar, Line, AreaChart, Area, LineChart,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  type TooltipProps,
+} from 'recharts';
+import { CHART_PALETTE, CustomTooltip, AXIS_STYLE, GRID_STYLE } from '@/lib/chartUtils';
+import { formatINRShort } from '@/lib/indianFormat';
+import { FY_MONTHS } from '@/lib/reportMaths';
+
+/**
+ * Reports' three line-and-bar charts. Each sits in a `min-w-0 overflow-hidden` box so
+ * it shrinks with the page (see chartContainers.test.ts), and each carries a one-line
+ * text alternative: the SVG says nothing to a screen reader.
+ */
+
+const pctFormatter = (v: number) => `${Math.round(v)}%`;
+
+export interface MoneyMonth {
+  month: string;
+  income: number;
+  expense: number;
+}
+
+/**
+ * MONEY IN VS MONEY OUT: income and spending bars per month, and the share of income
+ * kept as a line on its own 0–100% axis. A month with no income has no share to plot,
+ * so the line skips it rather than drawing a misleading 0%.
+ */
+export function MoneyInOutChart({ months, partialLast, summary }: {
+  months: MoneyMonth[];
+  /** The last month is still running: its label gets an asterisk. */
+  partialLast: boolean;
+  summary: string;
+}) {
+  const data = months.map((m, i) => ({
+    label: partialLast && i === months.length - 1 ? `${m.month}*` : m.month,
+    income: m.income,
+    expense: m.expense,
+    saved: m.income > 0 ? Math.max(-100, ((m.income - m.expense) / m.income) * 100) : null,
+  }));
+  return (
+    <div role="img" aria-label={summary} className="min-w-0 overflow-hidden">
+      <ResponsiveContainer width="100%" height={300}>
+        <ComposedChart data={data} margin={{ top: 8, right: 4, left: 0, bottom: 0 }} barGap={4}>
+          <CartesianGrid {...GRID_STYLE} />
+          <XAxis dataKey="label" {...AXIS_STYLE} />
+          <YAxis yAxisId="money" tickFormatter={(v) => formatINRShort(Number(v)).replace('.00', '')} width={64} {...AXIS_STYLE} />
+          <YAxis yAxisId="pct" orientation="right" domain={[0, 100]} allowDataOverflow tickFormatter={pctFormatter} width={44} {...AXIS_STYLE} />
+          <Tooltip content={<MoneyTooltip />} />
+          <Bar yAxisId="money" dataKey="income" name="Money in" fill={CHART_PALETTE.income} radius={[4, 4, 0, 0]} maxBarSize={30} />
+          <Bar yAxisId="money" dataKey="expense" name="Money out" fill={CHART_PALETTE.expense} radius={[4, 4, 0, 0]} maxBarSize={30} />
+          <Line yAxisId="pct" dataKey="saved" name="Saved, % of income" stroke={CHART_PALETTE.net} strokeWidth={2.5}
+            dot={{ r: 4, strokeWidth: 2, fill: 'hsl(var(--card))' }} connectNulls={false} isAnimationActive={false} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** The shared tooltip's look, except the saved line reads as a percentage, not rupees. */
+function MoneyTooltip({ active, payload, label }: TooltipProps<number, string>) {
+  if (!active || !payload || payload.length === 0) return null;
+  return (
+    <div className="min-w-[160px] rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm text-card-foreground shadow-xl">
+      <p className="mb-1 border-b border-border pb-1 font-semibold text-foreground">{label}</p>
+      {payload.map((entry) => (
+        <div key={String(entry.dataKey)} className="flex items-center justify-between gap-4">
+          <span className="text-muted-foreground">{entry.name}</span>
+          <span className="font-medium tabular-nums">
+            {entry.dataKey === 'saved'
+              ? (entry.value == null ? '—' : pctFormatter(Number(entry.value)))
+              : formatINRShort(Number(entry.value ?? 0))}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** NET WORTH: the monthly snapshots inside the FY, as a soft area under a line. */
+export function NetWorthLine({ points, summary }: { points: Array<{ label: string; value: number }>; summary: string }) {
+  return (
+    <div role="img" aria-label={summary} className="min-w-0 overflow-hidden">
+      <ResponsiveContainer width="100%" height={180}>
+        <AreaChart data={points} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+          <CartesianGrid {...GRID_STYLE} />
+          <XAxis dataKey="label" {...AXIS_STYLE} />
+          <YAxis domain={['auto', 'auto']} tickFormatter={(v) => formatINRShort(Number(v))} width={72} {...AXIS_STYLE} />
+          <Tooltip content={<CustomTooltip formatter={(v) => formatINRShort(Number(v))} />} />
+          <Area type="monotone" dataKey="value" name="Net worth" stroke={CHART_PALETTE.net} strokeWidth={2.5}
+            fill={CHART_PALETTE.net} fillOpacity={0.1} isAnimationActive={false} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** SPENDING VS BUDGET: cumulative spending as a solid line, the budget's pace dashed. */
+export function BudgetRunningChart({ spent, pace, summary }: { spent: number[]; pace: number[]; summary: string }) {
+  const data = spent.map((s, i) => ({ label: FY_MONTHS[i], spent: s, pace: pace[i] }));
+  return (
+    <div role="img" aria-label={summary} className="min-w-0 overflow-hidden">
+      <ResponsiveContainer width="100%" height={220}>
+        <LineChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+          <CartesianGrid {...GRID_STYLE} />
+          <XAxis dataKey="label" {...AXIS_STYLE} />
+          <YAxis tickFormatter={(v) => formatINRShort(Number(v)).replace('.00', '')} width={64} {...AXIS_STYLE} />
+          <Tooltip content={<CustomTooltip formatter={(v) => formatINRShort(Number(v))} />} />
+          <Line dataKey="pace" name="Budget pace" stroke="hsl(var(--muted-foreground))" strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
+          <Line dataKey="spent" name="Spent" stroke={CHART_PALETTE.expense} strokeWidth={2.5} dot={false} isAnimationActive={false} />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** A coloured key entry for a chart's legend row. */
+export function LegendKey({ color, label, line, dashed }: { color: string; label: string; line?: boolean; dashed?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+      <span
+        aria-hidden="true"
+        className={line ? 'h-0 w-4 border-t-[3px]' : 'h-2.5 w-2.5 rounded-[3px]'}
+        style={line ? { borderColor: color, borderTopStyle: dashed ? 'dashed' : 'solid' } : { backgroundColor: color }}
+      />
+      {label}
+    </span>
+  );
+}

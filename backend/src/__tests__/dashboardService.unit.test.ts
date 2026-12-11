@@ -279,6 +279,29 @@ describe('getDashboardSummary — net worth vs last FY (anchor snapshot)', () =>
 // getCashflow
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Transaction.date is `timestamp without time zone` holding UTC (a calendar date is
+// stored at 00:00Z). `date AT TIME ZONE 'Asia/Kolkata'` reads that as IST wall time,
+// i.e. 18:30Z the day before, which moved everything dated the 1st into the previous
+// month (1 April salary landed in next March's bar). The value must be tagged UTC
+// first, matching fyMonthIndex in utils/refundReporting.ts.
+describe('monthly SQL buckets read the stored date as UTC, then convert to IST', () => {
+  const sqlOf = (): string => queryRawMock.mock.calls
+    .map((c) => (Array.isArray(c[0]) ? (c[0] as string[]).join('?') : String(c[0])))
+    .join('\n');
+
+  it.each([
+    ['getCashflow', () => getCashflow('u1', 'MEMBER', '2025-26')],
+    ['getProfitAndLoss', () => getProfitAndLoss('u1', 'MEMBER', '2025-26')],
+    ['getFamilyOverview', () => getFamilyOverview('2025-26')],
+  ])('%s', async (_name, run) => {
+    queryRawMock.mockClear();
+    await run();
+    const sql = sqlOf();
+    expect(sql).toMatch(/EXTRACT\(MONTH FROM \(date AT TIME ZONE 'UTC'\) AT TIME ZONE 'Asia\/Kolkata'\)/);
+    expect(sql).not.toMatch(/FROM date AT TIME ZONE 'Asia\/Kolkata'/);
+  });
+});
+
 describe('getCashflow', () => {
   it('returns 12-element array (one per month, Apr to Mar)', async () => {
     const r = await getCashflow('u1', 'MEMBER', '2025-26');

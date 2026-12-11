@@ -1,163 +1,260 @@
+import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { Printer } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { fyShortLabel } from '@/components/shared/FYSelect';
+import { OwnDataNote } from '@/components/shared/OwnDataNote';
+import { StatTile } from '@/components/shared/StatTile';
+import { Rupees } from '@/components/investments/parts';
+import { MemberScopeSelect, StatusPill, TaxDialog, TaxFrame, tdClass, thClass, useTaxTabs } from '@/components/tax/parts';
+import { TaxProfileForm } from '@/components/tax/TaxProfileForm';
+import { num, profileKey, summaryKey, useTaxPeople, type TaxSummary } from '@/components/tax/useTaxPeople';
 import { taxApi } from '@/api/tax';
-import { formatINR } from '@/lib/indianFormat';
-import { CHIP_COLOR_FALLBACK, REGIME_COLORS } from '@/lib/chipColors';
+import { useFY } from '@/contexts/FYContext';
+import { formatINRWhole } from '@/lib/indianFormat';
+import type { ITR2Summary as ITR2Data, OtherSourceType } from '@/types/tax';
+import ScheduleCG from './ScheduleCG';
+import ScheduleOS from './ScheduleOS';
+import ScheduleHP from './ScheduleHP';
+import ScheduleFA from './ScheduleFA';
 
-const formatCurrency = formatINR;
+type Editor = 'salary' | 'cg' | 'os' | 'hp' | 'fa';
 
-interface Props {
-  fy: string;
-  viewUserId?: string;
-}
+const EDITOR_TITLES: Record<Editor, string> = {
+  salary: 'Salary and tax paid',
+  cg: 'Schedule CG · capital gains',
+  os: 'Schedule OS · other sources',
+  hp: 'Schedule HP · house property',
+  fa: 'Schedule FA · foreign assets',
+};
 
-export default function ITR2Summary({ fy, viewUserId }: Props) {
-  const { data: summary, isLoading } = useQuery({
-    queryKey: ['itr2-summary', fy, viewUserId],
-    queryFn: () => taxApi.getITR2Summary(fy, viewUserId),
+const USAGE: Record<string, string> = { SELF_OCCUPIED: 'Self-occupied', LET_OUT: 'Let out', DEEMED_LET_OUT: 'Deemed let out' };
+
+const OS_LABELS: Record<OtherSourceType, string> = {
+  FD_INTEREST: 'FD interest', RD_INTEREST: 'RD interest', SAVINGS_INTEREST: 'Savings interest', DIVIDEND: 'Dividends',
+  GIFT: 'Gift', FOREIGN_DIVIDEND: 'Foreign dividends', OTHER: 'Other income',
+};
+
+const rupees = (n: number) => `₹${formatINRWhole(n)}`;
+
+/**
+ * The ITR-2 summary tab: one person's return at a glance — four totals, then one card
+ * per schedule. Each card's Edit opens the schedule's existing add/edit/delete screen
+ * (ScheduleCG/OS/HP/FA) in a dialog; those used to be four tabs of their own.
+ */
+export default function ITR2Summary() {
+  const { selectedFY: fy } = useFY();
+  const { schedule } = useTaxTabs();
+  const { scoped, familyWide } = useTaxPeople();
+  const target = scoped?.target;
+  const [editing, setEditing] = useState<Editor | null>(null);
+
+  const { data: summary } = useQuery({ queryKey: summaryKey(fy, target), queryFn: () => taxApi.getSummary(fy, target) as Promise<TaxSummary>, enabled: !!scoped });
+  const { data: profile } = useQuery({ queryKey: profileKey(fy, target), queryFn: () => taxApi.getProfile(fy, target), enabled: !!scoped });
+  const { data: itr2, isLoading } = useQuery({
+    queryKey: ['itr2-summary', fy, target],
+    queryFn: () => taxApi.getITR2Summary(fy, target) as Promise<ITR2Data>,
+    enabled: !!scoped,
   });
+  // Same keys as the schedule editors, so an edit in a dialog refreshes these cards.
+  const { data: cgEntries = [] } = useQuery({ queryKey: ['cg-entries', fy, target], queryFn: () => taxApi.listCapitalGains(fy, target), enabled: !!scoped });
+  const { data: cgSummary } = useQuery({ queryKey: ['cg-summary', fy, target], queryFn: () => taxApi.getCapitalGainsSummary(fy, target), enabled: !!scoped });
+  const { data: osEntries = [] } = useQuery({ queryKey: ['os-entries', fy, target], queryFn: () => taxApi.listOtherIncome(fy, target), enabled: !!scoped });
+  const { data: faEntries = [] } = useQuery({ queryKey: ['fa-entries', fy, target], queryFn: () => taxApi.listForeignAssets(fy, target), enabled: !!scoped });
 
-  if (isLoading) return <div className="text-center py-8 text-faint">Loading ITR-2 summary...</div>;
-  if (!summary) return null;
+  // A link to ?tab=cg (or a schedule picked from Insights) lands on that card.
+  useEffect(() => {
+    if (!schedule || isLoading) return;
+    document.getElementById(`itr2-${schedule}`)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [schedule, isLoading]);
 
-  const rows = [
-    {
-      schedule: 'Schedule CG',
-      label: 'Capital Gains',
-      stcg: summary.scheduleCG.stcg.total,
-      ltcg: summary.scheduleCG.ltcg.total,
-      taxable: summary.scheduleCG.totalTaxableGain,
-      notes: `${summary.scheduleCG.entryCount} entries`,
-    },
-    {
-      schedule: 'Schedule OS',
-      label: 'Other Sources',
-      stcg: null,
-      ltcg: null,
-      taxable: summary.scheduleOS.taxableTotal,
-      notes: summary.scheduleOS.deduction80TTA > 0
-        ? `80TTA: −${formatCurrency(summary.scheduleOS.deduction80TTA)}`
-        : '',
-    },
-    {
-      schedule: 'Schedule HP',
-      label: 'House Property',
-      stcg: null,
-      ltcg: null,
-      taxable: summary.scheduleHP.taxableHPIncome,
-      notes: summary.scheduleHP.hpLossSetOff > 0
-        ? `Loss set-off: −${formatCurrency(summary.scheduleHP.hpLossSetOff)}`
-        : summary.scheduleHP.totalHPIncome < 0 ? 'Carried forward loss' : '',
-    },
-  ];
+  const name = scoped?.firstName ?? '';
+  const elected = summary && (summary.electedRegime === 'NEW' ? summary.newRegime : summary.oldRegime);
+  const regimeWord = summary?.electedRegime === 'NEW' ? 'New' : 'Old';
+  const tds = num(profile?.taxPaidTds);
+  const advance = num(profile?.taxPaidAdvance);
+  const selfAssessment = num(profile?.taxPaidSelfAssessment);
+  const gross = (summary?.grossSalary ?? 0) + (itr2?.scheduleOS.grossTotal ?? 0)
+    + (itr2?.scheduleHP.taxableHPIncome ?? 0) + (itr2?.scheduleCG.totalTaxableGain ?? 0);
 
-  const totalTaxable = rows.reduce((s, r) => s + (r.taxable ?? 0), 0);
+  const std = summary
+    ? (summary.electedRegime === 'NEW' ? Math.max(summary.grossSalary - summary.newRegime.taxableIncome, 0) : summary.deductions.standardDeduction)
+    : 0;
+  const otherDeductions = summary && elected ? Math.max(summary.grossSalary - std - elected.taxableIncome, 0) : 0;
+
+  const cgRows = (cgSummary?.entries ?? []).map((e) => ({ ...e, sold: Number(cgEntries.find((c) => c.id === e.id)?.salePrice ?? 0) }));
+  const hpProps = itr2?.scheduleHP.properties ?? [];
+  const osTotal = osEntries.reduce((s, e) => s + Number(e.amount), 0);
+  const osTds = osEntries.reduce((s, e) => s + Number(e.tdsDeducted ?? 0), 0);
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h3 className="font-medium text-subtle">ITR-2 Schedule Overview</h3>
-        <span className={`text-xs px-2 py-1 rounded-full font-medium ${REGIME_COLORS[summary.regime] ?? CHIP_COLOR_FALLBACK}`}>
-          {summary.regime} Regime
-        </span>
+    <TaxFrame
+      eyebrow={<>Tax Centre · {name} · {fyShortLabel(fy, 'tax year')} · estimates</>}
+      title="Tax Centre"
+      actions={<>
+        <MemberScopeSelect allowEveryone={false} />
+        <Button className="h-11" onClick={() => window.print()}>
+          <Printer className="h-4 w-4" aria-hidden="true" /> Print for CA
+        </Button>
+      </>}
+      note={familyWide && <OwnDataNote reason="a tax return is one person’s." className="print:hidden" />}
+    >
+      <h2 className="hidden text-xl font-bold print:block">ITR-2 summary — {name} — FY {fy}</h2>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatTile dot="bg-primary" label="Gross total income" value={<Rupees amount={gross} />} note="Salary, other sources, property and gains" />
+        <StatTile label="Tax on salary" value={<Rupees amount={elected?.tax ?? 0} />} note={`${regimeWord} regime · gains and other income not included`} />
+        <StatTile dot="bg-success" label="Paid so far" value={<Rupees amount={summary?.taxPaid ?? 0} />}
+          note={`TDS ${rupees(tds)} + advance ${rupees(advance)}${selfAssessment > 0 ? ` + self-assessment ${rupees(selfAssessment)}` : ''}`} />
+        {elected && elected.refund > 0
+          ? <StatTile dot="bg-success" label="Refund due" value={<Rupees amount={elected.refund} />} note="Against the tax on salary" />
+          : <StatTile dot="bg-warning" label="Still to pay" value={<Rupees amount={elected?.taxAfterPaid ?? 0} />} note="Against the tax on salary" />}
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-muted-foreground border-b bg-muted/60">
-              <th className="px-3 py-2">Schedule</th>
-              <th className="px-3 py-2">Income Head</th>
-              <th className="px-3 py-2 text-right">STCG</th>
-              <th className="px-3 py-2 text-right">LTCG</th>
-              <th className="px-3 py-2 text-right">Taxable Amount</th>
-              <th className="px-3 py-2 text-right text-faint">Notes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.schedule} className="border-b hover:bg-muted/60">
-                <td className="px-3 py-3 font-medium text-foreground">{r.schedule}</td>
-                <td className="px-3 py-3 text-muted-foreground">{r.label}</td>
-                <td className="px-3 py-3 text-right">
-                  {r.stcg !== null ? formatCurrency(r.stcg) : '—'}
-                </td>
-                <td className="px-3 py-3 text-right">
-                  {r.ltcg !== null ? formatCurrency(r.ltcg) : '—'}
-                </td>
-                <td className={`px-3 py-3 text-right font-medium ${(r.taxable ?? 0) < 0 ? 'text-danger-ink' : 'text-foreground'}`}>
-                  {formatCurrency(Math.abs(r.taxable ?? 0))}
-                  {(r.taxable ?? 0) < 0 ? ' (loss)' : ''}
-                </td>
-                <td className="px-3 py-3 text-right text-xs text-faint">{r.notes}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className="bg-info/[0.08] font-semibold">
-              <td className="px-3 py-3 text-info-ink" colSpan={4}>
-                Total Additional Taxable Income
-                {totalTaxable < 0 && (
-                  <span className="ml-2 text-xs font-normal text-caution-ink">(CG/HP losses cannot offset salary — add to salary separately)</span>
-                )}
-              </td>
-              <td className="px-3 py-3 text-right text-info-ink">{formatCurrency(Math.max(totalTaxable, 0))}</td>
-              <td></td>
-            </tr>
-          </tfoot>
-        </table>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <ScheduleCard id="salary" title="Salary" onEdit={() => setEditing('salary')} editLabel="Edit salary"
+          aside={<StatusPill tone="muted" dot={false}>Form 16 in June</StatusPill>}>
+          <Table caption={`${name}’s salary`} head={['Item', 'Amount']} align={['left', 'right']}
+            rows={[
+              ['Gross salary', <Rupees key="g" amount={summary?.grossSalary ?? 0} />],
+              ['Standard deduction', <Rupees key="s" amount={-std} />],
+              ...(otherDeductions > 0 ? [['Deductions · old regime', <Rupees key="d" amount={-otherDeductions} />] as ReactNode[]] : []),
+            ]}
+            foot={['Taxable salary', <Rupees key="t" amount={elected?.taxableIncome ?? 0} />]}
+          />
+        </ScheduleCard>
+
+        <ScheduleCard id="hp" title="Schedule HP · house property" onEdit={() => setEditing('hp')} editLabel="Edit Schedule HP"
+          aside={<Link to="/assets?tab=real-estate" className="text-sm font-semibold text-primary-text hover:underline">Real estate</Link>}
+          footnote={summary?.electedRegime === 'NEW' && hpProps.some((p) => p.usage === 'SELF_OCCUPIED' && p.interestOnLoan > 0)
+            ? 'Home loan interest on a self-occupied home isn’t deductible on the new regime.'
+            : (itr2?.scheduleHP.hpLossSetOff ?? 0) > 0 ? `Loss set off against other income: ${rupees(itr2!.scheduleHP.hpLossSetOff)}.` : undefined}>
+          {hpProps.length === 0
+            ? <Empty>No house property recorded for this year.</Empty>
+            : <Table caption={`${name}’s house property`} head={['Property', 'Use', 'Taxable']} align={['left', 'left', 'right']}
+                rows={hpProps.map((p) => [p.propertyName, USAGE[p.usage] ?? p.usage, <Rupees key={p.id} amount={p.incomeFromHP} />])} />}
+        </ScheduleCard>
       </div>
 
-      {/* CG breakdown detail */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="bg-white border rounded-lg p-4">
-          <p className="text-sm font-medium text-subtle mb-3">Capital Gains Breakdown</p>
-          <div className="space-y-2 text-sm">
-            <BreakdownRow label="STCG on Equity (15%)" value={summary.scheduleCG.stcg.equity15Pct} />
-            <BreakdownRow label="STCG Other (Slab)" value={summary.scheduleCG.stcg.other} />
-            <BreakdownRow label="LTCG Equity Sec 112A (10%)" value={summary.scheduleCG.ltcg.equity10Pct} note="After ₹1L exemption" />
-            <BreakdownRow label="LTCG with Indexation (20%)" value={summary.scheduleCG.ltcg.withIndexation} />
-            {summary.scheduleCG.ltcg.debtMFSlab > 0 && (
-              <BreakdownRow label="Debt MF (Slab rate)" value={summary.scheduleCG.ltcg.debtMFSlab} />
-            )}
-            {summary.scheduleCG.ltcg.foreign20Pct > 0 && (
-              <BreakdownRow label="Foreign Equity LTCG (20%)" value={summary.scheduleCG.ltcg.foreign20Pct} note="No indexation" />
-            )}
-          </div>
-        </div>
+      <ScheduleCard id="cg" title="Schedule CG · capital gains" onEdit={() => setEditing('cg')} editLabel="Edit Schedule CG"
+        aside="From sales you recorded"
+        footnote={cgRows.length > 0
+          ? `Taxable after the Sec 112A exemption on equity gains: ${rupees(itr2?.scheduleCG.totalTaxableGain ?? cgSummary?.totalTaxableGain ?? 0)}. Tax on gains is worked out at the rates shown, apart from salary.`
+          : undefined}>
+        {cgRows.length === 0
+          ? <Empty>No sales recorded for this year.</Empty>
+          : <Table caption={`${name}’s capital gains`} head={['Asset', 'Term', 'Sold', 'Gain', 'Rate']} align={['left', 'left', 'right', 'right', 'right']}
+              rows={cgRows.map((e) => [e.assetName, e.isLongTerm ? 'Long term' : 'Short term', <Rupees key="s" amount={e.sold} />, <Rupees key="g" amount={e.gain} />, e.taxRate])}
+              foot={['Total', '', <Rupees key="s" amount={cgRows.reduce((s, e) => s + e.sold, 0)} />, <Rupees key="g" amount={cgRows.reduce((s, e) => s + e.gain, 0)} />, '']} />}
+      </ScheduleCard>
 
-        <div className="bg-white border rounded-lg p-4">
-          <p className="text-sm font-medium text-subtle mb-3">Other Sources Breakdown</p>
-          <div className="space-y-2 text-sm">
-            <BreakdownRow label="FD Interest" value={summary.scheduleOS.breakdown.fdInterest} />
-            <BreakdownRow label="RD Interest" value={summary.scheduleOS.breakdown.rdInterest} />
-            <BreakdownRow label="Savings Interest" value={summary.scheduleOS.breakdown.savingsInterest} />
-            <BreakdownRow label="Dividend" value={summary.scheduleOS.breakdown.dividend} />
-            <BreakdownRow label="Gift" value={summary.scheduleOS.breakdown.gift} />
-            <BreakdownRow label="Other" value={summary.scheduleOS.breakdown.other} />
-            {summary.scheduleOS.foreignDividend > 0 && (
-              <BreakdownRow label="Foreign Dividend" value={summary.scheduleOS.foreignDividend} />
-            )}
-            {summary.scheduleOS.deduction80TTA > 0 && (
-              <BreakdownRow label="Less: 80TTA Deduction" value={-summary.scheduleOS.deduction80TTA} />
-            )}
-          </div>
-        </div>
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+        <ScheduleCard id="os" title="Schedule OS · other sources" onEdit={() => setEditing('os')} editLabel="Edit Schedule OS"
+          footnote={(itr2?.scheduleOS.deduction80TTA ?? 0) > 0
+            ? `80TTA/80TTB takes ${rupees(itr2!.scheduleOS.deduction80TTA)} off savings interest, so ${rupees(itr2!.scheduleOS.taxableTotal)} is taxable.`
+            : undefined}>
+          {osEntries.length === 0
+            ? <Empty>No interest, dividends or other income recorded.</Empty>
+            : <Table caption={`${name}’s income from other sources`} head={['Source', 'Income', 'Tax already cut']} align={['left', 'right', 'right']}
+                rows={osEntries.map((e) => [
+                  e.description ? `${OS_LABELS[e.sourceType] ?? e.sourceType} · ${e.description}` : OS_LABELS[e.sourceType] ?? e.sourceType,
+                  <Rupees key="a" amount={Number(e.amount)} />,
+                  Number(e.tdsDeducted ?? 0) > 0 ? `${rupees(Number(e.tdsDeducted))} TDS` : '—',
+                ])}
+                foot={['Total', <Rupees key="a" amount={osTotal} />, <Rupees key="t" amount={osTds} />]} />}
+        </ScheduleCard>
+
+        <ScheduleCard id="fa" title="Schedule FA · foreign assets" onEdit={() => setEditing('fa')} editLabel="Edit Schedule FA"
+          aside={faEntries.length > 0 && <StatusPill tone="warning">Must file</StatusPill>}
+          footnote={faEntries.length > 0 ? 'Reported for the calendar year, January to December, in rupees.' : undefined}>
+          {faEntries.length === 0
+            ? <Empty>No foreign assets recorded.</Empty>
+            : <Table caption={`${name}’s foreign assets`} head={['Asset', 'Peak value', 'Year-end']} align={['left', 'right', 'right']}
+                rows={faEntries.map((a) => [
+                  `${a.assetDescription} · ${a.country}`,
+                  <Rupees key="p" amount={Number(a.peakValueINR)} />,
+                  <Rupees key="c" amount={Number(a.closingValueINR)} />,
+                ])} />}
+        </ScheduleCard>
       </div>
-    </div>
+
+      {editing && (
+        <TaxDialog title={EDITOR_TITLES[editing]} subtitle={`${scoped?.isSelf ? 'Yours' : name} · ${fyShortLabel(fy, 'tax year')}`} onClose={() => setEditing(null)}>
+          {editing === 'salary' && <TaxProfileForm fy={fy} target={target} />}
+          {editing === 'cg' && <ScheduleCG fy={fy} viewUserId={target} />}
+          {editing === 'os' && <ScheduleOS fy={fy} viewUserId={target} />}
+          {editing === 'hp' && <ScheduleHP fy={fy} viewUserId={target} />}
+          {editing === 'fa' && <ScheduleFA fy={fy} viewUserId={target} />}
+        </TaxDialog>
+      )}
+    </TaxFrame>
   );
 }
 
-function BreakdownRow({ label, value, note }: { label: string; value: number; note?: string }) {
-  if (value === 0) return null;
+function ScheduleCard({ id, title, aside, onEdit, editLabel, footnote, children }: {
+  id: string;
+  title: string;
+  aside?: ReactNode;
+  onEdit: () => void;
+  editLabel: string;
+  footnote?: string;
+  children: ReactNode;
+}) {
   return (
-    <div className="flex justify-between items-center">
-      <span className="text-muted-foreground">
-        {label}
-        {note && <span className="text-xs text-faint ml-1">({note})</span>}
-      </span>
-      <span className={`font-medium ${value < 0 ? 'text-success-ink' : 'text-foreground'}`}>
-        {value < 0 ? '−' : ''}{formatCurrency(Math.abs(value))}
-      </span>
+    <section id={`itr2-${id}`} data-card="" aria-labelledby={`itr2-${id}-title`} className="min-w-0 scroll-mt-6 rounded-3xl border border-border bg-card p-5 sm:p-7">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id={`itr2-${id}-title`} className="eyebrow">{title}</h2>
+        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+          {aside}
+          <Button variant="outline" size="sm" onClick={onEdit} className="print:hidden" aria-label={editLabel}>Edit</Button>
+        </div>
+      </div>
+      <div className="mt-4">{children}</div>
+      {footnote && <p className="mt-4 text-sm text-muted-foreground">{footnote}</p>}
+    </section>
+  );
+}
+
+function Empty({ children }: { children: ReactNode }) {
+  return <p className="rounded-2xl bg-muted/60 p-4 text-sm text-muted-foreground">{children}</p>;
+}
+
+function Table({ caption, head, align, rows, foot }: {
+  caption: string;
+  head: string[];
+  align: ('left' | 'right')[];
+  rows: ReactNode[][];
+  foot?: ReactNode[];
+}) {
+  const cls = (i: number) => (align[i] === 'right' ? 'text-right' : 'text-left');
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr className="border-b border-border">
+            {head.map((h, i) => <th key={h} scope="col" className={`${thClass} ${cls(i)}`}>{h}</th>)}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {rows.map((row, r) => (
+            <tr key={r}>
+              {row.map((cell, i) => i === 0
+                ? <th key={i} scope="row" className={`${tdClass} text-left font-normal`}>{cell}</th>
+                : <td key={i} className={`${tdClass} ${cls(i)}`}>{cell}</td>)}
+            </tr>
+          ))}
+        </tbody>
+        {foot && (
+          <tfoot>
+            <tr className="border-t-2 border-border font-semibold">
+              {foot.map((cell, i) => i === 0
+                ? <th key={i} scope="row" className={`${tdClass} text-left`}>{cell}</th>
+                : <td key={i} className={`${tdClass} ${cls(i)}`}>{cell}</td>)}
+            </tr>
+          </tfoot>
+        )}
+      </table>
     </div>
   );
 }

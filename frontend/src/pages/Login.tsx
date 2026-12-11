@@ -2,9 +2,9 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Lock, Moon, Sun } from 'lucide-react';
+import { Eye, EyeOff, Lock } from 'lucide-react';
 import { BrandMark } from '@/components/layout/Sidebar';
-import { useTheme } from '@/contexts/ThemeContext';
+import { ThemeToggle } from '@/components/shared/ThemeToggle';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,7 +20,6 @@ type LoginFormData = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
   const { login } = useAuth();
-  const { resolved, toggle } = useTheme();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -70,14 +69,8 @@ export default function LoginPage() {
 
       {/* Form panel */}
       <section className="relative flex flex-1 basis-[420px] flex-col items-center justify-center border-border p-8 lg:border-l">
-        <button
-          type="button"
-          onClick={toggle}
-          aria-label="Toggle dark mode"
-          className="absolute right-6 top-6 flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:text-foreground"
-        >
-          {resolved === 'dark' ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
-        </button>
+        {/* The header with its toggle isn't shown before sign-in, so this page has its own. */}
+        <ThemeToggle className="absolute right-6 top-6" />
 
         {/* Logo for small screens, where the brand panel is hidden */}
         <div className="mb-10 flex items-center gap-3 lg:hidden">
@@ -144,10 +137,14 @@ export default function LoginPage() {
             )}
           </form>
 
+          {/* Not the design's "Nothing is sent to the cloud": index.html loads its fonts
+              from Google Fonts, so the browser does reach out. The data itself stays here. */}
           <p className="mt-5 flex items-start gap-2 text-xs text-muted-foreground">
             <Lock className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Your data stays on this server. Forgot your password? Ask your family admin to reset it.
+            Your data stays on this server.
           </p>
+          {/* No reset-by-email flow exists; an admin resets passwords in Family settings. */}
+          <p className="mt-2 pl-[22px] text-xs text-muted-foreground">Forgot your password? Ask a family admin to reset it.</p>
         </div>
       </section>
     </div>

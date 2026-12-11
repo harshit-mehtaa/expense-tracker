@@ -1,255 +1,150 @@
-import { CheckCircle, AlertCircle, TrendingDown, TrendingUp } from 'lucide-react';
-import { INRDisplay } from '@/components/shared/INRDisplay';
+import { useQueries } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
+import {
+  AlertTriangle, Building2, Check, Coins, Globe, PiggyBank, TrendingUp, Lightbulb, type LucideIcon,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/shared/EmptyState';
+import { TaxFrame, useTaxTabs, type TaxTab } from '@/components/tax/parts';
+import { advanceFor, useAdvanceDueDates, usePeopleITR2, usePeopleTax, useTaxPeople } from '@/components/tax/useTaxPeople';
+import { taxApi } from '@/api/tax';
+import { insuranceApi } from '@/api/insurance';
+import { investmentsApi } from '@/api/investments';
+import { useFY } from '@/contexts/FYContext';
+import type { Policy80D } from '@/lib/taxPlanning';
+import { buildTaxInsights, type InsightIcon, type InsightPerson, type InsightTone, type TaxInsight } from '@/lib/taxInsights';
 import { cn } from '@/lib/utils';
-import { formatINR, formatINRShort } from '@/lib/indianFormat';
+import type { ForeignAssetSummary } from '@/types/tax';
 
-interface InsightsTabProps {
-  summary: any;
-  tracker80C: any;
-  profile: any;
-}
+const ICONS: Record<InsightIcon, LucideIcon> = {
+  check: Check, alert: AlertTriangle, gains: TrendingUp, globe: Globe, coins: Coins, building: Building2, piggy: PiggyBank,
+};
 
-/**
- * Old Regime marginal tax rate based on taxable income slabs (FY25-26):
- *   > ₹10L  → 30%
- *   5L–10L  → 20%
- *   2.5L–5L → 5%
- *   ≤ 2.5L  → 0%
- * Returns rate as a percentage integer (e.g., 30).
- */
-function getOldRegimeMarginalRate(taxableIncome: number): number {
-  if (taxableIncome > 1_000_000) return 30;
-  if (taxableIncome > 500_000) return 20;
-  if (taxableIncome > 250_000) return 5;
-  return 0;
-}
+const TONES: Record<InsightTone, { tile: string; ink: string }> = {
+  success: { tile: 'bg-success/[0.12] text-success-ink', ink: 'text-success-ink' },
+  caution: { tile: 'bg-caution/[0.15] text-caution-ink', ink: 'text-caution-ink' },
+  primary: { tile: 'bg-primary/[0.08] text-primary-text', ink: 'text-primary-text' },
+  violet: { tile: 'bg-violet/[0.12] text-violet-ink', ink: 'text-violet-ink' },
+  cyan: { tile: 'bg-cyan/[0.12] text-cyan-ink', ink: 'text-cyan-ink' },
+};
 
-/** Tax saved = headroom × marginalRate/100 × 1.04 (4% cess), rounded to nearest rupee. */
-function taxSaved(headroom: number, marginalRate: number): number {
-  return Math.round(headroom * (marginalRate / 100) * 1.04);
-}
+export default function InsightsTab() {
+  const { selectedFY: fy } = useFY();
+  const { setTab } = useTaxTabs();
+  const navigate = useNavigate();
+  const { people } = useTaxPeople();
+  const { rows, isLoading } = usePeopleTax(people, fy);
+  const dueDates = useAdvanceDueDates(fy);
+  const today = new Date();
 
-export default function InsightsTab({ summary, tracker80C, profile }: InsightsTabProps) {
-  if (!summary || !tracker80C || !profile) {
-    return <p className="text-sm text-muted-foreground py-8 text-center">Loading insights…</p>;
-  }
+  const itr2 = usePeopleITR2(people, fy);
+  const fa = useQueries({
+    queries: people.map((p) => ({
+      queryKey: ['fa-summary', fy, p.target],
+      queryFn: () => taxApi.getForeignAssetSummary(fy, p.target) as Promise<ForeignAssetSummary>,
+    })),
+  });
+  // Always the person's own id: an admin's unscoped /investments read is family-wide.
+  const sgb = useQueries({
+    queries: people.map((p) => ({
+      queryKey: ['investments', 'every', 'SGB', p.id],
+      queryFn: () => investmentsApi.getEvery({ type: 'SGB', targetUserId: p.id }),
+    })),
+  });
+  // Gold bonds recorded on the Gold page instead of as an investment.
+  const gold = useQueries({
+    queries: people.map((p) => ({
+      queryKey: ['investments', 'gold', p.id],
+      queryFn: () => investmentsApi.getGold({ targetUserId: p.id }),
+    })),
+  });
+  // Parents' 80D room only exists once a policy for them is on record.
+  const cover80D = useQueries({
+    queries: people.map((p) => ({
+      queryKey: ['insurance', '80d', p.target],
+      queryFn: () => insuranceApi.get80D(p.target ? { targetUserId: p.target } : undefined),
+      staleTime: 5 * 60 * 1000,
+    })),
+  });
 
-  const isOldRegime = summary.electedRegime === 'OLD';
-  const isOptimal = summary.electedRegime === summary.recommendedRegime;
-  const regimeSavings = Math.abs(summary.oldRegime.tax - summary.newRegime.tax);
-  const betterRegime = summary.recommendedRegime === 'OLD' ? 'Old' : 'New';
-  const marginalRate = getOldRegimeMarginalRate(summary.oldRegime.taxableIncome);
+  const insightPeople: InsightPerson[] = rows.map(({ person, summary, profile }, i) => {
+    const advance = advanceFor({ fy, today, dueDates, summary, profile, itr2: itr2[i]?.data });
+    const sgbGold = (gold[i]?.data?.holdings ?? [])
+      .filter((h) => h.type === 'SGB' && !h.soldAt)
+      .reduce((s, h) => s + h.quantityGrams * h.purchasePricePerGram, 0);
+    const cg = itr2[i]?.data?.scheduleCG;
+    const hp = itr2[i]?.data?.scheduleHP;
+    return {
+      name: person.firstName,
+      isSelf: person.isSelf,
+      summary: summary && {
+        grossSalary: summary.grossSalary,
+        electedRegime: summary.electedRegime,
+        oldTax: summary.oldRegime.tax,
+        newTax: summary.newRegime.tax,
+        oldTaxableIncome: summary.oldRegime.taxableIncome,
+        s80C: summary.deductions.s80C,
+        s80D: summary.deductions.s80D,
+        nps80Ccd1b: summary.deductions.nps80Ccd1b,
+      },
+      advance: advance?.plan,
+      otherIncome: advance?.otherIncome,
+      parents80D: ((cover80D[i]?.data?.policies ?? []) as Policy80D[]).some((p) => p.isForParents),
+      capitalGains: cg && { stcg: cg.stcg.total, ltcg: cg.ltcg.total, totalTaxableGain: cg.totalTaxableGain },
+      foreignAssetCount: fa[i]?.data?.count,
+      sgb: {
+        investments: (sgb[i]?.data ?? []).reduce((s, inv) => s + Number(inv.investedINR ?? 0), 0),
+        gold: sgbGold,
+      },
+      rentals: (hp?.properties ?? [])
+        .filter((p) => p.usage === 'LET_OUT' && p.incomeFromHP > 0)
+        .map((p) => ({ propertyName: p.propertyName, income: p.incomeFromHP })),
+    };
+  });
+  const insights = buildTaxInsights(insightPeople);
+  const loading = isLoading || itr2.some((q) => q.isLoading);
 
-  // --- Deduction headroom rows (Old Regime only) ---
-  const rebateApplied = summary.oldRegime.tax === 0 && summary.grossSalary > 0;
-  const s80CRemaining = tracker80C.remaining;
-  // Use the backend-computed 80D value (from insurance records) rather than the manual profile field
-  const s80DUsed = Number(summary.deductions?.s80D ?? 0);
-  const s80DLimit = 50_000; // ₹25K self + ₹25K parents (backend enforced cap)
-  const s80DRemaining = Math.max(s80DLimit - s80DUsed, 0);
-  const npsUsed = Number(profile.nps80Ccd1B ?? 0);
-  const npsLimit = 50_000;
-  const npsRemaining = Math.max(npsLimit - npsUsed, 0);
-
-  type DeductionRow = {
-    label: string;
-    used: number;
-    limit: number;
-    remaining: number;
-    savings: number;
-    note?: string;
-    action: string;
+  const act = (a: TaxInsight['action']) => {
+    if (a.to) navigate(a.to);
+    else if (a.tab) setTab(a.tab as TaxTab, a.schedule);
   };
 
-  const deductionRows: DeductionRow[] = [
-    {
-      label: '80C — Investments & Insurance',
-      used: tracker80C.utilized,
-      limit: tracker80C.limit,
-      remaining: s80CRemaining,
-      savings: taxSaved(s80CRemaining, marginalRate),
-      action: `Invest ${formatINR(s80CRemaining)} more in ELSS/PPF/NPS before 31 March`,
-    },
-    {
-      label: '80D — Health Insurance',
-      used: s80DUsed,
-      limit: s80DLimit,
-      remaining: s80DRemaining,
-      savings: taxSaved(s80DRemaining, marginalRate),
-      note: '₹25K self + ₹25K parents (higher limits for senior parents apply at ITR filing)',
-      action: `Pay health insurance premium of ${formatINR(s80DRemaining)} to fill 80D headroom`,
-    },
-    {
-      label: '80CCD(1B) — NPS Extra',
-      used: npsUsed,
-      limit: npsLimit,
-      remaining: npsRemaining,
-      savings: taxSaved(npsRemaining, marginalRate),
-      note: 'Additional deduction over and above 80C limit',
-      action: `Top-up NPS Tier-I with ${formatINR(npsRemaining)} under 80CCD(1B)`,
-    },
-  ].filter((r) => r.remaining > 0);
-
-  const totalPotentialSavings = deductionRows.reduce((s, r) => s + r.savings, 0);
-
   return (
-    <div className="space-y-6">
-
-      {/* Section A: Regime Optimizer */}
-      <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-4">
-        <h2 className="font-semibold text-lg">Regime Optimizer</h2>
-        <div className="grid md:grid-cols-2 gap-4 text-sm">
-          <div className={cn(
-            'rounded-lg border p-4 space-y-1',
-            summary.electedRegime === 'OLD' ? 'border-primary bg-primary/5' : 'bg-muted/30',
-          )}>
-            <p className="font-medium">Old Regime</p>
-            <p className="text-muted-foreground">Tax + Cess</p>
-            <INRDisplay amount={summary.oldRegime.tax} className="text-xl font-bold" />
-            {summary.oldRegime.refund > 0
-              ? <p className="text-success-ink text-xs">Refund: {formatINR(summary.oldRegime.refund)}</p>
-              : <p className="text-warning-ink text-xs">Due: {formatINR(summary.oldRegime.taxAfterPaid)}</p>
-            }
-            {summary.electedRegime === 'OLD' && <p className="text-xs text-primary font-medium">✓ Currently elected</p>}
-          </div>
-          <div className={cn(
-            'rounded-lg border p-4 space-y-1',
-            summary.electedRegime === 'NEW' ? 'border-primary bg-primary/5' : 'bg-muted/30',
-          )}>
-            <p className="font-medium">New Regime</p>
-            <p className="text-muted-foreground">Tax + Cess</p>
-            <INRDisplay amount={summary.newRegime.tax} className="text-xl font-bold" />
-            {summary.newRegime.refund > 0
-              ? <p className="text-success-ink text-xs">Refund: {formatINR(summary.newRegime.refund)}</p>
-              : <p className="text-warning-ink text-xs">Due: {formatINR(summary.newRegime.taxAfterPaid)}</p>
-            }
-            {summary.electedRegime === 'NEW' && <p className="text-xs text-primary font-medium">✓ Currently elected</p>}
-          </div>
-        </div>
-
-        {isOptimal ? (
-          <div className="flex items-center gap-2 text-sm text-success-ink">
-            <CheckCircle className="h-4 w-4" />
-            <span>You are on the optimal regime. No action needed.</span>
-          </div>
-        ) : (
-          <div className="flex items-start gap-2 rounded-lg border border-caution/50 bg-caution/[0.08] p-3 text-sm text-caution-ink">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span>
-              Switching to the <strong>{betterRegime} Regime</strong> would save{' '}
-              <strong>{formatINR(regimeSavings)}</strong> this FY.
-              Update your Tax Regime in the Tax Summary → Income &amp; Tax Profile form.
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Section B + C: Deduction Headroom (Old Regime only) */}
-      {isOldRegime ? (
-        <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-5">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <h2 className="font-semibold text-lg">Deduction Headroom</h2>
-            {totalPotentialSavings > 0 && (
-              <div className="flex items-center gap-1 text-sm text-success-ink font-medium">
-                <TrendingDown className="h-4 w-4" />
-                Max additional savings: {formatINR(totalPotentialSavings)}
-                <span className="text-xs font-normal text-muted-foreground ml-1">(approx.)</span>
-              </div>
-            )}
-          </div>
-
-          {rebateApplied ? (
-            <div className="flex items-center gap-2 text-sm text-success-ink">
-              <CheckCircle className="h-4 w-4" />
-              <span>
-                Your Old Regime tax is <strong>₹0</strong> — the Sec 87A rebate already applies. No further
-                deduction investments are needed to reduce your tax liability.
-              </span>
-            </div>
-          ) : deductionRows.length === 0 ? (
-            <div className="flex items-center gap-2 text-sm text-success-ink">
-              <CheckCircle className="h-4 w-4" />
-              <span>All major deduction limits are fully utilised. Great work!</span>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {/* Headroom table */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-muted-foreground">
-                      <th className="text-left py-2 pr-4 font-medium">Deduction</th>
-                      <th className="text-right py-2 pr-4 font-medium">Used</th>
-                      <th className="text-right py-2 pr-4 font-medium">Limit</th>
-                      <th className="text-right py-2 pr-4 font-medium">Remaining</th>
-                      <th className="text-right py-2 font-medium">Tax Saved if Maxed</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {deductionRows.map((row) => (
-                      <tr key={row.label}>
-                        <td className="py-3 pr-4">
-                          <p>{row.label}</p>
-                          {row.note && <p className="text-xs text-muted-foreground">{row.note}</p>}
-                        </td>
-                        <td className="text-right py-3 pr-4">
-                          <INRDisplay amount={row.used} />
-                        </td>
-                        <td className="text-right py-3 pr-4 text-muted-foreground">
-                          <INRDisplay amount={row.limit} />
-                        </td>
-                        <td className="text-right py-3 pr-4 text-warning-ink font-medium">
-                          <INRDisplay amount={row.remaining} />
-                        </td>
-                        <td className="text-right py-3">
-                          <span className="inline-flex items-center gap-1 rounded-full bg-success/[0.12] text-success-ink px-2 py-0.5 text-xs font-semibold">
-                            <TrendingDown className="h-3 w-3" />
-                            {formatINR(row.savings)}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Section C: Action bullets */}
-              <div className="space-y-2">
-                <p className="text-sm font-medium">Recommended Actions</p>
-                <ul className="space-y-2">
-                  {deductionRows.map((row) => (
-                    <li key={row.label} className="flex items-start gap-2 text-sm">
-                      <TrendingUp className="h-4 w-4 text-primary mt-0.5 shrink-0" />
-                      <span>
-                        {row.action} — saves approximately{' '}
-                        <span className="text-success-ink font-medium">{formatINR(row.savings)}</span> in tax
-                        at ~{marginalRate}% marginal rate.
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="text-xs text-muted-foreground pt-1">
-                  * Savings are approximate. Actual tax saved depends on your final taxable income.
-                  Marginal rate estimated at {marginalRate}% based on current taxable income of{' '}
-                  {formatINRShort(summary.oldRegime.taxableIncome)}.
-                </p>
-              </div>
-            </div>
-          )}
+    <TaxFrame eyebrow="Tax Centre · what Family Finance noticed this year" title="Tax Centre">
+      {loading && insights.length === 0 ? (
+        <div data-card="" className="rounded-3xl border border-border bg-card p-7 text-sm text-muted-foreground" aria-busy="true">Looking through this year’s figures…</div>
+      ) : insights.length === 0 ? (
+        <div data-card="" className="rounded-3xl border border-border bg-card">
+          <EmptyState
+            icon={Lightbulb}
+            title="Nothing to flag yet"
+            description="Insights appear once there is a salary, capital gains, foreign assets or rent on record for this year."
+          />
         </div>
       ) : (
-        <div data-card="" className="rounded-3xl border border-border bg-card p-6 space-y-2">
-          <h2 className="font-semibold text-lg">Deduction Headroom</h2>
-          <div className="flex items-start gap-2 text-sm text-muted-foreground">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0 text-caution-ink" />
-            <span>
-              You are on the <strong>New Regime</strong>. Deductions under 80C, 80D, and NPS are{' '}
-              <strong>not available</strong> in this regime. Only the ₹75,000 standard deduction applies.
-              {!isOptimal && ' Consider switching to the Old Regime (shown above) to unlock deduction benefits.'}
-            </span>
-          </div>
-        </div>
+        <ul className="grid gap-5 md:grid-cols-2">
+          {insights.map((ins) => {
+            const Icon = ICONS[ins.icon];
+            const tone = TONES[ins.tone];
+            return (
+              <li key={ins.id} data-card="" className="flex min-w-0 flex-col rounded-3xl border border-border bg-card p-5 sm:p-6">
+                <div className="flex items-center gap-3">
+                  <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', tone.tile)}>
+                    <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                  </span>
+                  <p className={cn('text-sm font-bold', tone.ink)}>{ins.kicker}</p>
+                </div>
+                <h2 className="mt-4 font-display text-lg font-semibold tracking-[-0.01em]">{ins.title}</h2>
+                <p className="mt-2 flex-1 text-sm text-muted-foreground">{ins.body}</p>
+                <div className="mt-4">
+                  <Button variant="outline" className="h-11" onClick={() => act(ins.action)}>{ins.action.label}</Button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       )}
-    </div>
+      <p className="text-sm text-muted-foreground">Estimates from the data in Family Finance. Check with your CA before acting on them.</p>
+    </TaxFrame>
   );
 }

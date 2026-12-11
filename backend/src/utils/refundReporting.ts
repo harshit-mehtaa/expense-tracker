@@ -110,3 +110,64 @@ export async function getNetExpenseByUserCategory(
 
   return totals;
 }
+
+/** IST is a fixed UTC+5:30 (no DST), so a shift is enough to read the IST calendar month. */
+const IST_OFFSET_MS = 330 * 60 * 1000;
+
+/** 0 for April … 11 for March: a date's place in the Indian financial year, read in IST. */
+export function fyMonthIndex(date: Date): number {
+  const istMonth = new Date(date.getTime() + IST_OFFSET_MS).getUTCMonth(); // 0 = Jan
+  return (istMonth + 9) % 12;
+}
+
+/**
+ * Net spending per member, category and FY month: getNetExpenseByUserCategory split
+ * into the twelve months of the range (which must lie inside one FY). A refund counts
+ * against the original expense's owner and category, in the month the refund landed,
+ * which is how the P&L's monthly series nets it too.
+ *
+ * Rows are bucketed here rather than in SQL so the IST month boundary is computed by
+ * the same code as everywhere else, not by the database's session time zone.
+ */
+export async function getNetExpenseByUserCategoryMonth(
+  userFilter: Prisma.TransactionWhereInput,
+  date: Prisma.DateTimeFilter,
+): Promise<Array<{ userId: string; categoryId: string | null; months: number[] }>> {
+  const [expenses, refunds] = await Promise.all([
+    prisma.transaction.findMany({
+      where: reportingExpenseWhere(userFilter, date),
+      select: { amount: true, userId: true, categoryId: true, date: true },
+    }),
+    prisma.transaction.findMany({
+      where: reportingRefundWhere(userFilter, date),
+      select: {
+        amount: true,
+        userId: true,
+        date: true,
+        refundFor: { select: { userId: true, categoryId: true } },
+      },
+    }),
+  ]);
+
+  const rows = new Map<string, { userId: string; categoryId: string | null; months: number[] }>();
+  const add = (userId: string, categoryId: string | null, when: Date, amount: number) => {
+    const key = `${userId}:${categoryId ?? ''}`;
+    let row = rows.get(key);
+    if (!row) {
+      row = { userId, categoryId, months: new Array<number>(12).fill(0) };
+      rows.set(key, row);
+    }
+    row.months[fyMonthIndex(when)] += amount;
+  };
+
+  for (const e of expenses) add(e.userId, e.categoryId, e.date, Number(e.amount));
+  for (const r of refunds) {
+    add(r.refundFor?.userId ?? r.userId, r.refundFor?.categoryId ?? null, r.date, -Number(r.amount));
+  }
+
+  // Cents are summed as floats; round each cell back to paise so 0.1 + 0.2 never shows.
+  return [...rows.values()].map((row) => ({
+    ...row,
+    months: row.months.map((v) => Math.round(v * 100) / 100),
+  }));
+}

@@ -262,6 +262,14 @@ describe('getTaxSummary — new regime 2025-26 slabs', () => {
     expect(result.newRegime.tax).toBeCloseTo(78_000, 0);
   });
 
+  it('marginal relief just above ₹12L: tax never exceeds the income above the threshold', async () => {
+    // grossSalary=1285K → taxable=1210K → slab tax 61,000 but only ₹10,000 is above ₹12L
+    // → 87A marginal relief caps tax at 10,000 → with cess 10,400 (was 63,440 all-or-nothing)
+    profileMock.mockResolvedValue(makeProfile(1_285_000, 'NEW'));
+    const result = await getTaxSummary('u1', '2025-26');
+    expect(result.newRegime.tax).toBeCloseTo(10_400, 0);
+  });
+
   it('new regime uses 75K standard deduction (not 50K old regime)', async () => {
     // 2025-26 new regime: std deduction = 75K
     profileMock.mockResolvedValue(makeProfile(1_375_000, 'NEW'));
@@ -299,6 +307,14 @@ describe('getTaxSummary — new regime 2024-25 slabs', () => {
     profileMock.mockResolvedValue(makeProfile(875_000, 'NEW'));
     const result = await getTaxSummary('u1', '2024-25');
     expect(result.newRegime.tax).toBeCloseTo(31_200, 0);
+  });
+
+  it('2024-25 marginal relief just above ₹7L', async () => {
+    // grossSalary=785K → taxable=710K → slab 21,000, but only ₹10,000 is above ₹7L
+    // → tax 10,000 → with cess 10,400
+    profileMock.mockResolvedValue(makeProfile(785_000, 'NEW'));
+    const result = await getTaxSummary('u1', '2024-25');
+    expect(result.newRegime.tax).toBeCloseTo(10_400, 0);
   });
 
   it('2024-25 income within ₹7L → 0 tax after rebate', async () => {

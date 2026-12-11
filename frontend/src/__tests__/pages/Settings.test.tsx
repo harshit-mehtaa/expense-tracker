@@ -38,7 +38,7 @@ describe('Family settings — page and tabs', () => {
   it('is titled Family settings with the shared-settings summary, and has no personal sections', async () => {
     renderPage(<SettingsPage />, { route: '/settings', handlers: [adminUsers()] });
     expect(await screen.findByRole('heading', { level: 1, name: /^family settings$/i })).toBeInTheDocument();
-    expect(screen.getByText('Shared by the whole family')).toBeInTheDocument();
+    expect(screen.getByText(/^Shared by the whole family/)).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /^profile$/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /log out/i })).toBeNull();
   });
@@ -50,7 +50,7 @@ describe('Family settings — page and tabs', () => {
     await waitFor(() => expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Members', 'Categories', 'Data & backup']));
     expect(screen.getByRole('tab', { name: 'Members' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByText('asha@example.com')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: /^family members$/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Members' })).toBeInTheDocument();
   });
 
   it('the old ?tab=family link opens Members', async () => {
@@ -74,8 +74,8 @@ describe('Family settings — page and tabs', () => {
     renderPage(<SettingsPage />, { route: '/settings?tab=members', handlers: [adminUsers(seen)], user: MEMBER_USER });
     expect(await screen.findByRole('tab', { name: 'Categories' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Categories', 'Data & backup']);
-    expect(await screen.findByRole('button', { name: /add category/i })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /^family members$/i })).toBeNull();
+    expect(await screen.findByRole('button', { name: /new category/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Members' })).toBeNull();
     expect(seen).toEqual([]);
   });
 
@@ -85,7 +85,7 @@ describe('Family settings — page and tabs', () => {
 
     await user.click(await screen.findByRole('tab', { name: 'Categories' }));
     expect(screen.getByRole('tab', { name: 'Categories' })).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByRole('button', { name: /add category/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /new category/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Auto-categorization rules' })).toBeInTheDocument();
     expect(screen.getByTestId('search-params')).toHaveTextContent('tab=categories');
 
@@ -262,5 +262,59 @@ describe('Family settings — Data & backup', () => {
     expect(await within(c).findByText('hdfc-nov.csv')).toBeInTheDocument();
     expect(c).toHaveTextContent(/Asha/);
     expect(within(c).getByRole('button', { name: /undo import/i })).toBeInTheDocument();
+  });
+});
+
+describe('Family settings — Members tab (reskin)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('says members and backups are admin-only, without claiming categories are', async () => {
+    renderPage(<SettingsPage />, { route: '/settings', handlers: [adminUsers()], user: ADMIN_USER });
+    expect(await screen.findByText('Shared by the whole family · members and backups are admin-only')).toBeInTheDocument();
+  });
+
+  it('the header\'s Invite member opens the add-member form (no pending-invite row)', async () => {
+    const user = userEvent.setup();
+    renderPage(<SettingsPage />, { route: '/settings', handlers: [adminUsers()], user: ADMIN_USER });
+    await screen.findByText('asha@example.com');
+    // One invite button, in the header; the roster card does not add a second.
+    const invite = screen.getAllByRole('button', { name: 'Add member' });
+    expect(invite).toHaveLength(1);
+    await user.click(invite[0]);
+    expect(await screen.findByRole('heading', { name: /add a family member/i })).toBeInTheDocument();
+  });
+
+  it('shows who can do what as a table, matching the server guards', async () => {
+    renderPage(<SettingsPage />, { route: '/settings', handlers: [adminUsers()], user: ADMIN_USER });
+    const table = await screen.findByRole('table');
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['What they can do', 'Admin', 'Member']);
+    const row = (name: RegExp) => within(table).getByRole('row', { name });
+    // Categories have no admin guard, so a member may change them.
+    expect(row(/rename, recolour, merge or delete categories/i)).toHaveTextContent(/Yes.*Yes/);
+    expect(row(/download a full backup/i)).toHaveTextContent(/Yes.*No/);
+    expect(row(/change exchange rates/i)).toHaveTextContent(/Yes.*No/);
+  });
+
+  it('shows the family\'s fixed conventions and an on-demand backup card with no schedule status', async () => {
+    const save = vi.spyOn(download, 'saveBlob').mockImplementation(() => {});
+    const user = userEvent.setup();
+    renderPage(<SettingsPage />, {
+      route: '/settings',
+      user: ADMIN_USER,
+      handlers: [
+        adminUsers(),
+        http.get(url('/admin/backup'), () => new HttpResponse('-- dump', {
+          headers: { 'Content-Type': 'application/sql', 'Content-Disposition': 'attachment; filename="backup.sql"' },
+        })),
+      ],
+    });
+    const family = await screen.findByRole('region', { name: 'Family' });
+    expect(within(family).getByText('April to March')).toBeInTheDocument();
+    expect(within(family).getByText('Lakh and crore grouping')).toBeInTheDocument();
+    expect(screen.getByText('Back up on demand')).toBeInTheDocument();
+    expect(screen.queryByText(/nightly|last backed up/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /restore/i })).toBeNull();
+    await user.click(screen.getByRole('button', { name: /download backup/i }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.any(Blob), 'backup.sql'));
   });
 });

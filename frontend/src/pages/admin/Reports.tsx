@@ -1,740 +1,566 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { ChevronDown, Download, FileSpreadsheet, FileText, Scale, Landmark, Wallet } from 'lucide-react';
 import { keepPreviousFYOf } from '@/lib/queryPlaceholders';
-import {
-  AreaChart, Area,
-  BarChart, Bar,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell,
-} from 'recharts';
-import { INRDisplay } from '@/components/shared/INRDisplay';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
-import { useFY } from '@/contexts/FYContext';
-import { fetchProfitAndLoss, fetchTrialBalance, fetchSpendingByCategory, fetchNetWorthStatement } from '@/api/dashboard';
-import { formatINRShort } from '@/lib/indianFormat';
-import { cn } from '@/lib/utils';
-import { useMemberSelector } from '@/hooks/useMemberSelector';
-import { useAuth } from '@/contexts/AuthContext';
-import { StatTile } from '@/components/shared/StatTile';
-import {
-  useChartGradients,
-  CHART_PALETTE,
-  CustomTooltip,
-  AXIS_STYLE,
-  GRID_STYLE,
-  sortReportCategories,
-  topReportCategoriesByTotal,
-  reportCategoryName,
-} from '@/lib/chartUtils';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { FYSelect } from '@/components/shared/FYSelect';
+import { FYSelect, fyShortLabel } from '@/components/shared/FYSelect';
+import { StatTile } from '@/components/shared/StatTile';
+import { MemberAvatar } from '@/components/shared/MemberAvatar';
+import { EmptyState } from '@/components/shared/EmptyState';
+import { MixDonut } from '@/components/investments/MixDonut';
+import { Rupees, SectionCard, compactRupees, signedPct } from '@/components/investments/parts';
+import { MoneyInOutChart, NetWorthLine, BudgetRunningChart, LegendKey } from '@/components/reports/ReportCharts';
+import { SpendingHeatmap } from '@/components/reports/SpendingHeatmap';
+import { TrialBalancePanel, BalanceSheetPanel, IncomeSourcesPanel } from '@/components/reports/StatementPanels';
+import { useFY } from '@/contexts/FYContext';
+import { useAuth } from '@/contexts/AuthContext';
+import { useMemberSelector } from '@/hooks/useMemberSelector';
+import {
+  fetchProfitAndLoss, fetchDashboardSummary, fetchNetWorthHistory, fetchNetWorthStatement,
+} from '@/api/dashboard';
+import { fetchSpendingByMonth, fetchBudgets } from '@/api/reports';
+import { downloadTransactionsCsv } from '@/api/transactions';
+import api from '@/lib/api';
+import { saveBlob } from '@/lib/download';
+import { getFYFromDate } from '@/lib/financialYear';
+import { formatINRShort } from '@/lib/indianFormat';
+import { CHART_PALETTE } from '@/lib/chartUtils';
+import { cn } from '@/lib/utils';
+import {
+  FY_MONTHS, FY_MONTHS_LONG, elapsedMonths, categorySeries, topWithOther, budgetRunningTotal,
+  spendingByMember, categoryMonthCsv, type ReportCategory,
+} from '@/lib/reportMaths';
 
-type TabId = 'pl' | 'spending' | 'networth' | 'trialbalance';
+/**
+ * The old tab ids, still honoured as deep links (`/reports?tab=spending`): the page is
+ * one scrolling report now, so "spending" scrolls to the category-by-month table and
+ * the two statements open their READY-MADE REPORTS row.
+ */
+export const SPENDING_TAB_ID = 'spending';
+const SPENDING_SECTION_ID = 'report-spending';
 
-/** Single source of truth for the "spending" tab id — used by the `tabs` array below
- *  and the deep-link mount effect's `tab === ...` check (`/reports?tab=spending`). */
-export const SPENDING_TAB_ID: TabId = 'spending';
+type StatementId = 'trialbalance' | 'balance' | 'income';
+const TAB_TO_STATEMENT: Record<string, StatementId> = { trialbalance: 'trialbalance', networth: 'balance' };
 
-const LOAN_TYPE_LABELS: Record<string, string> = {
-  HOME:     'Home Loan',
-  AUTO:     'Car Loan',
-  PERSONAL: 'Personal Loan',
-  EDUCATION:'Education Loan',
-  GOLD:     'Gold Loan',
-  LAP:      'Loan Against Property',
-  BUSINESS: 'Business Loan',
-  OTHER:    'Other Loans',
-};
-
-const INVESTMENT_TYPE_LABELS: Record<string, string> = {
-  STOCKS_INDIA:   'Stocks (India)',
-  STOCKS_FOREIGN: 'Stocks (Foreign)',
-  MUTUAL_FUND:    'Mutual Fund',
-  ELSS:           'ELSS',
-  PPF:            'PPF',
-  NPS:            'NPS',
-  EPF:            'EPF',
-  SGB:            'SGB',
-  GOLD_ETF:       'Gold ETF',
-  BONDS:          'Bonds',
-};
-
-const GOLD_TYPE_LABELS: Record<string, string> = {
-  PHYSICAL:  'Physical',
-  SGB:       'SGB',
-  GOLD_ETF:  'Gold ETF',
-  DIGITAL:   'Digital',
-};
+/** "11 December": today in India, for the eyebrow's date range. */
+function todayLabel(now: Date): string {
+  return now.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' });
+}
 
 export default function ReportsPage() {
-  const { selectedFY } = useFY();
+  const { selectedFY, fyOptions } = useFY();
   const { user } = useAuth();
   const { isAdmin, viewUserId, setViewUserId, members, isMembersLoading } = useMemberSelector();
-  const { gradIds, GradDefs } = useChartGradients();
   const [searchParams, setSearchParams] = useSearchParams();
+  const targetUserId = isAdmin ? viewUserId : undefined;
 
-  const [activeTab, setActiveTab] = useState<TabId>('pl');
+  const [compareFY, setCompareFY] = useState('');
+  const [openStatement, setOpenStatement] = useState<StatementId | null>(null);
+  const [scrollToSpending, setScrollToSpending] = useState(false);
+  const [busyExport, setBusyExport] = useState(false);
 
-  // Deep link from Dashboard's family-spending chart: /reports?tab=spending&targetUserId=X.
-  // `tab` is plain UI navigation state (not admin-gated) — a MEMBER visiting this link
-  // still lands on the Spending tab, just showing their own data, since `targetUserId`
-  // is the actual security boundary and is admin-gated below. Stripping is NOT itself
-  // admin-gated, so acting before `user` resolves would silently drop `targetUserId`
-  // before `isAdmin` ever becomes true — the exact bug already fixed once in
-  // Transactions.tsx's own version of this effect. Nothing here is decidable until we
-  // know who they are.
-  //
-  // targetUserId is also validated against the loaded `members` list (waiting on
-  // `isMembersLoading` for the same reason we wait on `user`) before being applied. The
-  // existing "View:" dropdown only ever offers active members, making it an implicit
-  // whitelist — this deep link is the first path that can set viewUserId to an
-  // arbitrary id, so it needs its own explicit check rather than inheriting the
-  // dropdown's safety for free. Without this, a stale/bookmarked link to a deactivated
-  // member (resolveTargetUserId only checks deletedAt, not isActive) would still
-  // silently succeed server-side.
+  // Deep link: /reports?tab=…&targetUserId=X (older Home links). `tab` is navigation, not
+  // a permission, so a MEMBER following it still lands in the right place, on their own
+  // data. `targetUserId` IS a scope change, so it is admin-only and must name a member in
+  // the loaded list: a stale link to a removed member is ignored rather than sent.
+  // Nothing here is decidable until both the user and the member list have loaded.
   useEffect(() => {
     if (!user || isMembersLoading) return;
-
     const tab = searchParams.get('tab');
-    const targetUserId = searchParams.get('targetUserId');
-    if (tab === SPENDING_TAB_ID) setActiveTab(SPENDING_TAB_ID);
-    if (isAdmin && targetUserId && members.some((m) => m.id === targetUserId)) {
-      setViewUserId(targetUserId);
-    }
-    if (tab || targetUserId) {
-      setSearchParams(new URLSearchParams(), { replace: true });
-    }
+    const linkedUserId = searchParams.get('targetUserId');
+    if (tab === SPENDING_TAB_ID) setScrollToSpending(true);
+    if (tab && Object.prototype.hasOwnProperty.call(TAB_TO_STATEMENT, tab)) setOpenStatement(TAB_TO_STATEMENT[tab]);
+    if (isAdmin && linkedUserId && members.some((m) => m.id === linkedUserId)) setViewUserId(linkedUserId);
+    if (tab || linkedUserId) setSearchParams(new URLSearchParams(), { replace: true });
   }, [user, isAdmin, isMembersLoading, members, searchParams, setSearchParams, setViewUserId]);
 
-  const tabs: { id: TabId; label: string }[] = [
-    { id: 'pl', label: 'P&L' },
-    { id: SPENDING_TAB_ID, label: 'Spending Analysis' },
-    { id: 'networth', label: 'Net Worth (Balance Sheet)' },
-    { id: 'trialbalance', label: 'Trial Balance' },
-  ];
-
-  // ── P&L query (all users) ────────────────────────────────────────────────────
-  const { data: plData, isLoading: isPnLLoading, isError: isPnLError, refetch: refetchPnL, isPlaceholderData: isPnLStale } = useQuery({
+  const { data: pnl, isLoading: isPnLLoading, isError: isPnLError, refetch: refetchPnL, isPlaceholderData: isPnLStale } = useQuery({
     queryKey: ['profit-and-loss', selectedFY, viewUserId],
-    queryFn: () => fetchProfitAndLoss(selectedFY, isAdmin ? viewUserId : undefined),
-    // Changing the FY must not drop back to the full-page loader, which would unmount
-    // the FY select mid-use and lose keyboard focus. Only across FYs of the same member,
-    // so one member's numbers never show under another.
+    queryFn: () => fetchProfitAndLoss(selectedFY, targetUserId),
+    // Changing the FY must not drop back to the full-page loader, which would unmount the
+    // FY select mid-use; only within one member's scope, so figures never cross members.
     placeholderData: keepPreviousFYOf(viewUserId),
   });
-
-  // ── Spending-by-category query (all users, scoped to effectiveUserId) ─────────
-  // Shared queryFn with Dashboard.tsx's spend-by-category widget, under the
-  // SAME key — both must fetch byte-identically, since neither reshapes inside
-  // queryFn (reshaping happens in each page's own component body, after).
-  // Deliberately EAGER (no `enabled` gate, unlike Trial Balance): this warms the
-  // shared `['report-spending', ...]` cache entry that Dashboard.tsx's widget also reads.
+  const { data: comparePnl } = useQuery({
+    queryKey: ['profit-and-loss', compareFY, viewUserId],
+    queryFn: () => fetchProfitAndLoss(compareFY, targetUserId),
+    enabled: compareFY !== '',
+  });
+  // Under the 'report-spending' prefix so invalidateFinancialReports refreshes it with the rest.
   const {
-    data: spendingByCat = [],
-    isLoading: isSpendingLoading,
-    isError: isSpendingError,
-    refetch: refetchSpending,
+    data: spendRows = [], isLoading: isSpendLoading, isError: isSpendError, refetch: refetchSpend,
   } = useQuery({
-    queryKey: ['report-spending', selectedFY, viewUserId],
-    queryFn: () => fetchSpendingByCategory(selectedFY, isAdmin ? viewUserId : undefined),
+    queryKey: ['report-spending', 'by-month', selectedFY, viewUserId],
+    queryFn: () => fetchSpendingByMonth(selectedFY, targetUserId),
   });
-
-  // ── Net-worth query (all users, scoped to effectiveUserId) ────────────────────
-  const { data: netWorth } = useQuery({
+  const { data: categories = [] } = useQuery<ReportCategory[]>({
+    queryKey: ['categories'],
+    queryFn: () => api.get<{ data: ReportCategory[] }>('/categories').then((r) => r.data.data),
+  });
+  // Same key and fetch as Home, so the two never disagree about net worth.
+  const { data: summary } = useQuery({
+    queryKey: ['dashboard', 'summary', selectedFY, viewUserId],
+    queryFn: () => fetchDashboardSummary(selectedFY, targetUserId),
+  });
+  const { data: budgets = [] } = useQuery({
+    queryKey: ['budgets', 'list', viewUserId],
+    queryFn: () => fetchBudgets(targetUserId),
+  });
+  // Snapshots are kept per signed-in person (GET /snapshots/net-worth has no scope), so
+  // the history line is only honest when the page shows that person's own money.
+  const ownScope = !isAdmin || (!!viewUserId && viewUserId === user?.id);
+  const { data: history = [] } = useQuery({
+    queryKey: ['net-worth-history'],
+    queryFn: fetchNetWorthHistory,
+    enabled: ownScope,
+  });
+  const { data: statement } = useQuery({
     queryKey: ['report-networth', viewUserId],
-    queryFn: () => fetchNetWorthStatement(isAdmin ? viewUserId : undefined),
+    queryFn: () => fetchNetWorthStatement(targetUserId),
+    enabled: !ownScope,
   });
 
-  // ── Trial Balance query — lazy: only fetches when tab is active ───────────────
-  const { data: trialBalance, isLoading: isTBLoading, isError: isTBError, refetch: refetchTB } = useQuery({
-    queryKey: ['trial-balance', selectedFY, viewUserId],
-    queryFn: () => fetchTrialBalance(selectedFY, isAdmin ? viewUserId : undefined),
-    enabled: activeTab === 'trialbalance',
-  });
+  const now = useMemo(() => new Date(), []);
+  const months = elapsedMonths(selectedFY, now);
+  const partialLast = months > 0 && months < 12 && getFYFromDate(now) === selectedFY;
+  const series = useMemo(() => categorySeries(spendRows, categories), [spendRows, categories]);
+  const running = useMemo(() => budgetRunningTotal(budgets, spendRows, months), [budgets, spendRows, months]);
+  const byMember = useMemo(() => spendingByMember(spendRows), [spendRows]);
 
-  const isLoading = isPnLLoading || (isAdmin && isMembersLoading);
-  if (isLoading) return <PageLoader />;
+  const spendingReady = !isSpendLoading && !isSpendError;
+  useEffect(() => {
+    if (!scrollToSpending || !spendingReady) return;
+    document.getElementById(SPENDING_SECTION_ID)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    setScrollToSpending(false);
+  }, [scrollToSpending, spendingReady]);
 
-  // ── P&L data ─────────────────────────────────────────────────────────────────
-  const summary = plData?.summary;
-  const monthly = plData?.monthly ?? [];
-  const rawExpenseCategories = plData?.expenseCategories ?? [];
-  const rawIncomeCategories = plData?.incomeCategories ?? [];
-  const expenseCategories = sortReportCategories(rawExpenseCategories);
-  const incomeCategories = sortReportCategories(rawIncomeCategories);
-  const expenseChartCategories = topReportCategoriesByTotal(rawExpenseCategories, 15);
-  const incomeChartCategories = topReportCategoriesByTotal(rawIncomeCategories, 15);
-  const expensePieCategories = topReportCategoriesByTotal(rawExpenseCategories, 9);
-  const incomePieCategories = topReportCategoriesByTotal(rawIncomeCategories, 9);
-  const hasMonthlyData = monthly.some((m: any) => m.income > 0 || m.expense > 0);
+  if (isPnLLoading || (isAdmin && isMembersLoading)) return <PageLoader />;
 
-  const expensePieData = expensePieCategories.map((item: any, i: number) => ({
-    name: item.categoryName,
-    value: item.total,
-    color: CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length],
-  }));
-  const expenseBarData = expenseChartCategories.map((item: any) => ({
-    name: item.categoryName,
-    amount: item.total,
-  }));
-  const incomePieData = incomePieCategories.map((item: any, i: number) => ({
-    name: item.categoryName,
-    value: item.total,
-    color: CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length],
-  }));
-  const incomeBarData = incomeChartCategories.map((item: any) => ({
-    name: item.categoryName,
-    amount: item.total,
-  }));
+  const totals = pnl?.summary;
+  const income = totals?.totalIncome ?? 0;
+  const spending = totals?.totalExpense ?? 0;
+  const saved = totals?.netSavings ?? 0;
+  const monthsForAverage = Math.max(months, 1);
+  const compareTotals = comparePnl?.summary;
+  const compareNote = (value: number | undefined) => (compareFY && value !== undefined
+    ? <>{fyShortLabel(compareFY)}: <Rupees amount={value} /></>
+    : null);
+  const topIncome = [...(pnl?.incomeCategories ?? [])].sort((a, b) => b.total - a.total)[0];
 
-  // ── Spending data ─────────────────────────────────────────────────────────────
-  const sortedSpendingByCat = sortReportCategories(spendingByCat);
-  const spendingChartCategories = topReportCategoriesByTotal(spendingByCat, 15);
-  const spendingPieCategories = topReportCategoriesByTotal(spendingByCat, 9);
-  const spendingPieData = spendingPieCategories.map((item: any, i: number) => ({
-    name: reportCategoryName(item),
-    value: item.total,
-    color: CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length],
-  }));
-  const spendingBarData = spendingChartCategories.map((item: any) => ({
-    name: reportCategoryName(item),
-    amount: item.total,
-  }));
+  const fyStart = Number(selectedFY.slice(0, 4));
+  const eyebrow = months === 0
+    ? `Financial year ${selectedFY.replace('-', '–')} · starts 1 April ${fyStart}`
+    : `Financial year ${selectedFY.replace('-', '–')} · 1 April to ${partialLast ? todayLabel(now) : '31 March'}`;
 
-  // ── Scope label for subtitle ──────────────────────────────────────────────────
-  const selectedMemberName = isAdmin && viewUserId
-    ? members.find((m) => m.id === viewUserId)?.name ?? 'Member'
-    : null;
-  const scopeLabel = selectedMemberName
-    ? `${selectedMemberName}'s data`
-    : isAdmin
-    ? 'Family-wide'
-    : 'My data';
-  const sortedTrialBalanceEntries = trialBalance?.entries
-    ? [...trialBalance.entries].sort((a, b) => {
-      const aIsBalancingRow = a.accountName === 'Net Savings (Surplus)' || a.accountName === 'Net Loss (Deficit)';
-      const bIsBalancingRow = b.accountName === 'Net Savings (Surplus)' || b.accountName === 'Net Loss (Deficit)';
-      if (aIsBalancingRow !== bIsBalancingRow) return aIsBalancingRow ? 1 : -1;
-      return a.accountName.localeCompare(b.accountName, undefined, { sensitivity: 'base' });
-    })
-    : [];
+  const moneyMonths = (pnl?.monthly ?? []).slice(0, months).map((m, i) => ({ month: FY_MONTHS[i], income: m.income, expense: m.expense }));
+  const moneyIn = moneyMonths.reduce((s, m) => s + m.income, 0);
+  const moneyOut = moneyMonths.reduce((s, m) => s + m.expense, 0);
+
+  const donut = topWithOther(series, 8);
+  const spentTotal = series.reduce((s, c) => s + c.total, 0);
+
+  const fyHistory = history
+    .filter((s) => getFYFromDate(new Date(s.snapshotDate)) === selectedFY && s.netWorth != null)
+    .map((s) => ({
+      label: new Date(s.snapshotDate).toLocaleDateString('en-IN', { month: 'short', timeZone: 'Asia/Kolkata' }),
+      value: Number(s.netWorth),
+    }));
+  const historyChange = fyHistory.length > 1 ? fyHistory[fyHistory.length - 1].value - fyHistory[0].value : null;
+
+  const memberTotal = byMember.reduce((s, m) => s + m.total, 0);
+  const showMembers = isAdmin && !viewUserId && byMember.length > 0;
+
+  async function exportTransactions() {
+    setBusyExport(true);
+    try {
+      await downloadTransactionsCsv(selectedFY, targetUserId);
+    } catch {
+      // The api interceptor has already shown the error as a toast.
+    } finally {
+      setBusyExport(false);
+    }
+  }
+  function exportCategoryMonths() {
+    saveBlob(new Blob([categoryMonthCsv(series, months)], { type: 'text/csv' }), `category-by-month-${selectedFY}.csv`);
+  }
 
   return (
-    <div className="space-y-8">
-      <PageHeader eyebrow={<>FY {selectedFY} · {scopeLabel}</>} title="Reports" actions={<FYSelect />}>
-      </PageHeader>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow={eyebrow}
+        title="Reports"
+        actions={(
+          <>
+            <FYSelect />
+            {/* The FY's transactions, the only export the server has; there is no PDF. */}
+            <button
+              type="button"
+              onClick={exportTransactions}
+              disabled={busyExport}
+              aria-label={`Download FY ${selectedFY} transactions as CSV`}
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-semibold hover:border-border-strong disabled:opacity-60"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              {busyExport ? 'Exporting…' : 'CSV'}
+            </button>
+          </>
+        )}
+      />
 
-      {/* Tab bar */}
-      <div className="flex gap-1 border-b">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setActiveTab(t.id)}
-            className={cn(
-              'px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors',
-              activeTab === t.id
-                ? 'border-primary text-primary-text'
-                : 'border-transparent text-muted-foreground hover:text-foreground',
-            )}
+      {/* Filters. Only the comparison has an API behind it: no report endpoint takes an
+          account, and every report leaves transfers out by design. */}
+      <div data-card="" className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-3">
+        <label className="relative flex h-11 items-center rounded-xl border border-border px-3.5 text-sm">
+          <span className="text-muted-foreground">Compare with</span>
+          <select
+            value={compareFY}
+            onChange={(e) => setCompareFY(e.target.value)}
+            className="cursor-pointer appearance-none bg-transparent pl-2 pr-6 font-semibold focus:outline-none"
           >
-            {t.label}
-          </button>
-        ))}
+            <option value="">Nothing</option>
+            {fyOptions.filter((fy) => fy !== selectedFY).map((fy) => <option key={fy} value={fy}>{fyShortLabel(fy)}</option>)}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+        </label>
+        <button
+          type="button"
+          onClick={() => setCompareFY('')}
+          disabled={compareFY === ''}
+          className="ml-auto px-3 text-sm font-semibold text-primary-text disabled:text-muted-foreground"
+        >
+          Clear
+        </button>
       </div>
 
-      {/* ── P&L Tab ──────────────────────────────────────────────────────────────── */}
-      {activeTab === 'pl' && (
-        // Last FY's P&L stays up while a newly picked FY loads, dimmed and marked busy.
-        <div aria-busy={isPnLStale || undefined} className={cn('space-y-8 transition-opacity', isPnLStale && 'opacity-50')}>
-          {isPnLError ? (
-            <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center space-y-3">
-              <p className="text-sm font-medium text-destructive">Failed to load P&amp;L data</p>
-              <p className="text-xs text-muted-foreground">Check that the backend is running and try again.</p>
-              <button
-                onClick={() => refetchPnL()}
-                className="mt-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-              >
-                Retry
-              </button>
-            </div>
-          ) : (
-            <>
-              {/* Summary cards */}
-              {summary && (
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 [&>*]:min-w-0">
-                  <StatTile
-                    label="Total Income"
-                    value={<INRDisplay amount={summary.totalIncome} headline className="text-success-ink" />} />
-                  <StatTile
-                    label="Total Expenses"
-                    value={<INRDisplay amount={summary.totalExpense} headline className="text-danger-ink" />} />
-                  <StatTile
-                    label="Net Savings"
-                    value={<INRDisplay amount={summary.netSavings} headline colorCode />} />
-                  <StatTile
-                    label="Savings Rate"
-                    value={
-                      <p className={`${summary.savingsRate >= 0 ? 'text-success-ink' : 'text-danger-ink'}`}>
-                      {summary.savingsRate.toFixed(1)}%
-                      </p>
-                    }
-                  />
-                </div>
-              )}
+      {isPnLError ? (
+        <div role="alert" className="rounded-3xl border border-danger/30 bg-danger/5 p-8 text-center space-y-3">
+          <p className="text-sm font-medium text-danger-ink">Failed to load this year&apos;s income and spending</p>
+          <p className="text-xs text-muted-foreground">Check that the backend is running and try again.</p>
+          <button type="button" onClick={() => refetchPnL()} className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+            Retry
+          </button>
+        </div>
+      ) : (
+        // Last FY's figures stay up while a newly picked FY loads, dimmed and marked busy.
+        <div aria-busy={isPnLStale || undefined} className={cn('space-y-6 transition-opacity', isPnLStale && 'opacity-50')}>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 [&>*]:min-w-0">
+            <StatTile
+              dot="bg-success" label="Income" value={<Rupees amount={income} />}
+              note={compareNote(compareTotals?.totalIncome) ?? (topIncome && income > 0
+                ? `${topIncome.categoryName} is ${Math.round((topIncome.total / income) * 100)}% of it`
+                : 'Nothing received yet')}
+            />
+            <StatTile
+              dot="bg-warning" label="Spending" value={<Rupees amount={spending} />}
+              note={compareNote(compareTotals?.totalExpense) ?? <><Rupees amount={spending / monthsForAverage} /> a month on average</>}
+            />
+            <StatTile
+              dot="bg-primary" label="Saved or invested" value={<Rupees amount={saved} />}
+              note={compareNote(compareTotals?.netSavings) ?? (income > 0 ? `${((saved / income) * 100).toFixed(1)}% of income` : 'No income to save from yet')}
+            />
+            {summary?.netWorthChange !== undefined ? (
+              <StatTile
+                dot="bg-chart-12" label="Net worth change" value={<Rupees amount={summary.netWorthChange} signed />}
+                note={`${signedPct(summary.netWorthChangePct ?? 0)} since 1 April`}
+              />
+            ) : (
+              <StatTile
+                dot="bg-chart-12" label="Net worth" value={summary ? <Rupees amount={summary.netWorth} /> : '—'}
+                note="No 1 April figure to compare with yet"
+              />
+            )}
+          </div>
 
-              {/* Monthly trend */}
-              <section className="space-y-3 min-w-0">
-                <h2 className="text-lg font-semibold">Monthly Trend</h2>
-                <div data-card="" className="rounded-[18px] border border-border bg-card p-4 min-w-0 overflow-hidden">
-                  {!hasMonthlyData ? (
-                    <div className="flex items-center justify-center h-48 text-muted-foreground text-sm">
-                      No data for this financial year
-                    </div>
-                  ) : (
-                    <ResponsiveContainer width="100%" height={260}>
-                      <AreaChart data={monthly} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
-                        <GradDefs />
-                        <CartesianGrid {...GRID_STYLE} />
-                        <XAxis dataKey="month" {...AXIS_STYLE} />
-                        <YAxis tickFormatter={(v) => formatINRShort(v)} width={72} {...AXIS_STYLE} />
-                        <Tooltip content={<CustomTooltip formatter={formatINRShort} />} />
-                        <Area type="natural" dataKey="income" name="Income" stroke={CHART_PALETTE.income} fill={`url(#${gradIds.income})`} strokeWidth={2} />
-                        <Area type="natural" dataKey="expense" name="Expenses" stroke={CHART_PALETTE.expense} fill={`url(#${gradIds.expense})`} strokeWidth={2} />
-                        <Area type="natural" dataKey="net" name="Net Savings" stroke={CHART_PALETTE.net} fill={`url(#${gradIds.net})`} strokeWidth={2} />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  )}
-                </div>
-              </section>
-
-              {/* Expense breakdown */}
-              <section className="space-y-3 min-w-0">
-                <h2 className="text-lg font-semibold">Expense Breakdown</h2>
-                {expenseCategories.length === 0 ? (
-                  <div className="text-center py-8 border rounded-xl text-muted-foreground text-sm">
-                    No expense data for this financial year
-                  </div>
-                ) : (
-                  <div className="grid lg:grid-cols-2 gap-6 [&>*]:min-w-0">
-                    <div data-card="" className="rounded-[18px] border border-border bg-card p-4 min-w-0 overflow-hidden">
-                      <ResponsiveContainer width="100%" height={300}>
-                        <BarChart data={expenseBarData} layout="vertical" margin={{ left: 80, top: 4, right: 8, bottom: 0 }}>
-                          <CartesianGrid {...GRID_STYLE} horizontal={false} />
-                          <XAxis type="number" tickFormatter={(v) => formatINRShort(Number(v))} {...AXIS_STYLE} />
-                          <YAxis type="category" dataKey="name" width={75} {...AXIS_STYLE} />
-                          <Tooltip content={<CustomTooltip formatter={formatINRShort} />} />
-                          <Bar dataKey="amount" name="Spent" fill={CHART_PALETTE.expense} radius={4} animationDuration={600} animationEasing="ease-out" activeBar={{ fill: '#fb7185', radius: 4 }} />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
-                    <div className="space-y-4 min-w-0 overflow-hidden">
-                      <ResponsiveContainer width="100%" height={200}>
-                        <PieChart>
-                          <Pie data={expensePieData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={44} outerRadius={88} paddingAngle={2} strokeWidth={0} label={false}>
-                            {expensePieData.map((_entry: any, i: number) => (
-                              <Cell key={i} fill={CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length]} />
-                            ))}
-                          </Pie>
-                          <Tooltip content={<CustomTooltip formatter={formatINRShort} />} />
-                        </PieChart>
-                      </ResponsiveContainer>
-                      <div className="space-y-1 max-h-64 overflow-y-auto">
-                        {expenseCategories.map((item: any, i: number) => (
-                          <div key={item.categoryId ?? i} className="flex items-center justify-between text-sm py-1 border-b border-muted last:border-0">
-                            <div className="flex items-center gap-2">
-                              <span className="inline-block w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length] }} />
-                              <span>{item.categoryName}</span>
-                            </div>
-                            <INRDisplay amount={item.total} />
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+          <SectionCard
+            title="Money in vs money out"
+            titleId="report-money"
+            aside={(
+              <span className="flex flex-wrap gap-4">
+                <LegendKey color={CHART_PALETTE.income} label="Money in" />
+                <LegendKey color={CHART_PALETTE.expense} label="Money out" />
+                <LegendKey color={CHART_PALETTE.net} label="Saved, % of income" line />
+              </span>
+            )}
+          >
+            {moneyMonths.some((m) => m.income > 0 || m.expense > 0) ? (
+              <div className="mt-5 space-y-3">
+                <MoneyInOutChart
+                  months={moneyMonths}
+                  partialLast={partialLast}
+                  summary={`Monthly money in and out, April to ${FY_MONTHS_LONG[months - 1]}: ${formatINRShort(moneyIn)} in, ${formatINRShort(moneyOut)} out.`}
+                />
+                {partialLast && (
+                  <p className="text-sm text-muted-foreground">* {FY_MONTHS_LONG[months - 1]} is month to date.</p>
                 )}
-              </section>
-
-              {/* Income sources */}
-              <section className="space-y-3 min-w-0">
-                <h2 className="text-lg font-semibold">Income Sources</h2>
-                {incomeCategories.length === 0 ? (
-                  <div className="text-center py-8 border rounded-xl text-muted-foreground text-sm">
-                    No income data for this financial year
-                  </div>
-                ) : (
-                  <div className="grid lg:grid-cols-2 gap-6 [&>*]:min-w-0">
-                    <div data-card="" className="rounded-[18px] border border-border bg-card p-4 min-w-0 overflow-hidden">
-                      <ResponsiveContainer width="100%" height={300}>
-                        <BarChart data={incomeBarData} layout="vertical" margin={{ left: 80, top: 4, right: 8, bottom: 0 }}>
-                          <CartesianGrid {...GRID_STYLE} horizontal={false} />
-                          <XAxis type="number" tickFormatter={(v) => formatINRShort(Number(v))} {...AXIS_STYLE} />
-                          <YAxis type="category" dataKey="name" width={75} {...AXIS_STYLE} />
-                          <Tooltip content={<CustomTooltip formatter={formatINRShort} />} />
-                          <Bar dataKey="amount" name="Received" fill={CHART_PALETTE.income} radius={4} animationDuration={600} animationEasing="ease-out" activeBar={{ fill: '#34d399', radius: 4 }} />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
-                    <div className="space-y-4 min-w-0 overflow-hidden">
-                      <ResponsiveContainer width="100%" height={200}>
-                        <PieChart>
-                          <Pie data={incomePieData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={44} outerRadius={88} paddingAngle={2} strokeWidth={0} label={false}>
-                            {incomePieData.map((_entry: any, i: number) => (
-                              <Cell key={i} fill={CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length]} />
-                            ))}
-                          </Pie>
-                          <Tooltip content={<CustomTooltip formatter={formatINRShort} />} />
-                        </PieChart>
-                      </ResponsiveContainer>
-                      <div className="space-y-1 max-h-64 overflow-y-auto">
-                        {incomeCategories.map((item: any, i: number) => (
-                          <div key={item.categoryId ?? i} className="flex items-center justify-between text-sm py-1 border-b border-muted last:border-0">
-                            <div className="flex items-center gap-2">
-                              <span className="inline-block w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length] }} />
-                              <span>{item.categoryName}</span>
-                            </div>
-                            <INRDisplay amount={item.total} />
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </section>
-            </>
-          )}
+              </div>
+            ) : (
+              <p className="mt-5 py-10 text-center text-sm text-muted-foreground">No income or spending recorded for this financial year</p>
+            )}
+          </SectionCard>
         </div>
       )}
 
-      {/* ── Spending Analysis Tab ─────────────────────────────────────────────────── */}
-      {activeTab === 'spending' && (
-        <section className="space-y-4">
-          <h2 className="text-lg font-semibold">Spending by Category — FY {selectedFY}</h2>
-          {isSpendingError ? (
-            <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center space-y-3">
-              <p className="text-sm font-medium text-destructive">Failed to load spending data</p>
-              <p className="text-xs text-muted-foreground">Check that the backend is running and try again.</p>
-              <button
-                onClick={() => refetchSpending()}
-                className="mt-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-              >
-                Retry
-              </button>
-            </div>
-          ) : isSpendingLoading ? (
-            <div className="flex items-center justify-center py-16 text-muted-foreground text-sm">
-              Loading spending data…
-            </div>
-          ) : spendingByCat.length === 0 ? (
-            <div className="text-center py-8 border rounded-lg text-muted-foreground">No spending data for this FY</div>
-          ) : (
-            <div className="grid lg:grid-cols-2 gap-6 [&>*]:min-w-0">
-              <div data-card="" className="rounded-[18px] border border-border bg-card p-4 min-w-0 overflow-hidden">
-                <ResponsiveContainer width="100%" height={300}>
-                  <BarChart data={spendingBarData} layout="vertical" margin={{ left: 80, top: 4, right: 8, bottom: 0 }}>
-                    <CartesianGrid {...GRID_STYLE} horizontal={false} />
-                    <XAxis type="number" tickFormatter={(v) => formatINRShort(Number(v))} {...AXIS_STYLE} />
-                    <YAxis type="category" dataKey="name" width={75} {...AXIS_STYLE} />
-                    <Tooltip content={<CustomTooltip formatter={formatINRShort} />} />
-                    <Bar dataKey="amount" name="Spent" fill={CHART_PALETTE.expense} radius={4} animationDuration={600} animationEasing="ease-out" activeBar={{ fill: '#fb7185', radius: 4 }} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="space-y-4 min-w-0 overflow-hidden">
-                <ResponsiveContainer width="100%" height={200}>
-                  <PieChart>
-                    <Pie data={spendingPieData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={44} outerRadius={88} paddingAngle={2} strokeWidth={0} label={false}>
-                      {spendingPieData.map((entry: any, i: number) => <Cell key={i} fill={entry.color} />)}
-                    </Pie>
-                    <Tooltip content={<CustomTooltip formatter={formatINRShort} />} />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="space-y-1 max-h-64 overflow-y-auto">
-                  {sortedSpendingByCat.map((item: any, i: number) => (
-                    <div key={i} className="flex items-center justify-between text-sm py-1 border-b border-muted last:border-0">
-                      <div className="flex items-center gap-2">
-                        <span className="inline-block w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length] }} />
-                        <span>{reportCategoryName(item)}</span>
-                      </div>
-                      <INRDisplay amount={item.total} />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* ── Trial Balance Tab ────────────────────────────────────────────────────── */}
-      {activeTab === 'trialbalance' && (
-        <section className="space-y-4">
-          <div>
-            <h2 className="text-lg font-semibold">Trial Balance — FY {selectedFY}</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Income and expense accounts for the financial year. Total debits always equal total credits.
-            </p>
+      <div className="grid gap-6 xl:grid-cols-2 [&>*]:min-w-0">
+        <SectionCard title="Where the year's money went" titleId="report-where">
+          <div className="mt-5">
+            {isSpendError ? (
+              <SpendRetry onRetry={() => refetchSpend()} />
+            ) : isSpendLoading ? (
+              <p className="py-10 text-center text-sm text-muted-foreground">Loading spending…</p>
+            ) : donut.length === 0 ? (
+              <p className="py-10 text-center text-sm text-muted-foreground">No spending recorded for this financial year</p>
+            ) : (
+              <MixDonut
+                center={compactRupees(spentTotal)}
+                centerNote="spent this FY"
+                segments={donut.map((s) => ({ key: s.id, label: s.name, value: s.total, color: s.color }))}
+              />
+            )}
           </div>
+        </SectionCard>
 
-          {isTBError ? (
-            <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center space-y-3">
-              <p className="text-sm font-medium text-destructive">Failed to load Trial Balance</p>
-              <p className="text-xs text-muted-foreground">Check that the backend is running and try again.</p>
-              <button
-                onClick={() => refetchTB()}
-                className="mt-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-              >
-                Retry
-              </button>
-            </div>
-          ) : isTBLoading ? (
-            <div className="flex items-center justify-center py-16 text-muted-foreground text-sm">
-              Loading trial balance…
-            </div>
-          ) : !trialBalance || trialBalance.entries.length === 0 ? (
-            <div className="text-center py-8 border rounded-xl text-muted-foreground text-sm">
-              No transactions for this financial year
-            </div>
+        <SectionCard
+          title="Net worth"
+          titleId="report-networth"
+          aside={ownScope && historyChange !== null ? (
+            <span className={cn('font-semibold', historyChange >= 0 ? 'text-success-ink' : 'text-danger-ink')}>
+              <Rupees amount={historyChange} signed /> this FY
+            </span>
+          ) : undefined}
+        >
+          <div className="mt-5">
+            {ownScope ? (
+              fyHistory.length > 1 ? (
+                <NetWorthLine
+                  points={fyHistory}
+                  summary={`Net worth by month this financial year, from ${formatINRShort(fyHistory[0].value)} to ${formatINRShort(fyHistory[fyHistory.length - 1].value)}.`}
+                />
+              ) : (
+                <p className="py-10 text-center text-sm text-muted-foreground">
+                  A point is saved each month you open Home. The line appears once this year has two.
+                </p>
+              )
+            ) : (
+              <div className="space-y-2 py-4">
+                <p className="font-display text-3xl font-bold">{statement ? <Rupees amount={statement.netWorth} /> : '—'}</p>
+                <p className="text-sm text-muted-foreground">
+                  Today, assets less loans and card dues. Month-by-month history is kept for each person&apos;s own
+                  money, so it shows when Showing is set to you.
+                </p>
+              </div>
+            )}
+          </div>
+        </SectionCard>
+      </div>
+
+      <section
+        id={SPENDING_SECTION_ID}
+        data-card=""
+        aria-labelledby="report-heatmap"
+        className="min-w-0 scroll-mt-6 rounded-3xl border border-border bg-card p-5 sm:p-7"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <h2 id="report-heatmap" className="eyebrow">Spending by category and month</h2>
+          <p className="text-sm text-muted-foreground">Darker cell = more spent · in ₹ thousands</p>
+        </div>
+        <div className="mt-5">
+          {isSpendError ? (
+            <SpendRetry onRetry={() => refetchSpend()} />
+          ) : isSpendLoading ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">Loading spending…</p>
+          ) : series.length === 0 || months === 0 ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">No spending recorded for this financial year</p>
           ) : (
-            <>
-              {/* Summary cards */}
-              <div className="grid grid-cols-3 gap-4">
-                <StatTile
-                  label="Total Income"
-                  value={<INRDisplay amount={trialBalance.totals.rawTotalIncome} headline className="text-success-ink" />} />
-                <StatTile
-                  label="Total Expenses"
-                  value={<INRDisplay amount={trialBalance.totals.rawTotalExpenses} headline className="text-danger-ink" />} />
-                <StatTile
-                  label="Net Savings"
-                  value={<INRDisplay amount={trialBalance.totals.netSavings} headline colorCode />} />
-              </div>
-
-              {/* Trial balance table */}
-              <div data-card="" className="rounded-[18px] border border-border bg-card overflow-hidden">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b bg-muted/50">
-                      <th className="text-left px-4 py-3 font-medium text-muted-foreground">Account Name</th>
-                      <th className="text-right px-4 py-3 font-medium text-muted-foreground w-40">Debit (₹)</th>
-                      <th className="text-right px-4 py-3 font-medium text-muted-foreground w-40">Credit (₹)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sortedTrialBalanceEntries.map((entry) => {
-                      const isBalancingRow = entry.accountName === 'Net Savings (Surplus)' || entry.accountName === 'Net Loss (Deficit)';
-                      return (
-                        <tr
-                          key={`${entry.type}-${entry.accountName}`}
-                          className={cn(
-                            'border-b last:border-0 transition-colors',
-                            isBalancingRow
-                              ? 'bg-muted/30 italic text-muted-foreground'
-                              : 'hover:bg-muted/20',
-                          )}
-                        >
-                          <td className="px-4 py-2.5">{entry.accountName}</td>
-                          <td className="px-4 py-2.5 text-right tabular-nums">
-                            {entry.debit > 0 ? <INRDisplay amount={entry.debit} /> : <span className="text-muted-foreground">—</span>}
-                          </td>
-                          <td className="px-4 py-2.5 text-right tabular-nums">
-                            {entry.credit > 0 ? <INRDisplay amount={entry.credit} /> : <span className="text-muted-foreground">—</span>}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t-2 bg-muted/50">
-                      <td className="px-4 py-3 font-semibold">Total</td>
-                      <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                        <INRDisplay amount={trialBalance.totals.totalDebits} />
-                      </td>
-                      <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                        <INRDisplay amount={trialBalance.totals.totalCredits} />
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </>
+            <SpendingHeatmap series={series} months={months} partialLast={partialLast} />
           )}
-        </section>
-      )}
+        </div>
+      </section>
 
-      {/* ── Net Worth Tab ─────────────────────────────────────────────────────────── */}
-      {activeTab === 'networth' && (
-        <section className="space-y-4">
-          <h2 className="text-lg font-semibold">Net Worth (Balance Sheet)</h2>
-          {!netWorth ? (
-            <div className="text-center py-8 border rounded-lg text-muted-foreground">Loading net worth data...</div>
-          ) : (
-            <div className="grid md:grid-cols-3 gap-4">
-              <div className="md:col-span-1 rounded-lg border bg-card p-5 space-y-4">
-                <h3 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">Assets</h3>
-                {/* Accounts */}
-                {Array.isArray(netWorth.bankAccounts) && netWorth.bankAccounts.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Accounts</p>
-                    {netWorth.bankAccounts.map((acct: { bankName: string; accountNumberLast4: string | null; accountType: string; currentBalance: number }, i: number) => (
-                      <div key={i} className="flex justify-between text-sm">
-                        <span className="truncate pr-2">
-                          {acct.bankName}
-                          {acct.accountNumberLast4 ? ` ···${acct.accountNumberLast4}` : ''}
-                          <span className="text-muted-foreground ml-1 capitalize">({acct.accountType.toLowerCase()})</span>
-                        </span>
-                        <INRDisplay amount={acct.currentBalance} />
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {/* Fixed Deposits */}
-                {Array.isArray(netWorth.fdItems) && netWorth.fdItems.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Fixed Deposits</p>
-                    {netWorth.fdItems.map((fd: { bankName: string; amount: number }, i: number) => (
-                      <div key={i} className="flex justify-between text-sm">
-                        <span className="truncate pr-2">{fd.bankName}</span>
-                        <INRDisplay amount={fd.amount} />
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {/* Recurring Deposits */}
-                {Array.isArray(netWorth.rdItems) && netWorth.rdItems.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Recurring Deposits</p>
-                    {netWorth.rdItems.map((rd: { bankName: string; amount: number }, i: number) => (
-                      <div key={i} className="flex justify-between text-sm">
-                        <span className="truncate pr-2">{rd.bankName}</span>
-                        <INRDisplay amount={rd.amount} />
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {/* Investments */}
-                {Array.isArray(netWorth.investmentItems) && netWorth.investmentItems.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Investments</p>
-                    {netWorth.investmentItems.map((inv: { name: string; type: string; amount: number }, i: number) => (
-                      <div key={i} className="flex justify-between text-sm">
-                        <span className="truncate pr-2">
-                          {inv.name}
-                          <span className="text-muted-foreground ml-1">({INVESTMENT_TYPE_LABELS[inv.type] ?? inv.type})</span>
-                        </span>
-                        <INRDisplay amount={inv.amount} />
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {/* Gold */}
-                {Array.isArray(netWorth.goldItems) && netWorth.goldItems.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Gold</p>
-                    {netWorth.goldItems.map((g: { type: string; description: string | null; amount: number }, i: number) => (
-                      <div key={i} className="flex justify-between text-sm">
-                        <span className="truncate pr-2">
-                          {GOLD_TYPE_LABELS[g.type] ?? g.type}
-                          {g.description ? ` — ${g.description}` : ''}
-                        </span>
-                        <INRDisplay amount={g.amount} />
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {/* Real Estate */}
-                {Array.isArray(netWorth.realEstateItems) && netWorth.realEstateItems.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Real Estate</p>
-                    {netWorth.realEstateItems.map((p: { propertyName: string; propertyType: string; amount: number }, i: number) => (
-                      <div key={i} className="flex justify-between text-sm">
-                        <span className="truncate pr-2">{p.propertyName}</span>
-                        <INRDisplay amount={p.amount} />
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {/* Assets recorded as loan collateral that nothing else tracks — a vehicle,
-                    most commonly. Without these a car loan showed as a liability with
-                    nothing on the other side. Anything already tracked as real estate or
-                    gold is excluded server-side so it is not counted twice. */}
-                {Array.isArray(netWorth.otherAssetItems) && netWorth.otherAssetItems.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Other Assets</p>
-                    {netWorth.otherAssetItems.map((a: { name: string; assetType: string; currentValue: number }, i: number) => (
-                      <div key={i} className="flex justify-between text-sm">
-                        <span className="truncate pr-2">{a.name}</span>
-                        <INRDisplay amount={a.currentValue} />
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {/* Fallback: no accounts and no other assets */}
-                {(!Array.isArray(netWorth.bankAccounts) || netWorth.bankAccounts.length === 0) && netWorth.assets.bankBalances > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Accounts</p>
-                    <div className="flex justify-between text-sm">
-                      <span>Bank Balances</span>
-                      <INRDisplay amount={netWorth.assets.bankBalances} />
+      <div className={cn('grid gap-6 [&>*]:min-w-0', showMembers && 'xl:grid-cols-[1.4fr_1fr]')}>
+        <SectionCard
+          title="Spending vs budget, running total"
+          titleId="report-budget"
+          aside={running ? (
+            <span className="flex flex-wrap gap-4">
+              <LegendKey color={CHART_PALETTE.expense} label="Spent" line />
+              <LegendKey color="hsl(var(--muted-foreground))" label="Budget pace" line dashed />
+            </span>
+          ) : undefined}
+        >
+          <div className="mt-5">
+            {running ? (
+              <BudgetVsPace spent={running.spent} pace={running.pace} />
+            ) : (
+              <EmptyState
+                icon={Wallet}
+                title={months === 0 ? 'This financial year hasn’t started' : 'No budgets to measure against'}
+                description="Set budgets on the Budgets page and this tracks spending in those categories against their pace."
+              />
+            )}
+          </div>
+        </SectionCard>
+
+        {showMembers && (
+          <SectionCard title="By family member" titleId="report-members">
+            <ul className="mt-5 space-y-5">
+              {byMember.map((m) => {
+                const member = members.find((x) => x.id === m.userId);
+                const name = member?.name ?? 'A former member';
+                const pct = memberTotal > 0 ? Math.round((m.total / memberTotal) * 100) : 0;
+                return (
+                  <li key={m.userId} className="space-y-2">
+                    <div className="flex items-center gap-3 text-sm">
+                      <MemberAvatar name={name} color={member?.colorTag} />
+                      <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>
+                      <Rupees amount={m.total} className="font-bold" />
+                      <span className="w-10 text-right text-xs text-muted-foreground tabular-nums">{pct}%</span>
                     </div>
+                    <div className="h-2 rounded-full bg-track" aria-hidden="true">
+                      <div className="h-2 rounded-full bg-primary" style={{ width: `${Math.max(pct, 1)}%` }} />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </SectionCard>
+        )}
+      </div>
+
+      <SectionCard title="Ready-made reports" titleId="report-ready">
+        <ul className="mt-4 divide-y divide-border">
+          <ReadyRow
+            icon={FileSpreadsheet}
+            title="Category by month"
+            detail="CSV · the table above"
+            action={(
+              <IconButton label="Download category by month as CSV" onClick={exportCategoryMonths} disabled={series.length === 0}>
+                <Download className="h-4 w-4" aria-hidden="true" />
+              </IconButton>
+            )}
+          />
+          <ReadyRow
+            icon={FileText}
+            title={`Every transaction, ${fyShortLabel(selectedFY)}`}
+            detail="CSV · date, account, category, amount"
+            action={(
+              <IconButton label={`Download FY ${selectedFY} transactions as CSV`} onClick={exportTransactions} disabled={busyExport}>
+                <Download className="h-4 w-4" aria-hidden="true" />
+              </IconButton>
+            )}
+          />
+          {([
+            { id: 'trialbalance', icon: Scale, title: 'Trial balance', detail: 'Income and expense accounts, debits against credits' },
+            { id: 'balance', icon: Landmark, title: 'Balance sheet', detail: 'What is owned and owed today, item by item' },
+            { id: 'income', icon: Wallet, title: 'Income by source', detail: 'Where this year’s income came from' },
+          ] as const).map((row) => {
+            const open = openStatement === row.id;
+            const panelId = `ready-${row.id}`;
+            return (
+              <ReadyRow
+                key={row.id}
+                icon={row.icon}
+                title={row.title}
+                detail={row.detail}
+                action={(
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    aria-controls={panelId}
+                    onClick={() => setOpenStatement(open ? null : row.id)}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border px-3.5 text-sm font-semibold hover:border-border-strong"
+                  >
+                    {open ? 'Hide' : 'View'}
+                    <span className="sr-only"> {row.title.toLowerCase()}</span>
+                    <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} aria-hidden="true" />
+                  </button>
+                )}
+              >
+                {open && (
+                  <div id={panelId} className="pb-2 pt-4">
+                    {row.id === 'trialbalance' && <TrialBalancePanel fy={selectedFY} targetUserId={targetUserId} />}
+                    {row.id === 'balance' && <BalanceSheetPanel targetUserId={targetUserId} />}
+                    {row.id === 'income' && <IncomeSourcesPanel categories={pnl?.incomeCategories ?? []} />}
                   </div>
                 )}
-                <div className="border-t pt-2 flex justify-between font-semibold">
-                  <span>Total Assets</span>
-                  <INRDisplay amount={netWorth.totalAssets} />
-                </div>
-              </div>
-              <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-4">
-                <h3 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">Liabilities</h3>
-                {Object.keys(netWorth.liabilities).length === 0 && !netWorth.creditCardDebt ? (
-                  <p className="text-sm text-muted-foreground">No active loans or card debt</p>
-                ) : (
-                  <div className="space-y-3">
-                    {Object.keys(netWorth.liabilities).length > 0 && (
-                      <div className="space-y-1.5">
-                        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Loans</p>
-                        {Object.entries(netWorth.liabilities).map(([type, amt]) => (
-                          <div key={type} className="flex justify-between text-sm">
-                            <span>{LOAN_TYPE_LABELS[type] ?? type}</span>
-                            <INRDisplay amount={amt as number} />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {/* Cards used to be netted into Bank Balances as a negative asset, so
-                        what you owed on them appeared under no heading at all. */}
-                    {netWorth.creditCardDebt > 0 && (
-                      <div className="space-y-1.5">
-                        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Credit Cards</p>
-                        {(netWorth.creditCardAccounts ?? [])
-                          .filter((c: { currentBalance: number }) => c.currentBalance < 0)
-                          .map((c: { bankName: string; accountNumberLast4: string | null; currentBalance: number }, i: number) => (
-                            <div key={i} className="flex justify-between text-sm">
-                              <span className="truncate pr-2">
-                                {c.bankName}
-                                {c.accountNumberLast4 ? ` ···${c.accountNumberLast4}` : ''}
-                              </span>
-                              <INRDisplay amount={Math.abs(c.currentBalance)} />
-                            </div>
-                          ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-                <div className="border-t pt-2 flex justify-between font-semibold">
-                  <span>Total Liabilities</span>
-                  <INRDisplay amount={netWorth.totalLiabilities} />
-                </div>
-              </div>
-              <div data-card="" className="rounded-[18px] border border-border bg-card p-5 flex flex-col items-center justify-center text-center">
-                <p className="text-sm text-muted-foreground">Net Worth</p>
-                <INRDisplay amount={netWorth.netWorth} short className="text-4xl font-bold mt-2" />
-                <p className="text-sm text-muted-foreground mt-2">Assets − Liabilities</p>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
+              </ReadyRow>
+            );
+          })}
+        </ul>
+      </SectionCard>
     </div>
+  );
+}
+
+function SpendRetry({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="rounded-2xl border border-danger/30 bg-danger/5 p-6 text-center space-y-3">
+      <p className="text-sm font-medium text-danger-ink">Failed to load spending</p>
+      <p className="text-xs text-muted-foreground">Check that the backend is running and try again.</p>
+      <button type="button" onClick={onRetry} className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+        Retry
+      </button>
+    </div>
+  );
+}
+
+/** The running-total chart and its verdict: how far over or under the budget's pace. */
+function BudgetVsPace({ spent, pace }: { spent: number[]; pace: number[] }) {
+  const last = spent.length - 1;
+  const gap = spent[last] - pace[last];
+  const month = FY_MONTHS_LONG[last];
+  return (
+    <div className="space-y-3">
+      <p className={cn('text-sm font-semibold', gap > 0 ? 'text-danger-ink' : 'text-success-ink')}>
+        <Rupees amount={Math.abs(gap)} /> {gap > 0 ? 'over' : 'under'} pace by the end of {month}
+      </p>
+      <BudgetRunningChart
+        spent={spent}
+        pace={pace}
+        summary={`Spending in budgeted categories reached ${formatINRShort(spent[last])} by ${month}, against a budget pace of ${formatINRShort(pace[last])}.`}
+      />
+      <p className="text-sm text-muted-foreground">
+        Counts spending only where a budget is set, for the person it is set for. Quarterly and yearly budgets are spread evenly over their months.
+      </p>
+    </div>
+  );
+}
+
+function ReadyRow({ icon: Icon, title, detail, action, children }: {
+  icon: typeof Download;
+  title: string;
+  detail: string;
+  action: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <li className="py-4">
+      <div className="flex items-center gap-4">
+        <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/[0.08] text-primary-text">
+          <Icon className="h-5 w-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">{title}</p>
+          <p className="text-xs text-muted-foreground">{detail}</p>
+        </div>
+        {action}
+      </div>
+      {children}
+    </li>
+  );
+}
+
+function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      disabled={disabled}
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border hover:border-border-strong disabled:opacity-50"
+    >
+      {children}
+    </button>
   );
 }

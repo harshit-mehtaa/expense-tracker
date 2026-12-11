@@ -47,6 +47,8 @@ router.post('/profile', asyncHandler(async (req, res) => {
     taxPaidAdvance: z.number().nullable().optional(),
     taxPaidTds: z.number().nullable().optional(),
     taxPaidSelfAssessment: z.number().nullable().optional(),
+    // The person's own estimate of the year's total tax (all income), for advance tax.
+    estimatedTaxLiability: z.number().nonnegative().nullable().optional(),
   }).parse(req.body);
   // ownerUserId (from resolveWriteUserId), not req.user!.userId — for an ADMIN writing
   // on a member's behalf these differ, and using the wrong one would silently mislabel

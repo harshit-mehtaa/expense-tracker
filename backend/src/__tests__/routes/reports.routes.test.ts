@@ -377,3 +377,47 @@ describe('GET /api/reports/trial-balance', () => {
     expect(res.status).toBe(200);
   });
 });
+
+// ─── GET /api/reports/spending-by-month ───────────────────────────────────────
+
+describe('GET /api/reports/spending-by-month', () => {
+  it('ADMIN without targetUserId — family-wide rows over the whole FY', async () => {
+    txFindManyMock
+      .mockResolvedValueOnce([{ amount: 200, userId: 'u1', categoryId: 'cat-1', date: new Date('2026-06-10T06:00:00Z') }])
+      .mockResolvedValueOnce([]);
+    const res = await request(makeAdminApp()).get('/api/reports/spending-by-month?fy=2026-27');
+    expect(res.status).toBe(200);
+    expect(res.body.data.fy).toBe('2026-27');
+    expect(res.body.data.rows).toEqual([
+      { userId: 'u1', categoryId: 'cat-1', months: [0, 0, 200, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    ]);
+    const where = txFindManyMock.mock.calls[0][0].where;
+    expect(where).not.toHaveProperty('userId');
+    expect(where.date).toEqual({
+      gte: new Date('2026-03-31T18:30:00.000Z'),
+      lte: new Date('2027-03-31T18:29:59.999Z'),
+    });
+  });
+
+  it('ADMIN with targetUserId — scoped to that member', async () => {
+    const res = await request(makeAdminApp()).get(
+      '/api/reports/spending-by-month?fy=2026-27&targetUserId=clm1234567890abcdefghij',
+    );
+    expect(res.status).toBe(200);
+    expect(txFindManyMock.mock.calls[0][0].where.userId).toBe('clm1234567890abcdefghij');
+  });
+
+  it('MEMBER — always their own rows, even when naming someone else', async () => {
+    const res = await request(makeMemberApp()).get(
+      '/api/reports/spending-by-month?fy=2026-27&targetUserId=clm1234567890abcdefghij',
+    );
+    expect(res.status).toBe(200);
+    expect(txFindManyMock.mock.calls[0][0].where.userId).toBe('member-id');
+  });
+
+  it('falls back to the current FY for a malformed one, like the other report routes', async () => {
+    const res = await request(makeAdminApp()).get('/api/reports/spending-by-month?fy=2026');
+    expect(res.status).toBe(200);
+    expect(res.body.data.fy).toMatch(/^\d{4}-\d{2}$/);
+  });
+});

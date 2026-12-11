@@ -1,11 +1,13 @@
 /**
- * My settings (/me): what only the signed-in person sees. Profile, password, theme,
- * where notifications show, and this device with Log out (moved here from the old
- * sidebar menu). Family-wide settings are tested in Settings.test.
+ * My settings (/me): what only the signed-in person sees. Profile (with PAN), password
+ * with Log out for this device, and theme. The design's Notifications and Devices
+ * sections were dropped deliberately — nothing about either is stored — so their tests
+ * went with them; Log out moved under Sign-in & security. Family-wide settings are
+ * tested in Settings.test.
  *
  * Bar deviations, documented:
  *   - Leg 2 (loading affordance) and leg 3 (fetch sentinel) do not apply: the page reads
- *     only the session (AuthContext) and fetches nothing on mount.
+ *     the session (AuthContext) and only /auth/me for the PAN.
  *   - Leg 4 (money) does not apply: there is no money on this page.
  */
 import { describe, it, expect, vi } from 'vitest';
@@ -33,15 +35,28 @@ const section = (id: string) => {
 };
 
 describe('My settings — page', () => {
-  it('is titled My settings, says only you see it, and lists its five sections as anchors', async () => {
+  it('is titled My settings, says only you see it, and lists its three sections as anchors', async () => {
     renderPage(<MySettingsPage />, { route: '/me' });
     expect(await screen.findByRole('heading', { level: 1, name: /^my settings$/i })).toBeInTheDocument();
     expect(screen.getByText(/only you see these/i)).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'My settings sections' });
     const links = within(nav).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Profile', 'Sign-in & security', 'Preferences', 'Notifications', 'Devices']);
-    expect(links.map((l) => l.getAttribute('href'))).toEqual(['#profile', '#security', '#preferences', '#notifications', '#devices']);
+    expect(links.map((l) => l.textContent)).toEqual(['Profile', 'Sign-in & security', 'Preferences']);
+    expect(links.map((l) => l.getAttribute('href'))).toEqual(['#profile', '#security', '#preferences']);
     for (const l of links) expect(document.querySelector(l.getAttribute('href')!)).not.toBeNull();
+    // Nothing for settings that aren't stored anywhere.
+    expect(document.getElementById('notifications')).toBeNull();
+    expect(document.getElementById('devices')).toBeNull();
+  });
+
+  it('highlights the section picked in the side nav', async () => {
+    const user = userEvent.setup();
+    renderPage(<MySettingsPage />, { route: '/me' });
+    const nav = await screen.findByRole('navigation', { name: 'My settings sections' });
+    expect(within(nav).getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'location');
+    await user.click(within(nav).getByRole('link', { name: 'Preferences' }));
+    expect(within(nav).getByRole('link', { name: 'Preferences' })).toHaveAttribute('aria-current', 'location');
+    expect(within(nav).getByRole('link', { name: 'Profile' })).not.toHaveAttribute('aria-current');
   });
 });
 
@@ -54,8 +69,8 @@ describe('My settings — profile', () => {
     expect(within(profile).getByText('Member')).toBeInTheDocument();
     // The only profile write is admin-only, so a Member gets no form that can only 403.
     expect(within(profile).queryByRole('textbox')).toBeNull();
-    expect(within(profile).queryByRole('button', { name: /save profile/i })).toBeNull();
-    expect(within(profile).getByText(/an admin can change your name or email/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
+    expect(within(profile).getByText(/an admin can change your name, email or PAN/i)).toBeInTheDocument();
   });
 
   it('saves the profile and says so', async () => {
@@ -79,7 +94,7 @@ describe('My settings — profile', () => {
     await user.clear(name);
     await user.type(name, 'Asha Mehta');
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
-    await user.click(screen.getByRole('button', { name: /save profile/i }));
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
 
     await waitFor(() => expect(body).toEqual({ name: 'Asha Mehta', email: ADMIN_USER.email }));
     // The member lists (Members tab, the sidebar's Showing switch) carry the name too.
@@ -88,6 +103,38 @@ describe('My settings — profile', () => {
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
     // The refreshed user shows in the profile header too.
     expect(within(section('profile')).getByText('Asha Mehta', { selector: 'p' })).toBeInTheDocument();
+  });
+
+  it('shows the saved PAN and sends it only when it changed', async () => {
+    const user = userEvent.setup();
+    let body: unknown;
+    renderPage(<MySettingsPage />, {
+      route: '/me',
+      handlers: [
+        http.get(url('/auth/me'), () => HttpResponse.json({ data: { ...ADMIN_USER, panNumberMasked: 'ABCDE****F' } })),
+        http.put(url(`/admin/users/${ADMIN_USER.id}`), async ({ request }) => {
+          body = await request.json();
+          return HttpResponse.json({ data: ADMIN_USER });
+        }),
+      ],
+    });
+    const pan = await screen.findByLabelText(/^pan/i);
+    await waitFor(() => expect(pan).toHaveValue('ABCDE****F'));
+    await user.clear(pan);
+    await user.type(pan, 'PQRST****Z');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(body).toEqual({ name: ADMIN_USER.name, email: ADMIN_USER.email, panNumberMasked: 'PQRST****Z' }));
+  });
+
+  it('a MEMBER sees their PAN read-only', async () => {
+    renderPage(<MySettingsPage />, {
+      route: '/me',
+      user: MEMBER_USER,
+      handlers: [http.get(url('/auth/me'), () => HttpResponse.json({ data: { ...MEMBER_USER, panNumberMasked: 'ABCDE****F' } }))],
+    });
+    const profile = await screen.findByRole('region', { name: 'Profile' });
+    expect(await within(profile).findByText('ABCDE****F')).toBeInTheDocument();
+    expect(within(profile).queryByRole('textbox')).toBeNull();
   });
 });
 
@@ -99,21 +146,25 @@ describe('My settings — sign-in & security', () => {
     await user.click(screen.getByRole('button', { name: /update password/i }));
   }
 
-  it('changes the password (sending only old and new) and confirms inline', async () => {
+  it('changes the password (sending only old and new), then signs out, as the server has', async () => {
     const user = userEvent.setup();
     let body: unknown;
+    let loggedOut = false;
     renderPage(<MySettingsPage />, {
       route: '/me',
-      handlers: [http.post(url('/auth/change-password'), async ({ request }) => {
-        body = await request.json();
-        return HttpResponse.json({ data: { ok: true } });
-      })],
+      handlers: [
+        http.post(url('/auth/change-password'), async ({ request }) => {
+          body = await request.json();
+          return HttpResponse.json({ data: { ok: true } });
+        }),
+        http.post(url('/auth/logout'), () => { loggedOut = true; return HttpResponse.json({ data: {} }); }),
+      ],
     });
     await fill(user, 'OldPass@1', 'NewPass1x', 'NewPass1x');
 
-    expect(await screen.findByText('Password changed.')).toBeInTheDocument();
+    expect(await screen.findByText(/Sign in with your new password/)).toBeInTheDocument();
     expect(body).toEqual({ oldPassword: 'OldPass@1', newPassword: 'NewPass1x' });
-    expect(screen.getByLabelText(/^new password/i)).toHaveValue('');
+    await waitFor(() => expect(loggedOut).toBe(true));
   });
 
   it('ticks the server’s rules as they are met', async () => {
@@ -122,12 +173,23 @@ describe('My settings — sign-in & security', () => {
     await screen.findByLabelText(/^new password/i);
     const ruleItems = () => within(screen.getByLabelText(/^new password/i).closest('form')!).getAllByRole('listitem');
     expect(ruleItems().map((li) => li.textContent)).toEqual([
-      '8+ characters (not met)', 'An uppercase letter (not met)', 'A number (not met)',
+      '8+ characters (not met)', 'An uppercase letter (not met)', 'A number (not met)', 'Not your email (not met)',
     ]);
     await user.type(screen.getByLabelText(/^new password/i), 'abcdefgH');
     expect(ruleItems().map((li) => li.textContent)).toEqual([
-      '8+ characters (met)', 'An uppercase letter (met)', 'A number (not met)',
+      '8+ characters (met)', 'An uppercase letter (met)', 'A number (not met)', 'Not your email (met)',
     ]);
+  });
+
+  it('warns about the setup password only while the account still has it', async () => {
+    renderPage(<MySettingsPage />, { route: '/me', user: { ...ADMIN_USER, mustChangePassword: true } });
+    expect(await screen.findByText(/still using the password from setup/i)).toBeInTheDocument();
+  });
+
+  it('shows no setup-password warning once it has been changed', async () => {
+    renderPage(<MySettingsPage />, { route: '/me' });
+    await screen.findByLabelText(/^new password/i);
+    expect(screen.queryByText(/still using the password from setup/i)).toBeNull();
   });
 
   it('rejects a weak password and a mismatched confirmation before calling the server', async () => {
@@ -149,39 +211,29 @@ describe('My settings — preferences', () => {
   it('switches the theme, which persists and themes the document', async () => {
     const user = userEvent.setup();
     renderPage(<MySettingsPage />, { route: '/me' });
-    expect(await screen.findByRole('radiogroup', { name: 'Theme' })).toBeInTheDocument();
+    const theme = await screen.findByRole('group', { name: 'Theme' });
 
-    await user.click(screen.getByRole('radio', { name: 'Dark' }));
-    expect(screen.getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
+    await user.click(within(theme).getByRole('button', { name: 'Dark' }));
+    expect(within(theme).getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(theme).getByRole('button', { name: 'Light' })).toHaveAttribute('aria-pressed', 'false');
     expect(document.documentElement).toHaveClass('dark');
     expect(localStorage.getItem('theme')).toBe('dark');
 
-    await user.click(screen.getByRole('radio', { name: 'Light' }));
+    await user.click(within(theme).getByRole('button', { name: 'Light' }));
     expect(document.documentElement).not.toHaveClass('dark');
 
-    await user.click(screen.getByRole('radio', { name: 'Match my device' }));
-    expect(screen.getByRole('radio', { name: 'Match my device' })).toHaveAttribute('aria-checked', 'true');
+    await user.click(within(theme).getByRole('button', { name: 'Match my device' }));
+    expect(within(theme).getByRole('button', { name: 'Match my device' })).toHaveAttribute('aria-pressed', 'true');
+    expect(localStorage.getItem('theme')).toBe('system');
   });
 });
 
-describe('My settings — notifications', () => {
-  it('points to Reminders and invents no toggles', async () => {
+describe('My settings — this device and log out', () => {
+  it('shows this device under Sign-in & security, with the true session length', async () => {
     renderPage(<MySettingsPage />, { route: '/me' });
     await screen.findByRole('heading', { level: 1, name: /my settings/i });
-    const s = section('notifications');
-    expect(within(s).getByRole('link', { name: /open reminders/i })).toHaveAttribute('href', '/reminders');
-    expect(within(s).queryByRole('checkbox')).toBeNull();
-    expect(within(s).queryByRole('switch')).toBeNull();
-  });
-});
-
-describe('My settings — devices and log out', () => {
-  it('shows this device as signed in, and the true session length', async () => {
-    renderPage(<MySettingsPage />, { route: '/me' });
-    await screen.findByRole('heading', { level: 1, name: /my settings/i });
-    const s = section('devices');
+    const s = section('security');
     expect(s).toHaveTextContent(/this device/i);
-    expect(s).toHaveTextContent(/signed in now/i);
     expect(s).toHaveTextContent(/lasts 7 days/i);
   });
 

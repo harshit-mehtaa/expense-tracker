@@ -101,8 +101,8 @@ export async function getCashflow(userId: string, requesterRole: string, fy?: st
     Array<{ month: number; year: number; income: number; expense: number }>
   >`
     SELECT
-      EXTRACT(MONTH FROM date AT TIME ZONE 'Asia/Kolkata')::int AS month,
-      EXTRACT(YEAR FROM date AT TIME ZONE 'Asia/Kolkata')::int AS year,
+      EXTRACT(MONTH FROM (date AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata')::int AS month,
+      EXTRACT(YEAR FROM (date AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata')::int AS year,
       SUM(CASE WHEN type = 'INCOME' AND "refundForTransactionId" IS NULL THEN amount ELSE 0 END)::float AS income,
       SUM(CASE
         WHEN type = 'EXPENSE' THEN amount
@@ -845,8 +845,8 @@ export async function getFamilyOverview(fy: string) {
     prisma.$queryRaw<Array<{ userId: string; month: number; year: number; expense: number }>>`
       SELECT
         "userId",
-        EXTRACT(MONTH FROM date AT TIME ZONE 'Asia/Kolkata')::int AS month,
-        EXTRACT(YEAR FROM date AT TIME ZONE 'Asia/Kolkata')::int AS year,
+        EXTRACT(MONTH FROM (date AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata')::int AS month,
+        EXTRACT(YEAR FROM (date AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata')::int AS year,
         SUM(CASE
           WHEN type = 'EXPENSE' THEN amount
           WHEN type = 'INCOME' AND "refundForTransactionId" IS NOT NULL THEN -amount
@@ -903,8 +903,8 @@ export async function getProfitAndLoss(
       // Monthly series — same raw SQL pattern as getCashflow, with safe Prisma.sql userFilter
       prisma.$queryRaw<Array<{ month: number; year: number; income: number; expense: number }>>`
         SELECT
-          EXTRACT(MONTH FROM date AT TIME ZONE 'Asia/Kolkata')::int AS month,
-          EXTRACT(YEAR FROM date AT TIME ZONE 'Asia/Kolkata')::int AS year,
+          EXTRACT(MONTH FROM (date AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata')::int AS month,
+          EXTRACT(YEAR FROM (date AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata')::int AS year,
           SUM(CASE WHEN type = 'INCOME' AND "refundForTransactionId" IS NULL THEN amount ELSE 0 END)::float AS income,
           SUM(CASE
             WHEN type = 'EXPENSE' THEN amount

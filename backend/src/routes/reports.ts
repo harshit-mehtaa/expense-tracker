@@ -7,7 +7,7 @@ import { prisma } from '../config/prisma';
 import { getFYRange, getISTMonthRange, isMonthInFY, validateFY } from '../utils/financialYear';
 import { AppError } from '../utils/AppError';
 import { resolveTargetUserId } from '../utils/resolveTargetUserId';
-import { getNetExpenseByUserCategory } from '../utils/refundReporting';
+import { getNetExpenseByUserCategory, getNetExpenseByUserCategoryMonth } from '../utils/refundReporting';
 
 const router = Router();
 router.use(requireAuth);
@@ -61,6 +61,26 @@ router.get(
       .sort((a, b) => compareCategoryNames(a.category?.name ?? 'Uncategorized', b.category?.name ?? 'Uncategorized'));
 
     sendSuccess(res, result);
+  }),
+);
+
+// Net spending per member × category × FY month (April first). One request feeds
+// Reports' category-by-month table, its budget running total and its per-member split,
+// instead of twelve calls to /spending-by-category?month=. Ids only: the page already
+// holds the category list and the member list.
+router.get(
+  '/spending-by-month',
+  asyncHandler(async (req: Request, res: Response) => {
+    const fy = validateFY(req.query.fy);
+    const { start, end } = getFYRange(fy);
+    const { userId, role } = req.user!;
+    const targetUserId = await resolveTargetUserId(req);
+    const effectiveUserId = role === 'ADMIN' ? targetUserId : userId;
+    const rows = await getNetExpenseByUserCategoryMonth(
+      effectiveUserId ? { userId: effectiveUserId } : {},
+      { gte: start, lte: end },
+    );
+    sendSuccess(res, { fy, rows });
   }),
 );
 

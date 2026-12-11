@@ -1,151 +1,96 @@
-import { Calendar, CheckCircle, AlertCircle, Clock } from 'lucide-react';
+import { Download } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { fyShortLabel } from '@/components/shared/FYSelect';
+import { StatusPill, TaxFrame } from '@/components/tax/parts';
+import { advanceFor, useAdvanceDueDates, usePeopleITR2, usePeopleTax, useTaxPeople, type TaxSummary } from '@/components/tax/useTaxPeople';
+import { useFY } from '@/contexts/FYContext';
+import { saveBlob } from '@/lib/download';
+import { buildIcs, buildTaxCalendar, groupByMonth, type TaxDeadline } from '@/lib/taxCalendar';
 import { cn } from '@/lib/utils';
-import { formatDate } from '@/lib/dateFormat';
 
-interface AdvanceTaxEvent {
-  id: string;
-  fyYear: string;
-  dueDate: string;
-  percentageDue: number;
-  description: string;
-  isSystemGenerated?: boolean;
+/** YYYY-MM-DD of a local calendar day (toISOString would shift it to UTC). */
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+function StatusFor({ row }: { row: TaxDeadline }) {
+  switch (row.status) {
+    case 'done': return <StatusPill tone="success">Done</StatusPill>;
+    case 'due': return <StatusPill tone="warning">{row.daysLeft === 0 ? 'Due today' : `Due in ${row.daysLeft} day${row.daysLeft === 1 ? '' : 's'}`}</StatusPill>;
+    case 'overdue': return <StatusPill tone="danger">Past due</StatusPill>;
+    case 'not-needed': return <StatusPill tone="muted" dot={false}>Not needed</StatusPill>;
+    case 'past': return <StatusPill tone="muted" dot={false}>Past</StatusPill>;
+    default: return <StatusPill tone="primary">Upcoming</StatusPill>;
+  }
 }
 
-type EventType = 'advance-tax' | 'filing' | 'form';
-
-interface CalendarEvent {
-  id: string;
-  date: Date;
-  title: string;
-  description: string;
-  type: EventType;
-  badge: string;
-  percentageDue?: number;
-}
-
-interface TaxCalendarTabProps {
-  fyYear: string;
-  advanceTax: AdvanceTaxEvent[];
-}
-
-export default function TaxCalendarTab({ fyYear, advanceTax }: TaxCalendarTabProps) {
-  // FY string like "2025-26" → startYear=2025, endYear=2026
-  const startYear = parseInt(fyYear.split('-')[0], 10);
-  const endYear = startYear + 1;
-
-  // Static ITR deadlines — these are statutory dates and may be extended by CBDT notification.
-  // Always verify the current deadline at incometax.gov.in before filing.
-  const staticEvents: CalendarEvent[] = [
-    {
-      id: 'form16',
-      date: new Date(`${endYear}-06-15`),
-      title: 'Form 16 Availability',
-      description: 'Employer must issue Form 16 (TDS certificate for salary income) by this date.',
-      type: 'form',
-      badge: 'Form 16',
-    },
-    {
-      id: 'itr-filing',
-      date: new Date(`${endYear}-07-31`),
-      title: 'ITR Filing Deadline',
-      description: `Original deadline to file ITR for FY ${fyYear} without late fee (non-audit cases). CBDT may extend this — check incometax.gov.in.`,
-      type: 'filing',
-      badge: 'ITR Deadline',
-    },
-    {
-      id: 'revised-belated',
-      date: new Date(`${endYear}-12-31`),
-      title: 'Revised / Belated Return Deadline',
-      description: `Last date to file a belated return (if the original deadline was missed) or revise an already-filed return for FY ${fyYear}.`,
-      type: 'filing',
-      badge: 'Revised / Belated',
-    },
-  ];
-
-  const advanceTaxEvents: CalendarEvent[] = advanceTax.map((e) => ({
-    id: e.id,
-    date: new Date(e.dueDate),
-    title: e.description,
-    description: `Pay ${e.percentageDue}% of estimated annual tax liability by this date. Interest under Sec 234B/234C applies on shortfall.`,
-    type: 'advance-tax',
-    badge: 'Advance Tax',
-    percentageDue: e.percentageDue,
-  }));
-
-  const allEvents: CalendarEvent[] = [...staticEvents, ...advanceTaxEvents]
-    .sort((a, b) => a.date.getTime() - b.date.getTime());
-
+export default function TaxCalendarTab() {
+  const { selectedFY: fy } = useFY();
+  const { people } = useTaxPeople();
+  const { rows: tax, isLoading } = usePeopleTax(people, fy);
+  const dueDates = useAdvanceDueDates(fy);
   const today = new Date();
-  today.setHours(0, 0, 0, 0);
 
-  const badgeColors: Record<EventType, string> = {
-    'advance-tax': 'bg-info/[0.12] text-info-ink',
-    'filing': 'bg-danger/[0.12] text-danger-ink',
-    'form': 'bg-success/[0.12] text-success-ink',
+  const itr2 = usePeopleITR2(people, fy);
+
+  const earners = tax.filter((r): r is typeof r & { summary: TaxSummary } => !!r.summary && r.summary.grossSalary > 0);
+  // Everyone with a plan, salaried or not: capital gains or rent alone can mean advance tax.
+  const advance = tax.flatMap(({ person, summary, profile }, i) => {
+    const a = advanceFor({ fy, today, dueDates, summary, profile, itr2: itr2[i]?.data });
+    return a ? [{ name: person.firstName, personId: person.id, isSelf: person.isSelf, plan: a.plan }] : [];
+  });
+  const deadlines = buildTaxCalendar({
+    fy,
+    today,
+    advance,
+    oldRegimeNames: earners.filter((e) => e.summary.electedRegime === 'OLD').map((e) => (e.person.isSelf ? 'you' : e.person.firstName)),
+  });
+  const groups = groupByMonth(deadlines);
+  // Only what is still ahead and still needs doing goes into someone's calendar.
+  const ahead = deadlines.filter((d) => d.daysLeft >= 0 && d.status !== 'done' && d.status !== 'not-needed');
+
+  const download = () => {
+    const ics = buildIcs(ahead, fy);
+    saveBlob(new Blob([ics], { type: 'text/calendar;charset=utf-8' }), `tax-calendar-${fy}.ics`);
   };
 
   return (
-    <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Key tax dates for FY {fyYear}. Advance tax installment percentages are standard schedules (15% / 45% / 75% / 100%).
-        Filing deadlines are statutory — check <strong>incometax.gov.in</strong> for any CBDT extensions before filing.
+    <TaxFrame
+      eyebrow={`Tax Centre · ${fyShortLabel(fy, 'tax year')}`}
+      title="Tax Centre"
+      actions={
+        <Button variant="outline" className="h-11" onClick={download} disabled={ahead.length === 0 || isLoading || itr2.some((q) => q.isLoading)}>
+          <Download className="h-4 w-4" aria-hidden="true" /> Add to my calendar
+        </Button>
+      }
+    >
+      <section data-card="" aria-label={`Tax deadlines for ${fyShortLabel(fy)}`} className="rounded-3xl border border-border bg-card p-5 sm:p-7">
+        {groups.map((g) => (
+          <div key={g.key} className="mb-5 last:mb-0">
+            <h2 className="eyebrow border-b border-border pb-3">{g.label}</h2>
+            <ul className="divide-y divide-border">
+              {g.rows.map((row) => (
+                <li
+                  key={row.id}
+                  className={cn('flex items-center gap-4 py-4 sm:gap-6',
+                    (row.status === 'due' || row.status === 'overdue') && '-mx-3 rounded-2xl border-0 bg-warning/[0.1] px-3')}
+                >
+                  <time dateTime={isoDay(row.date)} className="w-14 shrink-0 font-semibold">
+                    {row.date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                  </time>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">{row.title}</p>
+                    <p className="text-sm text-muted-foreground">{row.note}</p>
+                  </div>
+                  <div className="shrink-0"><StatusFor row={row} /></div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </section>
+      <p className="text-xs text-muted-foreground">
+        Filing dates are the statutory ones — CBDT sometimes extends them, so check incometax.gov.in before you file.
+        Advance tax is marked done from the advance tax recorded on each profile.
       </p>
-
-      <div className="space-y-3">
-        {allEvents.map((event) => {
-          const isPast = event.date < today;
-          const daysLeft = isPast ? 0 : Math.ceil((event.date.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-          const isUrgent = !isPast && daysLeft <= 30;
-
-          return (
-            <div
-              key={event.id}
-              className={cn(
-                'rounded-lg border p-4 space-y-2 transition-colors',
-                isPast
-                  ? 'border-muted opacity-60 bg-muted/10'
-                  : isUrgent
-                    ? 'border-warning/50 bg-warning/[0.08]'
-                    : 'bg-card',
-              )}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className={cn(
-                    'inline-block rounded-full px-2.5 py-0.5 text-xs font-medium',
-                    badgeColors[event.type],
-                  )}>
-                    {event.badge}
-                  </span>
-                  <h3 className="font-medium text-sm">{event.title}</h3>
-                </div>
-                <div className="flex items-center gap-1.5 text-xs shrink-0">
-                  {isPast ? (
-                    <span className="flex items-center gap-1 text-muted-foreground">
-                      <CheckCircle className="h-3.5 w-3.5" /> Past
-                    </span>
-                  ) : isUrgent ? (
-                    <span className="flex items-center gap-1 text-warning-ink font-medium">
-                      <AlertCircle className="h-3.5 w-3.5" /> {daysLeft}d left
-                    </span>
-                  ) : (
-                    <span className="flex items-center gap-1 text-muted-foreground">
-                      <Clock className="h-3.5 w-3.5" /> {daysLeft}d
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5 text-sm font-medium">
-                <Calendar className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                {formatDate(event.date)}
-              </div>
-
-              <p className="text-xs text-muted-foreground">{event.description}</p>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    </TaxFrame>
   );
 }

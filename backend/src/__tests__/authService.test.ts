@@ -258,6 +258,13 @@ describe('changePassword', () => {
     await expect(changePassword('u1', 'new-pass', 'wrong-old')).rejects.toThrow(/incorrect/i);
   });
 
+  it('rejects a new password identical to the current one, and changes nothing', async () => {
+    bcryptCompare.mockResolvedValue(true);
+    await expect(changePassword('u1', 'Same-pass1', 'Same-pass1')).rejects.toThrow(/different from your current/i);
+    expect(userMock.update).not.toHaveBeenCalled();
+    expect(tokenMock.deleteMany).not.toHaveBeenCalled();
+  });
+
   it('updates password hash and clears mustChangePassword flag', async () => {
     await changePassword('u1', 'new-plain-pass');
     expect(bcryptHash).toHaveBeenCalledWith('new-plain-pass', 12);

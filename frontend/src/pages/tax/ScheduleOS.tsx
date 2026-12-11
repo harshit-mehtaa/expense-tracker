@@ -68,7 +68,7 @@ export default function ScheduleOS({ fy, viewUserId }: Props) {
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: object }) => taxApi.updateOtherIncome(id, data),
-    onSuccess: () => { invalidate(); setEditId(null); reset(); },
+    onSuccess: () => { invalidate(); setShowForm(false); setEditId(null); reset(); },
   });
 
   const deleteMutation = useMutation({

@@ -12,7 +12,7 @@
  *   FUEL_TYPE_COLORS all at once. Assigned: asset type -> info/muted/caution,
  *   vehicle type -> violet/pink, fuel type -> warning/danger/success/cyan/info. A
  *   vehicle card always shows asset type VEHICLE (muted), so no hue co-renders twice.
- * - Every other map here (property type, gold type, investment type, regime)
+ * - Every other map here (property type, gold type, investment type)
  *   is the only multi-value chip on its page, so no cross-map collision risk exists for
  * them — freely reused hues across pages are fine (different pages, never co-rendered).
  */
@@ -76,13 +76,6 @@ export const INVESTMENT_TYPE_COLORS: Record<string, string> = {
   BONDS: 'bg-success/[0.12] text-success-ink',
   CRYPTO: 'bg-pink/[0.12] text-pink-ink',
   OTHER: FALLBACK,
-};
-
-/** Tax regime (OLD/NEW) — shared by FYHistoryTab.tsx and ITR2Summary.tsx, which
- *  previously disagreed on the color for the same value (blue/purple vs blue/amber). */
-export const REGIME_COLORS: Record<string, string> = {
-  OLD: 'bg-info/[0.12] text-info-ink',
-  NEW: 'bg-violet/[0.12] text-violet-ink',
 };
 
 export const CHIP_COLOR_FALLBACK = FALLBACK;

@@ -31,7 +31,7 @@ export const ALERT_TYPE_ROUTE: Record<UpcomingAlert['type'], string> = {
   INSURANCE_PREMIUM: '/insurance',
   SUBSCRIPTION_TRIAL: '/transactions?tab=subscriptions',
   SUBSCRIPTION_RENEWAL: '/transactions?tab=subscriptions',
-  ADVANCE_TAX: '/tax',
+  ADVANCE_TAX: '/tax?tab=calendar',
   BUDGET_ALERT: '/budgets',
 };
 

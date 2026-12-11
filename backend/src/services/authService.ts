@@ -146,6 +146,11 @@ export async function changePassword(
   if (oldPassword) {
     const isValid = await bcrypt.compare(oldPassword, user.passwordHash);
     if (!isValid) throw AppError.badRequest('Current password is incorrect');
+    // The old password was just verified, so equal strings mean nothing would change.
+    // Refuse rather than "succeed": it would sign every device out for no reason.
+    if (newPassword === oldPassword) {
+      throw AppError.badRequest('New password must be different from your current one');
+    }
   }
 
   const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);

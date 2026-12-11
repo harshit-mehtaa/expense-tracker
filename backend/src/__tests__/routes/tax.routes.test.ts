@@ -232,7 +232,7 @@ describe('POST /api/tax/profile', () => {
     'grossSalary', 'hraReceived', 'rentPaidMonthly', 'cityType',
     'deduction80C', 'deduction80D', 'deduction80E', 'deduction80G', 'deduction24B',
     'nps80Ccd1B', 'otherDeductions',
-    'taxPaidAdvance', 'taxPaidTds', 'taxPaidSelfAssessment',
+    'taxPaidAdvance', 'taxPaidTds', 'taxPaidSelfAssessment', 'estimatedTaxLiability',
   ])('accepts an explicit null for %s, passing it through to the service unchanged', async (field) => {
     const res = await request(makeAdminApp()).post('/api/tax/profile').send({ [field]: null });
     expect(res.status).toBe(200);
@@ -241,6 +241,16 @@ describe('POST /api/tax/profile', () => {
       expect.any(String),
       expect.objectContaining({ [field]: null }),
     );
+  });
+
+  // The expected total tax for the year (salary, gains, interest…), which the Tax Centre
+  // plans advance tax from when the salary-only summary would understate it.
+  it('saves an expected total tax for the year, and refuses a negative one', async () => {
+    const ok = await request(makeAdminApp()).post('/api/tax/profile').send({ estimatedTaxLiability: 250000 });
+    expect(ok.status).toBe(200);
+    expect(m(taxSvc.upsertTaxProfile)).toHaveBeenCalledWith('admin-id', expect.any(String), expect.objectContaining({ estimatedTaxLiability: 250000 }));
+    const bad = await request(makeAdminApp()).post('/api/tax/profile').send({ estimatedTaxLiability: -1 });
+    expect(bad.status).toBe(422);
   });
 
   it('with targetUserId — fetches the pre-mutation snapshot for the TARGET member, not the admin', async () => {

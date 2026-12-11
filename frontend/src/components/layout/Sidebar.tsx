@@ -64,7 +64,8 @@ export const NAV_GROUPS: NavGroup[] = [
 /** The sidebar link look, shared by the main nav and the Family settings link. */
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
-    'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors',
+    // Tighter on short screens (a 1440×900 laptop leaves ~800px), so Planning still shows.
+    'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors [@media(max-height:880px)]:py-[7px]',
     isActive
       ? 'bg-primary/[0.08] font-bold text-primary-text'
       : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -98,7 +99,9 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
   // statement to their own user block, as in the reskin's member board.
   const isAdmin = user?.role === 'ADMIN';
   return (
-    <aside className="flex h-full w-[220px] flex-col gap-5 border-r border-border bg-card px-4 py-6">
+    // The whole column scrolls, not the nav alone: a nav that scrolls inside itself hid
+    // Planning below its fold with no sign it was there.
+    <aside className="flex h-full w-[220px] flex-col gap-5 overflow-y-auto border-r border-border bg-card px-4 py-6 [@media(max-height:880px)]:gap-3.5 [@media(max-height:880px)]:py-4">
       <div className="flex items-center gap-3 px-2 py-1">
         <BrandMark />
         <span className="whitespace-nowrap font-display text-[17px] font-bold leading-tight tracking-[-0.02em] text-foreground">
@@ -108,7 +111,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
 
       <MemberSwitch />
 
-      <nav aria-label="Main" className="-mx-1 flex-1 space-y-4 overflow-y-auto px-1">
+      <nav aria-label="Main" className="-mx-1 flex-1 space-y-4 px-1 [@media(max-height:880px)]:space-y-2.5">
         {NAV_GROUPS.map((group) => {
           const headingId = group.label && `nav-${group.label.toLowerCase().replace(/[^a-z]+/g, '-')}`;
           return (

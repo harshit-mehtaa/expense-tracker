@@ -30,6 +30,8 @@ import {
   reportingRefundWhere,
   getNetExpenseTotal,
   getNetExpenseByUserCategory,
+  getNetExpenseByUserCategoryMonth,
+  fyMonthIndex,
 } from '../utils/refundReporting';
 
 const txMock = (prisma as any).transaction;
@@ -270,5 +272,53 @@ describe('getNetExpenseByUserCategory', () => {
   it('groups expenses by userId and categoryId', async () => {
     await getNetExpenseByUserCategory(USER_FILTER, DATE_FILTER);
     expect(txMock.groupBy.mock.calls[0][0].by).toEqual(['userId', 'categoryId']);
+  });
+});
+
+// ─── fyMonthIndex / getNetExpenseByUserCategoryMonth ───────────────────────────
+
+describe('fyMonthIndex', () => {
+  it('counts from April and reads the month in IST, not UTC', () => {
+    expect(fyMonthIndex(new Date('2026-04-15T06:00:00Z'))).toBe(0);
+    expect(fyMonthIndex(new Date('2027-03-10T06:00:00Z'))).toBe(11);
+    // 31 Mar 19:00 UTC is already 1 April in India.
+    expect(fyMonthIndex(new Date('2026-03-31T19:00:00Z'))).toBe(0);
+    // 30 Nov 18:29 UTC is still November in India; a minute later it is December.
+    expect(fyMonthIndex(new Date('2026-11-30T18:29:00Z'))).toBe(7);
+    expect(fyMonthIndex(new Date('2026-11-30T18:30:00Z'))).toBe(8);
+  });
+});
+
+describe('getNetExpenseByUserCategoryMonth', () => {
+  it('buckets expenses by member, category and FY month, netting refunds against the original', async () => {
+    txMock.findMany
+      .mockResolvedValueOnce([
+        { amount: '1000.10', userId: 'u1', categoryId: 'food', date: new Date('2026-04-02T06:00:00Z') },
+        { amount: '500.20', userId: 'u1', categoryId: 'food', date: new Date('2026-04-20T06:00:00Z') },
+        { amount: 300, userId: 'u2', categoryId: null, date: new Date('2026-12-05T06:00:00Z') },
+      ])
+      .mockResolvedValueOnce([
+        // Recorded by u2 against u1's food expense: counts against u1/food, in May.
+        { amount: 100, userId: 'u2', date: new Date('2026-05-03T06:00:00Z'), refundFor: { userId: 'u1', categoryId: 'food' } },
+        // An orphaned refund falls back to its own owner and no category.
+        { amount: 50, userId: 'u2', date: new Date('2026-12-06T06:00:00Z'), refundFor: null },
+      ]);
+
+    const rows = await getNetExpenseByUserCategoryMonth(USER_FILTER, DATE_FILTER);
+
+    const food = rows.find((r) => r.userId === 'u1' && r.categoryId === 'food')!;
+    expect(food.months[0]).toBe(1500.3);
+    expect(food.months[1]).toBe(-100);
+    expect(food.months.slice(2).every((v) => v === 0)).toBe(true);
+    const none = rows.find((r) => r.userId === 'u2' && r.categoryId === null)!;
+    expect(none.months[8]).toBe(250);
+    expect(rows).toHaveLength(2);
+  });
+
+  it('filters both queries with the reporting where-clauses', async () => {
+    txMock.findMany.mockResolvedValue([]);
+    expect(await getNetExpenseByUserCategoryMonth(USER_FILTER, DATE_FILTER)).toEqual([]);
+    expect(txMock.findMany.mock.calls[0][0].where).toEqual(reportingExpenseWhere(USER_FILTER, DATE_FILTER));
+    expect(txMock.findMany.mock.calls[1][0].where).toEqual(reportingRefundWhere(USER_FILTER, DATE_FILTER));
   });
 });
