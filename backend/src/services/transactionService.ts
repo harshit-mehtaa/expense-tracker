@@ -386,32 +386,37 @@ function sameTags(a: string[], b: string[]): boolean {
   return x.size === y.size && [...x].every((t) => y.has(t));
 }
 
-export async function createTransaction(
-  userId: string,
-  data: {
-    bankAccountId?: string;
-    categoryId?: string;
-    amount: number;
-    type: string;
-    paymentMode?: string;
-    upiIdUsed?: string;
-    description: string;
-    remark?: string | null;
-    date: string;
-    tags?: string[];
-    /** Of `tags`, those the add dialog filled from history and the user left as they were. */
-    learnedTags?: string[];
-    /** The add dialog filled `categoryId` from merchant memory and the user left it. */
-    categoryLearned?: boolean;
-    isRecurring?: boolean;
-    gstAmount?: number;
-    transferToAccountId?: string; // Double-entry: destination account for TRANSFER type
-    loanId?: string; // Linked loan — decrements outstandingBalance when type=EXPENSE
-    insurancePolicyId?: string; // Linked policy premium payment; remains an EXPENSE
-    subscriptionId?: string; // Linked subscription charge; remains an EXPENSE
-    refundForTransactionId?: string; // Linked refund income for a previous EXPENSE
-  },
-) {
+/** What a caller supplies to record one transaction (both legs, for a TRANSFER). */
+export type NewTransactionInput = {
+  bankAccountId?: string;
+  categoryId?: string;
+  amount: number;
+  type: string;
+  paymentMode?: string;
+  upiIdUsed?: string;
+  description: string;
+  remark?: string | null;
+  date: string;
+  tags?: string[];
+  /** Of `tags`, those the add dialog filled from history and the user left as they were. */
+  learnedTags?: string[];
+  /** The add dialog filled `categoryId` from merchant memory and the user left it. */
+  categoryLearned?: boolean;
+  isRecurring?: boolean;
+  gstAmount?: number;
+  transferToAccountId?: string; // Double-entry: destination account for TRANSFER type
+  loanId?: string; // Linked loan — decrements outstandingBalance when type=EXPENSE
+  insurancePolicyId?: string; // Linked policy premium payment; remains an EXPENSE
+  subscriptionId?: string; // Linked subscription charge; remains an EXPENSE
+  refundForTransactionId?: string; // Linked refund income for a previous EXPENSE
+};
+
+/**
+ * The checks and category resolution that run BEFORE any write, outside a database
+ * transaction: regex rules can take up to SINGLE_TRANSACTION_BUDGET_MS, which must not
+ * be spent holding account row locks. Returns the category to save.
+ */
+export async function prepareTransaction(userId: string, data: NewTransactionInput): Promise<string | undefined> {
   if (data.type === 'TRANSFER' && !data.transferToAccountId) {
     throw AppError.badRequest('transferToAccountId is required for TRANSFER transactions');
   }
@@ -430,214 +435,231 @@ export async function createTransaction(
       type: data.type,
       description: data.description,
     }));
+  return categoryId;
+}
 
-  return prisma.$transaction(async (tx) => {
-    const txDate = new Date(data.date);
+export async function createTransaction(userId: string, data: NewTransactionInput) {
+  const categoryId = await prepareTransaction(userId, data);
+  return prisma.$transaction((tx) => writeTransactionTx(tx, userId, data, categoryId));
+}
 
-    // Validate source account ownership
-    if (data.bankAccountId) {
-      // isActive: a deleted account takes no new rows, which no list would show again.
-      const account = await tx.bankAccount.findFirst({ where: { id: data.bankAccountId, userId, isActive: true } });
-      if (!account) throw AppError.notFound('Bank account');
-    }
+/**
+ * Writes the row(s), balances, loan decrement and statement re-derivation inside the
+ * caller's transaction, so a larger flow (a loan rate change with its fee, a prepayment
+ * with its charge) commits or rolls back as one unit. `categoryId` comes from
+ * prepareTransaction.
+ */
+export async function writeTransactionTx(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  data: NewTransactionInput,
+  categoryId: string | undefined,
+) {
+  const txDate = new Date(data.date);
 
-    // Auto-resolve to the user's cash account for a cash-paid EXPENSE/INCOME with no
-    // explicit account chosen. Without this, a CASH-paymentMode transaction had
-    // bankAccountId: null and zero balance effect anywhere. TRANSFER is excluded — its
-    // source/destination accounts are always explicit (bankAccountId + transferToAccountId).
-    // Self-healing rather than a hard failure: every user-creation path provisions a cash
-    // account, but ensureCashAccount is idempotent, so falling back to it here also covers
-    // any account created before this feature shipped and never backfilled.
-    let cashResolvedBankAccountId = data.bankAccountId;
-    if (!cashResolvedBankAccountId && data.paymentMode === PaymentMode.CASH && data.type !== 'TRANSFER') {
-      const cashAccount = await ensureCashAccount(tx, userId);
-      cashResolvedBankAccountId = cashAccount.id;
-    }
+  // Validate source account ownership
+  if (data.bankAccountId) {
+    // isActive: a deleted account takes no new rows, which no list would show again.
+    const account = await tx.bankAccount.findFirst({ where: { id: data.bankAccountId, userId, isActive: true } });
+    if (!account) throw AppError.notFound('Bank account');
+  }
 
-    // TRANSFER double-entry: create debit on source + credit on destination
-    if (data.type === 'TRANSFER' && data.transferToAccountId) {
-      // isActive: no new transfer into a deleted account, which no list would show again.
-      const destAccount = await tx.bankAccount.findFirst({ where: { id: data.transferToAccountId, userId, isActive: true } });
-      if (!destAccount) throw AppError.notFound('Destination bank account');
-      // Lock before the anchor check — otherwise a concurrent applyAnchor could commit
-      // a new anchor between this read and the increments below, letting a now-invalid
-      // transaction through.
-      await lockAccountsForBalanceWrite(tx, [data.bankAccountId, data.transferToAccountId]);
-      await assertNotBeforeAnchor(tx, data.bankAccountId, txDate);
-      await assertNotBeforeAnchor(tx, data.transferToAccountId, txDate);
+  // Auto-resolve to the user's cash account for a cash-paid EXPENSE/INCOME with no
+  // explicit account chosen. Without this, a CASH-paymentMode transaction had
+  // bankAccountId: null and zero balance effect anywhere. TRANSFER is excluded — its
+  // source/destination accounts are always explicit (bankAccountId + transferToAccountId).
+  // Self-healing rather than a hard failure: every user-creation path provisions a cash
+  // account, but ensureCashAccount is idempotent, so falling back to it here also covers
+  // any account created before this feature shipped and never backfilled.
+  let cashResolvedBankAccountId = data.bankAccountId;
+  if (!cashResolvedBankAccountId && data.paymentMode === PaymentMode.CASH && data.type !== 'TRANSFER') {
+    const cashAccount = await ensureCashAccount(tx, userId);
+    cashResolvedBankAccountId = cashAccount.id;
+  }
 
-      const pairId = crypto.randomUUID();
+  // TRANSFER double-entry: create debit on source + credit on destination
+  if (data.type === 'TRANSFER' && data.transferToAccountId) {
+    // isActive: no new transfer into a deleted account, which no list would show again.
+    const destAccount = await tx.bankAccount.findFirst({ where: { id: data.transferToAccountId, userId, isActive: true } });
+    if (!destAccount) throw AppError.notFound('Destination bank account');
+    // Lock before the anchor check — otherwise a concurrent applyAnchor could commit
+    // a new anchor between this read and the increments below, letting a now-invalid
+    // transaction through.
+    await lockAccountsForBalanceWrite(tx, [data.bankAccountId, data.transferToAccountId]);
+    await assertNotBeforeAnchor(tx, data.bankAccountId, txDate);
+    await assertNotBeforeAnchor(tx, data.transferToAccountId, txDate);
 
-      // Debit leg (source account)
-      const debitTx = await tx.transaction.create({
-        data: {
-          userId,
-          bankAccountId: data.bankAccountId,
-          amount: data.amount,
-          type: 'EXPENSE',
-          paymentMode: data.paymentMode as PaymentMode | undefined,
-          description: data.description,
-          remark: data.remark,
-          date: new Date(data.date),
-          tags: data.tags ?? [],
-          isRecurring: data.isRecurring ?? false,
-          gstAmount: data.gstAmount,
-          balanceImpactApplied: true,
-          transferPairId: pairId,
-        },
-      });
+    const pairId = crypto.randomUUID();
 
-      // Credit leg (destination account)
-      await tx.transaction.create({
-        data: {
-          userId,
-          bankAccountId: data.transferToAccountId,
-          amount: data.amount,
-          type: 'INCOME',
-          description: data.description,
-          remark: data.remark,
-          date: new Date(data.date),
-          tags: data.tags ?? [],
-          isRecurring: false,
-          balanceImpactApplied: true,
-          transferPairId: pairId,
-        },
-      });
-
-      // Update balances atomically
-      if (data.bankAccountId) {
-        await tx.bankAccount.update({
-          where: { id: data.bankAccountId },
-          data: { currentBalance: { decrement: data.amount } },
-        });
-      }
-      await tx.bankAccount.update({
-        where: { id: data.transferToAccountId },
-        data: { currentBalance: { increment: data.amount } },
-      });
-
-      const statementBalancesKept = await reapplyStatementBalances(tx, [
-        { accountId: data.bankAccountId, date: txDate },
-        { accountId: data.transferToAccountId, date: txDate },
-      ]);
-      return { ...debitTx, statementBalancesKept };
-    }
-
-    // Special linkages are only valid for EXPENSE transactions.
-    const effectiveLoanId = data.loanId && data.type === 'EXPENSE' ? data.loanId : undefined;
-    const effectiveInsurancePolicyId = data.insurancePolicyId && data.type === 'EXPENSE' ? data.insurancePolicyId : undefined;
-    // Attributing a real charge to a subscription is what makes the "charged more than
-    // expected" check meaningful: without it, the only rows carrying a subscriptionId are
-    // ones generation created at exactly the recorded price, so the check could never
-    // fire on the vendor reality it claims to detect.
-    const effectiveSubscriptionId = data.subscriptionId && data.type === 'EXPENSE' ? data.subscriptionId : undefined;
-    const effectiveRefundForTransactionId = data.refundForTransactionId && data.type === 'INCOME'
-      ? data.refundForTransactionId
-      : undefined;
-    if (effectiveLoanId && effectiveInsurancePolicyId) {
-      throw AppError.badRequest('Transaction can be linked to either a loan or an insurance policy, not both');
-    }
-    if (data.refundForTransactionId && data.type !== 'INCOME') {
-      throw AppError.badRequest('Only incoming transactions can be linked as refunds');
-    }
-
-    // Validate loan ownership and balance if loanId provided
-    if (effectiveLoanId) {
-      // Owner-inclusive, matching loanService's visibility rule. Scoping this to
-      // `userId` alone would let a co-owner view and edit a loan but not record an EMI
-      // payment against it — requirement 4 half-landing as a confusing "Loan not found".
-      const loan = await tx.loan.findFirst({
-        where: {
-          id: effectiveLoanId,
-          OR: [{ userId }, { owners: { some: { userId } } }],
-        },
-      });
-      if (!loan) throw AppError.notFound('Loan');
-      if (data.amount > Number(loan.outstandingBalance)) {
-        throw AppError.badRequest('Payment amount exceeds outstanding loan balance');
-      }
-    }
-    if (effectiveInsurancePolicyId) {
-      const policy = await tx.insurancePolicy.findFirst({ where: { id: effectiveInsurancePolicyId, userId } });
-      if (!policy) throw AppError.notFound('Insurance policy');
-    }
-    if (effectiveSubscriptionId) {
-      // Same ownership rule as the loan and policy links above: attaching another
-      // member's subscription would leak its name and price back through any read that
-      // includes it.
-      const subscription = await tx.subscription.findFirst({
-        where: { id: effectiveSubscriptionId, userId, deletedAt: null },
-        select: { id: true },
-      });
-      if (!subscription) throw AppError.notFound('Subscription');
-    }
-    if (effectiveRefundForTransactionId) {
-      const originalExpense = await tx.transaction.findFirst({
-        where: { id: effectiveRefundForTransactionId, userId, deletedAt: null, type: 'EXPENSE' },
-        select: { id: true, transferPairId: true },
-      });
-      if (!originalExpense) throw AppError.notFound('Original expense transaction');
-      if (originalExpense.transferPairId) throw AppError.badRequest('Transfer transactions cannot be refunded');
-    }
-
-    await lockAccountsForBalanceWrite(tx, [cashResolvedBankAccountId]);
-    await assertNotBeforeAnchor(tx, cashResolvedBankAccountId, txDate);
-
-    // Single-leg transaction (INCOME or EXPENSE)
-    const created = await tx.transaction.create({
+    // Debit leg (source account)
+    const debitTx = await tx.transaction.create({
       data: {
         userId,
-        bankAccountId: cashResolvedBankAccountId,
-        categoryId,
+        bankAccountId: data.bankAccountId,
         amount: data.amount,
-        type: data.type as TransactionType,
+        type: 'EXPENSE',
         paymentMode: data.paymentMode as PaymentMode | undefined,
-        upiIdUsed: data.upiIdUsed,
         description: data.description,
         remark: data.remark,
         date: new Date(data.date),
         tags: data.tags ?? [],
-        // What the app filled in and the user accepted untouched: kept out of learning so
-        // it cannot reinforce itself. Only what is actually being saved counts.
-        learnedTags: keptLearnedTags(data.tags ?? [], data.learnedTags),
-        categoryLearned: !!data.categoryLearned && !!data.categoryId,
         isRecurring: data.isRecurring ?? false,
         gstAmount: data.gstAmount,
-        loanId: effectiveLoanId,
-        insurancePolicyId: effectiveInsurancePolicyId,
-        subscriptionId: effectiveSubscriptionId,
-        refundForTransactionId: effectiveRefundForTransactionId,
         balanceImpactApplied: true,
-        // importHash is null for manual transactions
-      },
-      include: {
-        category: { select: { name: true, color: true } },
-        bankAccount: { select: { bankName: true } },
+        transferPairId: pairId,
       },
     });
 
-    // Update source account balance (INCOME → +, EXPENSE/TRANSFER → -)
-    if (cashResolvedBankAccountId) {
-      const delta = data.type === 'INCOME' ? data.amount : -data.amount;
-      await tx.bankAccount.update({
-        where: { id: cashResolvedBankAccountId },
-        data: { currentBalance: { increment: delta } },
-      });
-    }
+    // Credit leg (destination account)
+    await tx.transaction.create({
+      data: {
+        userId,
+        bankAccountId: data.transferToAccountId,
+        amount: data.amount,
+        type: 'INCOME',
+        description: data.description,
+        remark: data.remark,
+        date: new Date(data.date),
+        tags: data.tags ?? [],
+        isRecurring: false,
+        balanceImpactApplied: true,
+        transferPairId: pairId,
+      },
+    });
 
-    // Decrement loan outstanding balance for linked EXPENSE transactions
-    if (effectiveLoanId) {
-      await tx.loan.update({
-        where: { id: effectiveLoanId },
-        data: { outstandingBalance: { decrement: data.amount } },
+    // Update balances atomically
+    if (data.bankAccountId) {
+      await tx.bankAccount.update({
+        where: { id: data.bankAccountId },
+        data: { currentBalance: { decrement: data.amount } },
       });
     }
+    await tx.bankAccount.update({
+      where: { id: data.transferToAccountId },
+      data: { currentBalance: { increment: data.amount } },
+    });
 
     const statementBalancesKept = await reapplyStatementBalances(tx, [
-      { accountId: cashResolvedBankAccountId, date: txDate },
+      { accountId: data.bankAccountId, date: txDate },
+      { accountId: data.transferToAccountId, date: txDate },
     ]);
-    return { ...created, statementBalancesKept };
+    return { ...debitTx, statementBalancesKept };
+  }
+
+  // Special linkages are only valid for EXPENSE transactions.
+  const effectiveLoanId = data.loanId && data.type === 'EXPENSE' ? data.loanId : undefined;
+  const effectiveInsurancePolicyId = data.insurancePolicyId && data.type === 'EXPENSE' ? data.insurancePolicyId : undefined;
+  // Attributing a real charge to a subscription is what makes the "charged more than
+  // expected" check meaningful: without it, the only rows carrying a subscriptionId are
+  // ones generation created at exactly the recorded price, so the check could never
+  // fire on the vendor reality it claims to detect.
+  const effectiveSubscriptionId = data.subscriptionId && data.type === 'EXPENSE' ? data.subscriptionId : undefined;
+  const effectiveRefundForTransactionId = data.refundForTransactionId && data.type === 'INCOME'
+    ? data.refundForTransactionId
+    : undefined;
+  if (effectiveLoanId && effectiveInsurancePolicyId) {
+    throw AppError.badRequest('Transaction can be linked to either a loan or an insurance policy, not both');
+  }
+  if (data.refundForTransactionId && data.type !== 'INCOME') {
+    throw AppError.badRequest('Only incoming transactions can be linked as refunds');
+  }
+
+  // Validate loan ownership and balance if loanId provided
+  if (effectiveLoanId) {
+    // Owner-inclusive, matching loanService's visibility rule. Scoping this to
+    // `userId` alone would let a co-owner view and edit a loan but not record an EMI
+    // payment against it — requirement 4 half-landing as a confusing "Loan not found".
+    const loan = await tx.loan.findFirst({
+      where: {
+        id: effectiveLoanId,
+        OR: [{ userId }, { owners: { some: { userId } } }],
+      },
+    });
+    if (!loan) throw AppError.notFound('Loan');
+    if (data.amount > Number(loan.outstandingBalance)) {
+      throw AppError.badRequest('Payment amount exceeds outstanding loan balance');
+    }
+  }
+  if (effectiveInsurancePolicyId) {
+    const policy = await tx.insurancePolicy.findFirst({ where: { id: effectiveInsurancePolicyId, userId } });
+    if (!policy) throw AppError.notFound('Insurance policy');
+  }
+  if (effectiveSubscriptionId) {
+    // Same ownership rule as the loan and policy links above: attaching another
+    // member's subscription would leak its name and price back through any read that
+    // includes it.
+    const subscription = await tx.subscription.findFirst({
+      where: { id: effectiveSubscriptionId, userId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!subscription) throw AppError.notFound('Subscription');
+  }
+  if (effectiveRefundForTransactionId) {
+    const originalExpense = await tx.transaction.findFirst({
+      where: { id: effectiveRefundForTransactionId, userId, deletedAt: null, type: 'EXPENSE' },
+      select: { id: true, transferPairId: true },
+    });
+    if (!originalExpense) throw AppError.notFound('Original expense transaction');
+    if (originalExpense.transferPairId) throw AppError.badRequest('Transfer transactions cannot be refunded');
+  }
+
+  await lockAccountsForBalanceWrite(tx, [cashResolvedBankAccountId]);
+  await assertNotBeforeAnchor(tx, cashResolvedBankAccountId, txDate);
+
+  // Single-leg transaction (INCOME or EXPENSE)
+  const created = await tx.transaction.create({
+    data: {
+      userId,
+      bankAccountId: cashResolvedBankAccountId,
+      categoryId,
+      amount: data.amount,
+      type: data.type as TransactionType,
+      paymentMode: data.paymentMode as PaymentMode | undefined,
+      upiIdUsed: data.upiIdUsed,
+      description: data.description,
+      remark: data.remark,
+      date: new Date(data.date),
+      tags: data.tags ?? [],
+      // What the app filled in and the user accepted untouched: kept out of learning so
+      // it cannot reinforce itself. Only what is actually being saved counts.
+      learnedTags: keptLearnedTags(data.tags ?? [], data.learnedTags),
+      categoryLearned: !!data.categoryLearned && !!data.categoryId,
+      isRecurring: data.isRecurring ?? false,
+      gstAmount: data.gstAmount,
+      loanId: effectiveLoanId,
+      insurancePolicyId: effectiveInsurancePolicyId,
+      subscriptionId: effectiveSubscriptionId,
+      refundForTransactionId: effectiveRefundForTransactionId,
+      balanceImpactApplied: true,
+      // importHash is null for manual transactions
+    },
+    include: {
+      category: { select: { name: true, color: true } },
+      bankAccount: { select: { bankName: true } },
+    },
   });
+
+  // Update source account balance (INCOME → +, EXPENSE/TRANSFER → -)
+  if (cashResolvedBankAccountId) {
+    const delta = data.type === 'INCOME' ? data.amount : -data.amount;
+    await tx.bankAccount.update({
+      where: { id: cashResolvedBankAccountId },
+      data: { currentBalance: { increment: delta } },
+    });
+  }
+
+  // Decrement loan outstanding balance for linked EXPENSE transactions
+  if (effectiveLoanId) {
+    await tx.loan.update({
+      where: { id: effectiveLoanId },
+      data: { outstandingBalance: { decrement: data.amount } },
+    });
+  }
+
+  const statementBalancesKept = await reapplyStatementBalances(tx, [
+    { accountId: cashResolvedBankAccountId, date: txDate },
+  ]);
+  return { ...created, statementBalancesKept };
 }
 
 /** Returns the balance delta for a transaction type. INCOME → positive, EXPENSE/TRANSFER → negative. */

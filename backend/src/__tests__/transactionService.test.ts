@@ -87,6 +87,8 @@ import {
   getTransactionById,
   getTransferCounterpartCandidates,
   createTransaction,
+  prepareTransaction,
+  writeTransactionTx,
   convertTransactionToTransfer,
   convertTransactionToSIP,
   updateTransactionSIPLink,
@@ -790,6 +792,28 @@ describe('createTransaction — INCOME/EXPENSE', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 // createTransaction — CASH paymentMode auto-resolve to the user's cash account
 // ─────────────────────────────────────────────────────────────────────────────
+
+describe('writeTransactionTx — inside a caller transaction', () => {
+  it('writes the row, the balance and the loan decrement through the given client, opening no transaction of its own', async () => {
+    loanMock.findFirst.mockResolvedValue({ id: 'loan-1', outstandingBalance: 100000 });
+    txMock.create.mockResolvedValue({ id: 'tx-new' });
+    const data = { bankAccountId: 'acct-1', amount: 5000, type: 'EXPENSE', description: 'EMI', date: '2026-12-01', loanId: 'loan-1' };
+    const categoryId = await prepareTransaction('user-1', data);
+
+    const result = await writeTransactionTx(prisma as any, 'user-1', data, categoryId);
+
+    expect((prisma as any).$transaction).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ id: 'tx-new' });
+    expect(acctMock.update).toHaveBeenCalledWith({ where: { id: 'acct-1' }, data: { currentBalance: { increment: -5000 } } });
+    expect(loanMock.update).toHaveBeenCalledWith({ where: { id: 'loan-1' }, data: { outstandingBalance: { decrement: 5000 } } });
+  });
+
+  it('prepareTransaction refuses a transfer with no destination before any write', async () => {
+    await expect(prepareTransaction('user-1', { amount: 1, type: 'TRANSFER', description: 'x', date: '2026-12-01' }))
+      .rejects.toThrow('transferToAccountId is required');
+    expect(txMock.create).not.toHaveBeenCalled();
+  });
+});
 
 describe('createTransaction — CASH auto-resolve', () => {
   const CASH_DATA = {
