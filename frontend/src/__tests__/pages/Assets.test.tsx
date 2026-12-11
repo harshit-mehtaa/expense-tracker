@@ -185,7 +185,7 @@ describe('Assets page — tabs', () => {
     expect(tab(/vehicles/i)).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('the Add asset form offers no GOLD option', async () => {
+  it('Add asset on the overview opens Add asset on Gold, which has its own tracker', async () => {
     const user = userEvent.setup();
     renderPage(<AssetsPage />, {
       route: '/assets', user: MEMBER_USER, handlers: [...overviewHandlers(), ...insuranceHandlers()],
@@ -193,9 +193,8 @@ describe('Assets page — tabs', () => {
     await screen.findByText('Honda City');
     await user.click(screen.getByRole('button', { name: /add asset/i }));
 
-    const typeSelect = await screen.findByLabelText(/^type/i);
-    const options = Array.from(typeSelect.querySelectorAll('option')).map((o) => o.getAttribute('value'));
-    expect(options).not.toContain('GOLD');
+    const dialog = await screen.findByRole('dialog', { name: 'Add asset' });
+    expect(within(dialog).getByRole('button', { name: 'Gold' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('editing an existing unlinked GOLD asset keeps GOLD selected, not silently rewritten', async () => {
@@ -300,14 +299,15 @@ describe('Assets page — tabs', () => {
     });
     await screen.findAllByText('Koramangala Flat');
     await user.click(screen.getByRole('button', { name: /add property/i }));
-    await screen.findByRole('heading', { name: /add property/i });
+    const dialog = await screen.findByRole('dialog', { name: 'Add asset' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
     await user.click(tab(/vehicles/i));
     await screen.findByText('Honda City');
 
     await user.click(tab(/real estate/i));
     await screen.findAllByText('Koramangala Flat');
-    expect(screen.queryByRole('heading', { name: /add property/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 
@@ -478,13 +478,14 @@ describe('Assets page — All assets overview', () => {
     expect(screen.queryByText('Flat 3B')).not.toBeInTheDocument();
   });
 
-  it('"Add other asset" opens the form already set to Other', async () => {
+  it('"Add other asset" opens Add asset on Other', async () => {
     const user = userEvent.setup();
     renderPage(<AssetsPage />, { route: '/assets', user: MEMBER_USER, handlers: overviewHandlers() });
     await screen.findByText('Honda City');
     await user.click(screen.getByRole('button', { name: /add other asset/i }));
-    expect(((await screen.findByLabelText(/^type/i)) as HTMLSelectElement).value).toBe('OTHER');
-    expect(screen.queryByLabelText(/vehicle type/i)).not.toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Add asset' });
+    expect(within(dialog).getByRole('button', { name: 'Other' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(dialog).queryByLabelText(/^Make and model/)).not.toBeInTheDocument();
   });
 
   it('hides Add asset for an admin viewing the whole family', async () => {
@@ -546,18 +547,18 @@ describe('Assets page — Vehicles tab', () => {
   // Regression guard: the VEHICLE branch of this form adds ~6 extra fields
   // (vehicleType/make/model/registration/fuelType/insurance), so without a height cap
   // and scroll, the form can grow past the viewport with no way to reach Add/Cancel.
-  it('caps the Add asset modal height and makes it scrollable, matching every other modal in the app', async () => {
+  it('caps the Edit asset modal height and makes it scrollable', async () => {
     const user = userEvent.setup();
     renderPage(<AssetsPage />, { route: VEHICLES, user: MEMBER_USER, handlers: [...assetHandlers(), ...insuranceHandlers()] });
     await screen.findByText('Honda City');
 
-    await user.click(screen.getByRole('button', { name: /add vehicle/i }));
-    const heading = await screen.findByRole('heading', { name: /^add asset$/i });
+    await user.click(screen.getByRole('button', { name: 'Edit Honda City' }));
+    const heading = await screen.findByRole('heading', { name: /^edit asset$/i });
     expect(heading.parentElement?.className).toMatch(/max-h-\[90vh\]/);
     expect(heading.parentElement?.className).toMatch(/overflow-y-auto/);
   });
 
-  it('a MEMBER can open the add form and create a vehicle', async () => {
+  it('a MEMBER can add a vehicle from the Vehicles tab', async () => {
     const user = userEvent.setup();
     let body: any;
     renderPage(<AssetsPage />, {
@@ -575,42 +576,42 @@ describe('Assets page — Vehicles tab', () => {
     await screen.findByText('Honda City');
 
     await user.click(screen.getByRole('button', { name: /add vehicle/i }));
-    await user.type(await screen.findByLabelText(/^name/i), 'Royal Enfield');
-    await user.type(screen.getByLabelText(/current value/i), '250000');
-    // Defaults to VEHICLE, which requires a vehicle type before it can be saved.
-    await user.selectOptions(screen.getByLabelText(/vehicle type/i), 'TWO_WHEELER');
-    await user.click(screen.getByRole('button', { name: /^add$/i }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add asset' });
+    await user.click(within(dialog).getByRole('button', { name: 'Two-wheeler' }));
+    await user.type(within(dialog).getByLabelText(/^Make and model/), 'Royal Enfield');
+    await user.type(within(dialog).getByLabelText(/^Value today/), '250000');
+    await user.click(within(dialog).getByRole('button', { name: 'Add vehicle' }));
 
     await waitFor(() => expect(body).toBeDefined());
     expect(body).toMatchObject({ name: 'Royal Enfield', value: 250000, vehicleType: 'TWO_WHEELER' });
   });
 
-  // A create/update/delete/sell here can change what a linked policy's "Covers:" list
-  // shows on the Insurance page — without this, that page would stay stale for up to
-  // the 5-minute staleTime.
-  it('invalidates the insurance cache after creating an asset, so a newly-linked policy shows it', async () => {
+  it('invalidates the insurance cache after editing an asset, so a newly-linked policy shows it', async () => {
     const user = userEvent.setup();
+    let body: any;
     const { queryClient } = renderPage(<AssetsPage />, {
       route: VEHICLES,
       user: MEMBER_USER,
       handlers: [
         ...assetHandlers(),
         ...insuranceHandlers(),
-        http.post(url('/assets'), () => HttpResponse.json({ data: { ...VEHICLE, id: 'a-new' } }, { status: 201 })),
+        http.put(url('/assets/:id'), async ({ request }) => {
+          body = await request.json();
+          return HttpResponse.json({ data: { ...VEHICLE, ...body } });
+        }),
       ],
     });
     await screen.findByText('Honda City');
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
-    await user.click(screen.getByRole('button', { name: /add vehicle/i }));
-    await user.type(await screen.findByLabelText(/^name/i), 'Royal Enfield');
-    await user.type(screen.getByLabelText(/current value/i), '250000');
-    await user.selectOptions(screen.getByLabelText(/vehicle type/i), 'TWO_WHEELER');
-    await user.click(screen.getByRole('button', { name: /^add$/i }));
+    await user.click(screen.getByRole('button', { name: 'Edit Honda City' }));
+    await user.selectOptions(await screen.findByLabelText(/vehicle type/i), 'TWO_WHEELER');
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
 
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['insurance'] });
     });
+    expect(body).toBeDefined();
   });
 
   it('the insurance picker lists only VEHICLE-type policies, and posts the selected one', async () => {
@@ -622,24 +623,22 @@ describe('Assets page — Vehicles tab', () => {
       handlers: [
         ...assetHandlers(),
         ...insuranceHandlers(),
-        http.post(url('/assets'), async ({ request }) => {
+        http.put(url('/assets/:id'), async ({ request }) => {
           body = await request.json();
-          return HttpResponse.json({ data: { ...VEHICLE, id: 'a-new' } }, { status: 201 });
+          return HttpResponse.json({ data: { ...VEHICLE, ...body } });
         }),
       ],
     });
     await screen.findByText('Honda City');
 
-    await user.click(screen.getByRole('button', { name: /add vehicle/i }));
-    await user.type(await screen.findByLabelText(/^name/i), 'Royal Enfield');
-    await user.type(screen.getByLabelText(/current value/i), '250000');
-    await user.selectOptions(screen.getByLabelText(/vehicle type/i), 'TWO_WHEELER');
+    await user.click(screen.getByRole('button', { name: 'Edit Honda City' }));
+    await user.selectOptions(await screen.findByLabelText(/vehicle type/i), 'TWO_WHEELER');
 
     const insuranceSelect = await screen.findByLabelText(/insurance policy/i);
     expect(await screen.findByText(/HDFC Ergo/i)).toBeInTheDocument();
     expect(screen.queryByText(/Star Health/i)).not.toBeInTheDocument();
     await user.selectOptions(insuranceSelect, 'ip-1');
-    await user.click(screen.getByRole('button', { name: /^add$/i }));
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
 
     await waitFor(() => expect(body).toBeDefined());
     expect(body).toMatchObject({ insurancePolicyId: 'ip-1' });
@@ -652,9 +651,9 @@ describe('Assets page — Vehicles tab', () => {
     });
     await screen.findByText('Honda City');
 
-    await user.click(screen.getByRole('button', { name: /add vehicle/i }));
-    await user.type(await screen.findByLabelText(/^name/i), 'Royal Enfield');
-    await user.click(screen.getByRole('button', { name: /^add$/i }));
+    await user.click(screen.getByRole('button', { name: 'Edit Honda City' }));
+    await screen.findByRole('heading', { name: /^edit asset$/i });
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
 
     await waitFor(() => {
       expect(screen.getByText(/required for a vehicle/i)).toBeInTheDocument();

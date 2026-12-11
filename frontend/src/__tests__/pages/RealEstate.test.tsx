@@ -102,7 +102,7 @@ describe('Real Estate page — smoke', () => {
     expect(screen.queryByText('Koramangala Flat')).toBeNull();
   });
 
-  it('a MEMBER can open the add-property form', async () => {
+  it('Add property opens Add asset on Real estate', async () => {
     const user = userEvent.setup();
     renderPage(<RealEstatePage />, {
       route: '/real-estate', handlers: reHandlers(), user: MEMBER_USER,
@@ -111,7 +111,8 @@ describe('Real Estate page — smoke', () => {
 
     await user.click(await screen.findByRole('button', { name: /add property/i }));
 
-    expect(await screen.findByRole('heading', { name: /add property/i })).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Add asset' });
+    expect(within(dialog).getByRole('button', { name: 'Real estate' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   // The property auto-links its own collateral Asset on creation (createRealEstate) —
@@ -119,33 +120,30 @@ describe('Real Estate page — smoke', () => {
   // unrelated refetch.
   it('invalidates the assets cache after creating a property, so Loans.tsx sees the auto-linked asset', async () => {
     const user = userEvent.setup();
-    const { queryClient, container } = renderPage(<RealEstatePage />, {
+    const { queryClient } = renderPage(<RealEstatePage />, {
       route: '/real-estate',
       user: MEMBER_USER,
       handlers: [
         ...reHandlers(),
-        http.post(url('/investments/real-estate'), () => HttpResponse.json({ data: { id: 're-new' } }, { status: 201 })),
+        http.post(url('/investments/real-estate'), () => HttpResponse.json({ data: { id: 're-new', owners: [] } }, { status: 201 })),
       ],
     });
     await screen.findByText('Koramangala Flat');
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
     await user.click(await screen.findByRole('button', { name: /add property/i }));
-    await screen.findByRole('heading', { name: /add property/i });
-    await user.type(screen.getByPlaceholderText(/flat 4b/i), 'New Flat');
-    await user.type(screen.getByPlaceholderText(/city, state/i), 'Pune');
-    const numberInputs = screen.getAllByRole('spinbutton');
-    await user.type(numberInputs[0], '5000000'); // Purchase Price
-    await user.type(numberInputs[1], '5500000'); // Current Value
-    const dateInput = container.querySelector('input[type="date"]') as HTMLInputElement;
-    await user.type(dateInput, '2024-01-01');
-
-    const submitButtons = screen.getAllByRole('button', { name: /^add property$/i });
-    await user.click(submitButtons[submitButtons.length - 1]);
+    await screen.findByRole('dialog', { name: 'Add asset' });
+    await user.type(screen.getByLabelText(/^Name/), 'New Flat');
+    await user.type(screen.getByLabelText(/^City/), 'Pune');
+    await user.type(screen.getByLabelText(/^Bought for/), '5000000');
+    await user.type(screen.getByLabelText(/^Bought on/), '2024-01-01');
+    await user.type(screen.getByLabelText(/^Value today/), '5500000');
+    await user.click(screen.getByRole('button', { name: 'Add real estate' }));
 
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['assets'] });
     });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['realestate'] });
   });
 
   // The form sends the full property object on every save, so `null` is the only way to

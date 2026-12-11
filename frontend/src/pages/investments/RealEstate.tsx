@@ -22,6 +22,7 @@ import type { HousePropertyDetail } from '@/types/tax';
 import { cn } from '@/lib/utils';
 import { Rupees, SectionCard, TypePill, gainTone, monthYear, signedPct } from '@/components/investments/parts';
 import { RecordSaleDialog } from '@/components/investments/RecordSaleDialog';
+import { AddAssetDialog } from '@/components/investments/AddAssetDialog';
 import {
   LinkedRecordsCard, RentalCard, SelectedPropertyCard, propertyUse, shareOf,
 } from '@/components/investments/RealEstateDetail';
@@ -83,7 +84,9 @@ type OwnersForm = z.infer<typeof ownersEditorSchema>;
 export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: string; tabs?: ReactNode }) {
   const qc = useQueryClient();
   const { user } = useAuth();
+  // The edit form; adding goes through AddAssetDialog.
   const [showPropertyForm, setShowPropertyForm] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [editingProperty, setEditingProperty] = useState<RealEstateProperty | null>(null);
   const [editingREId, setEditingREId] = useState<string | null>(null);
   const [editREValue, setEditREValue] = useState('');
@@ -162,19 +165,6 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
     },
   });
 
-  const createPropertyMutation = useMutation({
-    mutationFn: (data: PropertyForm) => investmentsApi.createRealEstate(data, viewUserId ? { targetUserId: viewUserId } : undefined),
-    onSuccess: () => {
-      invalidateRE();
-      // The property auto-links its own collateral Asset on creation (createRealEstate)
-      // — without this, Loans.tsx's picker stays stale until an unrelated refetch.
-      qc.invalidateQueries({ queryKey: ['assets'] });
-      setShowPropertyForm(false);
-      setEditingProperty(null);
-      propertyForm.reset(getDefaultPropertyValues());
-    },
-  });
-
   const updatePropertyMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: PropertyForm }) => investmentsApi.updateRealEstate(id, data),
     onSuccess: () => { invalidateRE(); setShowPropertyForm(false); setEditingProperty(null); propertyForm.reset(getDefaultPropertyValues()); },
@@ -191,11 +181,7 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
   const getNextOwnerId = (owners: { userId: string }[]) =>
     ownerOptions.find((option) => !owners.some((owner) => owner.userId === option.id))?.id ?? '';
 
-  const openAddPropertyForm = () => {
-    setEditingProperty(null);
-    propertyForm.reset(getDefaultPropertyValues());
-    setShowPropertyForm(true);
-  };
+  const openAddPropertyForm = () => setAdding(true);
 
   const openEditPropertyForm = (property: RealEstateProperty) => {
     setEditingProperty(property);
@@ -480,14 +466,22 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
         />
       )}
 
-      {showPropertyForm && (
+      {adding && (
+        <AddAssetDialog
+          initialKind="REAL_ESTATE"
+          targetUserId={viewUserId}
+          ownerOptions={ownerOptions}
+          onClose={() => setAdding(false)}
+        />
+      )}
+
+      {showPropertyForm && editingProperty && (
         <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
           <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
-            <h2 className="text-xl font-semibold mb-4">{editingProperty ? 'Edit Property' : 'Add Property'}</h2>
+            <h2 className="text-xl font-semibold mb-4">Edit Property</h2>
             <form
               onSubmit={propertyForm.handleSubmit((data) => {
-                if (editingProperty) updatePropertyMutation.mutate({ id: editingProperty.id, data });
-                else createPropertyMutation.mutate(data);
+                updatePropertyMutation.mutate({ id: editingProperty.id, data });
               })}
               className="space-y-4"
             >
@@ -558,8 +552,8 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
               </div>
               <div className="flex justify-end gap-3">
                 <Button type="button" variant="outline" onClick={closePropertyForm}>Cancel</Button>
-                <Button type="submit" disabled={createPropertyMutation.isPending || updatePropertyMutation.isPending}>
-                  {createPropertyMutation.isPending || updatePropertyMutation.isPending ? 'Saving…' : editingProperty ? 'Save Property' : 'Add Property'}
+                <Button type="submit" disabled={updatePropertyMutation.isPending}>
+                  {updatePropertyMutation.isPending ? 'Saving…' : 'Save Property'}
                 </Button>
               </div>
             </form>

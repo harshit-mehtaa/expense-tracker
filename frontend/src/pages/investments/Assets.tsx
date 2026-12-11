@@ -26,6 +26,7 @@ import { insuranceApi } from '@/api/insurance';
 import GoldPage from '@/pages/investments/Gold';
 import RealEstatePage from '@/pages/investments/RealEstate';
 import { RecordSaleDialog, type SaleOption } from '@/components/investments/RecordSaleDialog';
+import { AddAssetDialog, type AssetKind } from '@/components/investments/AddAssetDialog';
 import { Rupees, dayMonth, firstName, gainTone, monthYear } from '@/components/investments/parts';
 
 /**
@@ -139,7 +140,9 @@ export default function AssetsPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const panelId = usePanelId();
+  // The edit form; adding goes through AddAssetDialog.
   const [showForm, setShowForm] = useState(false);
+  const [addKind, setAddKind] = useState<AssetKind | null>(null);
   const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
   // undefined: closed. '': opened from the header (pick what was sold). A key: from a card.
   const [saleKey, setSaleKey] = useState<string | undefined>(undefined);
@@ -204,6 +207,7 @@ export default function AssetsPage() {
   useEffect(() => {
     if (!ownsBody) {
       setShowForm(false);
+      setAddKind(null);
       setEditingAsset(null);
       setSaleKey(undefined);
       form.reset(EMPTY_ASSET_FORM);
@@ -243,17 +247,7 @@ export default function AssetsPage() {
   };
 
   const closeForm = () => { setShowForm(false); setEditingAsset(null); form.reset(EMPTY_ASSET_FORM); };
-  const openAdd = (assetType: 'VEHICLE' | 'OTHER' = 'VEHICLE') => {
-    setEditingAsset(null);
-    form.reset({ ...EMPTY_ASSET_FORM, assetType });
-    setShowForm(true);
-  };
-
-  const createMutation = useMutation({
-    mutationFn: (data: AssetForm) => assetsApi.create(data, viewUserId ? { targetUserId: viewUserId } : undefined),
-    onSuccess: () => { invalidate(); closeForm(); },
-    onError: (err: any) => toast({ title: err?.response?.data?.message ?? 'Failed to add item', variant: 'error' }),
-  });
+  const openAdd = (kind: AssetKind) => setAddKind(kind);
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: AssetForm }) => assetsApi.update(id, data),
@@ -675,7 +669,7 @@ export default function AssetsPage() {
         actions={<>
           <Button variant="outline" className="h-11" onClick={() => setSaleKey('')} disabled={saleOptions.length === 0}>Record a sale</Button>
           {!isViewingFamilyWide && (
-            <Button className="h-11" onClick={() => openAdd('VEHICLE')}>
+            <Button className="h-11" onClick={() => openAdd(onOverview ? 'GOLD' : 'VEHICLE')}>
               <Plus className="h-4 w-4" aria-hidden="true" /> {onOverview ? 'Add asset' : 'Add vehicle'}
             </Button>
           )}
@@ -701,13 +695,21 @@ export default function AssetsPage() {
         />
       )}
 
-      {showForm && (
+      {addKind && (
+        <AddAssetDialog
+          initialKind={addKind}
+          targetUserId={viewUserId}
+          ownerOptions={members.map((m) => ({ id: m.id, name: m.name }))}
+          onClose={() => setAddKind(null)}
+        />
+      )}
+
+      {showForm && editingAsset && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
           <div role="dialog" aria-modal="true" aria-labelledby="asset-form-title" className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-popover">
-            <h2 id="asset-form-title" className="mb-4 text-xl font-semibold">{editingAsset ? 'Edit asset' : 'Add asset'}</h2>
+            <h2 id="asset-form-title" className="mb-4 text-xl font-semibold">Edit asset</h2>
             <form
-              onSubmit={form.handleSubmit((data) =>
-                editingAsset ? updateMutation.mutate({ id: editingAsset.id, data }) : createMutation.mutate(data))}
+              onSubmit={form.handleSubmit((data) => updateMutation.mutate({ id: editingAsset.id, data }))}
               className="space-y-4"
             >
               <div className="space-y-1">
@@ -722,7 +724,7 @@ export default function AssetsPage() {
                     and rewrite the asset's type on save. */}
                 <select id="asset-type" {...form.register('assetType')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
                   {Object.entries(ASSET_TYPES)
-                    .filter(([v]) => v !== 'GOLD' || editingAsset?.assetType === 'GOLD')
+                    .filter(([v]) => v !== 'GOLD' || editingAsset.assetType === 'GOLD')
                     .map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
               </div>
@@ -807,8 +809,8 @@ export default function AssetsPage() {
               </div>
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="outline" onClick={closeForm}>Cancel</Button>
-                <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
-                  {editingAsset ? 'Save' : 'Add'}
+                <Button type="submit" disabled={updateMutation.isPending}>
+                  Save
                 </Button>
               </div>
             </form>

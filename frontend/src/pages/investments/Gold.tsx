@@ -21,6 +21,7 @@ import { formatDate } from '@/lib/dateFormat';
 import { cn } from '@/lib/utils';
 import { MixDonut } from '@/components/investments/MixDonut';
 import { RecordSaleDialog } from '@/components/investments/RecordSaleDialog';
+import { AddAssetDialog } from '@/components/investments/AddAssetDialog';
 import { Rupees, SectionCard, compactRupees, TypePill, dayMonth, firstName, gainTone, monthYear, signedPct } from '@/components/investments/parts';
 import { invalidateNetWorth } from '@/lib/queryInvalidation';
 
@@ -103,16 +104,11 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
     queryFn: () => investmentsApi.getGold(viewUserId ? { targetUserId: viewUserId } : undefined),
   });
 
-  const goldForm = useForm<GoldForm>({ resolver: zodResolver(goldSchema), defaultValues: { type: 'PHYSICAL' } });
   const editGoldForm = useForm<GoldForm>({ resolver: zodResolver(goldSchema) });
 
   // Gold is part of net worth, so every change to it must reach Home and Reports too.
   const invalidateGold = () => { qc.invalidateQueries({ queryKey: ['gold'] }); invalidateNetWorth(qc); };
 
-  const createGoldMutation = useMutation({
-    mutationFn: (data: GoldForm) => investmentsApi.createGold(data, viewUserId ? { targetUserId: viewUserId } : undefined),
-    onSuccess: () => { invalidateGold(); setShowGoldForm(false); goldForm.reset(); },
-  });
 
   const deleteGoldMutation = useMutation({
     mutationFn: investmentsApi.deleteGold,
@@ -469,23 +465,12 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
       )}
 
       {showGoldForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
-          <div role="dialog" aria-modal="true" aria-labelledby="gold-add-title" className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-popover">
-            <h2 id="gold-add-title" className="mb-4 text-xl font-semibold">Add Gold Holding</h2>
-            <form onSubmit={goldForm.handleSubmit((data) => createGoldMutation.mutate(data))} className="space-y-4">
-              <GoldFields form={goldForm} idPrefix="gold-add" />
-              {createGoldMutation.error && (
-                <p className="text-sm text-destructive">
-                  {(createGoldMutation.error as any)?.response?.data?.message ?? 'Failed to add gold holding'}
-                </p>
-              )}
-              <div className="flex justify-end gap-3">
-                <Button type="button" variant="outline" onClick={() => { setShowGoldForm(false); goldForm.reset(); }}>Cancel</Button>
-                <Button type="submit" disabled={createGoldMutation.isPending}>Add Gold</Button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <AddAssetDialog
+          initialKind="GOLD"
+          targetUserId={viewUserId}
+          ownerOptions={members.map((m) => ({ id: m.id, name: m.name }))}
+          onClose={() => setShowGoldForm(false)}
+        />
       )}
 
       {editingGoldHolding && (

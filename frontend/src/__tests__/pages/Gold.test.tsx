@@ -119,28 +119,20 @@ describe('Gold page — smoke', () => {
     expect(screen.queryByRole('table')).toBeNull();
   });
 
-  it('a MEMBER can open the add-holding form', async () => {
+  it('Add gold opens Add asset on Gold, and closes it again', async () => {
     // MEMBER rather than ADMIN: create controls are gated on !isViewingFamilyWide, and an
-    // ADMIN with no member selected IS family-wide.
+    // ADMIN with no member selected IS family-wide. The dialog's own fields and payload
+    // are covered in AddAssetDialog.test.
     const user = userEvent.setup();
     renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers(), user: MEMBER_USER });
     await screen.findByRole('table');
 
     await user.click(screen.getByRole('button', { name: /^add gold$/i }));
 
-    expect(await screen.findByRole('heading', { name: /add gold holding/i })).toBeInTheDocument();
-  });
-
-  it('asks for units, not grams, when adding a Gold ETF', async () => {
-    const user = userEvent.setup();
-    renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers(), user: MEMBER_USER });
-    await screen.findByRole('table');
-    await user.click(screen.getByRole('button', { name: /^add gold$/i }));
-
-    expect(screen.getByLabelText(/quantity \(grams\)/i)).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText(/^type/i), 'GOLD_ETF');
-    expect(screen.getByLabelText(/quantity \(units\)/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/buy price \(₹\/unit\)/i)).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Add asset' });
+    expect(within(dialog).getByRole('button', { name: 'Gold' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('surfaces an error toast when the gold request fails', async () => {
