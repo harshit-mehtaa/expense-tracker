@@ -26,6 +26,11 @@ vi.mock('../../services/loanService', () => ({
   getLoanForAudit: vi.fn(),
   recordLoanPrepayment: vi.fn(),
   listLoanPrepayments: vi.fn(),
+  previewPrepayment: vi.fn(),
+  previewRateChange: vi.fn(),
+  recordRateChange: vi.fn(),
+  listRateChanges: vi.fn(),
+  cancelRateChange: vi.fn(),
 }));
 
 vi.mock('../../services/auditService', () => ({
@@ -547,5 +552,82 @@ describe('empty-string form fields are normalized at the API boundary', () => {
     const received = updateMock.mock.calls[0][2];
     expect(received.firstEmiDate).toBeNull();
     expect(received.assetId).toBeNull();
+  });
+});
+
+describe('loan rate changes and previews', () => {
+  const RATE = { newRate: 8.75, effectiveFrom: '2026-12-01', reason: 'BENCHMARK_CHANGED', adjust: 'KEEP_EMI' };
+
+  it('POST /:id/prepayments/preview passes amount and mode (mode defaults to reduce_tenure)', async () => {
+    (svc.previewPrepayment as any).mockResolvedValue({ ok: true });
+    const res = await request(app).post('/api/loans/loan-1/prepayments/preview').send({ amount: 100000 });
+    expect(res.status).toBe(200);
+    expect(svc.previewPrepayment).toHaveBeenCalledWith('u1', 'MEMBER', 'loan-1', { amount: 100000, mode: 'reduce_tenure' });
+  });
+
+  it('POST /:id/prepayments takes an optional charge and audits the owner and lender on the entry', async () => {
+    recordPrepaymentMock.mockResolvedValue({
+      transaction: { id: 't' }, prepayment: { id: 'p1' }, loan: { id: 'loan-1', userId: 'owner-1', lenderName: 'SBI' },
+    });
+    await request(app).post('/api/loans/loan-1/prepayments').send({ amount: 1000, date: '2024-06-01', chargeAmount: 50 });
+    expect(recordPrepaymentMock).toHaveBeenCalledWith('u1', 'MEMBER', 'loan-1', expect.objectContaining({ chargeAmount: 50 }));
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
+      newValue: expect.objectContaining({ id: 'p1', userId: 'owner-1', lenderName: 'SBI' }),
+    }));
+  });
+
+  it.each(['2024-02-31', '2024-6-1'])('422s on a date that is not a real YYYY-MM-DD day (%s)', async (date) => {
+    const res = await request(app).post('/api/loans/loan-1/prepayments').send({ amount: 1000, date });
+    expect(res.status).toBe(422);
+  });
+
+  it('POST /:id/rate-changes/preview sends only rate, date and adjust', async () => {
+    (svc.previewRateChange as any).mockResolvedValue({ ok: true });
+    const res = await request(app).post('/api/loans/loan-1/rate-changes/preview').send({ ...RATE, feeAmount: 10 });
+    expect(res.status).toBe(200);
+    expect(svc.previewRateChange).toHaveBeenCalledWith('u1', 'MEMBER', 'loan-1', { newRate: 8.75, effectiveFrom: '2026-12-01', adjust: 'KEEP_EMI' });
+  });
+
+  it('POST /:id/rate-changes records one (201) — the service audits it', async () => {
+    (svc.recordRateChange as any).mockResolvedValue({ change: { id: 'rc-1' } });
+    const res = await request(app).post('/api/loans/loan-1/rate-changes').send({ ...RATE, feeAmount: 5000 });
+    expect(res.status).toBe(201);
+    expect(svc.recordRateChange).toHaveBeenCalledWith('u1', 'MEMBER', 'loan-1', { ...RATE, feeAmount: 5000 });
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a rate over 50', { ...RATE, newRate: 51 }],
+    ['an unknown reason', { ...RATE, reason: 'WHIM' }],
+    ['an unknown adjust', { ...RATE, adjust: 'BOTH' }],
+    ['a zero fee', { ...RATE, feeAmount: 0 }],
+  ])('POST /:id/rate-changes 422s on %s', async (_n, body) => {
+    const res = await request(app).post('/api/loans/loan-1/rate-changes').send(body);
+    expect(res.status).toBe(422);
+    expect(svc.recordRateChange).not.toHaveBeenCalled();
+  });
+
+  it('GET /:id/rate-changes is read-scoped: member by id, admin family-wide', async () => {
+    (svc.listRateChanges as any).mockResolvedValue([]);
+    expect((await request(app).get('/api/loans/loan-1/rate-changes')).status).toBe(200);
+    expect(svc.listRateChanges).toHaveBeenLastCalledWith('u1', 'loan-1');
+    await request(makeAdminApp()).get('/api/loans/loan-1/rate-changes');
+    expect(svc.listRateChanges).toHaveBeenLastCalledWith(undefined, 'loan-1');
+  });
+
+  it('DELETE /:id/rate-changes/:changeId cancels a pending one (204)', async () => {
+    (svc.cancelRateChange as any).mockResolvedValue(undefined);
+    const res = await request(app).delete('/api/loans/loan-1/rate-changes/rc-9');
+    expect(res.status).toBe(204);
+    expect(svc.cancelRateChange).toHaveBeenCalledWith('u1', 'MEMBER', 'loan-1', 'rc-9');
+  });
+
+  it('POST /api/loans requires a fixed-until date for a rate fixed for a while', async () => {
+    const res = await request(app).post('/api/loans').send({ ...VALID_LOAN_BODY, rateType: 'FIXED_THEN_FLOATING' });
+    expect(res.status).toBe(422);
+    const ok = await request(app).post('/api/loans').send({
+      ...VALID_LOAN_BODY, rateType: 'FIXED_THEN_FLOATING', fixedUntil: '2029-12-31', rateBenchmark: 'REPO', rateSpread: 2.5,
+    });
+    expect(ok.status).toBe(201);
   });
 });

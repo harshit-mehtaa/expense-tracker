@@ -36,6 +36,7 @@ const NOUN: Record<string, string> = {
   Loan: 'loan',
   Nomination: 'nomination',
   LoanPrepayment: 'loan prepayment',
+  LoanRateChange: 'rate change',
   OtherSourceIncome: 'other income',
   RealEstate: 'property',
   RecurringDeposit: 'recurring deposit',
@@ -65,6 +66,22 @@ function thing(e: ActivityEntry): string {
 
 function withAmount(text: string, e: ActivityEntry): string {
   return e.amount !== null ? `${text} · ${money(e.amount)}` : text;
+}
+
+const rate = (v: string) => `${Number(v).toFixed(2)}%`;
+/** "2026-12-01" → "01/12/2026", from the string itself: no time zone can move the day. */
+const day = (v: string) => v.split('-').reverse().join('/');
+
+function rateChange(e: ActivityEntry): string {
+  const { fromRate, toRate, effectiveFrom, status } = e.detail;
+  const loan = e.subject ?? 'a loan';
+  const to = toRate !== undefined ? ` to ${rate(toRate)}` : '';
+  const from = effectiveFrom !== undefined ? ` from ${day(effectiveFrom)}` : '';
+  if (status === 'PENDING') return `Scheduled a rate change on ${loan}${to}${from}`;
+  if (status === 'CANCELLED' || e.action === 'DELETE') return `Cancelled the rate change on ${loan}${to}${from}`;
+  if (status === 'FAILED') return `Couldn’t apply the rate change on ${loan}${to}`;
+  if (fromRate !== undefined && toRate !== undefined) return `Changed the rate on ${loan} from ${rate(fromRate)} to ${rate(toRate)}`;
+  return `Changed the rate on ${loan}${to}`;
 }
 
 function security(e: ActivityEntry): string | null {
@@ -107,6 +124,7 @@ export function describeActivity(e: ActivityEntry): string {
     if (e.action === 'DELETE') return `Cleared ${on}`;
     return `Changed ${on}`;
   }
+  if (e.entityType === 'LoanRateChange') return rateChange(e);
   if (e.entityType === 'Will') return `Updated ${e.subject ? `${e.subject}’s` : 'a member’s'} will record`;
 
   switch (e.action) {

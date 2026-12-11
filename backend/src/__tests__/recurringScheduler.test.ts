@@ -15,9 +15,14 @@ vi.mock('../services/auditService', () => ({
   recordAuditLog: vi.fn(),
 }));
 
+vi.mock('../services/loanService', () => ({
+  applyDueRateChanges: vi.fn(async () => 0),
+}));
+
 import { generateDueRecurringTransactionsForAllUsers } from '../services/recurringService';
 import { runRecurringCatchUp, startRecurringScheduler } from '../services/recurringScheduler';
 import { recordAuditLog } from '../services/auditService';
+import { applyDueRateChanges } from '../services/loanService';
 
 const generateMock = generateDueRecurringTransactionsForAllUsers as ReturnType<typeof vi.fn>;
 const auditMock = recordAuditLog as ReturnType<typeof vi.fn>;
@@ -166,5 +171,18 @@ describe('runRecurringCatchUp — Activity log', () => {
     await runRecurringCatchUp();
     expect(auditMock).toHaveBeenCalledTimes(2);
     expect(errorSpy).toHaveBeenCalledWith('[recurring] could not record activity for a user', expect.any(Error));
+  });
+});
+
+describe('runRecurringCatchUp — loan rate changes', () => {
+  it('applies rate changes whose day has come on every tick', async () => {
+    await runRecurringCatchUp();
+    expect(applyDueRateChanges).toHaveBeenCalledTimes(1);
+  });
+
+  it('still applies them when the recurring catch-up fails', async () => {
+    generateMock.mockRejectedValueOnce(new Error('db down'));
+    await runRecurringCatchUp();
+    expect(applyDueRateChanges).toHaveBeenCalledTimes(1);
   });
 });

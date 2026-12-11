@@ -140,6 +140,43 @@ enum LoanType {
   OTHER
 }
 
+/// How a loan's rate is set. NULL on Loan means "not recorded" (loans added before this
+/// existed), never a guess.
+enum LoanRateType {
+  FIXED
+  FLOATING
+  FIXED_THEN_FLOATING
+}
+
+/// What a floating rate follows. REPO is shown as "Repo rate (EBLR)".
+enum RateBenchmark {
+  REPO
+  MCLR
+  TBILL
+  OTHER
+}
+
+enum RateResetRule {
+  ON_BENCHMARK_CHANGE
+  QUARTERLY
+  HALF_YEARLY
+  YEARLY
+}
+
+/// On a rate change: keep the EMI and move the end date, or keep the end date and change the EMI.
+enum RateChangeAdjust {
+  KEEP_EMI
+  KEEP_TENURE
+}
+
+enum RateChangeReason {
+  BENCHMARK_CHANGED
+  SPREAD_CHANGED
+  FIXED_PERIOD_ENDED
+  BANK_RESET
+  OTHER
+}
+
 enum FDInterestPayoutType {
   CUMULATIVE
   MONTHLY
@@ -307,6 +344,7 @@ model User {
   realEstateOwnerships    RealEstateOwner[]
   assets                  Asset[]
   loanOwnerships          LoanOwner[]
+  loanRateChanges         LoanRateChange[]
   budgets                 Budget[]
   taxEntries              TaxEntry[]
   taxProfiles             TaxProfile[]
@@ -763,6 +801,8 @@ model Transaction {
   refunds         Transaction[]    @relation("TransactionRefunds")
   sipTransaction  SIPTransaction?  @relation(fields: [sipTransactionId], references: [id], onDelete: SetNull)
   statementImport BankStatementImport? @relation(fields: [importId], references: [id], onDelete: SetNull)
+  rateChangeFee    LoanRateChange?  @relation("RateChangeFee")
+  prepaymentCharge LoanPrepayment?  @relation("PrepaymentCharge")
 
   @@unique([importHash]) // Prisma enforces unique only when non-null; null values don't conflict
   @@index([userId])
@@ -907,6 +947,15 @@ model Loan {
   /// ordinary EMI-linked transaction reaching 0 naturally near the scheduled endDate;
   /// only recordLoanPrepayment writes this.
   closedAt                DateTime?
+  rateType                LoanRateType?
+  rateBenchmark           RateBenchmark?
+  /// Bank's margin over the benchmark, in percentage points.
+  rateSpread              Decimal? @db.Decimal(5, 2)
+  /// Last day of the fixed period, for FIXED_THEN_FLOATING.
+  fixedUntil              DateTime?
+  rateResetRule           RateResetRule?
+  /// The loan's usual answer to "what should change" on a rate change; prefills the dialog.
+  rateChangeAdjust        RateChangeAdjust?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
@@ -918,6 +967,7 @@ model Loan {
   // RealEstate; zero rows populate it. Removal tracked as debt in vision.md.
   realEstate   RealEstate[]
   prepayments  LoanPrepayment[]
+  rateChanges  LoanRateChange[]
   transactions Transaction[]
 
   @@index([userId])
@@ -1019,11 +1069,51 @@ model LoanPrepayment {
   notes         String?
   reducedEmi    Decimal? @db.Decimal(15, 2) // New EMI after prepayment (if reduce-EMI strategy)
   tenureReduced Int? // Months saved (if reduce-tenure strategy)
+  /// The bank's charge for this prepayment, posted as its own EXPENSE — NOT loan-linked,
+  /// since a loan-linked expense would cut the outstanding balance by the charge.
+  chargeAmount        Decimal? @db.Decimal(15, 2)
+  chargeTransactionId String?  @unique
   createdAt     DateTime @default(now())
 
-  loan Loan @relation(fields: [loanId], references: [id])
+  // Cascade: loans are hard-deleted; the delete audit snapshot carries these rows.
+  loan              Loan         @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  chargeTransaction Transaction? @relation("PrepaymentCharge", fields: [chargeTransactionId], references: [id], onDelete: SetNull)
 
   @@index([loanId])
+}
+
+/// A change to a loan's interest rate. Saved PENDING (appliedAt null) when it takes
+/// effect in the future; applied — the loan's rate and its EMI or end date rewritten from
+/// its balance at that moment — once effectiveFrom arrives. The old/new figures are filled
+/// when it is applied. failedReason set = it could not be applied (EMI no longer covers
+/// the interest, loan closed meanwhile, ...): kept visible, never retried.
+model LoanRateChange {
+  id               String           @id @default(cuid())
+  loanId           String
+  effectiveFrom    DateTime
+  reason           RateChangeReason
+  adjust           RateChangeAdjust
+  newRate          Decimal          @db.Decimal(5, 2)
+  oldRate          Decimal?         @db.Decimal(5, 2)
+  oldEmi           Decimal?         @db.Decimal(15, 2)
+  newEmi           Decimal?         @db.Decimal(15, 2)
+  oldTenureMonths  Int?
+  newTenureMonths  Int?
+  oldEndDate       DateTime?
+  newEndDate       DateTime?
+  feeAmount        Decimal?         @db.Decimal(15, 2)
+  feeTransactionId String?          @unique
+  createdByUserId  String
+  appliedAt        DateTime?
+  failedReason     String?
+  createdAt        DateTime         @default(now())
+
+  loan           Loan         @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  feeTransaction Transaction? @relation("RateChangeFee", fields: [feeTransactionId], references: [id], onDelete: SetNull)
+  createdBy      User         @relation(fields: [createdByUserId], references: [id])
+
+  @@index([loanId, effectiveFrom])
+  @@index([appliedAt])
 }
 
 // ─── Tax ──────────────────────────────────────────────────────────────────────

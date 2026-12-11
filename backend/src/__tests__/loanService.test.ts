@@ -19,9 +19,11 @@ vi.mock('../config/prisma', () => {
     // assertAssetOwned confirms the collateral belongs to the loan's owner.
     asset: { findFirst: vi.fn() },
     loanPrepayment: { create: vi.fn(), findMany: vi.fn() },
-    // recordLoanPrepayment's second write is the array form, which just runs each
-    // already-invoked op — the individual mocks below control what each resolves to.
-    $transaction: vi.fn((ops: unknown) => Promise.all(ops as Promise<unknown>[])),
+    loanRateChange: {
+      findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), deleteMany: vi.fn(), count: vi.fn(),
+    },
+    // Interactive form: the callback gets this same mock as its client.
+    $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(mockPrisma)),
   };
   return { default: mockPrisma, prisma: mockPrisma };
 });
@@ -32,11 +34,13 @@ vi.mock('../config/prisma', () => {
 // simulated through raw prisma calls: its own behavior is transactionService.test.ts's
 // job, not loanService's.
 vi.mock('../services/transactionService', () => ({
-  createTransaction: vi.fn(),
+  prepareTransaction: vi.fn(async (_userId: string, data: { categoryId?: string }) => data.categoryId),
+  writeTransactionTx: vi.fn(),
 }));
+vi.mock('../services/auditService', () => ({ recordAuditLog: vi.fn() }));
 
 import { prisma } from '../config/prisma';
-import { createTransaction } from '../services/transactionService';
+import { writeTransactionTx, prepareTransaction } from '../services/transactionService';
 import {
   buildAmortizationSchedule,
   getLoans,
@@ -47,6 +51,7 @@ import {
   simulatePrepayment,
   getLoanForAudit,
   recordLoanPrepayment,
+  previewPrepayment,
   listLoanPrepayments,
 } from '../services/loanService';
 
@@ -54,7 +59,9 @@ const loanMock = (prisma as any).loan;
 const userMock = (prisma as any).user;
 const assetMock = (prisma as any).asset;
 const prepaymentMock = (prisma as any).loanPrepayment;
-const createTransactionMock = createTransaction as unknown as ReturnType<typeof vi.fn>;
+const writeTxMock = writeTransactionTx as unknown as ReturnType<typeof vi.fn>;
+const prepareTxMock = prepareTransaction as unknown as ReturnType<typeof vi.fn>;
+const rateChangeMock = (prisma as any).loanRateChange;
 
 const MOCK_LOAN = {
   id: 'loan-1',
@@ -320,18 +327,21 @@ describe('deleteLoan', () => {
   });
 });
 
+/** Rate changes and prepayments go with a deleted loan: the snapshot keeps them. */
+const AUDIT_INCLUDE = { rateChanges: true, prepayments: true };
+
 describe('getLoanForAudit', () => {
   it('scopes to the requester for MEMBER', async () => {
     loanMock.findFirst.mockResolvedValue(MOCK_LOAN);
     const result = await getLoanForAudit('u1', 'loan-1', 'MEMBER');
-    expect(loanMock.findFirst).toHaveBeenCalledWith({ where: { id: 'loan-1', ...ownerInclusive('u1') } });
+    expect(loanMock.findFirst).toHaveBeenCalledWith({ where: { id: 'loan-1', ...ownerInclusive('u1') }, include: AUDIT_INCLUDE });
     expect(result).toBe(MOCK_LOAN);
   });
 
   it('drops the owner filter for ADMIN — can fetch another member\'s loan', async () => {
     loanMock.findFirst.mockResolvedValue(MOCK_LOAN);
     await getLoanForAudit('admin-1', 'loan-1', 'ADMIN');
-    expect(loanMock.findFirst).toHaveBeenCalledWith({ where: { id: 'loan-1' } });
+    expect(loanMock.findFirst).toHaveBeenCalledWith({ where: { id: 'loan-1' }, include: AUDIT_INCLUDE });
   });
 
   it('returns null when not found — does not throw (audit snapshot, not an authz check)', async () => {
@@ -342,7 +352,7 @@ describe('getLoanForAudit', () => {
 
   it('defaults requesterRole to MEMBER when omitted', async () => {
     await getLoanForAudit('u1', 'loan-1');
-    expect(loanMock.findFirst).toHaveBeenCalledWith({ where: { id: 'loan-1', ...ownerInclusive('u1') } });
+    expect(loanMock.findFirst).toHaveBeenCalledWith({ where: { id: 'loan-1', ...ownerInclusive('u1') }, include: AUDIT_INCLUDE });
   });
 });
 
@@ -457,208 +467,176 @@ const MOCK_TRANSACTION = { id: 'txn-1', loanId: 'loan-1', amount: 500_000 };
 describe('recordLoanPrepayment', () => {
   beforeEach(() => {
     loanMock.findFirst.mockResolvedValue(PREPAY_LOAN);
-    createTransactionMock.mockResolvedValue(MOCK_TRANSACTION);
+    rateChangeMock.findFirst.mockResolvedValue(null);
+    rateChangeMock.findMany.mockResolvedValue([]);
+    writeTxMock.mockImplementation(async (_tx: unknown, _userId: string, data: { amount: number; loanId?: string }) =>
+      (data.loanId ? MOCK_TRANSACTION : { id: 'txn-charge', amount: data.amount }));
     prepaymentMock.create.mockImplementation((args: any) => Promise.resolve({ id: 'prepay-1', ...args.data }));
+    // The first update is the row lock (returns the loan as it stands), the second the change.
     loanMock.update.mockImplementation((args: any) => Promise.resolve({ ...PREPAY_LOAN, ...args.data }));
   });
 
-  it('VQ2: decrements outstandingBalance through createTransaction only — never writes it directly', async () => {
-    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', {
-      amount: 500_000, date: '2024-01-15', mode: 'reduce_tenure',
-    });
+  const finalUpdate = () => loanMock.update.mock.calls.at(-1)[0];
 
-    expect(createTransactionMock).toHaveBeenCalledWith('u1', expect.objectContaining({
-      type: 'EXPENSE', amount: 500_000, loanId: 'loan-1',
-    }));
-    // The loan.update call (LoanPrepayment side-effect) must never itself carry
-    // outstandingBalance — createTransaction is the only writer of that field.
-    const loanUpdateCall = loanMock.update.mock.calls[0][0];
-    expect(loanUpdateCall.data).not.toHaveProperty('outstandingBalance');
+  it('locks the loan row first, then plans from the row as it stands under the lock', async () => {
+    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 500_000, date: '2023-12-15', mode: 'reduce_tenure' });
+    expect(loanMock.update.mock.calls[0][0]).toEqual({ where: { id: 'loan-1' }, data: { updatedAt: expect.any(Date) } });
+    expect((prisma as any).$transaction).toHaveBeenCalledTimes(1);
   });
 
-  it('DQ4: reduce_emi persists reducedEmi computed by the SAME computeEmi primitive simulatePrepayment uses', async () => {
+  it('VQ2: decrements outstandingBalance only through the linked payment — never writes it directly', async () => {
+    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 500_000, date: '2023-12-15', mode: 'reduce_tenure' });
+    expect(writeTxMock).toHaveBeenCalledWith(prisma, 'u1', expect.objectContaining({
+      type: 'EXPENSE', amount: 500_000, loanId: 'loan-1',
+    }), undefined);
+    expect(finalUpdate().data).not.toHaveProperty('outstandingBalance');
+  });
+
+  it('DQ4: reduce_emi persists the EMI computeEmi works out over the months that were left', async () => {
     const outstanding = Number(PREPAY_LOAN.outstandingBalance);
     const rate = Number(PREPAY_LOAN.interestRate);
     const current = buildAmortizationSchedule(outstanding, rate, Number(PREPAY_LOAN.emiAmount), PREPAY_LOAN.emiDate, new Date());
-    const expectedEmi = computeEmi(outstanding - 500_000, rate, current.length) ?? Number(PREPAY_LOAN.emiAmount);
+    const expectedEmi = computeEmi(outstanding - 500_000, rate, current.length);
 
+    const result = await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 500_000, date: '2023-12-15', mode: 'reduce_emi' });
+
+    const created = prepaymentMock.create.mock.calls[0][0].data;
+    expect(created.reducedEmi).toBe(expectedEmi);
+    expect(created.tenureReduced).toBeNull();
+    expect(finalUpdate().data).toEqual({ emiAmount: expectedEmi });
+    expect(result.loan.emiAmount).toBe(expectedEmi);
+  });
+
+  it('VQ1/VQ3: reduce_tenure persists tenureReduced and an earlier end date', async () => {
+    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 500_000, date: '2023-12-15', mode: 'reduce_tenure' });
+    const created = prepaymentMock.create.mock.calls[0][0].data;
+    expect(created.reducedEmi).toBeNull();
+    expect(created.tenureReduced).toBeGreaterThan(0);
+    const data = finalUpdate().data;
+    expect(Object.keys(data).sort()).toEqual(['endDate', 'tenureMonths']);
+    expect((data.endDate as Date).getTime()).toBeLessThan(PREPAY_LOAN.endDate.getTime());
+  });
+
+  it('passes notes, bankAccountId and categoryId through to the payment', async () => {
+    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', {
+      amount: 500_000, date: '2023-12-15', mode: 'reduce_tenure', notes: 'Bonus', bankAccountId: 'acc-1', categoryId: 'cat-1',
+    });
+    expect(prepareTxMock).toHaveBeenCalledWith('u1', expect.objectContaining({ bankAccountId: 'acc-1', categoryId: 'cat-1' }));
+    expect(writeTxMock).toHaveBeenCalledWith(prisma, 'u1', expect.objectContaining({ bankAccountId: 'acc-1' }), 'cat-1');
+    expect(prepaymentMock.create.mock.calls[0][0].data.notes).toBe('Bonus');
+  });
+
+  it('posts the bank\'s charge as its own expense from the same account, NOT linked to the loan, and links it', async () => {
     const result = await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', {
-      amount: 500_000, date: '2024-01-15', mode: 'reduce_emi',
+      amount: 500_000, date: '2023-12-15', mode: 'reduce_tenure', bankAccountId: 'acc-1', chargeAmount: 2_000,
     });
-
-    const prepaymentCreateCall = prepaymentMock.create.mock.calls[0][0];
-    expect(prepaymentCreateCall.data.reducedEmi).toBe(expectedEmi);
-    expect(prepaymentCreateCall.data.tenureReduced).toBeNull();
-
-    // emiAmount actually changes on the loan; tenure/endDate do not.
-    const loanUpdateCall = loanMock.update.mock.calls[0][0];
-    expect(loanUpdateCall.data).toHaveProperty('emiAmount');
-    expect(loanUpdateCall.data).not.toHaveProperty('tenureMonths');
-    expect(loanUpdateCall.data).not.toHaveProperty('endDate');
-    expect(result.loan.emiAmount).toBe(loanUpdateCall.data.emiAmount);
+    const chargeCall = writeTxMock.mock.calls.find((c: any[]) => c[2].amount === 2_000);
+    expect(chargeCall[2]).toEqual(expect.objectContaining({ type: 'EXPENSE', bankAccountId: 'acc-1', description: 'Prepayment charge — HDFC Bank' }));
+    expect(chargeCall[2]).not.toHaveProperty('loanId');
+    expect(prepaymentMock.create.mock.calls[0][0].data).toMatchObject({ chargeAmount: 2_000, chargeTransactionId: 'txn-charge' });
+    expect(result.chargeTransaction).toEqual({ id: 'txn-charge', amount: 2_000 });
   });
 
-  it('VQ1/VQ3: reduce_tenure persists tenureReduced and recomputes endDate via deriveEndDate', async () => {
-    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', {
-      amount: 500_000, date: '2024-01-15', mode: 'reduce_tenure',
-    });
-
-    const prepaymentCreateCall = prepaymentMock.create.mock.calls[0][0];
-    expect(prepaymentCreateCall.data.reducedEmi).toBeNull();
-    expect(prepaymentCreateCall.data.tenureReduced).toBeGreaterThan(0);
-
-    const loanUpdateCall = loanMock.update.mock.calls[0][0];
-    expect(loanUpdateCall.data).toHaveProperty('tenureMonths');
-    expect(loanUpdateCall.data).toHaveProperty('endDate');
-    expect(loanUpdateCall.data).not.toHaveProperty('emiAmount');
-    // endDate must be strictly earlier than the loan's original endDate — a prepayment
-    // that does not shorten the loan is not actually reducing tenure.
-    expect((loanUpdateCall.data.endDate as Date).getTime()).toBeLessThan(PREPAY_LOAN.endDate.getTime());
+  it('a charge paid with no account named is posted with no account, like the payment', async () => {
+    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 500_000, date: '2023-12-15', mode: 'reduce_tenure', chargeAmount: 2_000 });
+    const chargeCall = writeTxMock.mock.calls.find((c: any[]) => c[2].amount === 2_000);
+    expect(chargeCall[2].bankAccountId).toBeUndefined();
   });
 
-  it('falls back to the loan\'s existing endDate when deriveEndDate cannot compute one (recomputed tenure goes non-positive)', async () => {
-    // A loan whose declared tenureMonths (1) is far smaller than what its real
-    // rate/EMI/outstanding actually need to amortize — current.length works out to 6
-    // months, not 1. Combined with a prepayment that leaves a sub-₹0.50 remainder (not a
-    // full payoff, but an empty afterSchedule), elapsedMonths goes negative enough that
-    // newTenureMonths <= 0, and deriveEndDate returns null for any non-positive tenure.
-    const SHORT_TENURE_LOAN = {
-      ...MOCK_LOAN,
-      lenderName: 'HDFC Bank',
-      outstandingBalance: 10000,
-      interestRate: 10,
-      emiAmount: 2000,
-      emiDate: 5,
-      tenureMonths: 1,
-      disbursementDate: new Date('2020-01-01'),
-      firstEmiDate: null,
-      endDate: new Date('2020-06-01'),
-    };
-    loanMock.findFirst.mockResolvedValue(SHORT_TENURE_LOAN);
-
-    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', {
-      amount: 9999.7, date: '2024-01-15', mode: 'reduce_tenure',
-    });
-
-    const loanUpdateCall = loanMock.update.mock.calls[0][0];
-    // The fallback fired: endDate is untouched from the loan's existing value...
-    expect(loanUpdateCall.data.endDate).toBe(SHORT_TENURE_LOAN.endDate);
-    // ...even though tenureMonths WAS recomputed (and went negative) in the same write.
-    expect(loanUpdateCall.data.tenureMonths).toBe(-5);
+  it('records no charge when there is none', async () => {
+    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 500_000, date: '2023-12-15', mode: 'reduce_tenure' });
+    expect(writeTxMock).toHaveBeenCalledTimes(1);
+    expect(prepaymentMock.create.mock.calls[0][0].data).toMatchObject({ chargeAmount: null, chargeTransactionId: null });
   });
 
-  it('passes through notes, bankAccountId and categoryId to the linked transaction', async () => {
-    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', {
-      amount: 500_000, date: '2024-01-15', mode: 'reduce_tenure',
-      notes: 'Annual bonus', bankAccountId: 'acct-1', categoryId: 'cat-1',
-    });
-
-    expect(createTransactionMock).toHaveBeenCalledWith('u1', expect.objectContaining({
-      bankAccountId: 'acct-1', categoryId: 'cat-1',
-    }));
-    const prepaymentCreateCall = prepaymentMock.create.mock.calls[0][0];
-    expect(prepaymentCreateCall.data.notes).toBe('Annual bonus');
+  it('a failure after the payment rolls the whole prepayment back: nothing is written outside the one transaction', async () => {
+    prepaymentMock.create.mockRejectedValueOnce(new Error('db down'));
+    await expect(recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 500_000, date: '2023-12-15', mode: 'reduce_tenure' }))
+      .rejects.toThrow('db down');
+    // Every write happened through the client the single $transaction handed over.
+    for (const call of writeTxMock.mock.calls) expect(call[0]).toBe(prisma);
+    expect((prisma as any).$transaction).toHaveBeenCalledTimes(1);
   });
 
-  it('VQ4/DQ6: attributes the transaction to the LOAN\'s primary owner, not the requester', async () => {
-    // A co-owner (requester 'u2') records a prepayment on a loan primarily owned by 'u1'.
-    loanMock.findFirst.mockResolvedValue({ ...PREPAY_LOAN, userId: 'u1' });
-    await recordLoanPrepayment('u2', 'MEMBER', 'loan-1', {
-      amount: 500_000, date: '2024-01-15', mode: 'reduce_tenure',
-    });
-    expect(createTransactionMock).toHaveBeenCalledWith('u1', expect.anything());
+  it('VQ4/DQ6: attributes the payment to the LOAN\'s primary owner, not the requester', async () => {
+    loanMock.findFirst.mockResolvedValue({ ...PREPAY_LOAN, userId: 'owner-1' });
+    await recordLoanPrepayment('co-owner', 'MEMBER', 'loan-1', { amount: 500_000, date: '2023-12-15', mode: 'reduce_tenure' });
+    expect(writeTxMock.mock.calls[0][1]).toBe('owner-1');
   });
 
-  it('VQ8: a co-owner (not primary owner) can write, via userLoanWriteWhere', async () => {
-    await recordLoanPrepayment('u2', 'MEMBER', 'loan-1', {
-      amount: 100_000, date: '2024-01-15', mode: 'reduce_tenure',
-    });
-    expect(loanMock.findFirst).toHaveBeenCalledWith({
-      where: { id: 'loan-1', OR: [{ userId: 'u2' }, { owners: { some: { userId: 'u2' } } }] },
-    });
-  });
-
-  it('VQ8: ADMIN can write any loan regardless of ownership', async () => {
-    await recordLoanPrepayment('admin-1', 'ADMIN', 'loan-1', {
-      amount: 100_000, date: '2024-01-15', mode: 'reduce_tenure',
-    });
-    expect(loanMock.findFirst).toHaveBeenCalledWith({ where: { id: 'loan-1' } });
+  it('VQ8: a co-owner can write, via userLoanWriteWhere; an ADMIN can write any loan', async () => {
+    await recordLoanPrepayment('co-owner', 'MEMBER', 'loan-1', { amount: 1_000, date: '2023-12-15', mode: 'reduce_tenure' });
+    expect(loanMock.findFirst).toHaveBeenCalledWith({ where: { id: 'loan-1', ...ownerInclusive('co-owner') } });
+    await recordLoanPrepayment('admin-1', 'ADMIN', 'loan-1', { amount: 1_000, date: '2023-12-15', mode: 'reduce_tenure' });
+    expect(loanMock.findFirst).toHaveBeenLastCalledWith({ where: { id: 'loan-1' } });
   });
 
   it('404s for a loan the requester cannot write to', async () => {
     loanMock.findFirst.mockResolvedValue(null);
-    await expect(recordLoanPrepayment('u3', 'MEMBER', 'loan-1', {
-      amount: 100_000, date: '2024-01-15', mode: 'reduce_tenure',
-    })).rejects.toThrow(/not found/i);
-    expect(createTransactionMock).not.toHaveBeenCalled();
+    await expect(recordLoanPrepayment('u2', 'MEMBER', 'loan-1', { amount: 1, date: '2023-12-15', mode: 'reduce_tenure' }))
+      .rejects.toThrow('Loan not found');
   });
 
-  it('VQ7: an amount exceeding the outstanding balance fails via createTransaction\'s own check', async () => {
-    createTransactionMock.mockRejectedValue(new Error('Payment amount exceeds outstanding loan balance'));
-    await expect(recordLoanPrepayment('u1', 'MEMBER', 'loan-1', {
-      amount: 99_000_000, date: '2024-01-15', mode: 'reduce_tenure',
-    })).rejects.toThrow(/exceeds outstanding/i);
-    // Money movement failed — the audit row and loan update must never have run.
+  it('refuses a future date, a date before the loan, and a date before the latest rate change', async () => {
+    await expect(recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 1, date: '2999-01-01', mode: 'reduce_tenure' }))
+      .rejects.toThrow('cannot be dated in the future');
+    await expect(recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 1, date: '2019-12-31', mode: 'reduce_tenure' }))
+      .rejects.toThrow('before the loan was taken');
+    rateChangeMock.findFirst.mockResolvedValue({ effectiveFrom: new Date('2023-12-20') });
+    await expect(recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 1, date: '2023-12-15', mode: 'reduce_tenure' }))
+      .rejects.toThrow('before the latest rate change');
+    expect(writeTxMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the loan as it stands under the lock cannot be planned', async () => {
+    loanMock.update.mockResolvedValueOnce({ ...PREPAY_LOAN, outstandingBalance: 0 });
+    await expect(recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 1, date: '2023-12-15', mode: 'reduce_tenure' }))
+      .rejects.toThrow('Nothing is owed');
+    expect(writeTxMock).not.toHaveBeenCalled();
+  });
+
+  it('VQ7: an amount exceeding the outstanding balance fails through the payment\'s own check', async () => {
+    writeTxMock.mockRejectedValueOnce(new Error('Payment amount exceeds outstanding loan balance'));
+    await expect(recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 9_999_999, date: '2023-12-15', mode: 'reduce_tenure' }))
+      .rejects.toThrow('exceeds outstanding');
     expect(prepaymentMock.create).not.toHaveBeenCalled();
-    expect(loanMock.update).not.toHaveBeenCalled();
   });
 
-  // ── Closing a loan early ──────────────────────────────────────────────────
-  // Nothing on Loan recorded closure before this — a fully paid-off loan sat in the
-  // list forever, identical to an active one. closedAt is set exactly once, here, when
-  // a prepayment brings the balance to 0.
-
-  it('VQ1/VQ3: a full payoff sets closedAt and touches NOTHING else on the loan — endDate stays the last real projection', async () => {
-    const fullAmount = Number(PREPAY_LOAN.outstandingBalance);
-    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', {
-      amount: fullAmount, date: '2024-06-01', mode: 'reduce_tenure',
-    });
-
-    const loanUpdateCall = loanMock.update.mock.calls[0][0];
-    expect(loanUpdateCall.data).toEqual({ closedAt: expect.any(Date) });
-    // Explicitly not present — the whole point is endDate is never overwritten here,
-    // so closedAt < endDate stays a comparison against the true original projection.
-    expect(loanUpdateCall.data).not.toHaveProperty('endDate');
-    expect(loanUpdateCall.data).not.toHaveProperty('tenureMonths');
+  it('VQ1/VQ3: a full payoff sets closedAt to the day it was paid and touches nothing else — endDate stays the last projection', async () => {
+    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 4_500_000, date: '2023-12-15', mode: 'reduce_tenure' });
+    expect(finalUpdate().data).toEqual({ closedAt: new Date('2023-12-15') });
   });
 
   it('VQ1: a full payoff via reduce_emi ALSO closes it — the mode must not matter', async () => {
-    // Before this fix, reduce_emi never touched tenure/endDate at all, so a loan fully
-    // paid off this way looked permanently active. Neither mode should special-case
-    // closure differently.
-    const fullAmount = Number(PREPAY_LOAN.outstandingBalance);
-    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', {
-      amount: fullAmount, date: '2024-06-01', mode: 'reduce_emi',
-    });
-
-    const loanUpdateCall = loanMock.update.mock.calls[0][0];
-    expect(loanUpdateCall.data).toEqual({ closedAt: expect.any(Date) });
-    expect(loanUpdateCall.data).not.toHaveProperty('emiAmount');
+    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 4_500_000, date: '2023-12-15', mode: 'reduce_emi' });
+    expect(finalUpdate().data).toEqual({ closedAt: new Date('2023-12-15') });
   });
 
-  it('VQ2: closedAt is written through the SAME array-transaction as the audit row, not a separate write', async () => {
-    const fullAmount = Number(PREPAY_LOAN.outstandingBalance);
-    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', {
-      amount: fullAmount, date: '2024-06-01', mode: 'reduce_tenure',
-    });
-    // Both prisma.loanPrepayment.create and prisma.loan.update are constructed and
-    // handed to the SAME prisma.$transaction([...]) array call — mockPrisma.$transaction
-    // is the one mock that proves they ran as one unit rather than two.
-    expect((prisma as any).$transaction).toHaveBeenCalledTimes(1);
-    expect(loanMock.update).toHaveBeenCalledTimes(1);
-    expect(prepaymentMock.create).toHaveBeenCalledTimes(1);
+  it('VQ4/VQ6: a PARTIAL prepayment never sets closedAt', async () => {
+    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 4_499_000, date: '2023-12-15', mode: 'reduce_tenure' });
+    expect(finalUpdate().data).not.toHaveProperty('closedAt');
+  });
+});
+
+describe('previewPrepayment', () => {
+  beforeEach(() => {
+    loanMock.findFirst.mockResolvedValue(PREPAY_LOAN);
+    rateChangeMock.findMany.mockResolvedValue([]);
   });
 
-  it('VQ4/VQ6: a PARTIAL prepayment never sets closedAt — only reaching exactly 0 does', async () => {
-    // Same loan, an amount well short of the full balance.
-    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', {
-      amount: 500_000, date: '2024-06-01', mode: 'reduce_tenure',
-    });
-    const loanUpdateCall = loanMock.update.mock.calls[0][0];
-    expect(loanUpdateCall.data).not.toHaveProperty('closedAt');
-    // The existing partial-prepayment behavior (shorten tenure/endDate) is unchanged.
-    expect(loanUpdateCall.data).toHaveProperty('tenureMonths');
-    expect(loanUpdateCall.data).toHaveProperty('endDate');
+  it('returns the same plan recording it would save', async () => {
+    const plan = await previewPrepayment('u1', 'MEMBER', 'loan-1', { amount: 500_000, mode: 'reduce_tenure' });
+    expect(plan.closes).toBe(false);
+    expect(plan.remainingAfter).toBeLessThan(plan.remainingBefore);
+    expect(plan.newEmi).toBe(45000);
+  });
+
+  it('404s, refuses more than is owed, and refuses a loan it cannot plan', async () => {
+    loanMock.findFirst.mockResolvedValueOnce(null);
+    await expect(previewPrepayment('u2', 'MEMBER', 'loan-1', { amount: 1, mode: 'reduce_emi' })).rejects.toThrow('Loan not found');
+    await expect(previewPrepayment('u1', 'MEMBER', 'loan-1', { amount: 9_999_999, mode: 'reduce_emi' })).rejects.toThrow('exceeds outstanding');
+    loanMock.findFirst.mockResolvedValueOnce({ ...PREPAY_LOAN, emiAmount: 100 });
+    await expect(previewPrepayment('u1', 'MEMBER', 'loan-1', { amount: 1, mode: 'reduce_emi' })).rejects.toThrow('no longer covers the interest');
   });
 });
 
@@ -721,9 +699,9 @@ describe('loan visibility — who can see and edit a shared loan', () => {
 
     await call().catch(() => { /* only the predicate matters here */ });
 
-    expect(loanMock.findFirst).toHaveBeenCalledWith({
+    expect(loanMock.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'loan-1', OR: [{ userId: 'u2' }, { owners: { some: { userId: 'u2' } } }] },
-    });
+    }));
   });
 
   it.each([
@@ -736,7 +714,7 @@ describe('loan visibility — who can see and edit a shared loan', () => {
     loanMock.delete.mockResolvedValue(MOCK_LOAN);
 
     await call();
-    expect(loanMock.findFirst).toHaveBeenCalledWith({ where: { id: 'loan-1' } });
+    expect(loanMock.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'loan-1' } }));
   });
 
   it('a stranger gets NotFound, not someone else\'s loan', async () => {

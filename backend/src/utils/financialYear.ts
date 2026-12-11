@@ -247,3 +247,8 @@ export function startOfPreviousISTDay(date: Date): Date {
 export function formatISTDate(date: Date): string {
   return dayjs(date).tz(IST).format('DD MMM YYYY');
 }
+
+/** A moment's calendar date in India, as YYYY-MM-DD — what a date typed into the app means. */
+export function istDay(date: Date = new Date()): string {
+  return dayjs(date).tz(IST).format('YYYY-MM-DD');
+}

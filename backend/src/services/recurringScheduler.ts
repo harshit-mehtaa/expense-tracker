@@ -1,5 +1,6 @@
 import { generateDueRecurringTransactionsForAllUsers } from './recurringService';
 import { recordAuditLog } from './auditService';
+import { applyDueRateChanges } from './loanService';
 
 const CATCH_UP_DELAY_MS = 2_000;
 const CATCH_UP_INTERVAL_MS = 60 * 60 * 1000;
@@ -33,6 +34,9 @@ export async function runRecurringCatchUp(): Promise<void> {
   } catch (err) {
     console.error('[recurring] catch-up failed', err);
   } finally {
+    // Loan rate changes saved for a later day take effect on the same hourly tick. On its
+    // own: applyDueRateChanges never throws, and a recurring failure must not stop it.
+    await applyDueRateChanges();
     running = false;
   }
 }

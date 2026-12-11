@@ -26,6 +26,12 @@ export interface ActivityEntry {
     bytes?: number;
     newDevice?: boolean;
     reason?: string;
+    /** Loan rate changes only. */
+    fromRate?: string;
+    toRate?: string;
+    /** YYYY-MM-DD. */
+    effectiveFrom?: string;
+    status?: 'APPLIED' | 'PENDING' | 'FAILED' | 'CANCELLED';
   };
   /** "Chrome · Windows". */
   device: string | null;

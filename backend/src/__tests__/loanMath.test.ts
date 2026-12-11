@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   computeEmi, computePreEmi, computeMonthlyPreEmi, monthsBetween, addMonths, deriveEndDate,
+  payoff, planRateChange, planPrepayment, MAX_SCHEDULE_MONTHS, type LoanState,
 } from '../utils/loanMath';
 import { buildAmortizationSchedule } from '../services/loanService';
 
@@ -236,5 +237,143 @@ describe('deriveEndDate', () => {
 
   it('returns null for an invalid date', () => {
     expect(deriveEndDate(new Date('nonsense'), 240)).toBeNull();
+  });
+});
+
+// ─── Rate change and prepayment planning ─────────────────────────────────────
+
+// The mock's loan: ₹38,20,000 left at 8.50% paying ₹42,850 a month.
+const LOAN: LoanState = {
+  outstanding: 3_820_000,
+  rate: 8.5,
+  emi: 42_850,
+  tenureMonths: 240,
+  disbursementDate: new Date('2018-10-05'),
+  firstEmiDate: null,
+  endDate: new Date('2038-10-05'),
+};
+
+describe('payoff', () => {
+  it('agrees month for month and rupee for rupee with the schedule', () => {
+    const p = payoff(LOAN.outstanding, LOAN.rate, LOAN.emi)!;
+    const rows = buildAmortizationSchedule(LOAN.outstanding, LOAN.rate, LOAN.emi, 5, new Date('2026-12-05'));
+    expect(p.months).toBe(rows.length);
+    expect(p.interest).toBeCloseTo(rows[rows.length - 1].totalInterestPaid, 6);
+  });
+
+  it('is zero months when nothing is owed', () => {
+    expect(payoff(0.4, 8.5, 1000)).toEqual({ months: 0, interest: 0 });
+  });
+
+  it('is null when the EMI does not exceed the first month\'s interest', () => {
+    expect(payoff(1_200_000, 12, 12_000)).toBeNull();
+  });
+
+  it('is null past the schedule cap instead of a silently cut-off schedule', () => {
+    // Just above the interest: pays off, but over far more than 30 years.
+    expect(payoff(1_200_000, 12, 12_100)).toBeNull();
+    expect(MAX_SCHEDULE_MONTHS).toBe(360);
+  });
+});
+
+describe('planRateChange', () => {
+  it('KEEP_EMI: a higher rate lengthens the loan, keeps the EMI and costs more interest', () => {
+    const r = planRateChange(LOAN, 9, 'KEEP_EMI');
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.plan.newEmi).toBe(42_850);
+    expect(r.plan.remainingAfter).toBeGreaterThan(r.plan.remainingBefore);
+    expect(r.plan.interestAfter).toBeGreaterThan(r.plan.interestBefore);
+    const elapsed = 240 - r.plan.remainingBefore;
+    expect(r.plan.newTenureMonths).toBe(elapsed + r.plan.remainingAfter);
+    expect(r.plan.newEndDate).toEqual(deriveEndDate(LOAN.disbursementDate, r.plan.newTenureMonths, null));
+  });
+
+  it('KEEP_EMI: a lower rate shortens the loan', () => {
+    const r = planRateChange(LOAN, 8, 'KEEP_EMI');
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.plan.remainingAfter).toBeLessThan(r.plan.remainingBefore);
+    expect(r.plan.newEndDate.getTime()).toBeLessThan(LOAN.endDate.getTime());
+  });
+
+  it('KEEP_TENURE: keeps the end date and tenure, and works the EMI out again over the months left', () => {
+    const r = planRateChange(LOAN, 9, 'KEEP_TENURE');
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.plan.newEndDate).toBe(LOAN.endDate);
+    expect(r.plan.newTenureMonths).toBe(240);
+    expect(r.plan.newEmi).toBe(computeEmi(LOAN.outstanding, 9, r.plan.remainingBefore));
+    expect(r.plan.newEmi).toBeGreaterThan(42_850);
+    expect(r.plan.remainingAfter).toBeLessThanOrEqual(r.plan.remainingBefore);
+  });
+
+  it('never shrinks the tenure below what is left when the saved tenure is too short', () => {
+    const r = planRateChange({ ...LOAN, tenureMonths: 10 }, 9, 'KEEP_EMI');
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.plan.newTenureMonths).toBe(r.plan.remainingAfter);
+  });
+
+  it('counts from the first EMI when the loan has one, and lands on the 31st clamped', () => {
+    const loan = { ...LOAN, disbursementDate: new Date(2026, 0, 10), firstEmiDate: new Date(2026, 0, 31) };
+    const r = planRateChange(loan, 9, 'KEEP_EMI');
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.plan.newEndDate).toEqual(deriveEndDate(loan.disbursementDate, r.plan.newTenureMonths, loan.firstEmiDate));
+    expect([28, 29, 30, 31]).toContain(r.plan.newEndDate.getDate());
+  });
+
+  it('keeps the saved end date when the loan has no usable start date', () => {
+    const r = planRateChange({ ...LOAN, disbursementDate: new Date('x') }, 9, 'KEEP_EMI');
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.plan.newEndDate).toBe(LOAN.endDate);
+  });
+
+  it('refuses when nothing is owed', () => {
+    expect(planRateChange({ ...LOAN, outstanding: 0 }, 9, 'KEEP_EMI')).toEqual({ ok: false, reason: 'NOTHING_OWED' });
+  });
+
+  it('KEEP_EMI refuses a rate at which the EMI no longer covers the interest', () => {
+    expect(planRateChange(LOAN, 14, 'KEEP_EMI')).toEqual({ ok: false, reason: 'EMI_TOO_LOW' });
+  });
+
+  it('KEEP_EMI refuses a rate that would run the loan past 30 years', () => {
+    // 13.4%: monthly interest ₹42,657 — under the EMI, but it would take decades.
+    expect(planRateChange(LOAN, 13.4, 'KEEP_EMI')).toEqual({ ok: false, reason: 'TOO_LONG' });
+  });
+
+  it('KEEP_TENURE still works at a rate the EMI cannot carry', () => {
+    const r = planRateChange(LOAN, 14, 'KEEP_TENURE');
+    expect(r.ok).toBe(true);
+  });
+
+  it('refuses when the loan as saved cannot be paid off', () => {
+    expect(planRateChange({ ...LOAN, emi: 20_000 }, 8, 'KEEP_TENURE')).toEqual({ ok: false, reason: 'EMI_TOO_LOW' });
+  });
+});
+
+describe('planPrepayment', () => {
+  it('reduce_tenure: same EMI, fewer months, earlier end date, less interest', () => {
+    const r = planPrepayment(LOAN, 500_000, 'reduce_tenure');
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.plan.closes).toBe(false);
+    expect(r.plan.newEmi).toBe(42_850);
+    expect(r.plan.remainingAfter).toBeLessThan(r.plan.remainingBefore);
+    expect(r.plan.newEndDate.getTime()).toBeLessThan(LOAN.endDate.getTime());
+    expect(r.plan.interestAfter).toBeLessThan(r.plan.interestBefore);
+  });
+
+  it('reduce_emi: same end date, lower EMI', () => {
+    const r = planPrepayment(LOAN, 500_000, 'reduce_emi');
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.plan.newEndDate).toBe(LOAN.endDate);
+    expect(r.plan.newEmi).toBe(computeEmi(3_320_000, 8.5, r.plan.remainingBefore));
+  });
+
+  it('paying the whole balance closes the loan', () => {
+    const r = planPrepayment(LOAN, 3_820_000, 'reduce_tenure');
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.plan).toMatchObject({ closes: true, remainingAfter: 0, interestAfter: 0, newEmi: 42_850 });
+  });
+
+  it('refuses when nothing is owed or the saved loan cannot be paid off', () => {
+    expect(planPrepayment({ ...LOAN, outstanding: 0 }, 1, 'reduce_emi')).toEqual({ ok: false, reason: 'NOTHING_OWED' });
+    expect(planPrepayment({ ...LOAN, emi: 20_000 }, 1, 'reduce_emi')).toEqual({ ok: false, reason: 'EMI_TOO_LOW' });
   });
 });

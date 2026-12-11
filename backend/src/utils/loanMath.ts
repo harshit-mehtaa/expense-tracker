@@ -133,3 +133,179 @@ export function deriveEndDate(
   }
   return addMonths(disbursementDate, tenureMonths);
 }
+
+/** A schedule longer than this is treated as unpayable, matching the schedule view's cap. */
+export const MAX_SCHEDULE_MONTHS = 360;
+
+/**
+ * Months to clear `outstanding` paying `emi` a month at `annualRatePct`, and the interest
+ * paid on the way — the same monthly simulation as `buildAmortizationSchedule`, so a plan
+ * built here matches the schedule the loan then shows.
+ *
+ * Null when the EMI does not exceed the first month's interest (the balance would never
+ * fall) or when paying it off would take more than MAX_SCHEDULE_MONTHS: the schedule
+ * silently stops at that cap, so a longer plan would save a wrong tenure and end date.
+ */
+export function payoff(
+  outstanding: number,
+  annualRatePct: number,
+  emi: number,
+): { months: number; interest: number } | null {
+  if (!(outstanding > 0.5)) return { months: 0, interest: 0 };
+  const monthlyRate = annualRatePct / 100 / 12;
+  if (!(emi > outstanding * monthlyRate)) return null;
+  let balance = outstanding;
+  let months = 0;
+  let interest = 0;
+  while (balance > 0.5) {
+    if (months >= MAX_SCHEDULE_MONTHS) return null;
+    months += 1;
+    const monthInterest = balance * monthlyRate;
+    interest += monthInterest;
+    balance = Math.max(balance - Math.min(emi - monthInterest, balance), 0);
+  }
+  return { months, interest };
+}
+
+/** The loan figures a rate change or prepayment is planned from. */
+export interface LoanState {
+  outstanding: number;
+  rate: number;
+  emi: number;
+  /** TOTAL tenure from the first EMI (or disbursement), not months remaining. */
+  tenureMonths: number;
+  disbursementDate: Date;
+  firstEmiDate: Date | null;
+  endDate: Date;
+}
+
+export type PlanFailure = 'NOTHING_OWED' | 'EMI_TOO_LOW' | 'TOO_LONG';
+
+/** Why a plan failed, worded for the person recording it. */
+export const PLAN_FAILURE_MESSAGES: Record<PlanFailure, string> = {
+  NOTHING_OWED: 'Nothing is owed on this loan',
+  EMI_TOO_LOW: 'At this rate the EMI no longer covers the interest. Ask the bank to raise the EMI instead.',
+  TOO_LONG: 'At this rate the loan would run past 30 years. Ask the bank to raise the EMI instead.',
+};
+
+export interface LoanPlan {
+  newEmi: number;
+  newTenureMonths: number;
+  newEndDate: Date;
+  remainingBefore: number;
+  remainingAfter: number;
+  interestBefore: number;
+  interestAfter: number;
+}
+
+function failureFor(outstanding: number, annualRatePct: number, emi: number): PlanFailure {
+  return emi > outstanding * (annualRatePct / 100 / 12) ? 'TOO_LONG' : 'EMI_TOO_LOW';
+}
+
+/** Total tenure once `remaining` more EMIs are paid, and the end date that implies. */
+function tenureFor(loan: LoanState, before: number, remaining: number) {
+  // Months already paid. Never below 0: a loan saved with a tenure shorter than what is
+  // now left (hand-edited, or entered mid-life) would otherwise shrink the new tenure.
+  const elapsed = Math.max(loan.tenureMonths - before, 0);
+  const newTenureMonths = elapsed + remaining;
+  const newEndDate = deriveEndDate(loan.disbursementDate, newTenureMonths, loan.firstEmiDate) ?? loan.endDate;
+  return { newTenureMonths, newEndDate };
+}
+
+/**
+ * What a new rate does to a loan, from its balance now.
+ *  - KEEP_EMI: same EMI, so the number of months left moves (and the end date with it).
+ *  - KEEP_TENURE: same end date, so the EMI is worked out again over the months left.
+ */
+export function planRateChange(
+  loan: LoanState,
+  newRate: number,
+  adjust: 'KEEP_EMI' | 'KEEP_TENURE',
+): { ok: true; plan: LoanPlan } | { ok: false; reason: PlanFailure } {
+  if (!(loan.outstanding > 0.5)) return { ok: false, reason: 'NOTHING_OWED' };
+  const before = payoff(loan.outstanding, loan.rate, loan.emi);
+  if (!before) return { ok: false, reason: failureFor(loan.outstanding, loan.rate, loan.emi) };
+
+  if (adjust === 'KEEP_EMI') {
+    const after = payoff(loan.outstanding, newRate, loan.emi);
+    if (!after) return { ok: false, reason: failureFor(loan.outstanding, newRate, loan.emi) };
+    return {
+      ok: true,
+      plan: {
+        newEmi: loan.emi,
+        ...tenureFor(loan, before.months, after.months),
+        remainingBefore: before.months,
+        remainingAfter: after.months,
+        interestBefore: before.interest,
+        interestAfter: after.interest,
+      },
+    };
+  }
+
+  // computeEmi rounds up, so the new EMI always clears the interest and pays off in at
+  // most `before.months`; positive inputs make it non-null.
+  const newEmi = computeEmi(loan.outstanding, newRate, before.months) as number;
+  const after = payoff(loan.outstanding, newRate, newEmi) as { months: number; interest: number };
+  return {
+    ok: true,
+    plan: {
+      newEmi,
+      newTenureMonths: loan.tenureMonths,
+      newEndDate: loan.endDate,
+      remainingBefore: before.months,
+      remainingAfter: after.months,
+      interestBefore: before.interest,
+      interestAfter: after.interest,
+    },
+  };
+}
+
+/**
+ * What a prepayment does to a loan. `reduce_tenure` keeps the EMI and finishes sooner;
+ * `reduce_emi` keeps the end date and lowers the EMI. A prepayment of the whole balance
+ * closes the loan (`closes: true`), leaving the EMI and end date as they were.
+ */
+export function planPrepayment(
+  loan: LoanState,
+  amount: number,
+  mode: 'reduce_tenure' | 'reduce_emi',
+): { ok: true; plan: LoanPlan & { closes: boolean } } | { ok: false; reason: PlanFailure } {
+  if (!(loan.outstanding > 0.5)) return { ok: false, reason: 'NOTHING_OWED' };
+  const before = payoff(loan.outstanding, loan.rate, loan.emi);
+  if (!before) return { ok: false, reason: failureFor(loan.outstanding, loan.rate, loan.emi) };
+  const left = Math.max(loan.outstanding - amount, 0);
+  if (left <= 0.5) {
+    return {
+      ok: true,
+      plan: {
+        newEmi: loan.emi,
+        newTenureMonths: loan.tenureMonths,
+        newEndDate: loan.endDate,
+        remainingBefore: before.months,
+        remainingAfter: 0,
+        interestBefore: before.interest,
+        interestAfter: 0,
+        closes: true,
+      },
+    };
+  }
+  const newEmi = mode === 'reduce_emi' ? (computeEmi(left, loan.rate, before.months) as number) : loan.emi;
+  // Paying part of the balance off only shortens the payoff at the same EMI, and the
+  // reduce_emi EMI is worked out to clear it within `before.months`: never null.
+  const after = payoff(left, loan.rate, newEmi) as { months: number; interest: number };
+  const tenure = mode === 'reduce_emi'
+    ? { newTenureMonths: loan.tenureMonths, newEndDate: loan.endDate }
+    : tenureFor(loan, before.months, after.months);
+  return {
+    ok: true,
+    plan: {
+      newEmi,
+      ...tenure,
+      remainingBefore: before.months,
+      remainingAfter: after.months,
+      interestBefore: before.interest,
+      interestAfter: after.interest,
+      closes: false,
+    },
+  };
+}

@@ -255,6 +255,42 @@ describe('listActivity — what an entry carries', () => {
   });
 });
 
+describe('listActivity — loan rate changes and prepayments', () => {
+  const change = {
+    id: 'rc-1', loanId: 'loan-1', userId: 'admin-1', lenderName: 'SBI', oldRate: '8.5', newRate: '8.75',
+    effectiveFrom: '2026-12-01T00:00:00.000Z', oldEmi: '42850', status: 'APPLIED', feeTransactionId: 'tx-9',
+  };
+
+  it('names a rate change by its lender and passes only the rates, the day and the state', async () => {
+    const row = await one({ entityType: 'LoanRateChange', entityId: 'rc-1', newValueJson: change });
+    expect(row).toMatchObject({ subject: 'SBI', amount: null });
+    expect(row.detail).toEqual({ fromRate: '8.5', toRate: '8.75', effectiveFrom: '2026-12-01', status: 'APPLIED' });
+  });
+
+  it('reads a cancelled one from the old snapshot, and drops a pending one\'s missing old rate', async () => {
+    const row = await one({
+      action: 'DELETE', entityType: 'LoanRateChange', entityId: 'rc-1', newValueJson: null,
+      oldValueJson: { ...change, oldRate: null, status: 'CANCELLED' },
+    });
+    expect(row.detail).toEqual({ toRate: '8.75', effectiveFrom: '2026-12-01', status: 'CANCELLED' });
+  });
+
+  it('drops an unknown state or a date that is not one', async () => {
+    const row = await one({ entityType: 'LoanRateChange', newValueJson: { ...change, status: '<b>', effectiveFrom: 'soon', newRate: 'x' } });
+    expect(row.detail).toEqual({ fromRate: '8.5' });
+  });
+
+  it('a rate change on an old row with no snapshot carries nothing', async () => {
+    const row = await one({ entityType: 'LoanRateChange', newValueJson: null, oldValueJson: null });
+    expect(row).toMatchObject({ subject: null, detail: {} });
+  });
+
+  it('names a prepayment by its lender', async () => {
+    const row = await one({ entityType: 'LoanPrepayment', newValueJson: { amount: '100000', lenderName: 'HDFC Bank', userId: 'admin-1' } });
+    expect(row).toMatchObject({ subject: 'HDFC Bank', amount: '100000' });
+  });
+});
+
 describe('listActivity — partial and odd snapshots', () => {
   it('shows no old amount when an update left the amount alone, or the old one is unreadable', async () => {
     const same = await one({ action: 'UPDATE', oldValueJson: { amount: '500.00' }, newValueJson: { description: 'A', amount: '500' } });

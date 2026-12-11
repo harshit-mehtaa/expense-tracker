@@ -29,6 +29,11 @@ export interface ActivityDetail {
   bytes?: number;
   newDevice?: boolean;
   reason?: string;
+  /** Loan rate changes only: the rates as decimal strings, the day it applies, and its state. */
+  fromRate?: string;
+  toRate?: string;
+  effectiveFrom?: string;
+  status?: string;
 }
 
 export interface ActivityEntry {
@@ -88,7 +93,8 @@ const SUBJECTS: Record<string, SubjectRule> = {
   Loan: { label: field('lenderName'), amount: 'principalAmount' },
   // Named by the holding; who was nominated never reaches the log's page or export.
   Nomination: { label: field('holdingLabel') },
-  LoanPrepayment: { amount: 'amount' },
+  LoanPrepayment: { label: field('lenderName'), amount: 'amount' },
+  LoanRateChange: { label: field('lenderName') },
   OtherSourceIncome: { label: field('description'), amount: 'amount' },
   RealEstate: { label: field('propertyName'), amount: 'currentValue' },
   RecurringDeposit: { label: field('bankName'), amount: 'monthlyInstallment' },
@@ -115,6 +121,7 @@ const COUNTS: [string, keyof ActivityDetail][] = [
   ['bytes', 'bytes'],
 ];
 const REASONS: ReadonlySet<string> = new Set(['WRONG_PASSWORD', 'UNKNOWN_ACCOUNT', 'DEACTIVATED']);
+const RATE_STATUSES: ReadonlySet<string> = new Set(['APPLIED', 'PENDING', 'FAILED', 'CANCELLED']);
 
 function asSnapshot(value: unknown): Snapshot | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Snapshot) : null;
@@ -145,6 +152,23 @@ function detailOf(snap: Snapshot | null): ActivityDetail {
   }
   if (typeof snap.newDevice === 'boolean') detail.newDevice = snap.newDevice;
   if (typeof snap.reason === 'string' && REASONS.has(snap.reason)) detail.reason = snap.reason;
+  return detail;
+}
+
+/**
+ * A rate change's figures, whitelisted: two rates, a YYYY-MM-DD day and a known state.
+ * A cancelled one is a DELETE, so its figures are in the old snapshot.
+ */
+function rateDetail(snap: Snapshot): ActivityDetail {
+  const detail: ActivityDetail = {};
+  const from = amountOf(snap.oldRate);
+  const to = amountOf(snap.newRate);
+  if (from !== null) detail.fromRate = from;
+  if (to !== null) detail.toRate = to;
+  if (typeof snap.effectiveFrom === 'string' && /^\d{4}-\d{2}-\d{2}/.test(snap.effectiveFrom)) {
+    detail.effectiveFrom = snap.effectiveFrom.slice(0, 10);
+  }
+  if (typeof snap.status === 'string' && RATE_STATUSES.has(snap.status)) detail.status = snap.status;
   return detail;
 }
 
@@ -239,7 +263,7 @@ async function toEntries(rows: AuditRow[], isAdmin: boolean): Promise<ActivityEn
       subject,
       amount,
       previousAmount,
-      detail: detailOf(next),
+      detail: r.entityType === 'LoanRateChange' ? rateDetail(snap) : detailOf(next),
       device: r.deviceLabel,
       ipPrefix: isAdmin ? r.ipPrefix : null,
     };

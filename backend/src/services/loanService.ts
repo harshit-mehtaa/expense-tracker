@@ -1,9 +1,13 @@
 import { prisma } from '../config/prisma';
 import { AppError } from '../utils/AppError';
 import { normalizeOwnerShares, assertPrimaryOwnerRetained } from '../utils/ownerShares';
-import { computeEmi, deriveEndDate } from '../utils/loanMath';
-import { createTransaction } from './transactionService';
-import type { Prisma, LoanType } from '@prisma/client';
+import {
+  computeEmi, planPrepayment, planRateChange, PLAN_FAILURE_MESSAGES, type LoanState,
+} from '../utils/loanMath';
+import { istDay } from '../utils/financialYear';
+import { prepareTransaction, writeTransactionTx, type NewTransactionInput } from './transactionService';
+import { recordAuditLog } from './auditService';
+import type { Prisma, LoanType, Loan, RateChangeAdjust, RateChangeReason } from '@prisma/client';
 
 export interface LoanOwnerInput {
   userId: string;
@@ -130,6 +134,7 @@ const loanInclude = {
 // ─── CRUD ─────────────────────────────────────────────────────────────────────
 
 export async function getLoans(userId?: string) {
+  await applyDueRateChanges();
   const rows = await prisma.loan.findMany({
     where: userId ? userLoanWhere(userId) : {},
     include: loanInclude,
@@ -138,12 +143,20 @@ export async function getLoans(userId?: string) {
   return rows.map((row) => decorateLoan(row, userId));
 }
 
+/** A rate that is fixed for a while and then floats must say until when. */
+export function assertRateTerms(rateType: Loan['rateType'] | undefined, fixedUntil: Date | null | undefined) {
+  if (rateType === 'FIXED_THEN_FLOATING' && !fixedUntil) {
+    throw AppError.validationError('Say until when the rate is fixed');
+  }
+}
+
 export async function createLoan(
   userId: string,
   data: Omit<Prisma.LoanCreateInput, 'user'>,
   owners?: LoanOwnerInput[],
 ) {
   assertAssetRequired(data.loanType as LoanType, (data as any).assetId);
+  assertRateTerms(data.rateType, data.fixedUntil as Date | null | undefined);
   await assertAssetOwned(userId, (data as any).assetId);
   const ownerRows = normalizeLoanOwners(userId, owners);
   await assertActiveLoanOwners(ownerRows);
@@ -177,6 +190,17 @@ export async function updateLoan(
   // Scoped to the loan's owner, not the requester — a co-owner attaching an asset must
   // attach one the loan's owner holds, not one of their own.
   if ('assetId' in data) await assertAssetOwned(loan.userId, nextAssetId);
+  assertRateTerms(
+    (data.rateType as Loan['rateType'] | undefined) ?? loan.rateType,
+    'fixedUntil' in data ? (data.fixedUntil as Date | null) : loan.fixedUntil,
+  );
+  // Once a loan has rate history, its rate changes only through a recorded rate change —
+  // otherwise the history and the loan disagree. Compared by value: the edit form sends
+  // the unchanged rate back as 8.5 against a stored "8.50".
+  if (data.interestRate !== undefined && Number(data.interestRate) !== Number(loan.interestRate)) {
+    const history = await prisma.loanRateChange.count({ where: { loanId: id } });
+    if (history > 0) throw AppError.conflict('This loan has rate changes recorded. Record a rate change instead of editing the rate.');
+  }
 
   let ownerRows: ReturnType<typeof normalizeLoanOwners> | undefined;
   if (owners !== undefined) {
@@ -214,7 +238,12 @@ export async function deleteLoan(requesterId: string, id: string, requesterRole 
  * pre-mutation state for `recordAuditLog`.
  */
 export async function getLoanForAudit(requesterId: string, id: string, requesterRole = 'MEMBER') {
-  return prisma.loan.findFirst({ where: userLoanWriteWhere(id, requesterId, requesterRole) });
+  // Rate changes and prepayments are deleted with the loan (Cascade): the delete's audit
+  // snapshot is the only record of them afterwards.
+  return prisma.loan.findFirst({
+    where: userLoanWriteWhere(id, requesterId, requesterRole),
+    include: { rateChanges: true, prepayments: true },
+  });
 }
 
 // ─── Amortization Schedule ────────────────────────────────────────────────────
@@ -279,6 +308,7 @@ export function buildAmortizationSchedule(
 }
 
 export async function getLoanAmortization(userId: string | undefined, id: string) {
+  await applyDueRateChanges(id);
   // Owner-inclusive: a co-owner must be able to see the schedule for a loan they
   // partly hold. `undefined` userId is the ADMIN family-wide path.
   const loan = await prisma.loan.findFirst({ where: userId ? { id, ...userLoanWhere(userId) } : { id } });
@@ -306,6 +336,7 @@ export async function simulatePrepayment(
   prepaymentAmount: number,
   mode: 'reduce_tenure' | 'reduce_emi',
 ) {
+  await applyDueRateChanges(id);
   // Owner-inclusive: a co-owner must be able to see the schedule for a loan they
   // partly hold. `undefined` userId is the ADMIN family-wide path.
   const loan = await prisma.loan.findFirst({ where: userId ? { id, ...userLoanWhere(userId) } : { id } });
@@ -349,6 +380,54 @@ export async function simulatePrepayment(
   };
 }
 
+// ─── Shared helpers for loan writes ───────────────────────────────────────────
+
+function loanState(loan: Loan): LoanState {
+  return {
+    outstanding: Number(loan.outstandingBalance),
+    rate: Number(loan.interestRate),
+    emi: Number(loan.emiAmount),
+    tenureMonths: loan.tenureMonths,
+    disbursementDate: loan.disbursementDate,
+    firstEmiDate: loan.firstEmiDate,
+    endDate: loan.endDate,
+  };
+}
+
+/**
+ * Takes the loan's row lock and returns the row as it stands under it. Every write that
+ * plans from the loan's figures (prepayment, rate change, applying a pending change)
+ * goes through here first, so two of them can never plan from the same stale numbers.
+ * Touching `updatedAt` is an UPDATE, which locks the row until the transaction ends.
+ */
+async function lockLoan(tx: Prisma.TransactionClient, id: string): Promise<Loan> {
+  return tx.loan.update({ where: { id }, data: { updatedAt: new Date() } });
+}
+
+function todayIST(): string {
+  return istDay();
+}
+
+function dateOnly(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/** The latest effective date among the loan's applied or pending rate changes. */
+async function latestRateChangeDate(loanId: string): Promise<string | null> {
+  const last = await prisma.loanRateChange.findFirst({
+    where: { loanId, failedReason: null },
+    orderBy: { effectiveFrom: 'desc' },
+    select: { effectiveFrom: true },
+  });
+  return last ? dateOnly(last.effectiveFrom) : null;
+}
+
+/** A money movement tied to a loan, ready for writeTransactionTx inside the loan's lock. */
+async function prepared(userId: string, data: NewTransactionInput) {
+  const categoryId = await prepareTransaction(userId, data);
+  return { data, categoryId };
+}
+
 // ─── Prepayment Recording ──────────────────────────────────────────────────────
 
 export interface RecordPrepaymentInput {
@@ -358,6 +437,40 @@ export interface RecordPrepaymentInput {
   notes?: string | null;
   bankAccountId?: string | null;
   categoryId?: string | null;
+  /** The bank's charge for this prepayment, if any; posted as its own expense. */
+  chargeAmount?: number | null;
+}
+
+/** The checks a prepayment's date must pass, shared by the preview and the save. */
+async function assertPrepaymentDate(loan: Loan, date: string) {
+  const day = date.slice(0, 10);
+  if (day > todayIST()) throw AppError.validationError('A prepayment cannot be dated in the future');
+  if (day < dateOnly(loan.disbursementDate)) throw AppError.validationError('A prepayment cannot be dated before the loan was taken');
+  // The savings are worked out at the loan's current rate, which is only right from the
+  // latest rate change on.
+  const last = await latestRateChangeDate(loan.id);
+  if (last && day < last) throw AppError.validationError('A prepayment cannot be dated before the latest rate change');
+}
+
+/**
+ * What a prepayment would do, worked out exactly as recording it would — the dialog's
+ * live preview, so what the user sees before saving is what gets saved.
+ */
+export async function previewPrepayment(
+  requesterId: string,
+  requesterRole: string,
+  loanId: string,
+  input: { amount: number; mode: 'reduce_tenure' | 'reduce_emi' },
+) {
+  await applyDueRateChanges(loanId);
+  const loan = await prisma.loan.findFirst({ where: userLoanWriteWhere(loanId, requesterId, requesterRole) });
+  if (!loan) throw AppError.notFound('Loan');
+  if (input.amount > Number(loan.outstandingBalance)) {
+    throw AppError.badRequest('Payment amount exceeds outstanding loan balance');
+  }
+  const result = planPrepayment(loanState(loan), input.amount, input.mode);
+  if (!result.ok) throw AppError.validationError(PLAN_FAILURE_MESSAGES[result.reason]);
+  return result.plan;
 }
 
 /**
@@ -365,27 +478,15 @@ export interface RecordPrepaymentInput {
  * what-if. Two things must both be true afterward, or the feature is worse than not
  * having it: (1) the loan's numbers reflect it, and (2) net worth still balances — a
  * liability that drops with no matching drop in an asset silently inflates net worth by
- * the prepayment amount (the same class of bug credit card double-counting produced
- * earlier: liabilities/assets must move together, not just one side).
+ * the prepayment amount.
  *
- * Reuses the EXACT primitives `simulatePrepayment` uses (`buildAmortizationSchedule`,
- * `computeEmi`) rather than re-deriving the numbers, so what gets applied can never
- * silently differ from what the user was shown before confirming.
- *
- * Money movement goes through `createTransaction` — an ordinary EXPENSE linked via
- * `loanId`, the SAME mechanism a normal EMI payment already uses — rather than writing
- * `outstandingBalance` here directly. That decrement is the single most drift-prone
- * field in this codebase (this project's own tech debt log already carries two other
- * "two writers, one field" bugs); routing through the one existing writer keeps it a
- * writer, not two.
- *
- * `createTransaction` opens its own `prisma.$transaction` and cannot join an outer one,
- * so this is NOT a single atomic unit — it is two: money movement (transaction + balance
- * decrement) always succeeds or fully rolls back on its own, and the LoanPrepayment
- * audit row + EMI/tenure update run as a second unit immediately after. A failure in the
- * second unit leaves a correctly-decremented loan and a real ledger entry with no
- * schedule-metadata explaining it — recoverable by retrying, not by the money being
- * wrong.
+ * ONE database transaction, under the loan's row lock: the payment (an ordinary EXPENSE
+ * linked via `loanId` — the same single writer of `outstandingBalance` an EMI payment
+ * uses), the bank's charge (an EXPENSE NOT linked to the loan, which would otherwise cut
+ * the balance by the charge), the LoanPrepayment row and the EMI/tenure update commit
+ * together or not at all. The plan is made from the row as it stands under the lock, so
+ * it is the same maths as the preview (planPrepayment) on figures no one else can change
+ * meanwhile.
  */
 export async function recordLoanPrepayment(
   requesterId: string,
@@ -393,35 +494,14 @@ export async function recordLoanPrepayment(
   loanId: string,
   input: RecordPrepaymentInput,
 ) {
+  await applyDueRateChanges(loanId);
   const loan = await prisma.loan.findFirst({ where: userLoanWriteWhere(loanId, requesterId, requesterRole) });
   if (!loan) throw AppError.notFound('Loan');
+  await assertPrepaymentDate(loan, input.date);
 
-  const outstanding = Number(loan.outstandingBalance);
-  const rate = Number(loan.interestRate);
-  const emi = Number(loan.emiAmount);
-
-  // Same shape as simulatePrepayment: schedule from today, at today's balance and EMI.
-  const current = buildAmortizationSchedule(outstanding, rate, emi, loan.emiDate, new Date());
-  const newOutstanding = Math.max(outstanding - input.amount, 0);
-
-  let newEmi = emi;
-  let afterSchedule: AmortizationRow[];
-  if (input.mode === 'reduce_emi') {
-    const remainingMonths = current.length;
-    newEmi = computeEmi(newOutstanding, rate, remainingMonths) ?? emi;
-    afterSchedule = buildAmortizationSchedule(newOutstanding, rate, newEmi, loan.emiDate, new Date());
-  } else {
-    afterSchedule = buildAmortizationSchedule(newOutstanding, rate, emi, loan.emiDate, new Date());
-  }
-  const monthsSaved = current.length - afterSchedule.length;
-
-  // The money movement. This is what actually validates `amount <= outstandingBalance`
-  // (createTransaction's own check) and decrements outstandingBalance — the ONLY write
-  // to that field anywhere in this flow. Attributed to the loan's primary owner, not the
-  // requester: a co-owner recording a prepayment does not have their own account checked
-  // against — the loan's balance and ledger belong to one owning user, same as every
-  // other loan mutation in this codebase.
-  const transaction = await createTransaction(loan.userId, {
+  // Attributed to the loan's primary owner, not the requester: the loan's balance and
+  // ledger belong to one owning user, same as every other loan mutation in this codebase.
+  const payment = await prepared(loan.userId, {
     bankAccountId: input.bankAccountId ?? undefined,
     categoryId: input.categoryId ?? undefined,
     amount: input.amount,
@@ -430,49 +510,310 @@ export async function recordLoanPrepayment(
     date: input.date,
     loanId,
   });
+  const charge = input.chargeAmount
+    ? await prepared(loan.userId, {
+      bankAccountId: input.bankAccountId ?? undefined,
+      amount: input.chargeAmount,
+      type: 'EXPENSE',
+      description: `Prepayment charge — ${loan.lenderName}`,
+      date: input.date,
+    })
+    : null;
 
-  // A prepayment that clears the whole balance is a CLOSURE, not a re-projection.
-  // `closedAt` becomes the exact, real date; `endDate` is deliberately left as whatever
-  // it last projected — the fact "closed early" needs is closedAt < endDate, and that
-  // only stays true and exact if endDate is never overwritten by an approximation on the
-  // way out. (A partial reduce_tenure prepayment is the opposite case: the loan is NOT
-  // closing, so endDate SHOULD move to the new, genuinely shorter projected payoff date
-  // — that branch is unchanged below.)
-  const isFullPayoff = newOutstanding <= 0;
+  return prisma.$transaction(async (tx) => {
+    const current = await lockLoan(tx, loanId);
+    const result = planPrepayment(loanState(current), input.amount, input.mode);
+    if (!result.ok) throw AppError.validationError(PLAN_FAILURE_MESSAGES[result.reason]);
+    const { plan } = result;
 
-  // tenureMonths is TOTAL tenure from firstEmiDate/disbursementDate, not months
-  // remaining — deriveEndDate (the same util loan creation uses) counts forward from
-  // the start, so the two must agree. `current.length` is remaining months as of today,
-  // so `loan.tenureMonths - current.length` is how much has already elapsed.
-  let loanUpdate: Prisma.LoanUpdateInput;
-  if (isFullPayoff) {
-    loanUpdate = { closedAt: new Date() };
-  } else if (input.mode === 'reduce_emi') {
-    loanUpdate = { emiAmount: newEmi };
-  } else {
-    const elapsedMonths = loan.tenureMonths - current.length;
-    const newTenureMonths = elapsedMonths + afterSchedule.length;
-    loanUpdate = {
-      tenureMonths: newTenureMonths,
-      endDate: deriveEndDate(loan.disbursementDate, newTenureMonths, loan.firstEmiDate) ?? loan.endDate,
-    };
-  }
+    // Validates amount <= outstandingBalance and decrements it — the ONLY write to that
+    // field anywhere in this flow.
+    const transaction = await writeTransactionTx(tx, loan.userId, payment.data, payment.categoryId);
+    const chargeTransaction = charge
+      ? await writeTransactionTx(tx, loan.userId, charge.data, charge.categoryId)
+      : null;
 
-  const [prepayment, updatedLoan] = await prisma.$transaction([
-    prisma.loanPrepayment.create({
+    // A prepayment that clears the whole balance is a CLOSURE, on the day it was paid.
+    // `endDate` is deliberately left as it last projected — "closed early" is
+    // closedAt < endDate, which only stays exact if endDate is never overwritten on the
+    // way out.
+    let loanUpdate: Prisma.LoanUpdateInput;
+    if (plan.closes) {
+      loanUpdate = { closedAt: new Date(input.date) };
+    } else if (input.mode === 'reduce_emi') {
+      loanUpdate = { emiAmount: plan.newEmi };
+    } else {
+      loanUpdate = { tenureMonths: plan.newTenureMonths, endDate: plan.newEndDate };
+    }
+
+    const prepayment = await tx.loanPrepayment.create({
       data: {
         loanId,
         amount: input.amount,
         date: new Date(input.date),
         notes: input.notes ?? null,
-        reducedEmi: input.mode === 'reduce_emi' ? newEmi : null,
-        tenureReduced: input.mode === 'reduce_tenure' ? monthsSaved : null,
+        reducedEmi: input.mode === 'reduce_emi' ? plan.newEmi : null,
+        tenureReduced: input.mode === 'reduce_tenure' ? plan.remainingBefore - plan.remainingAfter : null,
+        chargeAmount: input.chargeAmount ?? null,
+        chargeTransactionId: chargeTransaction?.id ?? null,
       },
-    }),
-    prisma.loan.update({ where: { id: loanId }, data: loanUpdate }),
-  ]);
+    });
+    const updatedLoan = await tx.loan.update({ where: { id: loanId }, data: loanUpdate });
+    return { transaction, chargeTransaction, prepayment, loan: updatedLoan, plan };
+  });
+}
 
-  return { transaction, prepayment, loan: updatedLoan };
+// ─── Rate changes ─────────────────────────────────────────────────────────────
+
+export interface RecordRateChangeInput {
+  newRate: number;
+  /** YYYY-MM-DD. Today or earlier applies now; later is saved pending until that day. */
+  effectiveFrom: string;
+  reason: RateChangeReason;
+  adjust: RateChangeAdjust;
+  feeAmount?: number | null;
+}
+
+/** Checks shared by the preview and the save. Returns whether the change waits. */
+async function assertRateChange(loan: Loan, input: { newRate: number; effectiveFrom: string }) {
+  if (loan.closedAt) throw AppError.badRequest('This loan is closed');
+  if (!(Number(loan.outstandingBalance) > 0.5)) throw AppError.badRequest(PLAN_FAILURE_MESSAGES.NOTHING_OWED);
+  const day = input.effectiveFrom.slice(0, 10);
+  if (day < dateOnly(loan.disbursementDate)) throw AppError.validationError('The new rate cannot start before the loan was taken');
+  const pending = await prisma.loanRateChange.findFirst({
+    where: { loanId: loan.id, appliedAt: null, failedReason: null },
+    select: { effectiveFrom: true },
+  });
+  if (pending) {
+    throw AppError.conflict(`A rate change from ${dateOnly(pending.effectiveFrom)} is already waiting. Cancel it first.`);
+  }
+  const last = await latestRateChangeDate(loan.id);
+  if (last && day < last) throw AppError.validationError('The new rate cannot start before the latest rate change');
+  const waits = day > todayIST();
+  if (!waits && input.newRate === Number(loan.interestRate)) {
+    throw AppError.validationError('The new rate is the same as the current one');
+  }
+  return waits;
+}
+
+/**
+ * What a rate change would do, worked out exactly as saving it would. For a change that
+ * starts later, it is worked out from today's balance — and worked out again on the day.
+ */
+export async function previewRateChange(
+  requesterId: string,
+  requesterRole: string,
+  loanId: string,
+  input: { newRate: number; adjust: RateChangeAdjust; effectiveFrom: string },
+) {
+  await applyDueRateChanges(loanId);
+  const loan = await prisma.loan.findFirst({ where: userLoanWriteWhere(loanId, requesterId, requesterRole) });
+  if (!loan) throw AppError.notFound('Loan');
+  const waits = await assertRateChange(loan, input);
+  const result = planRateChange(loanState(loan), input.newRate, input.adjust);
+  return result.ok
+    ? { ok: true as const, waits, ...result.plan, currentEndDate: loan.endDate }
+    : { ok: false as const, waits, reason: result.reason, message: PLAN_FAILURE_MESSAGES[result.reason] };
+}
+
+/** The figures written onto a change when it is applied, and the loan update with them. */
+function appliedFigures(loan: Loan, newRate: number, adjust: RateChangeAdjust) {
+  const result = planRateChange(loanState(loan), newRate, adjust);
+  if (!result.ok) return { ok: false as const, reason: result.reason };
+  const { plan } = result;
+  return {
+    ok: true as const,
+    plan,
+    loanUpdate: {
+      interestRate: newRate,
+      emiAmount: plan.newEmi,
+      tenureMonths: plan.newTenureMonths,
+      endDate: plan.newEndDate,
+    },
+    history: {
+      oldRate: loan.interestRate,
+      oldEmi: loan.emiAmount,
+      newEmi: plan.newEmi,
+      oldTenureMonths: loan.tenureMonths,
+      newTenureMonths: plan.newTenureMonths,
+      oldEndDate: loan.endDate,
+      newEndDate: plan.newEndDate,
+    },
+  };
+}
+
+/** The audit snapshot of a rate change: names the loan and files it to its owner. */
+function rateChangeSnapshot(loan: Loan, change: { [k: string]: unknown }, status: string) {
+  return { ...change, userId: loan.userId, lenderName: loan.lenderName, status };
+}
+
+/**
+ * Records a change to the loan's rate. From today or earlier, it applies at once: the
+ * loan's rate, and its EMI or end date (per `adjust`), move from its balance now, in one
+ * transaction with the history row and the fee. From a later day, it is saved pending
+ * and applied on that day (applyDueRateChanges); the fee, already paid, is posted now.
+ */
+export async function recordRateChange(
+  requesterId: string,
+  requesterRole: string,
+  loanId: string,
+  input: RecordRateChangeInput,
+) {
+  await applyDueRateChanges(loanId);
+  const loan = await prisma.loan.findFirst({ where: userLoanWriteWhere(loanId, requesterId, requesterRole) });
+  if (!loan) throw AppError.notFound('Loan');
+  const waits = await assertRateChange(loan, input);
+
+  // Posted from the account the EMIs come from, attributed to the loan's owner. Not
+  // linked to the loan: a loan-linked expense would cut the outstanding balance.
+  const fee = input.feeAmount
+    ? await prepared(loan.userId, {
+      bankAccountId: loan.bankAccountId ?? undefined,
+      amount: input.feeAmount,
+      type: 'EXPENSE',
+      description: `Rate change fee — ${loan.lenderName}`,
+      date: todayIST(),
+    })
+    : null;
+
+  const result = await prisma.$transaction(async (tx) => {
+    const current = await lockLoan(tx, loanId);
+    let figures: ReturnType<typeof appliedFigures> | null = null;
+    if (!waits) {
+      figures = appliedFigures(current, input.newRate, input.adjust);
+      if (!figures.ok) throw AppError.validationError(PLAN_FAILURE_MESSAGES[figures.reason]);
+    }
+    const feeTransaction = fee ? await writeTransactionTx(tx, loan.userId, fee.data, fee.categoryId) : null;
+    const change = await tx.loanRateChange.create({
+      data: {
+        loanId,
+        effectiveFrom: new Date(input.effectiveFrom.slice(0, 10)),
+        reason: input.reason,
+        adjust: input.adjust,
+        newRate: input.newRate,
+        feeAmount: input.feeAmount ?? null,
+        feeTransactionId: feeTransaction?.id ?? null,
+        createdByUserId: requesterId,
+        ...(figures?.ok ? { ...figures.history, appliedAt: new Date() } : {}),
+      },
+    });
+    const updatedLoan = figures?.ok
+      ? await tx.loan.update({ where: { id: loanId }, data: figures.loanUpdate })
+      : current;
+    return { change, loan: updatedLoan, feeTransaction };
+  });
+
+  await recordAuditLog({
+    performedByUserId: requesterId,
+    action: 'CREATE',
+    entityType: 'LoanRateChange',
+    entityId: result.change.id,
+    newValue: rateChangeSnapshot(loan, result.change, waits ? 'PENDING' : 'APPLIED'),
+  });
+  return result;
+}
+
+/** Cancels a rate change that has not started yet. A fee already posted stays. */
+export async function cancelRateChange(
+  requesterId: string,
+  requesterRole: string,
+  loanId: string,
+  changeId: string,
+) {
+  const loan = await prisma.loan.findFirst({ where: userLoanWriteWhere(loanId, requesterId, requesterRole) });
+  if (!loan) throw AppError.notFound('Loan');
+  // Only a still-pending change: deleteMany with the pending condition, so a change the
+  // scheduler applied a moment ago is never deleted out from under the loan.
+  const change = await prisma.loanRateChange.findFirst({ where: { id: changeId, loanId } });
+  if (!change) throw AppError.notFound('Rate change');
+  const removed = await prisma.loanRateChange.deleteMany({
+    where: { id: changeId, loanId, appliedAt: null, failedReason: null },
+  });
+  if (removed.count === 0) throw AppError.conflict('This rate change has already taken effect');
+  await recordAuditLog({
+    performedByUserId: requesterId,
+    action: 'DELETE',
+    entityType: 'LoanRateChange',
+    entityId: changeId,
+    oldValue: rateChangeSnapshot(loan, change, 'CANCELLED'),
+  });
+}
+
+/** Rate history, newest first. Visibility mirrors the amortization schedule. */
+export async function listRateChanges(userId: string | undefined, id: string) {
+  await applyDueRateChanges(id);
+  const loan = await prisma.loan.findFirst({ where: userId ? { id, ...userLoanWhere(userId) } : { id } });
+  if (!loan) throw AppError.notFound('Loan');
+  return prisma.loanRateChange.findMany({ where: { loanId: id }, orderBy: { effectiveFrom: 'desc' } });
+}
+
+/**
+ * Applies every pending rate change whose day has come (all loans, or one), oldest first.
+ * Each is worked out from the loan's balance at that moment, under its row lock, so a
+ * prepayment made while it waited is counted. One that cannot be applied — the loan
+ * closed or paid off meanwhile, or the EMI would no longer cover the interest — is marked
+ * failed with the reason and left for the person to see; it is never retried.
+ *
+ * Called hourly by the scheduler and before every loan read and write, so the loan never
+ * shows a rate that has already been replaced. Never throws: a read must not fail
+ * because a change could not be applied. Returns how many were applied.
+ */
+export async function applyDueRateChanges(loanId?: string): Promise<number> {
+  let applied = 0;
+  try {
+    const due = await prisma.loanRateChange.findMany({
+      where: {
+        appliedAt: null,
+        failedReason: null,
+        effectiveFrom: { lte: new Date(todayIST()) },
+        ...(loanId ? { loanId } : {}),
+      },
+      orderBy: [{ effectiveFrom: 'asc' }, { createdAt: 'asc' }],
+    });
+    for (const pending of due) {
+      try {
+        const outcome = await prisma.$transaction(async (tx) => {
+          const loan = await lockLoan(tx, pending.loanId);
+          // Claimed under the loan's lock: another runner that got here first already
+          // applied or failed it.
+          const still = await tx.loanRateChange.findFirst({
+            where: { id: pending.id, appliedAt: null, failedReason: null },
+          });
+          if (!still) return null;
+          const figures = loan.closedAt
+            ? { ok: false as const, reason: 'NOTHING_OWED' as const }
+            : appliedFigures(loan, Number(pending.newRate), pending.adjust);
+          if (!figures.ok) {
+            const change = await tx.loanRateChange.update({
+              where: { id: pending.id },
+              data: { failedReason: PLAN_FAILURE_MESSAGES[figures.reason] },
+            });
+            return { loan, change, status: 'FAILED' };
+          }
+          const change = await tx.loanRateChange.update({
+            where: { id: pending.id },
+            data: { ...figures.history, appliedAt: new Date() },
+          });
+          await tx.loan.update({ where: { id: loan.id }, data: figures.loanUpdate });
+          return { loan, change, status: 'APPLIED' };
+        });
+        if (!outcome) continue;
+        if (outcome.status === 'APPLIED') applied += 1;
+        await recordAuditLog({
+          performedByUserId: null,
+          action: 'UPDATE',
+          entityType: 'LoanRateChange',
+          entityId: pending.id,
+          newValue: rateChangeSnapshot(outcome.loan, outcome.change, outcome.status),
+        });
+      } catch (err) {
+        console.error('[loans] could not apply a rate change', pending.id, err);
+      }
+    }
+  } catch (err) {
+    console.error('[loans] could not look for rate changes to apply', err);
+  }
+  return applied;
 }
 
 /**

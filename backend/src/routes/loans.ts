@@ -69,6 +69,12 @@ const loanSchema = z.object({
   bankAccountId: optionalId,
   assetId: optionalId,
   owners: z.array(loanOwnerSchema).min(1).optional(),
+  rateType: z.enum(['FIXED', 'FLOATING', 'FIXED_THEN_FLOATING']).nullable().optional(),
+  rateBenchmark: z.enum(['REPO', 'MCLR', 'TBILL', 'OTHER']).nullable().optional(),
+  rateSpread: z.number().min(0).max(20).nullable().optional(),
+  fixedUntil: optionalDate,
+  rateResetRule: z.enum(['ON_BENCHMARK_CHANGE', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY']).nullable().optional(),
+  rateChangeAdjust: z.enum(['KEEP_EMI', 'KEEP_TENURE']).nullable().optional(),
 });
 
 // Separate create/update schemas rather than one refined schema.
@@ -83,6 +89,9 @@ const loanCreateSchema = loanSchema.superRefine((val, ctx) => {
       path: ['assetId'],
       message: `A ${val.loanType} loan is secured and must be linked to an asset`,
     });
+  }
+  if (val.rateType === 'FIXED_THEN_FLOATING' && !val.fixedUntil) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['fixedUntil'], message: 'Say until when the rate is fixed' });
   }
 });
 
@@ -120,14 +129,28 @@ router.post('/:id/prepayment-simulation', asyncHandler(async (req, res) => {
   sendSuccess(res, result);
 }));
 
+/** A calendar date, YYYY-MM-DD, that really exists (no 31 February). */
+const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').refine((v) => {
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}, 'Invalid date');
+
+const prepaymentMode = z.enum(['reduce_tenure', 'reduce_emi']).default('reduce_tenure');
+
 const prepaymentSchema = z.object({
   amount: z.number().positive(),
-  date: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), 'Invalid date'),
-  mode: z.enum(['reduce_tenure', 'reduce_emi']).default('reduce_tenure'),
+  date: dayString,
+  mode: prepaymentMode,
   notes: z.string().optional(),
   bankAccountId: optionalId,
   categoryId: optionalId,
+  chargeAmount: z.number().positive().nullable().optional(),
 });
+
+router.post('/:id/prepayments/preview', asyncHandler(async (req, res) => {
+  const input = z.object({ amount: z.number().positive(), mode: prepaymentMode }).parse(req.body);
+  sendSuccess(res, await svc.previewPrepayment(req.user!.userId, req.user!.role, req.params.id, input));
+}));
 
 router.post('/:id/prepayments', asyncHandler(async (req, res) => {
   const data = prepaymentSchema.parse(req.body);
@@ -137,9 +160,41 @@ router.post('/:id/prepayments', asyncHandler(async (req, res) => {
     action: 'CREATE',
     entityType: 'LoanPrepayment',
     entityId: result.prepayment.id,
-    newValue: result,
+    // Top-level userId and lenderName: who the entry is about and what it names. The
+    // prepayment row carries neither, so its Activity entry used to name nothing and
+    // reach no co-owner's page.
+    newValue: { ...result.prepayment, userId: result.loan.userId, lenderName: result.loan.lenderName },
   });
   sendCreated(res, result);
+}));
+
+const rateChangeSchema = z.object({
+  newRate: z.number().positive().max(50),
+  effectiveFrom: dayString,
+  reason: z.enum(['BENCHMARK_CHANGED', 'SPREAD_CHANGED', 'FIXED_PERIOD_ENDED', 'BANK_RESET', 'OTHER']),
+  adjust: z.enum(['KEEP_EMI', 'KEEP_TENURE']),
+  feeAmount: z.number().positive().nullable().optional(),
+});
+
+router.post('/:id/rate-changes/preview', asyncHandler(async (req, res) => {
+  const input = rateChangeSchema.pick({ newRate: true, effectiveFrom: true, adjust: true }).parse(req.body);
+  sendSuccess(res, await svc.previewRateChange(req.user!.userId, req.user!.role, req.params.id, input));
+}));
+
+router.post('/:id/rate-changes', asyncHandler(async (req, res) => {
+  const input = rateChangeSchema.parse(req.body);
+  // Audited inside the service, which also audits the scheduler applying a pending one.
+  sendCreated(res, await svc.recordRateChange(req.user!.userId, req.user!.role, req.params.id, input));
+}));
+
+router.get('/:id/rate-changes', asyncHandler(async (req, res) => {
+  const ownerFilter = req.user!.role === 'ADMIN' ? undefined : req.user!.userId;
+  sendSuccess(res, await svc.listRateChanges(ownerFilter, req.params.id));
+}));
+
+router.delete('/:id/rate-changes/:changeId', asyncHandler(async (req, res) => {
+  await svc.cancelRateChange(req.user!.userId, req.user!.role, req.params.id, req.params.changeId);
+  sendNoContent(res);
 }));
 
 router.get('/:id/prepayments', asyncHandler(async (req, res) => {
