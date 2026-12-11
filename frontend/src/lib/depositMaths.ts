@@ -62,6 +62,8 @@ export interface HeldFD {
   payout: string;
   start: Date;
   maturity: Date;
+  /** The bank's maturity figure, when known: a cumulative FD is never worth more. */
+  maturityAmount?: number;
 }
 
 export interface HeldRD {
@@ -75,11 +77,16 @@ export interface HeldRD {
 const yearsBetween = (from: Date, to: Date) => Math.max(0, (to.getTime() - from.getTime()) / DAY_MS / DAYS_PER_YEAR);
 const clampDate = (d: Date, lo: Date, hi: Date) => new Date(Math.min(Math.max(d.getTime(), lo.getTime()), hi.getTime()));
 
-/** What an FD is worth on a date: the principal plus any interest it has reinvested. */
+/**
+ * What an FD is worth on a date: the principal plus any interest it has reinvested,
+ * never above the bank's maturity amount. MIRRORED in backend/src/utils/depositValue.ts
+ * (net worth on Home and Reports): change both or neither.
+ */
 export function fdValueOn(fd: HeldFD, on: Date): number {
   if (fd.payout !== 'CUMULATIVE') return fd.principal;
   const until = clampDate(on, fd.start, fd.maturity);
-  return fd.principal * quarterlyGrowth(fd.ratePct, yearsBetween(fd.start, until));
+  const grown = fd.principal * quarterlyGrowth(fd.ratePct, yearsBetween(fd.start, until));
+  return Number.isFinite(fd.maturityAmount) ? Math.min(grown, fd.maturityAmount as number) : grown;
 }
 
 /**

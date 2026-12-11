@@ -56,6 +56,19 @@ describe('deposits you hold', () => {
     expect(fdValueOn(cumulative, d('2030-01-01'))).toBeCloseTo(fdValueOn(cumulative, d('2027-04-01')), 6);
   });
 
+  it('matches the backend copy on the shared figure (backend/src/__tests__/depositValue.test.ts)', () => {
+    const utc = (iso: string) => new Date(`${iso}T00:00:00Z`);
+    const fd: HeldFD = { principal: 100_000, ratePct: 8, payout: 'CUMULATIVE', start: utc('2025-04-01'), maturity: utc('2027-04-01') };
+    expect(fdValueOn(fd, utc('2026-10-01'))).toBeCloseTo(112_628.46, 2);
+  });
+
+  it("never exceeds the bank's own maturity amount when one is given (as the backend copy)", () => {
+    const utc = (iso: string) => new Date(`${iso}T00:00:00Z`);
+    const fd: HeldFD = { principal: 100_000, ratePct: 8, payout: 'CUMULATIVE', start: utc('2025-04-01'), maturity: utc('2027-04-01'), maturityAmount: 115_000 };
+    expect(fdValueOn(fd, utc('2030-01-01'))).toBe(115_000);
+    expect(fdValueOn(fd, utc('2026-10-01'))).toBeCloseTo(112_628.46, 2);
+  });
+
   it('keeps a payout FD at its principal: the interest has left it', () => {
     expect(fdValueOn(payout, d('2026-10-01'))).toBe(100_000);
   });

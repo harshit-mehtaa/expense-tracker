@@ -81,6 +81,7 @@ export function heldFD(fd: FD): HeldFD {
     payout: fd.interestPayoutType,
     start: dateOf(fd.startDate),
     maturity: dateOf(fd.maturityDate),
+    maturityAmount: Number(fd.maturityAmount),
   };
 }
 

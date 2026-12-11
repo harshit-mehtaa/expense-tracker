@@ -5,6 +5,7 @@ import { generateDueRecurringTransactions } from './recurringService';
 import { computeMonthlyPreEmi } from '../utils/loanMath';
 import { priceAsOf } from '../utils/subscriptionPricing';
 import { ownerShareMultiplier } from '../utils/ownerShares';
+import { fdValueOn } from '../utils/depositValue';
 import {
   getNetExpenseByUserCategory,
   getNetExpenseTotal,
@@ -524,7 +525,10 @@ async function fetchAssetBreakdown(userId?: string) {
     }),
     prisma.fixedDeposit.findMany({
       where: { ...where, status: 'ACTIVE' },
-      select: { bankName: true, principalAmount: true, maturityAmount: true },
+      select: {
+        bankName: true, principalAmount: true, interestRate: true, interestPayoutType: true,
+        startDate: true, maturityDate: true, maturityAmount: true,
+      },
     }),
     prisma.recurringDeposit.findMany({
       where: { ...where, status: 'ACTIVE' },
@@ -596,10 +600,25 @@ async function fetchAssetBreakdown(userId?: string) {
   const creditCardDebt = creditCardAccounts.reduce((s, a) => s + Math.max(0, -a.currentBalance), 0);
   const creditCardCredit = creditCardAccounts.reduce((s, a) => s + Math.max(0, a.currentBalance), 0);
 
+  // Each FD at what it is worth today (principal plus interest reinvested so far), and
+  // the total as the sum of those lines, so the breakdown always adds up. This used to
+  // list principal but total the maturity amount: interest not earned yet, and for an
+  // FD that pays out, interest already counted in the bank balance it was paid into.
+  const today = new Date();
   const fdItems = fds
-    .map((f) => ({ bankName: f.bankName, amount: Number(f.principalAmount) }))
+    .map((f) => ({
+      bankName: f.bankName,
+      amount: Math.round(fdValueOn({
+        principal: Number(f.principalAmount),
+        ratePct: Number(f.interestRate),
+        payout: f.interestPayoutType,
+        start: f.startDate,
+        maturity: f.maturityDate,
+        maturityAmount: Number(f.maturityAmount),
+      }, today) * 100) / 100,
+    }))
     .sort((a, b) => b.amount - a.amount);
-  const fixedDeposits = fds.reduce((s, f) => s + Number(f.maturityAmount), 0);
+  const fixedDeposits = Math.round(fdItems.reduce((s, f) => s + f.amount, 0) * 100) / 100;
 
   const rdItems = rds
     .map((r) => ({ bankName: r.bankName, amount: Number(r.totalDeposited) }))

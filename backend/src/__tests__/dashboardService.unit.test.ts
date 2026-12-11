@@ -587,19 +587,36 @@ describe('computeNetWorthStatement', () => {
     expect(r.assets.investments).toBe(1000); // 5 * 200 * 1
   });
 
-  it('exposes fdItems as top-level array with principal as amount', async () => {
-    fdMock.findMany.mockResolvedValue([
-      { bankName: 'SBI', principalAmount: 100000, maturityAmount: 150000 },
-      { bankName: 'HDFC', principalAmount: 40000, maturityAmount: 50000 },
-    ]);
-    const r = await computeNetWorthStatement('u1');
-    expect(r.fdItems).toHaveLength(2);
-    // amount = principalAmount; sorted desc by amount
-    expect(r.fdItems[0]).toEqual({ bankName: 'SBI', amount: 100000 });
-    expect(r.fdItems[1]).toEqual({ bankName: 'HDFC', amount: 40000 });
-    // fixedDeposits aggregate uses maturityAmount
-    expect(r.assets.fixedDeposits).toBe(200000);
-    expect((r.assets as any).fdItems).toBeUndefined();
+  it('values each FD at principal plus interest earned so far, and totals the lines', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-01T00:00:00Z'));
+    try {
+      fdMock.findMany.mockResolvedValue([
+        // Cumulative, half way: grows (₹1,12,628.46, the figure both fdValueOn copies pin).
+        { bankName: 'SBI', principalAmount: 100000, maturityAmount: 117166.59, interestRate: 8,
+          interestPayoutType: 'CUMULATIVE', startDate: new Date('2025-04-01T00:00:00Z'), maturityDate: new Date('2027-04-01T00:00:00Z') },
+        // Pays interest out: stays at principal, though its maturityAmount includes the interest.
+        { bankName: 'HDFC', principalAmount: 140000, maturityAmount: 162400, interestRate: 8,
+          interestPayoutType: 'QUARTERLY', startDate: new Date('2025-04-01T00:00:00Z'), maturityDate: new Date('2027-04-01T00:00:00Z') },
+      ]);
+      const r = await computeNetWorthStatement('u1');
+      expect(r.fdItems).toEqual([
+        { bankName: 'HDFC', amount: 140000 },
+        { bankName: 'SBI', amount: 112628.46 },
+      ]);
+      // The lines add up to the total: no principal-vs-maturity mismatch.
+      expect(r.assets.fixedDeposits).toBeCloseTo(252628.46, 2);
+      expect((r.assets as any).fdItems).toBeUndefined();
+      expect(fdMock.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        // Matured, broken and closed FDs are not part of net worth.
+        where: expect.objectContaining({ status: 'ACTIVE' }),
+        select: expect.objectContaining({
+          interestRate: true, interestPayoutType: true, startDate: true, maturityDate: true, maturityAmount: true,
+        }),
+      }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('exposes rdItems as top-level array with totalDeposited as amount', async () => {
