@@ -1,93 +1,166 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Dialog } from '@/components/shared/Dialog';
+import { Segmented } from '@/components/shared/Segmented';
+import { AmountInput, FIELD, Field } from '@/components/shared/Field';
 import api from '@/lib/api';
 import { toDateInputValue } from '@/lib/dateFormat';
 import { getISTDateKey } from '@/lib/financialYear';
 import { toCategoryTreeOptions, getCategoryTreeOptionLabel } from '@/lib/categoryUtils';
 import { useToast } from '@/contexts/ToastContext';
+import { useAuth } from '@/contexts/AuthContext';
+import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { type BudgetActualItem } from '@/hooks/useBudgetsVsActuals';
 import { useCategories, useAccounts, useLoans } from '@/hooks/useTransactionFormOptions';
 import { formatINR } from '@/lib/indianFormat';
 import { PAYMENT_MODES } from '@/lib/paymentModes';
-import { formatAccountOption } from '@/lib/accountFormat';
+import { formatAccountShort } from '@/lib/accountFormat';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import type { QuickAddDraft } from '@/lib/quickAdd';
 import { useDebounced } from '@/hooks/useDebounced';
 import { fetchTransactionSuggestion } from '@/api/transactions';
+import { createRecurringRule } from '@/api/recurring';
 import { parseTagInput } from '@/lib/tags';
+import { nextMonthlyAfter } from '@/lib/monthly';
 import { keptBalanceToast, type StatementBalanceKept } from '@/api/imports';
 
 /** Fields the app may fill from the merchant's history, while the user has not set them. */
 type FillableField = 'categoryId' | 'paymentMode' | 'tags';
+type Kind = 'EXPENSE' | 'INCOME' | 'TRANSFER';
+
+/**
+ * "Cash in hand" in Paid from: no account is sent, the payment mode is CASH, and the
+ * server books it to the member's cash account (creating it on first use).
+ */
+export const CASH = '__cash__';
+
+const KINDS = [
+  { value: 'EXPENSE', label: 'Expense' },
+  { value: 'INCOME', label: 'Income' },
+  { value: 'TRANSFER', label: 'Transfer' },
+] as const;
+const CTA: Record<Kind, string> = { EXPENSE: 'Save expense', INCOME: 'Save income', TRANSFER: 'Save transfer' };
 
 const txSchema = z.object({
-  description: z.string().min(1, 'Required'),
+  description: z.string().optional(),
   remark: z.string().optional(),
-  amount: z.coerce.number().positive(),
+  amount: z.coerce.number({ invalid_type_error: 'Enter an amount' }).positive('Enter an amount'),
   type: z.enum(['INCOME', 'EXPENSE', 'TRANSFER']),
-  date: z.string(),
+  date: z.string().min(1, 'Pick a date'),
   paymentMode: z.string().optional(),
   categoryId: z.string().optional(),
   bankAccountId: z.string().optional(),
   transferToAccountId: z.string().optional(),
   loanId: z.string().optional(),
   tags: z.string().optional(),
+  repeat: z.boolean().optional(),
+}).superRefine((v, ctx) => {
+  if (v.type === 'TRANSFER') {
+    if (!v.bankAccountId) ctx.addIssue({ code: 'custom', path: ['bankAccountId'], message: 'Pick the account it left' });
+    if (!v.transferToAccountId) ctx.addIssue({ code: 'custom', path: ['transferToAccountId'], message: 'Pick the account it went to' });
+    return;
+  }
+  if (!v.categoryId) ctx.addIssue({ code: 'custom', path: ['categoryId'], message: 'Pick a category' });
+  if (!v.bankAccountId) ctx.addIssue({ code: 'custom', path: ['bankAccountId'], message: 'Pick an account, or Cash in hand' });
 });
 
 type TxForm = z.infer<typeof txSchema>;
 
 /** Stable while categories load or fail: a fresh `[]` each render would re-run effects that depend on it. */
 const NO_CATEGORIES: any[] = [];
+const NO_ACCOUNTS: any[] = [];
+
+export interface AddTransactionPrefill extends Partial<QuickAddDraft> {
+  /** Copying a row: the same category, account and member. */
+  categoryId?: string | null;
+  bankAccountId?: string | null;
+  paymentMode?: string | null;
+  remark?: string | null;
+}
 
 export function AddTransactionModal({
   onClose,
   budgetActuals,
   targetUserId,
-  showAccountOwner = false,
-  fallbackAccountOwnerName,
   defaultType = 'EXPENSE',
   prefill,
 }: {
   onClose: () => void;
   budgetActuals: BudgetActualItem[];
+  /** The member the page is showing; an admin can still pick someone else under For. */
   targetUserId?: string;
-  showAccountOwner?: boolean;
-  fallbackAccountOwnerName?: string;
   defaultType?: 'EXPENSE' | 'INCOME';
-  /** From quick add ("450 swiggy dinner"): fills the form; the user still reviews and saves. */
-  prefill?: Partial<QuickAddDraft>;
+  /** From quick add ("450 swiggy dinner") or a copied row: fills the form; the user still reviews and saves. */
+  prefill?: AddTransactionPrefill;
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const { data: categories = NO_CATEGORIES } = useCategories();
-  const { data: accounts = [] } = useAccounts(targetUserId);
-  const { data: loans = [] } = useLoans(targetUserId);
+  const { user } = useAuth();
+  const { isAdmin, members } = useMemberSelector();
+  // Whose transaction this is. Members only ever add their own; an admin picks, starting
+  // from the member being viewed, or themselves in the whole-family view.
+  const [chosenFor, setChosenFor] = useState<string>();
+  const forUserId = isAdmin ? (chosenFor ?? targetUserId ?? user?.id) : undefined;
+  // Sent as ?targetUserId only when it is someone else, like every other admin write.
+  const writeFor = isAdmin && forUserId && forUserId !== user?.id ? forUserId : undefined;
 
-  const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm<TxForm>({
+  const { data: categories = NO_CATEGORIES } = useCategories();
+  const { data: allAccounts = NO_ACCOUNTS } = useAccounts(isAdmin ? forUserId : targetUserId);
+  const { data: loans = [] } = useLoans(isAdmin ? forUserId : targetUserId);
+  const accounts = allAccounts.filter((a: any) => a.isActive !== false);
+  const bankAccounts = accounts.filter((a: any) => !a.isCashAccount);
+
+  const { register, handleSubmit, watch, setValue, clearErrors, trigger, formState: { errors, isSubmitted } } = useForm<TxForm>({
     resolver: zodResolver(txSchema),
     defaultValues: {
       type: prefill?.type ?? defaultType,
       date: toDateInputValue(new Date()),
       // A string, like a typed value: z.coerce turns it into the number on submit.
       ...(prefill?.amount ? { amount: prefill.amount as unknown as number } : {}),
-      ...(prefill?.description ? { description: prefill.description } : {}),
+      description: prefill?.description ?? '',
+      remark: prefill?.remark ?? '',
+      categoryId: prefill?.categoryId ?? '',
+      bankAccountId: prefill?.bankAccountId ?? '',
+      paymentMode: prefill?.paymentMode ?? '',
+      transferToAccountId: '',
+      loanId: '',
+      tags: '',
+      repeat: false,
     },
   });
+  // Selects whose options arrive later are controlled, so a value set before then shows.
+  const pick = (field: 'categoryId' | 'bankAccountId' | 'transferToAccountId' | 'loanId' | 'paymentMode', value: string) =>
+    setValue(field, value, { shouldValidate: isSubmitted, shouldDirty: true });
 
-  const amount = watch('amount');
-  const selectedType = watch('type');
+  const selectedType = watch('type') as Kind;
   const description = watch('description') ?? '';
+  const categoryId = watch('categoryId') ?? '';
+  const bankAccountId = watch('bankAccountId') ?? '';
+  const transferToAccountId = watch('transferToAccountId') ?? '';
+  const paymentMode = watch('paymentMode') ?? '';
+  const loanId = watch('loanId') ?? '';
+  const repeat = watch('repeat');
+  const isTransfer = selectedType === 'TRANSFER';
+
+  const [attach, setAttach] = useState(false);
+  const [receipt, setReceipt] = useState<File | null>(null);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+
+  // A copied row's account may be the cash account: in this form that is Cash in hand.
+  useEffect(() => {
+    if (bankAccountId && accounts.some((a: any) => a.id === bankAccountId && a.isCashAccount) && selectedType !== 'TRANSFER') {
+      setValue('bankAccountId', CASH);
+    }
+  }, [accounts, bankAccountId, selectedType, setValue]);
 
   // Fields the user has set themselves are never overwritten by a suggestion, even if
   // they set one back to blank. Tracked by change events, not by "differs from default".
-  const touched = useRef(new Set<FillableField>());
+  const touched = useRef(new Set<FillableField>(prefill?.categoryId ? ['categoryId'] : []));
   // What the app last filled into each field, to label it and to take it back when the
   // description changes to a merchant with no such habit. Mirrored in a ref so effects
   // read the latest value without re-running on it.
@@ -103,27 +176,38 @@ export function AddTransactionModal({
   // Whether the category the app filled came from merchant memory (not a rule). Kept with
   // the fill rather than read off `suggestion` at submit, which may be for another key.
   const filledCategoryFromMemory = useRef(false);
-  const touch = (field: FillableField) => () => {
+  const touch = (field: FillableField) => {
     touched.current.add(field);
     setFilled({ ...filledRef.current, [field]: undefined });
   };
 
-  // Reset categoryId when transaction type changes so a stale cross-type category is never submitted
+  // Reset the category when the kind changes so a stale cross-type category is never
+  // submitted. Skipped on mount, so a copied row keeps its category.
+  const firstType = useRef(true);
   useEffect(() => {
+    if (firstType.current) { firstType.current = false; return; }
     setValue('categoryId', '');
     // The user's category choice was for the other type: the new type may be suggested.
     touched.current.delete('categoryId');
     setFilled({ ...filledRef.current, categoryId: undefined });
+    // Cash in hand is not an account a transfer can name.
+    if (selectedType === 'TRANSFER' && watch('bankAccountId') === CASH) setValue('bankAccountId', '');
+    // The other kind asks for other fields: its messages go, and once the user has tried
+    // to save, this kind's own are shown straight away.
+    clearErrors();
+    if (isSubmitted) void trigger();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedType, setValue]);
 
-  // Suggestions follow the description (debounced) and type. React Query answers for the
-  // current key only, so a late answer for an earlier description or the other type is
-  // never applied.
+  // Suggestions follow the payee (debounced), the kind and the member. React Query answers
+  // for the current key only, so a late answer for an earlier description, the other type
+  // or another member is never applied.
   const typed = useDebounced(description.trim(), 400);
-  const suggestible = (selectedType === 'INCOME' || selectedType === 'EXPENSE') && typed.length >= 2;
+  const suggestFor = isAdmin ? writeFor : targetUserId;
+  const suggestible = !isTransfer && typed.length >= 2;
   const { data: suggestion } = useQuery({
-    queryKey: ['transaction-suggest', typed, selectedType, targetUserId],
-    queryFn: () => fetchTransactionSuggestion(typed, selectedType as 'INCOME' | 'EXPENSE', targetUserId),
+    queryKey: ['transaction-suggest', typed, selectedType, suggestFor],
+    queryFn: () => fetchTransactionSuggestion(typed, selectedType as 'INCOME' | 'EXPENSE', suggestFor),
     enabled: suggestible,
     staleTime: 60_000,
   });
@@ -154,82 +238,115 @@ export function AddTransactionModal({
       if (touched.current.has(field)) continue;
       // Only take back a value the app put there itself.
       if (!next[field] && out[field] === undefined) continue;
-      setValue(field, next[field]);
+      setValue(field, next[field], { shouldValidate: isSubmitted });
       out[field] = next[field] || undefined;
       if (field === 'categoryId') filledCategoryFromMemory.current = suggestion.categorySource === 'memory';
     }
     setFilled(out);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suggestion, suggestible, selectedType, categories, setValue]);
 
-  const filledNote = (field: FillableField) => (filled[field] ? (
-    <p className="text-xs text-primary-text">
-      {field === 'categoryId' && suggestion?.categorySource === 'rule' ? 'Set by your category rule' : 'Filled from your history'}
-    </p>
-  ) : null);
+  const filledNote = (field: FillableField) => (filled[field]
+    ? field === 'categoryId' && suggestion?.categorySource === 'rule' ? 'Set by your category rule' : 'Filled from your history'
+    : undefined);
 
-  const transactionCategories = categories.filter((c: any) => {
-    if (selectedType === 'INCOME') return c.type === 'INCOME';
-    if (selectedType === 'EXPENSE') return c.type === 'EXPENSE';
-    return false; // TRANSFER — no categories
-  });
-  const formatModalAccountOption = (account: any) => formatAccountOption(account, {
-    showOwner: showAccountOwner,
-    fallbackOwnerName: fallbackAccountOwnerName,
-  });
+  const transactionCategories = categories.filter((c: any) => c.type === selectedType);
+
+  // A new member has other accounts and habits: start their money fields afresh.
+  const changeFor = (id: string) => {
+    setChosenFor(id);
+    setValue('bankAccountId', '');
+    setValue('transferToAccountId', '');
+    setValue('loanId', '');
+  };
 
   const createMutation = useMutation({
-    mutationFn: (data: TxForm) => api.post<{
-      data: { userId?: string; categoryId?: string | null; category?: { name: string } | null; statementBalancesKept?: StatementBalanceKept[] };
-    }>('/transactions', {
-      ...data,
-      remark: data.remark?.trim() || undefined,
-      tags: parseTagInput(data.tags),
-      // What the app filled from history and the user left alone. Stored as learned, so
-      // it does not count as the user's own choice when the app learns habits later.
-      learnedTags: parseTagInput(filledRef.current.tags),
-      categoryLearned: !!filledRef.current.categoryId && filledCategoryFromMemory.current,
-      loanId: data.loanId || undefined,
-      // These 4 fields are `<select>`s whose empty-choice value is `''`, but the
-      // backend's Zod schema types them `z.string().cuid()/.enum().optional()` — which
-      // accepts `undefined`, not `''`. A quick-add filling only description+amount
-      // (the exact minimal-friction path this feature exists for) would submit `''`
-      // for all four and get rejected 422. (EditTransactionModal sends `null` for an empty
-      // category instead — there it means "clear it"; on create, omitting it is what lets
-      // the owner's auto-categorization rules apply.)
-      categoryId: data.categoryId || undefined,
-      bankAccountId: data.bankAccountId || undefined,
-      transferToAccountId: data.transferToAccountId || undefined,
-      paymentMode: data.paymentMode || undefined,
-    }, {
-      params: targetUserId ? { targetUserId } : {},
-    }),
-    onSuccess: (res, submittedData) => {
-      // Shared with every other transaction-mutating call site (Transactions.tsx,
-      // RecurringRules.tsx) — see queryInvalidation.ts for why this can't be a
-      // ['budgets']-only invalidation (Budgets.tsx's own page reads ['budgets-actuals'],
-      // a disjoint key from useBudgetsVsActuals.ts's Dashboard-widget key).
+    mutationFn: async (data: TxForm) => {
+      const cash = data.bankAccountId === CASH;
+      const categoryName = categories.find((c: any) => c.id === data.categoryId)?.name as string | undefined;
+      const toAccount = accounts.find((a: any) => a.id === data.transferToAccountId);
+      const payee = data.description?.trim()
+        || (data.type === 'TRANSFER' ? `Transfer to ${toAccount?.bankName ?? 'account'}` : categoryName ?? 'Transaction');
+      const paymentModeSent = cash ? 'CASH' : data.paymentMode || undefined;
+      const tags = parseTagInput(data.tags);
+      const res = await api.post<{
+        data: { id?: string; userId?: string; categoryId?: string | null; statementBalancesKept?: StatementBalanceKept[] };
+      }>('/transactions', {
+        description: payee,
+        remark: data.remark?.trim() || undefined,
+        amount: data.amount,
+        type: data.type,
+        date: data.date,
+        tags,
+        // What the app filled from history and the user left alone. Stored as learned, so
+        // it does not count as the user's own choice when the app learns habits later.
+        learnedTags: parseTagInput(filledRef.current.tags),
+        categoryLearned: !!filledRef.current.categoryId && filledCategoryFromMemory.current,
+        // Empty selects are omitted, not sent as '': the API's cuid/enum fields take
+        // undefined, never an empty string.
+        loanId: data.type === 'EXPENSE' && data.loanId ? data.loanId : undefined,
+        categoryId: data.type === 'TRANSFER' ? undefined : data.categoryId || undefined,
+        bankAccountId: cash ? undefined : data.bankAccountId || undefined,
+        transferToAccountId: data.type === 'TRANSFER' ? data.transferToAccountId || undefined : undefined,
+        paymentMode: paymentModeSent,
+      }, { params: writeFor ? { targetUserId: writeFor } : {} });
+      const created = res.data?.data ?? {};
+
+      // Follow-ups. The transaction is saved whatever happens here; a failure is reported.
+      let ruleFailed = false;
+      let receiptFailed = false;
+      if (data.repeat && data.type !== 'TRANSFER') {
+        try {
+          await createRecurringRule({
+            description: payee,
+            amount: Number(data.amount),
+            type: data.type,
+            categoryId: data.categoryId || undefined,
+            bankAccountId: cash ? undefined : data.bankAccountId || undefined,
+            paymentMode: paymentModeSent,
+            tags,
+            frequency: 'MONTHLY',
+            // The first one after today: this entry is today's, the rule must not repeat it.
+            nextRunDate: nextMonthlyAfter(data.date, getISTDateKey(new Date())),
+          }, writeFor);
+        } catch {
+          ruleFailed = true;
+        }
+      }
+      if (receipt && created.id) {
+        try {
+          const form = new FormData();
+          form.append('file', receipt);
+          form.append('entityType', 'Transaction');
+          form.append('entityId', created.id);
+          // Multipart, not the client's JSON default; the browser adds the boundary.
+          await api.post('/documents', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+        } catch {
+          receiptFailed = true;
+        }
+      }
+      return { created, ruleFailed, receiptFailed };
+    },
+    onSuccess: ({ created, ruleFailed, receiptFailed }, submittedData) => {
+      // Shared with every other transaction-mutating call site — see queryInvalidation.ts.
       invalidateTransactionMutationCaches(qc);
-      // Left blank, the category may have been assigned server-side by the user's
-      // auto-categorization rules — the response is the source of truth for both the
-      // toast and the budget check below.
-      const created = res.data?.data;
-      const categoryId = submittedData.categoryId || created?.categoryId || undefined;
-      const autoCategoryName = !submittedData.categoryId && created?.categoryId ? created.category?.name : undefined;
-      toast({
-        title: 'Transaction added',
-        description: autoCategoryName ? `Auto-categorized as ${autoCategoryName}` : undefined,
-        variant: 'success',
-      });
+      if (submittedData.repeat) qc.invalidateQueries({ queryKey: ['recurring'] });
+      if (receipt) qc.invalidateQueries({ queryKey: ['documents'] });
+      const failed = [ruleFailed && 'create the repeat rule', receiptFailed && 'attach the receipt'].filter(Boolean);
+      toast(failed.length
+        ? { title: 'Transaction added', description: `But it couldn’t ${failed.join(' or ')}. Try that again from the transaction.`, variant: 'warning' }
+        : { title: 'Transaction added', variant: 'success' });
       // Dated on or before the day a statement balance was entered for: the statement
       // already includes it, so the opening balance moved instead of the balance.
-      const kept = keptBalanceToast(created?.statementBalancesKept);
+      const kept = keptBalanceToast(created.statementBalancesKept);
       if (kept) toast(kept);
       // Check whether this EXPENSE pushes any of its owner's budgets for the category over
       // 80% or 100%. A whole-family list holds every member's budgets, and one category
       // can have several (monthly and quarterly): each of the owner's is checked.
-      const ownerId = created?.userId ?? targetUserId;
-      if (submittedData.type === 'EXPENSE' && categoryId && ownerId) {
-        const budgets = budgetActuals.filter((b) => b.categoryId === categoryId && b.userId === ownerId
+      const ownerId = created.userId ?? forUserId ?? targetUserId;
+      const category = submittedData.categoryId;
+      if (submittedData.type === 'EXPENSE' && category && ownerId) {
+        const budgets = budgetActuals.filter((b) => b.categoryId === category && b.userId === ownerId
           // `actual` covers the budget's current period only, so a backdated (or future)
           // expense outside it neither adds to that figure nor tips it over.
           && (!b.periodStart || !b.periodEnd || (
@@ -254,91 +371,208 @@ export function AddTransactionModal({
         }
       }
       onClose();
-      reset();
     },
   });
 
+  const submit = handleSubmit((data) => {
+    if (attach && !receipt) { setReceiptError('Choose the receipt to attach, or untick Attach a receipt'); return; }
+    createMutation.mutate(data);
+  });
+
+  const accountLabel = (a: any) => formatAccountShort(a) || a.bankName;
+  const paidLabel = selectedType === 'INCOME' ? 'Received in' : 'Paid from';
+  const categoryNote = filledNote('categoryId');
+
   return (
-    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-semibold">Add Transaction</h2>
-          <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
-        </div>
-        <form onSubmit={handleSubmit((data) => createMutation.mutate(data))} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="col-span-2 space-y-1">
-              <Label required>Description</Label>
-              <Input {...register('description')} placeholder="e.g. Swiggy order" />
-              {errors.description && <p className="text-xs text-destructive">{errors.description.message}</p>}
-            </div>
-            <div className="col-span-2 space-y-1">
-              <Label>Remark (optional)</Label>
-              <Input {...register('remark')} placeholder="Bank transaction remark or note" />
-            </div>
-            <div className="space-y-1">
-              <Label required>Amount (₹)</Label>
-              <Input {...register('amount')} type="number" step="0.01" />
-              {amount && <p className="text-xs text-muted-foreground">{formatINR(Number(amount))}</p>}
-            </div>
-            <div className="space-y-1">
-              <Label required>Type</Label>
-              <select {...register('type')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                <option value="EXPENSE">Expense</option>
-                <option value="INCOME">Income</option>
-                <option value="TRANSFER">Transfer</option>
+    <Dialog
+      title="Add transaction"
+      subtitle="Or press ⌘K and type “450 swiggy dinner”"
+      onClose={onClose}
+      onSubmit={submit}
+      footerStart={(
+        <Link to="/transactions?tab=import" onClick={onClose} className="font-semibold text-primary-text hover:underline">
+          Import a statement instead
+        </Link>
+      )}
+      footer={(
+        <>
+          <Button type="button" variant="outline" className="h-11" onClick={onClose}>Cancel</Button>
+          <Button type="submit" className="h-11 px-[18px]" disabled={createMutation.isPending}>{CTA[selectedType]}</Button>
+        </>
+      )}
+    >
+      <Segmented<Kind>
+        label="Kind"
+        value={selectedType}
+        onChange={(v) => setValue('type', v)}
+        options={KINDS}
+      />
+
+      <div className="grid gap-3.5 sm:grid-cols-2">
+        <Field id="tx-amount" label="Amount" required error={errors.amount?.message}>
+          <AmountInput id="tx-amount" {...register('amount')} placeholder="0" invalid={!!errors.amount} data-autofocus />
+        </Field>
+        <Field id="tx-date" label="Date" required error={errors.date?.message}>
+          <input id="tx-date" type="date" {...register('date')} className={FIELD} />
+        </Field>
+      </div>
+
+      {!isTransfer && (
+        <div className="grid gap-3.5 sm:grid-cols-3">
+          <Field id="tx-payee" label="Payee">
+            <input id="tx-payee" {...register('description')} placeholder="e.g. Swiggy order" autoComplete="off" className={FIELD} />
+          </Field>
+          <Field id="tx-category" label="Category" required error={errors.categoryId?.message} hint={categoryNote}>
+            <select
+              id="tx-category"
+              name="categoryId"
+              value={categoryId}
+              onChange={(e) => { touch('categoryId'); pick('categoryId', e.target.value); }}
+              aria-invalid={!!errors.categoryId || undefined}
+              className={FIELD}
+            >
+              <option value="">Choose…</option>
+              {toCategoryTreeOptions(transactionCategories).map(({ category: c, depth }) => (
+                <option key={c.id} value={c.id}>{getCategoryTreeOptionLabel(c, depth)}</option>
+              ))}
+            </select>
+          </Field>
+          <Field id="tx-account" label={paidLabel} required error={errors.bankAccountId?.message}>
+            <select
+              id="tx-account"
+              name="bankAccountId"
+              value={bankAccountId}
+              onChange={(e) => pick('bankAccountId', e.target.value)}
+              aria-invalid={!!errors.bankAccountId || undefined}
+              className={FIELD}
+            >
+              <option value="">Choose…</option>
+              <option value={CASH}>Cash in hand</option>
+              {bankAccounts.map((a: any) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
+            </select>
+          </Field>
+          {isAdmin && (
+            <Field id="tx-for" label="For">
+              <select id="tx-for" value={forUserId ?? ''} onChange={(e) => changeFor(e.target.value)} className={FIELD}>
+                {members.map((m) => <option key={m.id} value={m.id}>{m.id === user?.id ? `${m.name} (you)` : m.name}</option>)}
               </select>
-            </div>
-            <div className="space-y-1">
-              <Label required>Date</Label>
-              <Input {...register('date')} type="date" />
-            </div>
-            <div className="space-y-1">
-              <Label>Payment Mode (optional)</Label>
+            </Field>
+          )}
+        </div>
+      )}
+
+      {isTransfer && (
+        <div className="flex flex-col gap-1.5">
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Field id="tx-from" label="From" required error={errors.bankAccountId?.message}>
               <select
-                {...register('paymentMode', { onChange: touch('paymentMode') })}
+                id="tx-from"
+                name="bankAccountId"
+                value={bankAccountId}
+                onChange={(e) => {
+                  pick('bankAccountId', e.target.value);
+                  if (e.target.value === transferToAccountId) setValue('transferToAccountId', '');
+                }}
+                className={FIELD}
+              >
+                <option value="">Choose…</option>
+                {accounts.map((a: any) => <option key={a.id} value={a.id}>{a.isCashAccount ? 'Cash in hand' : accountLabel(a)}</option>)}
+              </select>
+            </Field>
+            <Field id="tx-to" label="To" required error={errors.transferToAccountId?.message}>
+              <select
+                id="tx-to"
+                name="transferToAccountId"
+                value={transferToAccountId}
+                onChange={(e) => pick('transferToAccountId', e.target.value)}
+                className={FIELD}
+              >
+                <option value="">Choose…</option>
+                {accounts.filter((a: any) => a.id !== bankAccountId).map((a: any) => (
+                  <option key={a.id} value={a.id}>{a.isCashAccount ? 'Cash in hand' : accountLabel(a)}</option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <p className="text-xs text-muted-foreground">Transfers between your own accounts don’t count as spending or income.</p>
+          {isAdmin && (
+            <Field id="tx-for" label="For" className="sm:w-1/2 sm:pr-2">
+              <select id="tx-for" value={forUserId ?? ''} onChange={(e) => changeFor(e.target.value)} className={FIELD}>
+                {members.map((m) => <option key={m.id} value={m.id}>{m.id === user?.id ? `${m.name} (you)` : m.name}</option>)}
+              </select>
+            </Field>
+          )}
+        </div>
+      )}
+
+      <Field id="tx-note" label="Note" optional>
+        <input id="tx-note" {...register('remark')} placeholder="Dinner with Ananya" autoComplete="off" className={FIELD} />
+      </Field>
+
+      <section aria-labelledby="tx-more" className="flex flex-col gap-3 border-t border-border pt-[18px]">
+        <h3 id="tx-more" className="text-sm font-bold">More options</h3>
+        {!isTransfer && (
+          <label className="flex items-start gap-2.5 text-sm">
+            <input type="checkbox" {...register('repeat')} className="mt-0.5 h-4 w-4 accent-primary" />
+            <span>
+              Repeat this
+              <span className="block text-xs text-muted-foreground">
+                {repeat ? `Every month from ${nextLabel(watch('date'))}` : 'Creates a recurring rule'}
+              </span>
+            </span>
+          </label>
+        )}
+        <label className="flex items-start gap-2.5 text-sm">
+          <input
+            type="checkbox"
+            checked={attach}
+            onChange={(e) => { setAttach(e.target.checked); setReceiptError(null); if (!e.target.checked) setReceipt(null); }}
+            className="mt-0.5 h-4 w-4 accent-primary"
+          />
+          <span>Attach a receipt</span>
+        </label>
+        {attach && (
+          <div className="flex flex-col gap-1 pl-6">
+            <input
+              type="file"
+              aria-label="Receipt file"
+              accept="image/*,application/pdf"
+              onChange={(e) => { setReceipt(e.target.files?.[0] ?? null); setReceiptError(null); }}
+              className="text-sm"
+            />
+            {receiptError && <p role="alert" className="text-xs text-destructive">{receiptError}</p>}
+          </div>
+        )}
+
+        <details className="group">
+          <summary className="cursor-pointer text-sm font-semibold text-subtle">More details</summary>
+          <div className="mt-3 grid gap-3.5 sm:grid-cols-2">
+            <Field id="tx-mode" label="Payment mode" optional hint={filledNote('paymentMode')}>
+              <select
+                id="tx-mode"
+                name="paymentMode"
                 aria-label="Payment Mode"
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                value={bankAccountId === CASH ? 'CASH' : paymentMode}
+                disabled={bankAccountId === CASH}
+                onChange={(e) => { touch('paymentMode'); pick('paymentMode', e.target.value); }}
+                className={FIELD}
               >
                 <option value="">— Select —</option>
-                {PAYMENT_MODES.map((m) => (
-                  <option key={m} value={m}>{m}</option>
-                ))}
+                {PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
-              {filledNote('paymentMode')}
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="tx-add-categoryId">Category (optional)</Label>
-              <select id="tx-add-categoryId" {...register('categoryId', { onChange: touch('categoryId') })} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                <option value="">— Uncategorized —</option>
-                {toCategoryTreeOptions(transactionCategories).map(({ category: c, depth }) => (
-                  <option key={c.id} value={c.id}>{getCategoryTreeOptionLabel(c, depth)}</option>
-                ))}
-              </select>
-              {filledNote('categoryId') ?? (selectedType !== 'TRANSFER' && (
-                <p className="text-xs text-muted-foreground">Leave blank to auto-assign using matching rules.</p>
-              ))}
-            </div>
-            <div className="col-span-2 space-y-1">
-              <Label>{selectedType === 'TRANSFER' ? 'From Account (optional)' : 'Bank Account (optional)'}</Label>
-              <select {...register('bankAccountId')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                <option value="">— None —</option>
-                {accounts.map((a: any) => <option key={a.id} value={a.id}>{formatModalAccountOption(a)}</option>)}
-              </select>
-            </div>
-            {selectedType === 'TRANSFER' && (
-              <div className="col-span-2 space-y-1">
-                <Label required>To Account</Label>
-                <select {...register('transferToAccountId')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                  <option value="">— Select destination —</option>
-                  {accounts.map((a: any) => <option key={a.id} value={a.id}>{formatModalAccountOption(a)}</option>)}
-                </select>
-              </div>
-            )}
+            </Field>
+            <Field id="tx-tags" label="Tags" optional hint={filledNote('tags') ?? 'Comma-separated'}>
+              <input
+                id="tx-tags"
+                {...register('tags', { onChange: () => touch('tags') })}
+                aria-label="Tags"
+                placeholder="food, work, travel"
+                className={FIELD}
+              />
+            </Field>
             {selectedType === 'EXPENSE' && loans.length > 0 && (
-              <div className="col-span-2 space-y-1">
-                <Label>Link to Loan (optional)</Label>
-                <select {...register('loanId')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+              <Field id="tx-loan" label="Link to loan" optional className="sm:col-span-2">
+                <select id="tx-loan" name="loanId" value={loanId} onChange={(e) => pick('loanId', e.target.value)} className={FIELD}>
                   <option value="">— None —</option>
                   {loans.map((l: any) => (
                     <option key={l.id} value={l.id}>
@@ -346,20 +580,23 @@ export function AddTransactionModal({
                     </option>
                   ))}
                 </select>
-              </div>
+              </Field>
             )}
-            <div className="col-span-2 space-y-1">
-              <Label>Tags (comma-separated, optional)</Label>
-              <Input {...register('tags', { onChange: touch('tags') })} aria-label="Tags" placeholder="food, work, travel" />
-              {filledNote('tags')}
-            </div>
           </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={createMutation.isPending}>Add Transaction</Button>
-          </div>
-        </form>
-      </div>
-    </div>
+        </details>
+      </section>
+
+      {createMutation.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {(createMutation.error as any)?.response?.data?.message ?? 'The transaction could not be saved'}
+        </p>
+      )}
+    </Dialog>
   );
+}
+
+/** "05/01/2027", the repeat's first date, for the hint under Repeat this. */
+function nextLabel(date: string): string {
+  if (!date) return 'next month';
+  return nextMonthlyAfter(date, getISTDateKey(new Date())).split('-').reverse().join('/');
 }

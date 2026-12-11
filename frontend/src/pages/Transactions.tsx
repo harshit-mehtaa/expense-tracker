@@ -1636,13 +1636,12 @@ export default function TransactionsPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const { toast } = useToast();
-  const { isAdmin, viewUserId, setViewUserId, members } = useMemberSelector();
+  const { isAdmin, viewUserId, members } = useMemberSelector();
   const isViewingFamilyWide = isAdmin && !viewUserId;
   // Bulk "Set account" targets: the viewed member's (or, family-wide, everyone's) live,
   // non-cash accounts. The cash account is reached through the payment mode instead.
   const { data: pickerAccounts = [], isSuccess: accountsLoaded } = useAccounts(viewUserId);
   const assignableAccounts = pickerAccounts.filter((a: any) => a.isActive !== false && !a.isCashAccount);
-  const canCreateForView = !isViewingFamilyWide;
   const [showAdd, setShowAdd] = useState(false);
   // Quick add's draft ("450 swiggy dinner" from the ⌘K box), read once off the ?add=1 link.
   const [addPrefill, setAddPrefill] = useState<Partial<QuickAddDraft>>({});
@@ -1730,23 +1729,16 @@ export default function TransactionsPage() {
 
   // Auto-open add modal or filters from URL params
   useEffect(() => {
-    // Wait for `user` before acting. Until the session resolves, isAdmin is false, which
-    // makes canCreateForView misleadingly true — so the first branch below fired, and the
-    // same pass stripped `add` from the URL. By the time the user resolved as ADMIN,
-    // canCreateForView had flipped false, the render gate hid the modal, and the param
-    // was already gone: the deep link silently did nothing, and the ADMIN fallback was
-    // unreachable code. Nothing here is decidable until we know who they are.
+    // Wait for `user` before acting: the form's For (an admin's choice of member) starts
+    // from who they are, and the `add` param is stripped in the same pass.
     if (!user) return;
 
     const shouldOpenAdd = searchParams.get('add') === '1';
     if (shouldOpenAdd) {
       setAddPrefill(draftFromParams(searchParams));
-      if (canCreateForView) {
-        setShowAdd(true);
-      } else if (isAdmin && !viewUserId && user?.id) {
-        setViewUserId(user.id);
-        setShowAdd(true);
-      }
+      // An admin in the whole-family view adds for themselves by default and can pick
+      // another member under For; the page's own view does not change.
+      setShowAdd(true);
     }
     if (searchParams.get('startDate') || searchParams.get('endDate')) {
       setShowFilters(true);
@@ -1760,7 +1752,7 @@ export default function TransactionsPage() {
         return next;
       }, { replace: true });
     }
-  }, [canCreateForView, isAdmin, searchParams, setSearchParams, setViewUserId, user, viewUserId]);
+  }, [searchParams, setSearchParams, user]);
 
   // Close category dropdown on outside press
   useOutsideDismiss(categoryDropdownRef, showCategoryDropdown, () => setShowCategoryDropdown(false));
@@ -1964,9 +1956,6 @@ export default function TransactionsPage() {
     queryFn: () => fetchFYCount(selectedFY, viewUserId),
   });
   const showMemberIndicator = isAdmin && !viewUserId;
-  const selectedMemberName = viewUserId
-    ? members.find((m) => m.id === viewUserId)?.name ?? (viewUserId === user?.id ? user.name : undefined)
-    : undefined;
 
   // Previous / Next walk the pages already loaded, fetching the next one on demand.
   const pages = data?.pages ?? [];
@@ -2674,7 +2663,7 @@ export default function TransactionsPage() {
 
       {/* Import always targets a concrete owner: the selected member, or the admin's own
           account when viewing "Whole family" — without changing the page's own view scope. */}
-      {showAdd && canCreateForView && (
+      {showAdd && (
         <AddTransactionModal
           // The form reads its prefill once, on mount: a new quick add while it is open
           // must re-mount it, or the new draft is ignored.
@@ -2683,8 +2672,6 @@ export default function TransactionsPage() {
           budgetActuals={budgetActuals}
           prefill={addPrefill}
           targetUserId={viewUserId}
-          showAccountOwner={isAdmin}
-          fallbackAccountOwnerName={selectedMemberName}
         />
       )}
       {duplicateTx && duplicateTx.type !== 'TRANSFER' && (
@@ -2692,9 +2679,15 @@ export default function TransactionsPage() {
           key={`duplicate-${duplicateTx.id}`}
           onClose={() => setDuplicateTx(null)}
           budgetActuals={budgetActuals}
-          prefill={{ description: duplicateTx.description, amount: String(duplicateTx.amount), type: duplicateTx.type }}
+          prefill={{
+            description: duplicateTx.description,
+            amount: String(duplicateTx.amount),
+            type: duplicateTx.type,
+            categoryId: duplicateTx.categoryId,
+            bankAccountId: duplicateTx.bankAccountId,
+            paymentMode: duplicateTx.paymentMode,
+          }}
           targetUserId={isAdmin ? duplicateTx.userId : undefined}
-          showAccountOwner={isAdmin}
         />
       )}
       {documentsTx && <TransactionDocumentsModal tx={documentsTx} onClose={() => setDocumentsTx(null)} />}

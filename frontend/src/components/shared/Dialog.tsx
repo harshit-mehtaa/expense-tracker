@@ -8,7 +8,8 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([t
  * The one modal shell every "add / record" board opens in: a 26px title and subtitle
  * over a border, the body, then a footer of actions with an optional left-hand link.
  *
- * Escape, the backdrop and the close button close it. Focus moves into it on open, Tab
+ * Escape, the backdrop and the close button close it. Focus moves into it on open (to a
+ * `data-autofocus` field if there is one), Tab
  * stays inside it, and focus goes back to whatever opened it on close.
  *
  * Given `onSubmit`, the body and footer sit in one <form>, so a submit button in the
@@ -37,8 +38,10 @@ export function Dialog({
     const opener = document.activeElement as HTMLElement | null;
     const root = panel.current!;
     const items = () => Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE));
-    // The first field, not the close button that comes first in the DOM.
-    const first = items().find((el) => el.getAttribute('aria-label') !== 'Close') ?? items()[0];
+    // A field marked data-autofocus, else the first field — not the close button that
+    // comes first in the DOM.
+    const first = root.querySelector<HTMLElement>('[data-autofocus]')
+      ?? items().find((el) => el.getAttribute('aria-label') !== 'Close') ?? items()[0];
     first?.focus();
 
     const onKey = (e: KeyboardEvent) => {

@@ -62,6 +62,11 @@ describe('Dialog', () => {
     expect(opener).toHaveFocus();
   });
 
+  it('focuses a field marked data-autofocus first', () => {
+    render(<Dialog title="T" onClose={() => {}}><button type="button">Kind</button><input aria-label="Amount" data-autofocus /></Dialog>);
+    expect(screen.getByLabelText('Amount')).toHaveFocus();
+  });
+
   it('focuses the close button when there is nothing else to focus', () => {
     render(<Dialog title="T" onClose={() => {}}>text only</Dialog>);
     expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();

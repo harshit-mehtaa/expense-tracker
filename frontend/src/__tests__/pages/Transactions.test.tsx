@@ -741,7 +741,7 @@ describe('Transactions page — URL-driven tabs', () => {
 
     expect((await screen.findAllByText('Grocery run')).length).toBeGreaterThan(0);
     expect(
-      await screen.findByRole('heading', { level: 2, name: 'Add Transaction' }),
+      await screen.findByRole('heading', { level: 2, name: 'Add transaction' }),
     ).toBeInTheDocument();
     // Exact final state, not just "doesn't contain add=1" — pins both that `tab`
     // survives AND that every other param (add, or some other value like add=0) is gone.
@@ -790,23 +790,13 @@ describe('Transactions page — URL-driven tabs', () => {
 
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
 
-    // A MEMBER is never "viewing family-wide", so canCreateForView is true and the
-    // mount effect's first branch fires.
-    // 'Add Transaction' is both the modal's h2 and its submit button
-    // (components/transactions/AddTransactionModal.tsx:130,215), so match the heading
-    // specifically.
     expect(
-      await screen.findByRole('heading', { level: 2, name: 'Add Transaction' }),
+      await screen.findByRole('heading', { level: 2, name: 'Add transaction' }),
     ).toBeInTheDocument();
   });
 
-  it('?add=1 opens the Add modal for an ADMIN, self-selecting them as the target', async () => {
-    // Regression guard for a fixed bug. The mount effect used to run BEFORE `user`
-    // resolved: isAdmin was false, so canCreateForView was misleadingly true, the first
-    // branch fired, and the same pass stripped `add` from the URL. Once the user resolved
-    // as ADMIN, canCreateForView flipped false and the render gate hid the modal — the
-    // deep link silently did nothing and the ADMIN fallback was unreachable code.
-    // The effect now waits for `user`, so the fallback runs and self-selects the admin.
+  it('?add=1 opens the Add modal for an ADMIN in the whole-family view, adding for themselves', async () => {
+    // The page stays on the whole family; the form's For starts on the admin.
     renderPage(<TransactionsPage />, {
       route: '/transactions?add=1',
       handlers: txHandlers(),
@@ -818,8 +808,9 @@ describe('Transactions page — URL-driven tabs', () => {
     await screen.findByRole('button', { name: 'Whose money to show' });
 
     expect(
-      await screen.findByRole('heading', { level: 2, name: 'Add Transaction' }),
+      await screen.findByRole('heading', { level: 2, name: 'Add transaction' }),
     ).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('For')).toHaveValue('u-admin'));
   });
 });
 
@@ -831,13 +822,13 @@ describe('Transactions page — quick add deep link', () => {
       handlers: txHandlers(),
       user: MEMBER_USER,
     });
-    await screen.findByRole('heading', { level: 2, name: 'Add Transaction' });
-    expect(container.querySelector('input[name="amount"]')).toHaveValue(1284.5);
+    await screen.findByRole('heading', { level: 2, name: 'Add transaction' });
+    expect(container.querySelector('input[name="amount"]')).toHaveValue('1284.50');
     expect(screen.getByPlaceholderText(/swiggy order/i)).toHaveValue('Swiggy Instamart');
-    expect(container.querySelector('select[name="type"]')).toHaveValue('INCOME');
+    expect(within(screen.getByRole('group', { name: 'Kind' })).getByRole('button', { name: 'Income' })).toHaveAttribute('aria-pressed', 'true');
 
-    await user.click(screen.getByRole('button', { name: /close|cancel/i }));
-    expect(screen.queryByRole('heading', { level: 2, name: 'Add Transaction' })).toBeNull();
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('heading', { level: 2, name: 'Add transaction' })).toBeNull();
   });
 });
 
@@ -1208,11 +1199,11 @@ describe('Transactions page — quick add while the form is open', () => {
       </>,
       { route: '/transactions?add=1&amount=450&description=swiggy', handlers: txHandlers(), user: MEMBER_USER },
     );
-    await screen.findByRole('heading', { level: 2, name: 'Add Transaction' });
+    await screen.findByRole('heading', { level: 2, name: 'Add transaction' });
     expect(screen.getByPlaceholderText(/swiggy order/i)).toHaveValue('swiggy');
     await user.click(screen.getByRole('button', { name: 'second quick add' }));
     await waitFor(() => expect(screen.getByPlaceholderText(/swiggy order/i)).toHaveValue('zomato'));
-    expect(container.querySelector('input[name="amount"]')).toHaveValue(99);
+    expect(container.querySelector('input[name="amount"]')).toHaveValue('99');
   });
 });
 
@@ -1511,7 +1502,7 @@ describe('Transactions — the category picker is a tree', () => {
     const select = await screen.findByLabelText(/^Category/i);
     const labels = Array.from(select.querySelectorAll('option'))
       .map((o) => o.textContent ?? '')
-      .filter((t) => !t.includes('Uncategorized'));
+      .filter((t) => !t.includes('Choose'));
 
     const names = labels.map((l) => l.replace(/[\s\u00A0└]/g, '').replace(/[^\w]/g, ''));
     expect(names).toEqual(['Groceries', 'Travel', 'Auto', 'Cab']);
@@ -1905,10 +1896,10 @@ describe('Transactions page — detail pane', () => {
     const pane = await openDetails(user);
     await user.click(within(pane).getByRole('button', { name: 'Duplicate' }));
 
-    expect(await screen.findByRole('heading', { level: 2, name: 'Add Transaction' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Add transaction' })).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/swiggy order/i)).toHaveValue('Grocery run');
-    expect(container.querySelector('input[name="amount"]')).toHaveValue(MONEY);
-    expect(container.querySelector('select[name="type"]')).toHaveValue('EXPENSE');
+    expect(Number((container.querySelector('input[name="amount"]') as HTMLInputElement).value)).toBe(MONEY);
+    expect(within(screen.getByRole('group', { name: 'Kind' })).getByRole('button', { name: 'Expense' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('Close details closes the pane and brings back the filter row', async () => {
