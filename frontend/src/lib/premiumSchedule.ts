@@ -57,6 +57,23 @@ export function premiumDueDates(policy: PremiumPolicyLike, until: Date): Date[] 
   return dates;
 }
 
+/**
+ * A start date for a policy recorded by its next due date alone ("2027-03-15"): the last
+ * due date on or before today, stepping back whole terms. Premiums repeat from the start's
+ * month, so this keeps every due date (and the next one) where the policy says it is. A
+ * single premium starts when it is due.
+ */
+export function termStartFor(nextDue: string, premiumFrequency: string, now: Date): string {
+  const due = new Date(`${nextDue}T00:00:00.000Z`);
+  const step = PREMIUM_STEP_MONTHS[premiumFrequency];
+  if (!step || Number.isNaN(due.getTime())) return nextDue;
+  const today = istDate(now);
+  const day = due.getUTCDate();
+  let d = due;
+  for (let k = 1; d > today; k += 1) d = clampedDate(due.getUTCFullYear(), due.getUTCMonth() - k * step, day);
+  return d.toISOString().slice(0, 10);
+}
+
 /** The next due date on or after today (IST), or null once the policy has ended. */
 export function nextPremiumDue(policy: PremiumPolicyLike, now: Date): Date | null {
   const today = istDate(now);

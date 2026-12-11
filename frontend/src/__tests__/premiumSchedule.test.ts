@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { premiumDueDates, nextPremiumDue, premiumCalendar, settledDue, daysFromToday } from '@/lib/premiumSchedule';
+import { premiumDueDates, nextPremiumDue, premiumCalendar, settledDue, daysFromToday, termStartFor } from '@/lib/premiumSchedule';
 
 const ymd = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;
 // IST midnight of a date, the way the API stores date-only values.
@@ -74,5 +74,21 @@ describe('settledDue / daysFromToday', () => {
 
   it('counts whole IST days', () => {
     expect(daysFromToday(new Date(Date.UTC(2026, 11, 18)), new Date('2026-12-04T20:00:00Z'))).toBe(13);
+  });
+});
+
+describe('termStartFor', () => {
+  const today = new Date('2026-12-11T10:00:00+05:30');
+  it('steps back from the next due date to the last one on or before today, so the schedule lands on it', () => {
+    expect(termStartFor('2027-03-15', 'ANNUALLY', today)).toBe('2026-03-15');
+    expect(termStartFor('2027-01-31', 'QUARTERLY', today)).toBe('2026-10-31');
+    expect(termStartFor('2026-12-31', 'MONTHLY', today)).toBe('2026-11-30');
+    expect(termStartFor('2026-12-11', 'HALF_YEARLY', today)).toBe('2026-12-11');
+    const start = termStartFor('2027-03-15', 'ANNUALLY', today);
+    expect(nextPremiumDue({ startDate: start, premiumFrequency: 'ANNUALLY', premiumDueDate: 15 }, today)?.toISOString().slice(0, 10)).toBe('2027-03-15');
+  });
+
+  it('a single premium starts when it is due', () => {
+    expect(termStartFor('2027-02-01', 'SINGLE', today)).toBe('2027-02-01');
   });
 });

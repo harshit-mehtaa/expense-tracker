@@ -27,6 +27,7 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import { FYSelect } from '@/components/shared/FYSelect';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { EmptyState } from '@/components/shared/EmptyState';
+import { AddPolicyDialog } from '@/components/insurance/AddPolicyDialog';
 
 
 const POLICY_TYPE_LABELS: Record<string, string> = {
@@ -231,6 +232,7 @@ export default function InsurancePage() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [showForm, setShowForm] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<InsurancePolicy | null>(null);
   const [selectedVehicleIds, setSelectedVehicleIds] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
@@ -251,11 +253,10 @@ export default function InsurancePage() {
   });
   const watchedPolicyType = watch('policyType');
 
-  // Who the candidate vehicle list must belong to — the policy's actual owner when
-  // editing (not necessarily the requester, e.g. an ADMIN editing a member's policy
-  // from family-wide view), else whoever the member selector is scoped to, else the
-  // current user (matches createMutation's own targetUserId fallback below). Mirrors
-  // Assets.tsx's own policyOwnerId pattern for its (reciprocal) insurance picker.
+  // Who the candidate vehicle list must belong to — the policy's actual owner (not
+  // necessarily the requester, e.g. an ADMIN editing a member's policy from family-wide
+  // view). Mirrors Assets.tsx's own policyOwnerId pattern for its (reciprocal)
+  // insurance picker.
   const assetOwnerId = editing?.userId ?? viewUserId ?? user?.id;
   const { data: allAssets = [], isError: isAssetsError } = useQuery({
     queryKey: ['assets', assetOwnerId],
@@ -285,11 +286,6 @@ export default function InsurancePage() {
   // now happens once, at the end of onSubmit's full orchestration below, after any
   // vehicle link/unlink reconciliation has also completed. Only onError stays here
   // (belt-and-suspenders alongside onSubmit's own try/catch).
-  const createMutation = useMutation({
-    mutationFn: (data: PolicyForm) => insuranceApi.create(data, viewUserId ? { targetUserId: viewUserId } : undefined),
-    onError: (err: any) => toast({ title: err?.response?.data?.message ?? 'Failed to add policy', variant: 'error' }),
-  });
-
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: PolicyForm }) => insuranceApi.update(id, data),
     onError: (err: any) => toast({ title: err?.response?.data?.message ?? 'Failed to update policy', variant: 'error' }),
@@ -354,9 +350,8 @@ export default function InsurancePage() {
         }
       }
 
-      const savedPolicy = editing
-        ? await updateMutation.mutateAsync({ id: editing.id, data })
-        : await createMutation.mutateAsync(data);
+      // The form only edits; AddPolicyDialog adds.
+      const savedPolicy = await updateMutation.mutateAsync({ id: editing!.id, data });
 
       if (toLink.length > 0) {
         const results = await Promise.allSettled(
@@ -376,7 +371,7 @@ export default function InsurancePage() {
       setSelectedVehicleIds([]);
       reset();
     } catch {
-      // createMutation/updateMutation's own onError already toasts the specific
+      // updateMutation's own onError already toasts the specific
       // message; this just prevents an unhandled rejection from mutateAsync (which
       // still rejects even with onError defined) from escaping RHF's handleSubmit.
     } finally {
@@ -412,7 +407,7 @@ export default function InsurancePage() {
   const yearly = yearlyPremiums(inForce);
 
   function openAdd() {
-    setEditing(null); reset(); setSelectedVehicleIds([]); setConfirmDelete(false); setShowForm(true);
+    closeForm(); setAdding(true);
   }
   function closeForm() {
     setShowForm(false); setEditing(null); setSelectedVehicleIds([]); setConfirmDelete(false); reset();
@@ -479,10 +474,17 @@ export default function InsurancePage() {
       )}
 
       {/* Add/Edit Form Modal */}
-      {showForm && (
+      {adding && (
+        <AddPolicyDialog
+          targetUserId={viewUserId}
+          ownerOptions={members.map((m) => ({ id: m.id, name: m.name }))}
+          onClose={() => setAdding(false)}
+        />
+      )}
+      {showForm && editing && (
         <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="policy-form-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
-            <h2 id="policy-form-title" className="text-xl font-semibold mb-4">{editing ? 'Edit Policy' : 'Add Insurance Policy'}</h2>
+            <h2 id="policy-form-title" className="text-xl font-semibold mb-4">Edit Policy</h2>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
@@ -631,7 +633,7 @@ export default function InsurancePage() {
                   Cancel
                 </Button>
                 <Button type="submit" disabled={isSaving}>
-                  {editing ? 'Update' : 'Add'} Policy
+                  Update Policy
                 </Button>
               </div>
             </form>

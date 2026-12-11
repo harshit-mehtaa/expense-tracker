@@ -57,16 +57,6 @@ async function openEditForm(user: ReturnType<typeof userEvent.setup>, policyName
   await user.click(within(card).getAllByRole('button')[0]);
 }
 
-/** Fills every field policySchema requires, so a create/update actually validates and submits. */
-async function fillRequiredPolicyFields(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByPlaceholderText(/LIC, HDFC Life/i), 'HDFC Ergo');
-  await user.type(screen.getByLabelText(/policy number/i), 'PN-001');
-  await user.type(screen.getByLabelText(/policy name/i), 'Bike Cover');
-  await user.type(screen.getByLabelText(/sum assured/i), '100000');
-  await user.type(screen.getByLabelText(/premium amount/i), '2000');
-  await user.type(screen.getByLabelText(/start date/i), '2024-01-01');
-}
-
 describe('Insurance page — smoke', () => {
   it('shows loading, then renders policy data (the loading->loaded transition)', async () => {
     renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers() });
@@ -192,101 +182,6 @@ describe('Insurance page — vehicle picker', () => {
     expect(screen.getByRole('checkbox', { name: /activa/i })).not.toBeChecked();
   });
 
-  it('creating a new VEHICLE policy starts with no vehicles selected', async () => {
-    const user = userEvent.setup();
-    renderPage(<InsurancePage />, {
-      route: '/insurance', user: MEMBER_USER,
-      handlers: [...insuranceHandlers([]), ...assetHandlers()],
-    });
-    await user.click(await screen.findByRole('button', { name: /add policy/i }));
-    await user.selectOptions(screen.getByLabelText(/policy type/i), 'VEHICLE');
-
-    expect(await screen.findByRole('checkbox', { name: /honda city/i })).not.toBeChecked();
-  });
-
-  it('creates a VEHICLE policy and links both selected vehicles after the policy exists', async () => {
-    const user = userEvent.setup();
-    const calls: string[] = [];
-    renderPage(<InsurancePage />, {
-      route: '/insurance', user: MEMBER_USER,
-      handlers: [
-        ...insuranceHandlers([]),
-        ...assetHandlers(),
-        http.post(url('/insurance'), () => {
-          calls.push('POST /insurance');
-          return HttpResponse.json({ data: { ...VEHICLE_POLICY, id: 'p-new' } }, { status: 201 });
-        }),
-        http.put(url('/assets/a-1'), async ({ request }) => {
-          calls.push('PUT /assets/a-1');
-          expect(await request.json()).toMatchObject({ insurancePolicyId: 'p-new' });
-          return HttpResponse.json({ data: VEHICLE_A });
-        }),
-        http.put(url('/assets/a-2'), async ({ request }) => {
-          calls.push('PUT /assets/a-2');
-          expect(await request.json()).toMatchObject({ insurancePolicyId: 'p-new' });
-          return HttpResponse.json({ data: VEHICLE_B });
-        }),
-      ],
-    });
-    await user.click(await screen.findByRole('button', { name: /add policy/i }));
-    await user.selectOptions(screen.getByLabelText(/policy type/i), 'VEHICLE');
-    await fillRequiredPolicyFields(user);
-    await user.click(await screen.findByRole('checkbox', { name: /honda city/i }));
-    await user.click(screen.getByRole('checkbox', { name: /activa/i }));
-    await user.click(submitButton());
-
-    // Both link PUTs fire concurrently (Promise.allSettled), so only their COMPLETION
-    // order relative to each other is unordered — wait for all 3 before asserting.
-    await waitFor(() => expect(calls).toHaveLength(3));
-    expect(calls[0]).toBe('POST /insurance');
-    expect(calls).toContain('PUT /assets/a-1');
-    expect(calls).toContain('PUT /assets/a-2');
-  });
-
-  it('closes the modal after a successful save', async () => {
-    const user = userEvent.setup();
-    renderPage(<InsurancePage />, {
-      route: '/insurance', user: MEMBER_USER,
-      handlers: [
-        ...insuranceHandlers([]),
-        ...assetHandlers(),
-        http.post(url('/insurance'), () => HttpResponse.json({ data: { ...VEHICLE_POLICY, id: 'p-new' } }, { status: 201 })),
-      ],
-    });
-    await user.click(await screen.findByRole('button', { name: /add policy/i }));
-    await user.selectOptions(screen.getByLabelText(/policy type/i), 'VEHICLE');
-    await fillRequiredPolicyFields(user);
-    await user.click(submitButton());
-
-    await waitFor(() => {
-      expect(screen.queryByRole('heading', { name: /add insurance policy/i })).toBeNull();
-    });
-  });
-
-  it('keeps the modal open with data intact when the policy save itself fails', async () => {
-    const user = userEvent.setup();
-    renderPage(<InsurancePage />, {
-      route: '/insurance', user: MEMBER_USER,
-      handlers: [
-        ...insuranceHandlers([]),
-        ...assetHandlers(),
-        http.post(url('/insurance'), () => HttpResponse.json({ message: 'Server exploded' }, { status: 500 })),
-      ],
-    });
-    await user.click(await screen.findByRole('button', { name: /add policy/i }));
-    await user.selectOptions(screen.getByLabelText(/policy type/i), 'VEHICLE');
-    await fillRequiredPolicyFields(user);
-    await user.click(submitButton());
-
-    // Both the mutation's own onError and the app-wide axios error interceptor toast
-    // the same failure — pre-existing, unrelated to this change.
-    await waitFor(() => {
-      expect(screen.getAllByText(/server exploded/i).length).toBeGreaterThan(0);
-    });
-    expect(screen.getByRole('heading', { name: /add insurance policy/i })).toBeInTheDocument();
-    expect(submitButton()).not.toBeDisabled();
-  });
-
   it('deselecting one vehicle while staying VEHICLE unlinks it, and the policy still saves', async () => {
     const user = userEvent.setup();
     const calls: string[] = [];
@@ -393,48 +288,6 @@ describe('Insurance page — vehicle picker', () => {
     expect(policyPutCalled).toBe(true);
   });
 
-  it('reports a partial link failure with a count, after the policy is already saved', async () => {
-    const user = userEvent.setup();
-    renderPage(<InsurancePage />, {
-      route: '/insurance', user: MEMBER_USER,
-      handlers: [
-        ...insuranceHandlers([]),
-        ...assetHandlers(),
-        http.post(url('/insurance'), () => HttpResponse.json({ data: { ...VEHICLE_POLICY, id: 'p-new' } }, { status: 201 })),
-        http.put(url('/assets/a-1'), () => HttpResponse.json({ data: VEHICLE_A })),
-        http.put(url('/assets/a-2'), () => HttpResponse.json({ message: 'Server exploded' }, { status: 500 })),
-      ],
-    });
-    await user.click(await screen.findByRole('button', { name: /add policy/i }));
-    await user.selectOptions(screen.getByLabelText(/policy type/i), 'VEHICLE');
-    await fillRequiredPolicyFields(user);
-    await user.click(await screen.findByRole('checkbox', { name: /honda city/i }));
-    await user.click(screen.getByRole('checkbox', { name: /activa/i }));
-    await user.click(submitButton());
-
-    await waitFor(() => {
-      expect(screen.getByText(/policy saved, but 1 of 2 vehicle link\(s\) failed/i)).toBeInTheDocument();
-    });
-  });
-
-  it('shows a hint when a candidate vehicle is already linked to a different policy', async () => {
-    const user = userEvent.setup();
-    renderPage(<InsurancePage />, {
-      route: '/insurance', user: MEMBER_USER,
-      handlers: [
-        ...insuranceHandlers([]),
-        ...assetHandlers([
-          { ...VEHICLE_A, insurancePolicyId: 'p-other', insurancePolicy: { id: 'p-other', policyType: 'VEHICLE', providerName: 'ICICI Lombard', policyName: 'Old Cover' } },
-          VEHICLE_B,
-        ]),
-      ],
-    });
-    await user.click(await screen.findByRole('button', { name: /add policy/i }));
-    await user.selectOptions(screen.getByLabelText(/policy type/i), 'VEHICLE');
-
-    expect(await screen.findByText(/currently linked to ICICI Lombard/i)).toBeInTheDocument();
-  });
-
   it('scopes the candidate list to the policy owner when an ADMIN edits another member from family-wide view', async () => {
     const user = userEvent.setup();
     let requestedTargetUserId: string | null = null;
@@ -452,33 +305,6 @@ describe('Insurance page — vehicle picker', () => {
     await openEditForm(user, 'Two Wheeler Cover');
 
     await waitFor(() => expect(requestedTargetUserId).toBe('u-other-member'));
-  });
-
-  it('shows a fallback message when the vehicle list fails to load', async () => {
-    const user = userEvent.setup();
-    renderPage(<InsurancePage />, {
-      route: '/insurance', user: MEMBER_USER,
-      handlers: [
-        ...insuranceHandlers([]),
-        http.get(url('/assets'), () => HttpResponse.json({ message: 'Server exploded' }, { status: 500 })),
-      ],
-    });
-    await user.click(await screen.findByRole('button', { name: /add policy/i }));
-    await user.selectOptions(screen.getByLabelText(/policy type/i), 'VEHICLE');
-
-    expect(await screen.findByText(/couldn't load vehicles/i)).toBeInTheDocument();
-  });
-
-  it('shows an empty-state hint when there are no vehicle assets yet', async () => {
-    const user = userEvent.setup();
-    renderPage(<InsurancePage />, {
-      route: '/insurance', user: MEMBER_USER,
-      handlers: [...insuranceHandlers([]), ...assetHandlers([])],
-    });
-    await user.click(await screen.findByRole('button', { name: /add policy/i }));
-    await user.selectOptions(screen.getByLabelText(/policy type/i), 'VEHICLE');
-
-    expect(await screen.findByText(/no vehicle assets yet/i)).toBeInTheDocument();
   });
 
   it('hides a sold vehicle from new candidates, but keeps an already-linked one selectable', async () => {
@@ -518,30 +344,6 @@ describe('Insurance page — vehicle picker', () => {
 
     await waitFor(() => expect(body).not.toBeNull());
     expect(body).toHaveProperty('premiumDueDate', null);
-  });
-
-  it('invalidates the assets cache once the full link reconciliation completes', async () => {
-    const user = userEvent.setup();
-    const { queryClient } = renderPage(<InsurancePage />, {
-      route: '/insurance', user: MEMBER_USER,
-      handlers: [
-        ...insuranceHandlers([]),
-        ...assetHandlers(),
-        http.post(url('/insurance'), () => HttpResponse.json({ data: { ...VEHICLE_POLICY, id: 'p-new' } }, { status: 201 })),
-        http.put(url('/assets/a-1'), () => HttpResponse.json({ data: VEHICLE_A })),
-      ],
-    });
-    await user.click(await screen.findByRole('button', { name: /add policy/i }));
-    await user.selectOptions(screen.getByLabelText(/policy type/i), 'VEHICLE');
-    await fillRequiredPolicyFields(user);
-    await user.click(await screen.findByRole('checkbox', { name: /honda city/i }));
-    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
-    await user.click(submitButton());
-
-    await waitFor(() => {
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['insurance'] });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['assets'] });
-    });
   });
 });
 
