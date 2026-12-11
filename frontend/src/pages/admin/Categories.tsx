@@ -15,13 +15,10 @@ import { INRDisplay } from '@/components/shared/INRDisplay';
 import { SectionCard } from '@/components/investments/parts';
 import {
   CategoryRulesManager,
-  StagedCategoryRules,
-  errorMessage,
-  postCategoryRule,
   useCategoryRules,
-  type RuleDraft,
 } from '@/components/categories/CategoryRulesManager';
 import { LearnedCategories } from '@/components/categories/LearnedCategories';
+import { AddCategoryDialog } from '@/components/categories/AddCategoryDialog';
 import {
   getCategoryLabel,
   getCategoryPath,
@@ -29,6 +26,7 @@ import {
   sortCategoriesByNameAsc,
 } from '@/lib/categoryUtils';
 import { invalidateFinancialReports } from '@/lib/queryInvalidation';
+import { COLOR_PRESETS } from '@/lib/categoryColours';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -88,21 +86,7 @@ function useCategories() {
   });
 }
 
-// ── Preset colours ────────────────────────────────────────────────────────────
-
-/** Named, so each swatch button has something to say to a screen reader. */
-const COLOR_PRESETS: ReadonlyArray<{ hex: string; name: string }> = [
-  { hex: '#3b82f6', name: 'Blue' },
-  { hex: '#22c55e', name: 'Green' },
-  { hex: '#f97316', name: 'Orange' },
-  { hex: '#ef4444', name: 'Red' },
-  { hex: '#ec4899', name: 'Pink' },
-  { hex: '#14b8a6', name: 'Teal' },
-  { hex: '#8b5cf6', name: 'Violet' },
-  { hex: '#f59e0b', name: 'Amber' },
-  { hex: '#10b981', name: 'Emerald' },
-  { hex: '#64748b', name: 'Slate' },
-];
+// ── Preset icons ──────────────────────────────────────────────────────────────
 
 const EMOJI_PRESETS = [
   '🍽️', '🥦', '🛒', '🍕', '💊', '🏥', '📺', '💇', '🏠',
@@ -162,7 +146,8 @@ const CHIP_GROUPS: ReadonlyArray<{ type: Exclude<CategoryType, 'EXPENSE'>; title
  */
 export default function CategoriesPage() {
   const qc = useQueryClient();
-  const [showAdd, setShowAdd] = useState(false);
+  // The Add dialog, and the category it was opened under, if any.
+  const [adding, setAdding] = useState<{ parent?: Category } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [deleteCat, setDeleteCat] = useState<Category | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -180,9 +165,7 @@ export default function CategoriesPage() {
   const { data: categories = [], isLoading, isError } = useCategories();
   // The signed-in user's rules — the same ['category-rules'] cache the dedicated section
   // and the edit panel read, so a staged rule is checked against exactly what they show.
-  const { data: myRules = [], isLoading: myRulesLoading, isError: myRulesError } = useCategoryRules();
-  // Rules for a category that doesn't exist yet (Add dialog) — saved once it's created.
-  const [stagedRules, setStagedRules] = useState<RuleDraft[]>([]);
+  const { data: myRules = [] } = useCategoryRules();
 
   // Looked up by id on every render, so the panel never edits a stale copy and closes
   // by itself once the category is merged or deleted away.
@@ -202,22 +185,6 @@ export default function CategoriesPage() {
     return () => document.removeEventListener('keydown', handleKey);
   }, [activeMenu]);
 
-  // ── Add form ───────────────────────────────────────────────────────────────
-  const {
-    register,
-    handleSubmit,
-    reset,
-    watch,
-    setValue,
-    formState: { errors },
-  } = useForm<CategoryForm>({
-    resolver: zodResolver(categorySchema),
-    // No colour preselected. The form used to default to the first preset, which meant
-    // every new category was created green: the backend applies its own styling only when
-    // no colour is sent, so a preselected swatch silently overrode it every time.
-    defaultValues: { type: 'EXPENSE', color: '', parentId: '' },
-  });
-
   // ── Edit form ──────────────────────────────────────────────────────────────
   const {
     register: editRegister,
@@ -229,7 +196,6 @@ export default function CategoriesPage() {
   } = useForm<EditCategoryForm>({ resolver: zodResolver(editCategorySchema) });
 
   // ── Mutations ──────────────────────────────────────────────────────────────
-  const [addError, setAddError] = useState<string | null>(null);
   const invalidateCategoryData = () => {
     qc.invalidateQueries({ queryKey: ['categories'] });
     qc.invalidateQueries({ queryKey: ['categories', 'all'] });
@@ -240,53 +206,19 @@ export default function CategoriesPage() {
     invalidateFinancialReports(qc);
   };
 
-  // Creates the category, then its staged rules. One mutation, so the dialog stays busy (and
-  // the staged list locked) until the last rule is saved. Staged rules were checked against
-  // the server's rules, so a rule failing here is rare — a race, a network error, a duplicate
-  // staged before the saved rules loaded, or regex syntax the browser accepts but the
-  // backend's older Node rejects. The category then already exists, so the user is taken to
-  // its edit panel, told which rules didn't save.
-  const addMutation = useMutation({
-    mutationFn: async (data: CategoryForm) => {
-      const res = await api.post<{ data: Category }>('/categories', buildCategoryPayload(data));
-      const category = res.data.data;
-      const failures: Array<{ pattern: string; message: string }> = [];
-      // Gated on the submitted type — the same condition that shows or hides the rules
-      // section (and its "won't be saved" note) in the dialog.
-      if (isRuleCategoryType(data.type)) {
-        // One at a time, in order: regex rules are evaluated oldest-first.
-        for (const rule of stagedRules) {
-          try {
-            await postCategoryRule({ ...rule, categoryId: category.id });
-          } catch (err) {
-            failures.push({ pattern: rule.pattern, message: errorMessage(err, 'Could not save rule') });
-          }
-        }
-      }
-      return { category, failures };
-    },
-    onSuccess: ({ category, failures }) => {
-      invalidateCategoryData();
-      setShowAdd(false);
-      reset();
-      setAddError(null);
-      setStagedRules([]);
-      // Show where it landed: a new sub-category's parent opens.
-      if (category.parentId) setExpanded((prev) => new Set(prev).add(category.parentId!));
-      if (failures.length > 0) {
-        setJustCreated(category);
-        openEdit(category);
-        // After openEdit, which clears editError.
-        setEditError(
-          `Category created, but ${failures.length} rule${failures.length === 1 ? '' : 's'} could not be saved: `
-          + failures.map((f) => `"${f.pattern}" (${f.message})`).join('; '),
-        );
-      }
-    },
-    onError: (err: any) => {
-      setAddError(err?.response?.data?.message ?? 'Failed to create category');
-    },
-  });
+  // A new category lands open under its parent. Its keyword rule is saved after it, so
+  // when only the rule fails the category opens in the edit panel, which says why.
+  const onCreated = (category: Category, ruleError?: string) => {
+    invalidateCategoryData();
+    setAdding(null);
+    if (category.parentId) setExpanded((prev) => new Set(prev).add(category.parentId!));
+    if (ruleError) {
+      setJustCreated(category);
+      openEdit(category);
+      // After openEdit, which clears editError.
+      setEditError(`Category created, but its rule could not be saved: ${ruleError}`);
+    }
+  };
 
   const [editError, setEditError] = useState<string | null>(null);
   const [editSaved, setEditSaved] = useState(false);
@@ -332,10 +264,7 @@ export default function CategoriesPage() {
 
   // ── Helpers ────────────────────────────────────────────────────────────────
   const openAdd = (parent?: Category) => {
-    setAddError(null);
-    reset({ type: parent?.type ?? 'EXPENSE', color: '', parentId: parent?.id ?? '', name: '', icon: '' });
-    setStagedRules([]);
-    setShowAdd(true);
+    setAdding({ parent });
     setActiveMenu(null);
   };
 
@@ -411,15 +340,9 @@ export default function CategoriesPage() {
   const clearFilters = () => { setQuery(''); setTypeFilter(DEFAULT_TYPE_FILTER); };
 
   // ── Edit panel derived values ──────────────────────────────────────────────
-  const addColor = watch('color');
   const editColor = editWatch('color');
-  const addIcon = watch('icon');
   const editIcon = editWatch('icon');
-  const addType = watch('type');
-  const addParentId = watch('parentId');
-  const addParent = addParentId ? categories.find((c) => c.id === addParentId) : undefined;
   const editType = editWatch('type') ?? editCat?.type;
-  const addParentOptions = sortCategoriesByNameAsc(categories.filter((c) => c.type === addType));
   const editParentOptions = sortCategoriesByNameAsc(categories.filter((c) => (
     c.type === editType
     && c.id !== editCat?.id
@@ -741,115 +664,14 @@ export default function CategoriesPage() {
       )}
 
       {/* ── Add modal ────────────────────────────────────────────────────────── */}
-      {showAdd && (
-        <Modal titleId={`${ids}-add`} wide>
-          <h2 id={`${ids}-add`} className="text-lg font-semibold">
-            {addParent ? `New sub-category of ${addParent.name}` : 'New category'}
-          </h2>
-          <form
-            id="add-category-form"
-            onSubmit={handleSubmit((data) => addMutation.mutate(data))}
-            className="space-y-4"
-          >
-            <div className="space-y-1.5">
-              <Label htmlFor="add-name" required>Name</Label>
-              <Input id="add-name" placeholder="e.g. Groceries" {...register('name')} />
-              {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="add-type" required>Type</Label>
-              <select
-                id="add-type"
-                {...register('type')}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-              >
-                <option value="EXPENSE">Expense</option>
-                <option value="INCOME">Income</option>
-                <option value="ASSET">Asset</option>
-                <option value="LIABILITY">Liability</option>
-              </select>
-              {errors.type && <p className="text-xs text-destructive">{errors.type.message}</p>}
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="add-parent">Parent category (optional)</Label>
-              <select
-                id="add-parent"
-                {...register('parentId')}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-              >
-                <option value="">None (top level)</option>
-                {addParentOptions.map((c) => (
-                  <option key={c.id} value={c.id}>{getCategoryLabel(c, categories)}</option>
-                ))}
-              </select>
-              {errors.parentId && <p className="text-xs text-destructive">{errors.parentId.message}</p>}
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="add-icon">Icon (emoji, optional)</Label>
-              <div className="flex items-center gap-2">
-                <Input
-                  id="add-icon"
-                  placeholder="e.g. 🛒"
-                  maxLength={30}
-                  {...register('icon')}
-                />
-                <IconPreview icon={addIcon} />
-              </div>
-              <EmojiPicker
-                selected={addIcon}
-                onSelect={(emoji) => setValue('icon', emoji, { shouldDirty: true, shouldValidate: true })}
-                onClear={() => setValue('icon', '', { shouldDirty: true, shouldValidate: true })}
-              />
-              {errors.icon && <p className="text-xs text-destructive">{errors.icon.message}</p>}
-            </div>
-
-            <ColourField
-              legend="Colour (optional)"
-              value={addColor}
-              onPick={(c) => setValue('color', c)}
-              input={<Input aria-label="Custom colour (hex)" className="w-28 font-mono text-xs" placeholder="#22c55e" {...register('color')} />}
-              error={errors.color?.message}
-            />
-          </form>
-
-          {/* Outside the <form>: nothing in the rules editor may submit the category. */}
-          {isRuleCategoryType(addType) ? (
-            <RulesSection>
-              <StagedCategoryRules
-                value={stagedRules}
-                onChange={setStagedRules}
-                existingRules={myRules}
-                rulesUnavailable={myRulesLoading || myRulesError}
-                disabled={addMutation.isPending}
-              />
-            </RulesSection>
-          ) : stagedRules.length > 0 && (
-            <p className="text-xs text-caution-ink">
-              {stagedRules.length} staged rule{stagedRules.length === 1 ? '' : 's'} won&apos;t be saved — rules can only
-              assign income or expense categories.
-            </p>
-          )}
-
-          {addError && <p className="text-xs text-destructive">{addError}</p>}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              // Not while saving: the category and its rules would still be created.
-              disabled={addMutation.isPending}
-              onClick={() => { setShowAdd(false); setAddError(null); setStagedRules([]); }}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" form="add-category-form" disabled={addMutation.isPending}>
-              {addMutation.isPending ? 'Saving…' : 'Add category'}
-            </Button>
-          </div>
-        </Modal>
+      {adding && (
+        <AddCategoryDialog
+          categories={categories}
+          parent={adding.parent}
+          existingRules={myRules}
+          onClose={() => setAdding(null)}
+          onCreated={(c, ruleError) => onCreated(c as Category, ruleError)}
+        />
       )}
 
       {/* ── Merge modal ──────────────────────────────────────────────────────── */}

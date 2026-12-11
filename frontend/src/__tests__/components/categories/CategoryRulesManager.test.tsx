@@ -13,7 +13,6 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { CategoryLike } from '@/lib/categoryUtils';
-import { useState } from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -21,7 +20,6 @@ import {
   MAX_PATTERN_LENGTH,
   MAX_RULES,
   REGEX_LITERAL_WITH_FLAGS,
-  StagedCategoryRules,
   validateRuleInput,
   type CategoryRule,
   type RuleDraft,
@@ -492,79 +490,5 @@ describe('CategoryRulesManager — unscoped (dedicated section) keeps its behavi
 
     expect(await screen.findByText('You can have at most 100 auto-categorization rules')).toBeInTheDocument();
     expect(onBody).not.toHaveBeenCalled();
-  });
-});
-
-describe('StagedCategoryRules (Add Category dialog — nothing is saved until the category is)', () => {
-  function Harness({ existing = [] as RuleDraft[], initial = [] as RuleDraft[], rulesUnavailable = false, onValue = (_: RuleDraft[]) => {} }) {
-    const [value, setValue] = useState<RuleDraft[]>(initial);
-    return (
-      <form onSubmit={(e) => { e.preventDefault(); throw new Error('the category form must not submit'); }}>
-        <StagedCategoryRules
-          value={value}
-          onChange={(v) => { setValue(v); onValue(v); }}
-          existingRules={existing}
-          rulesUnavailable={rulesUnavailable}
-        />
-      </form>
-    );
-  }
-
-  it('stages rules locally (regex by default) without any request, and removes them', async () => {
-    const user = userEvent.setup();
-    const onValue = vi.fn();
-    // No MSW handler for /category-rules POST: any request would fail the test.
-    renderPage(<Harness onValue={onValue} />, { route: '/' });
-
-    expect(screen.getByLabelText('Match type')).toHaveValue('REGEX');
-    expect(screen.getByText('Rules are saved when you add the category.')).toBeInTheDocument();
-    await user.type(screen.getByLabelText('Pattern'), '^upi/.*swiggy{Enter}');
-    await user.selectOptions(screen.getByLabelText('Match type'), 'KEYWORD');
-    await user.type(screen.getByLabelText('Pattern'), 'zomato');
-    await user.click(screen.getByRole('button', { name: 'Add' }));
-
-    const list = screen.getByRole('list', { name: 'Rules to add' });
-    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
-    expect(onValue).toHaveBeenLastCalledWith([
-      { matchType: 'REGEX', pattern: '^upi/.*swiggy' },
-      { matchType: 'KEYWORD', pattern: 'zomato' },
-    ]);
-
-    await user.click(screen.getByRole('button', { name: 'Remove rule ^upi/.*swiggy' }));
-    expect(onValue).toHaveBeenLastCalledWith([{ matchType: 'KEYWORD', pattern: 'zomato' }]);
-  });
-
-  it('rejects a duplicate of an existing rule or of another staged one', async () => {
-    const user = userEvent.setup();
-    renderPage(<Harness existing={[{ matchType: 'REGEX', pattern: '^neft' }]} initial={[{ matchType: 'REGEX', pattern: 'blinkit' }]} />, { route: '/' });
-
-    await user.type(screen.getByLabelText('Pattern'), '^neft{Enter}');
-    expect(screen.getByText('A regex rule for "^neft" already exists')).toBeInTheDocument();
-    await user.clear(screen.getByLabelText('Pattern'));
-    await user.type(screen.getByLabelText('Pattern'), 'blinkit{Enter}');
-    expect(screen.getByText('A regex rule for "blinkit" already exists')).toBeInTheDocument();
-    expect(within(screen.getByRole('list', { name: 'Rules to add' })).getAllByRole('listitem')).toHaveLength(1);
-  });
-
-  it('counts staged rules toward the 100-rule cap', async () => {
-    const user = userEvent.setup();
-    const existing = Array.from({ length: 99 }, (_, i) => ({ matchType: 'KEYWORD' as const, pattern: `kw${i}` }));
-    renderPage(<Harness existing={existing} initial={[{ matchType: 'REGEX', pattern: 'one' }]} />, { route: '/' });
-
-    await user.type(screen.getByLabelText('Pattern'), 'two{Enter}');
-    expect(screen.getByText('You can have at most 100 auto-categorization rules')).toBeInTheDocument();
-  });
-
-  it('says when existing rules could not be checked (loading or failed)', () => {
-    renderPage(<Harness rulesUnavailable />, { route: '/' });
-    expect(screen.getByText(/your existing rules aren't loaded/i)).toBeInTheDocument();
-  });
-
-  it('ignores an empty pattern', async () => {
-    const user = userEvent.setup();
-    const onValue = vi.fn();
-    renderPage(<Harness onValue={onValue} />, { route: '/' });
-    await user.click(screen.getByRole('button', { name: 'Add' }));
-    expect(onValue).not.toHaveBeenCalled();
   });
 });

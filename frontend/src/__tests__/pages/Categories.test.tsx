@@ -108,10 +108,7 @@ describe('Categories page — smoke', () => {
 
     await user.click(screen.getByRole('button', { name: /new category/i }));
 
-    // Match the modal heading (h2): the dialog's own submit says "Add category".
-    expect(
-      await screen.findByRole('heading', { level: 2, name: /new category/i }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'New category' })).toBeInTheDocument();
   });
 });
 
@@ -395,7 +392,7 @@ describe('Categories page — a new category is not forced to a default colour',
     await screen.findByText('Food');
     await user.click(screen.getByRole('button', { name: /new category/i }));
     await user.type(await screen.findByLabelText(/^name/i), 'Hotstar');
-    const submit = screen.getByRole('button', { name: /^add category$/i });
+    const submit = screen.getByRole('button', { name: 'Create category' });
     await user.click(submit);
 
     await waitFor(() => expect(body).not.toBeNull());
@@ -442,19 +439,18 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
         : HttpResponse.json({ message: 'A EXPENSE category named "Quick Commerce" already exists' }, { status });
     });
 
-  const dialog = (name: string) => within(screen.getByRole('heading', { name }).parentElement!);
   // The edit form is a panel beside the list now, not a modal.
   const panel = () => within(screen.getByRole('region', { name: /^edit · /i }));
 
   async function openAdd(user: ReturnType<typeof userEvent.setup>) {
     await screen.findByText('Food', { ignore: 'option, script, style' });
     await user.click(screen.getByRole('button', { name: /new category/i }));
-    const d = dialog('New category');
+    const d = within(screen.getByRole('dialog', { name: 'New category' }));
     await user.type(d.getByLabelText(/^name/i), 'Quick Commerce');
     return d;
   }
 
-  it('creates the category, then its staged rules one at a time in order, and shows them in the dedicated section', async () => {
+  it('creates the category, then its keyword rule, and shows the rule in the dedicated section', async () => {
     const user = userEvent.setup();
     const api = rulesApi();
     renderPage(<CategoriesPage />, {
@@ -462,29 +458,16 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
       handlers: [...categoryHandlers([FOOD_CAT]), createCategory(api.calls), ...api.handlers],
     });
     const d = await openAdd(user);
+    await user.type(d.getByLabelText(/when payee contains/i), 'zepto');
+    await user.click(d.getByRole('button', { name: 'Create category' }));
 
-    expect(d.getByLabelText('Match type')).toHaveValue('REGEX');
-    await user.type(d.getByLabelText('Pattern'), '^upi/.*blinkit{Enter}');
-    await user.selectOptions(d.getByLabelText('Match type'), 'KEYWORD');
-    await user.type(d.getByLabelText('Pattern'), 'zepto');
-    await user.click(d.getByRole('button', { name: 'Add' }));
-    // Staging never submits the category form
-    expect(api.calls).toEqual([]);
-
-    await user.click(d.getByRole('button', { name: /^add category$/i }));
-
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'New category' })).toBeNull());
-    expect(api.calls).toEqual([
-      'POST category',
-      'POST rule ^upi/.*blinkit → cat-new',
-      'POST rule zepto → cat-new',
-    ]);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New category' })).toBeNull());
+    expect(api.calls).toEqual(['POST category', 'POST rule zepto → cat-new']);
     const section = within(await screen.findByRole('list', { name: 'Auto-categorization rules' }));
-    expect(section.getByText('/^upi/.*blinkit/')).toBeInTheDocument();
     expect(section.getByText('zepto')).toBeInTheDocument();
   });
 
-  it('only creates the category when no rules are staged', async () => {
+  it('only creates the category when no keyword is given', async () => {
     const user = userEvent.setup();
     const api = rulesApi();
     renderPage(<CategoriesPage />, {
@@ -492,13 +475,13 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
       handlers: [...categoryHandlers([FOOD_CAT]), createCategory(api.calls), ...api.handlers],
     });
     const d = await openAdd(user);
-    await user.click(d.getByRole('button', { name: /^add category$/i }));
+    await user.click(d.getByRole('button', { name: 'Create category' }));
 
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'New category' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New category' })).toBeNull());
     expect(api.calls).toEqual(['POST category']);
   });
 
-  it('keeps the dialog busy until the last rule is saved', async () => {
+  it('keeps the dialog busy, Cancel included, until the rule is saved', async () => {
     const user = userEvent.setup();
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -516,43 +499,17 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
       ],
     });
     const d = await openAdd(user);
-    await user.type(d.getByLabelText('Pattern'), 'blinkit{Enter}');
-    await user.click(d.getByRole('button', { name: /^add category$/i }));
+    await user.type(d.getByLabelText(/when payee contains/i), 'blinkit');
+    await user.click(d.getByRole('button', { name: 'Create category' }));
 
     await waitFor(() => expect(calls).toEqual(['POST category']));
-    expect(d.getByRole('button', { name: /saving/i })).toBeDisabled();
+    expect(d.getByRole('button', { name: 'Create category' })).toBeDisabled();
+    expect(d.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     release();
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'New category' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New category' })).toBeNull());
   });
 
-  it('locks the staged rules (and Cancel) while saving, so what is saved is what was shown', async () => {
-    const user = userEvent.setup();
-    let release!: () => void;
-    const gate = new Promise<void>((r) => { release = r; });
-    const calls: string[] = [];
-    renderPage(<CategoriesPage />, {
-      route: '/categories',
-      handlers: [
-        ...categoryHandlers([FOOD_CAT]),
-        createCategory(calls),
-        http.get(url('/category-rules'), () => HttpResponse.json({ data: [] })),
-        http.post(url('/category-rules'), async () => { await gate; return HttpResponse.json({ data: {} }, { status: 201 }); }),
-      ],
-    });
-    const d = await openAdd(user);
-    await user.type(d.getByLabelText('Pattern'), 'blinkit{Enter}');
-    await user.click(d.getByRole('button', { name: /^add category$/i }));
-    await waitFor(() => expect(calls).toEqual(['POST category']));
-
-    expect(d.getByLabelText('Pattern')).toBeDisabled();
-    expect(d.getByRole('button', { name: 'Add' })).toBeDisabled();
-    expect(d.getByRole('button', { name: 'Remove rule blinkit' })).toBeDisabled();
-    expect(d.getByRole('button', { name: /cancel/i })).toBeDisabled();
-    release();
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'New category' })).toBeNull());
-  });
-
-  it('if a rule still fails after the category is created, opens the new category\'s Edit dialog saying which', async () => {
+  it('if the rule fails after the category is created, opens the new category\'s edit panel saying why', async () => {
     const user = userEvent.setup();
     const api = rulesApi([], { failPatterns: ['zepto'] });
     renderPage(<CategoriesPage />, {
@@ -560,19 +517,18 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
       handlers: [...categoryHandlers([FOOD_CAT]), createCategory(api.calls), ...api.handlers],
     });
     const d = await openAdd(user);
-    await user.type(d.getByLabelText('Pattern'), 'blinkit{Enter}');
-    await user.type(d.getByLabelText('Pattern'), 'zepto{Enter}');
-    await user.click(d.getByRole('button', { name: /^add category$/i }));
+    await user.type(d.getByLabelText(/when payee contains/i), 'zepto');
+    await user.click(d.getByRole('button', { name: 'Create category' }));
 
     // The new category opens in the edit panel, even before the refetched list has it.
     const edit = within(await screen.findByRole('region', { name: 'Edit · Quick Commerce' }));
     expect(edit.getByText(
-      'Category created, but 1 rule could not be saved: "zepto" (A regex rule for "x" already exists)',
+      'Category created, but its rule could not be saved: A regex rule for "x" already exists',
     )).toBeInTheDocument();
     expect(edit.getByLabelText(/^name/i)).toHaveValue('Quick Commerce');
   });
 
-  it('does not post rules when the category itself is rejected, and keeps them staged', async () => {
+  it('does not post the rule when the category itself is rejected, and stays open saying why', async () => {
     const user = userEvent.setup();
     const api = rulesApi();
     renderPage(<CategoriesPage />, {
@@ -580,33 +536,33 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
       handlers: [...categoryHandlers([FOOD_CAT]), createCategory(api.calls, 409), ...api.handlers],
     });
     const d = await openAdd(user);
-    await user.type(d.getByLabelText('Pattern'), 'blinkit{Enter}');
-    await user.click(d.getByRole('button', { name: /^add category$/i }));
+    await user.type(d.getByLabelText(/when payee contains/i), 'blinkit');
+    await user.click(d.getByRole('button', { name: 'Create category' }));
 
-    expect(await d.findByText(/already exists/)).toBeInTheDocument();
+    expect(await d.findByRole('alert')).toHaveTextContent(/already exists/);
     expect(api.calls).toEqual(['POST category']);
-    expect(within(d.getByRole('list', { name: 'Rules to add' })).getAllByRole('listitem')).toHaveLength(1);
+    expect(d.getByLabelText(/when payee contains/i)).toHaveValue('blinkit');
   });
 
-  it('hides rules for asset/liability categories and never saves staged ones for them', async () => {
+  it('offers no rule for an asset or liability category, and never saves one for it', async () => {
     const user = userEvent.setup();
     const api = rulesApi();
     renderPage(<CategoriesPage />, {
       route: '/categories',
-      handlers: [...categoryHandlers([FOOD_CAT]), createCategory(api.calls), ...api.handlers],
+      handlers: [...categoryHandlers([FOOD_CAT, GOLD_CAT]), createCategory(api.calls), ...api.handlers],
     });
     const d = await openAdd(user);
-    await user.type(d.getByLabelText('Pattern'), 'blinkit{Enter}');
-    await user.selectOptions(d.getByLabelText(/^type/i), 'ASSET');
+    await user.type(d.getByLabelText(/when payee contains/i), 'blinkit');
+    await user.click(within(d.getByRole('group', { name: 'Type' })).getByRole('button', { name: 'Asset' }));
 
-    expect(d.queryByLabelText('Pattern')).toBeNull();
-    expect(d.getByText("1 staged rule won't be saved — rules can only assign income or expense categories.")).toBeInTheDocument();
-    await user.click(d.getByRole('button', { name: /^add category$/i }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'New category' })).toBeNull());
+    expect(d.queryByLabelText(/when payee contains/i)).toBeNull();
+    expect(within(d.getByLabelText(/^inside/i)).getByRole('option', { name: 'Gold' })).toBeInTheDocument();
+    await user.click(d.getByRole('button', { name: 'Create category' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New category' })).toBeNull());
     expect(api.calls).toEqual(['POST category']);
   });
 
-  it('starts every Add dialog with no staged rules (cancel discards them)', async () => {
+  it('starts every Add dialog blank (cancel discards what was typed)', async () => {
     const user = userEvent.setup();
     const api = rulesApi();
     renderPage(<CategoriesPage />, {
@@ -614,11 +570,12 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
       handlers: [...categoryHandlers([FOOD_CAT]), ...api.handlers],
     });
     let d = await openAdd(user);
-    await user.type(d.getByLabelText('Pattern'), 'blinkit{Enter}');
-    await user.click(d.getByRole('button', { name: /cancel/i }));
+    await user.type(d.getByLabelText(/when payee contains/i), 'blinkit');
+    await user.click(d.getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('button', { name: /new category/i }));
-    d = dialog('New category');
-    expect(d.queryByRole('list', { name: 'Rules to add' })).toBeNull();
+    d = within(screen.getByRole('dialog', { name: 'New category' }));
+    expect(d.getByLabelText(/^name/i)).toHaveValue('');
+    expect(d.getByLabelText(/when payee contains/i)).toHaveValue('');
   });
 
   it('Edit: lists, adds and removes this category\'s rules straight away — reflected in the dedicated section', async () => {
@@ -757,9 +714,9 @@ describe('Categories page — reskin layout', () => {
     await openFood(user);
     await user.click(screen.getByRole('button', { name: 'Add sub-category under Food' }));
     const d = within(screen.getByRole('dialog', { name: 'New sub-category of Food' }));
-    expect(d.getByLabelText(/parent category/i)).toHaveValue('food');
+    expect(d.getByLabelText(/^inside/i)).toHaveValue('food');
     await user.type(d.getByLabelText(/^name/i), 'Snacks');
-    await user.click(d.getByRole('button', { name: /^add category$/i }));
+    await user.click(d.getByRole('button', { name: 'Create category' }));
     await waitFor(() => expect(body).toMatchObject({ name: 'Snacks', parentId: 'food', type: 'EXPENSE' }));
   });
 
