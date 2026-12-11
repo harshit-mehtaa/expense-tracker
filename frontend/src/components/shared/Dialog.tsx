@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type FormEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -14,6 +15,9 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([t
  *
  * Given `onSubmit`, the body and footer sit in one <form>, so a submit button in the
  * footer submits the fields above it.
+ *
+ * It renders on document.body, not where it is used: a page's `space-y-*` would give a
+ * fixed overlay a top margin, and a transformed ancestor would become its frame.
  */
 export function Dialog({
   title, subtitle, onClose, children, footer, footerStart, onSubmit, size = 'lg', className,
@@ -72,7 +76,7 @@ export function Dialog({
     </>
   );
 
-  return (
+  return createPortal(
     <div
       data-testid="dialog-backdrop"
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4 backdrop-blur-[2px] sm:p-6 md:pt-12"
@@ -105,6 +109,7 @@ export function Dialog({
         </div>
         {onSubmit ? <form onSubmit={onSubmit} noValidate>{body}</form> : body}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

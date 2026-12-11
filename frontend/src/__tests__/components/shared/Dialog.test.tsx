@@ -98,9 +98,18 @@ describe('Dialog', () => {
   });
 
   it('has no form without onSubmit, and the md size is narrower', () => {
-    const { container } = render(<Dialog title="T" size="md" onClose={() => {}}>x</Dialog>);
-    expect(container.querySelector('form')).toBeNull();
+    render(<Dialog title="T" size="md" onClose={() => {}}>x</Dialog>);
+    expect(screen.getByRole('dialog').closest('form')).toBeNull();
+    expect(screen.getByRole('dialog').querySelector('form')).toBeNull();
     expect(screen.getByRole('dialog')).toHaveClass('max-w-[640px]');
+  });
+
+  it('renders on document.body, so the opener\'s layout (a space-y margin, a transform) cannot move it', () => {
+    const { container } = render(
+      <div className="space-y-4"><p>first</p><Dialog title="T" onClose={() => {}}>x</Dialog></div>,
+    );
+    expect(container).not.toContainElement(screen.getByRole('dialog'));
+    expect(screen.getByTestId('dialog-backdrop').parentElement).toBe(document.body);
   });
 });
 

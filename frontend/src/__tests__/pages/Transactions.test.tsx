@@ -817,13 +817,13 @@ describe('Transactions page — URL-driven tabs', () => {
 describe('Transactions page — quick add deep link', () => {
   it('?add=1 with a draft opens the Add form pre-filled, and closing it forgets the draft', async () => {
     const user = userEvent.setup();
-    const { container } = renderPage(<TransactionsPage />, {
+    renderPage(<TransactionsPage />, {
       route: '/transactions?add=1&amount=1284.50&description=Swiggy%20Instamart&type=INCOME',
       handlers: txHandlers(),
       user: MEMBER_USER,
     });
     await screen.findByRole('heading', { level: 2, name: 'Add transaction' });
-    expect(container.querySelector('input[name="amount"]')).toHaveValue('1284.50');
+    expect(document.querySelector('input[name="amount"]')).toHaveValue('1284.50');
     expect(screen.getByPlaceholderText(/swiggy order/i)).toHaveValue('Swiggy Instamart');
     expect(within(screen.getByRole('group', { name: 'Kind' })).getByRole('button', { name: 'Income' })).toHaveAttribute('aria-pressed', 'true');
 
@@ -1192,7 +1192,7 @@ describe('Transactions page — import panel: steps, what we found, Back', () =>
 describe('Transactions page — quick add while the form is open', () => {
   it('a second quick add replaces the draft in the already-open form', async () => {
     const user = userEvent.setup();
-    const { container } = renderPage(
+    renderPage(
       <>
         <TransactionsPage />
         <QuickAddLink />
@@ -1203,7 +1203,7 @@ describe('Transactions page — quick add while the form is open', () => {
     expect(screen.getByPlaceholderText(/swiggy order/i)).toHaveValue('swiggy');
     await user.click(screen.getByRole('button', { name: 'second quick add' }));
     await waitFor(() => expect(screen.getByPlaceholderText(/swiggy order/i)).toHaveValue('zomato'));
-    expect(container.querySelector('input[name="amount"]')).toHaveValue('99');
+    expect(document.querySelector('input[name="amount"]')).toHaveValue('99');
   });
 });
 
@@ -1892,13 +1892,13 @@ describe('Transactions page — detail pane', () => {
 
   it('Duplicate opens the Add dialog prefilled from the row', async () => {
     const user = userEvent.setup();
-    const { container } = renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers() });
+    renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers() });
     const pane = await openDetails(user);
     await user.click(within(pane).getByRole('button', { name: 'Duplicate' }));
 
     expect(await screen.findByRole('heading', { level: 2, name: 'Add transaction' })).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/swiggy order/i)).toHaveValue('Grocery run');
-    expect(Number((container.querySelector('input[name="amount"]') as HTMLInputElement).value)).toBe(MONEY);
+    expect(Number((document.querySelector('input[name="amount"]') as HTMLInputElement).value)).toBe(MONEY);
     expect(within(screen.getByRole('group', { name: 'Kind' })).getByRole('button', { name: 'Expense' })).toHaveAttribute('aria-pressed', 'true');
   });
 

@@ -148,9 +148,9 @@ describe('AddTransactionModal — the form', () => {
 
   it('Cash in hand sends no account and the payment mode CASH, which it also shows', async () => {
     const user = userEvent.setup();
-    const { seen, container } = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />);
+    const { seen } = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />);
     await fillMinimalForm(user, { account: '__cash__' });
-    const mode = container.querySelector('select[name="paymentMode"]') as HTMLSelectElement;
+    const mode = document.querySelector('select[name="paymentMode"]') as HTMLSelectElement;
     expect(mode).toHaveValue('CASH');
     expect(mode).toBeDisabled();
     await user.click(save());
@@ -523,12 +523,12 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
 
   it('fills category, payment mode and tags, says so, and submits them as learned', async () => {
     const user = userEvent.setup();
-    const { container, seen } = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, { id: 't1' }, {
+    const { seen } = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, { id: 't1' }, {
       handlers: [...formHandlers(), suggest({ Swiggy: SWIGGY })],
     });
     await screen.findByRole('option', { name: /HDFC Bank/ });
     await user.type(payee(), 'Swiggy');
-    const f = fields(container);
+    const f = fields(document.body);
     await waitFor(() => expect(f.category).toHaveValue('cat-food'));
     expect(f.mode).toHaveValue('UPI');
     expect(f.tags).toHaveValue('food, work');
@@ -546,12 +546,12 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
   /** Types a Swiggy row, lets history fill it, runs `adjust`, submits; returns the body. */
   async function submitSwiggy(sug: Sug, adjust: (f: ReturnType<typeof fields>, user: User) => Promise<void>) {
     const user = userEvent.setup();
-    const { container, seen } = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, { id: 't1' }, {
+    const { seen } = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, { id: 't1' }, {
       handlers: [...formHandlers(), suggest({ Swiggy: sug })],
     });
     await screen.findByRole('option', { name: /HDFC Bank/ });
     await user.type(payee(), 'Swiggy');
-    const f = fields(container);
+    const f = fields(document.body);
     await waitFor(() => expect(f.mode).toHaveValue(sug.paymentMode ?? ''));
     await adjust(f, user);
     if (!f.category.value) await user.selectOptions(f.category, 'cat-food');
@@ -582,11 +582,11 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
 
   it('never overwrites what the user chose, even a field set back to blank', async () => {
     const user = userEvent.setup();
-    const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
+    renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
       route: '/', handlers: [...formHandlers(), suggest({ Swiggy: SWIGGY })],
     });
     await screen.findByRole('option', { name: 'Food' });
-    const f = fields(container);
+    const f = fields(document.body);
     await user.selectOptions(f.mode, 'CARD');
     await user.selectOptions(f.category, 'cat-rent');
     await user.selectOptions(f.category, '');
@@ -599,12 +599,12 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
 
   it('takes back its own fill when the description moves to a merchant with no history', async () => {
     const user = userEvent.setup();
-    const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
+    renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
       route: '/', handlers: [...formHandlers(), suggest({ Swiggy: SWIGGY })],
     });
     await screen.findByRole('option', { name: 'Food' });
     await user.type(payee(), 'Swiggy');
-    const f = fields(container);
+    const f = fields(document.body);
     await waitFor(() => expect(f.mode).toHaveValue('UPI'));
     await user.clear(payee());
     await user.type(payee(), 'Zomato');
@@ -617,13 +617,13 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
   it('labels a category that came from a rule, and asks for the member being added for', async () => {
     const seen: URLSearchParams[] = [];
     const user = userEvent.setup();
-    const { container } = renderPage(
+    renderPage(
       <AddTransactionModal onClose={vi.fn()} budgetActuals={[]} targetUserId="u-member" />,
       { route: '/', handlers: [...formHandlers(), suggest({ Rent: { ...NONE, categoryId: 'cat-rent', categorySource: 'rule' } }, seen)] },
     );
     await screen.findByRole('option', { name: 'Rent' });
     await user.type(payee(), 'Rent');
-    await waitFor(() => expect(fields(container).category).toHaveValue('cat-rent'));
+    await waitFor(() => expect(fields(document.body).category).toHaveValue('cat-rent'));
     expect(screen.getByText('Set by your category rule')).toBeInTheDocument();
     expect(seen.at(-1)!.get('targetUserId')).toBe('u-member');
     expect(seen.at(-1)!.get('type')).toBe('EXPENSE');
@@ -632,7 +632,7 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
   it('re-suggests for the new kind, ignores a category of the wrong type, and skips transfers', async () => {
     const seen: URLSearchParams[] = [];
     const user = userEvent.setup();
-    const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
+    renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
       route: '/',
       handlers: [
         ...formHandlers(),
@@ -646,12 +646,12 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
     });
     await screen.findByRole('option', { name: 'Food' });
     await user.type(payee(), 'Acme');
-    const f = fields(container);
+    const f = fields(document.body);
     await waitFor(() => expect(f.category).toHaveValue('cat-rent'));
 
     await user.click(kind('Income'));
     await waitFor(() => expect(seen.at(-1)!.get('type')).toBe('INCOME'));
-    expect(fields(container).category).toHaveValue('');
+    expect(fields(document.body).category).toHaveValue('');
 
     const before = seen.length;
     await user.click(kind('Transfer'));
@@ -662,12 +662,12 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
 
   it('takes back its fill when the description is cleared, so the last merchant\'s values are not saved', async () => {
     const user = userEvent.setup();
-    const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
+    renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
       route: '/', handlers: [...formHandlers(), suggest({ Swiggy: SWIGGY })],
     });
     await screen.findByRole('option', { name: 'Food' });
     await user.type(payee(), 'Swiggy');
-    const f = fields(container);
+    const f = fields(document.body);
     await waitFor(() => expect(f.tags).toHaveValue('food, work'));
     await user.clear(payee());
     await waitFor(() => expect(f.tags).toHaveValue(''));
@@ -677,7 +677,7 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
 
   it('ignores a slow answer for an earlier description', async () => {
     const user = userEvent.setup();
-    const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
+    renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
       route: '/',
       handlers: [
         http.get(url('/transactions/suggest'), async ({ request }) => {
@@ -696,7 +696,7 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
     await act(() => new Promise((r) => setTimeout(r, 450))); // Uber's request is out
     await user.clear(payee());
     await user.type(payee(), 'Swiggy');
-    const f = fields(container);
+    const f = fields(document.body);
     await waitFor(() => expect(f.tags).toHaveValue('food, work'));
     await act(() => new Promise((r) => setTimeout(r, 600))); // Uber's answer arrives now
     expect(f.tags).toHaveValue('food, work');
@@ -705,7 +705,7 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
 
   it('does not loop while categories cannot be loaded', async () => {
     const user = userEvent.setup();
-    const { container } = renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
+    renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, {
       route: '/',
       handlers: [
         http.get(url('/categories'), () => new HttpResponse(null, { status: 500 })),
@@ -714,7 +714,7 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
       ],
     });
     await user.type(payee(), 'Swiggy');
-    const f = fields(container);
+    const f = fields(document.body);
     // Payment mode and tags still fill; the category cannot (no categories to check it
     // against). With the loop back (a fresh `[]` default and an unconditional setFilled)
     // this test does not fail, it hangs: React re-renders without ever throwing.
@@ -724,19 +724,19 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
   });
 
   it('fills from a quick-add draft as soon as the form opens', async () => {
-    const { container } = renderPage(
+    renderPage(
       <AddTransactionModal onClose={vi.fn()} budgetActuals={[]} prefill={{ description: 'Swiggy', amount: '450' }} />,
       { route: '/', handlers: [...formHandlers(), suggest({ Swiggy: SWIGGY })] },
     );
-    await waitFor(() => expect(fields(container).category).toHaveValue('cat-food'));
+    await waitFor(() => expect(fields(document.body).category).toHaveValue('cat-food'));
   });
 
   it('a copied row\'s own category is not replaced by history', async () => {
-    const { container } = renderPage(
+    renderPage(
       <AddTransactionModal onClose={vi.fn()} budgetActuals={[]} prefill={{ description: 'Swiggy', amount: '450', categoryId: 'cat-rent' }} />,
       { route: '/', handlers: [...formHandlers(), suggest({ Swiggy: SWIGGY })] },
     );
-    const f = fields(container);
+    const f = fields(document.body);
     await waitFor(() => expect(f.mode).toHaveValue('UPI'));
     expect(f.category).toHaveValue('cat-rent');
   });
