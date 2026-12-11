@@ -284,17 +284,18 @@ describe('Subscriptions page — submitted payload', () => {
     await screen.findByText(/No subscriptions yet/i);
     await openAddForm(user);
 
-    await user.type(screen.getByLabelText(/^Name/i), 'Spotify');
-    await user.type(screen.getByLabelText(/^Amount/i), '119');
-    await user.click(screen.getByRole('button', { name: /^add$/i }));
+    await user.type(screen.getByLabelText(/^Service/), 'Spotify');
+    await user.type(screen.getByLabelText(/^Price/), '119');
+    await user.click(screen.getByRole('button', { name: 'Add subscription' }));
 
     await waitFor(() => expect(body).not.toBeNull());
 
     expect(body.name).toBe('Spotify');
     expect(body.amount).toBe(119);
     expect(body.trialEndDate).toBeNull();
-    expect(body.cancellationUrl).toBeNull();
-    expect(body.vendor).toBeNull();
+    expect(body.bankAccountId).toBeNull();
+    expect(body.categoryId).toBeNull();
+    expect(body.paymentMode).toBeNull();
     // Success closes the form (and hands `creating` back to the header).
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Add subscription' })).not.toBeInTheDocument());
   });
@@ -641,12 +642,12 @@ describe('Subscriptions page — payment method', () => {
     });
     await openForm(user);
 
-    await user.type(screen.getByLabelText(/^name$/i), 'Spotify');
-    await user.type(screen.getByLabelText(/^amount/i), '199');
+    await user.type(screen.getByLabelText(/^Service/), 'Spotify');
+    await user.type(screen.getByLabelText(/^Price/), '199');
     await user.selectOptions(screen.getByLabelText(/payment type/i), 'NETBANKING');
     await user.selectOptions(await screen.findByLabelText(/paid from/i), 'acct-1');
     await user.selectOptions(await screen.findByLabelText(/^category$/i), 'cat-1');
-    await user.click(screen.getByRole('button', { name: /^add$/i }));
+    await user.click(screen.getByRole('button', { name: 'Add subscription' }));
 
     await waitFor(() => expect(body).toBeDefined());
     expect(body).toMatchObject({

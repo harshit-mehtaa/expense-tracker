@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { CalendarClock, Trash2, X, ExternalLink, TrendingUp } from 'lucide-react';
+import { CalendarClock, Trash2, ExternalLink, TrendingUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatINRWhole } from '@/lib/indianFormat';
@@ -11,6 +11,8 @@ import { Label } from '@/components/ui/label';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { StatTile } from '@/components/shared/StatTile';
 import { MerchantTile } from '@/components/transactions/MerchantTile';
+import { Dialog } from '@/components/shared/Dialog';
+import { AddSubscriptionDialog } from '@/components/subscriptions/AddSubscriptionDialog';
 import {
   subscriptionsApi, FREQUENCIES,
   type Subscription, type Frequency,
@@ -163,7 +165,6 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
   const [editing, setEditing] = useState<Subscription | null>(null);
   const [pricingFor, setPricingFor] = useState<Subscription | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const showForm = creating || editing !== null;
   const { data: subscriptions = [], isLoading } = useQuery({
     queryKey: ['subscriptions', viewUserId],
     queryFn: () => subscriptionsApi.getAll(viewUserId),
@@ -235,13 +236,6 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
     }
     return out;
   };
-
-  const createMutation = useMutation({
-    mutationFn: (data: SubscriptionForm) =>
-      subscriptionsApi.create(stripBlanks(data), viewUserId ? { targetUserId: viewUserId } : undefined),
-    onSuccess: () => { invalidate(); closeForm(); },
-    onError: showError('Failed to add subscription'),
-  });
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: SubscriptionForm }) =>
@@ -321,8 +315,7 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
     if (!creating) return;
     setEditing(null);
     setConfirmingDelete(false);
-    reset(blankSubscriptionForm());
-  }, [creating, reset]);
+  }, [creating]);
 
   function openPriceChange(s: Subscription) {
     setPricingFor(s);
@@ -483,257 +476,230 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
         )}
       </section>
 
-      {showForm && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4 z-50">
-          <div className="bg-background rounded-lg p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold">
-                {editing ? 'Edit subscription' : 'Add subscription'}
-              </h2>
-              <Button variant="ghost" size="icon" aria-label="Close" onClick={closeForm}>
-                <X className="h-4 w-4" />
-              </Button>
+      {creating && (
+        <AddSubscriptionDialog viewUserId={viewUserId} monthlyNow={monthlyWithTrials} onClose={() => onCreatingChange(false)} />
+      )}
+
+      {editing && (
+        <Dialog
+          title="Edit subscription"
+          subtitle={editing.name}
+          onClose={closeForm}
+          onSubmit={handleSubmit((data) => updateMutation.mutate({ id: editing.id, data }))}
+          footer={<>
+            <Button type="button" variant="outline" onClick={closeForm}>Cancel</Button>
+            <Button type="submit" disabled={updateMutation.isPending}>Save</Button>
+          </>}
+        >
+          <div>
+            <Label htmlFor="sub-name">Name</Label>
+            <Input {...register('name')} id="sub-name" placeholder="Netflix" />
+            {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+          </div>
+
+          <div>
+            <Label htmlFor="sub-vendor">Vendor (optional)</Label>
+            <Input {...register('vendor')} id="sub-vendor" placeholder="Netflix India" />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="sub-amount">Amount (₹)</Label>
+              <Input
+                {...register('amount')}
+                id="sub-amount"
+                type="number"
+                step="0.01"
+                disabled
+                readOnly
+              />
+              {errors.amount && <p className="text-xs text-destructive">{errors.amount.message}</p>}
+            </div>
+            <div>
+              <Label htmlFor="sub-frequency">Billing frequency</Label>
+              <select
+                {...register('frequency')}
+                id="sub-frequency"
+                className="w-full h-10 rounded-md border bg-background px-3 text-sm"
+              >
+                {Object.entries(FREQUENCIES).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="sub-startDate">Start date</Label>
+              <Input
+                {...register('startDate')}
+                id="sub-startDate"
+                type="date"
+              />
+              <p className="text-xs text-muted-foreground mt-1">
+                {editing
+                  ? 'Metadata only — correcting it never changes billing or what you were charged.'
+                  : 'When you started paying. Billing begins today — this is for your records.'}
+              </p>
+              {errors.startDate && <p className="text-xs text-destructive">{errors.startDate.message}</p>}
+            </div>
+            <div>
+              <Label htmlFor="sub-trialEndDate">Trial ends (optional)</Label>
+              <Input {...register('trialEndDate')} id="sub-trialEndDate" type="date" />
+              <p className="text-xs text-muted-foreground mt-1">
+                Nothing is charged until this date.
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <Label htmlFor="sub-cancellationUrl">Cancellation link (optional)</Label>
+            <Input
+              {...register('cancellationUrl')}
+              id="sub-cancellationUrl"
+              placeholder="https://…/account/cancel"
+            />
+            <p className="text-xs text-muted-foreground mt-1">
+              Where to go when you want out — worth saving now, not when you are annoyed.
+            </p>
+          </div>
+
+          {/* How it is paid. Every generated charge inherits these, so leaving them
+              blank produces an uncategorised transaction attached to no account. */}
+          <div className="rounded-md border p-3 space-y-3">
+            <p className="text-sm font-medium">How it is paid</p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="sub-paymentMode">Payment type</Label>
+                <select
+                  {...register('paymentMode')}
+                  id="sub-paymentMode"
+                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                >
+                  <option value="">— Not set —</option>
+                  {PAYMENT_MODES.map((m) => (
+                    <option key={m} value={m}>{paymentModeLabel(m)}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <Label htmlFor="sub-bankAccountId">Paid from</Label>
+                <select
+                  {...register('bankAccountId')}
+                  id="sub-bankAccountId"
+                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                >
+                  <option value="">— Not set —</option>
+                  {accounts.map((a: any) => (
+                    <option key={a.id} value={a.id}>{formatAccountOption(a)}</option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            <form
-              onSubmit={handleSubmit((data) =>
-                editing
-                  ? updateMutation.mutate({ id: editing.id, data })
-                  : createMutation.mutate(data))}
-              className="space-y-4"
-            >
-              <div>
-                <Label htmlFor="sub-name">Name</Label>
-                <Input {...register('name')} id="sub-name" placeholder="Netflix" />
-                {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
-              </div>
-
-              <div>
-                <Label htmlFor="sub-vendor">Vendor (optional)</Label>
-                <Input {...register('vendor')} id="sub-vendor" placeholder="Netflix India" />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label htmlFor="sub-amount">Amount (₹)</Label>
-                  <Input
-                    {...register('amount')}
-                    id="sub-amount"
-                    type="number"
-                    step="0.01"
-                    disabled={editing !== null}
-                    readOnly={editing !== null}
-                  />
-                  {errors.amount && <p className="text-xs text-destructive">{errors.amount.message}</p>}
-                </div>
-                <div>
-                  <Label htmlFor="sub-frequency">Billing frequency</Label>
-                  <select
-                    {...register('frequency')}
-                    id="sub-frequency"
-                    className="w-full h-10 rounded-md border bg-background px-3 text-sm"
-                  >
-                    {Object.entries(FREQUENCIES).map(([value, label]) => (
-                      <option key={value} value={value}>{label}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label htmlFor="sub-startDate">Start date</Label>
-                  <Input
-                    {...register('startDate')}
-                    id="sub-startDate"
-                    type="date"
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {editing
-                      ? 'Metadata only — correcting it never changes billing or what you were charged.'
-                      : 'When you started paying. Billing begins today — this is for your records.'}
-                  </p>
-                  {errors.startDate && <p className="text-xs text-destructive">{errors.startDate.message}</p>}
-                </div>
-                <div>
-                  <Label htmlFor="sub-trialEndDate">Trial ends (optional)</Label>
-                  <Input {...register('trialEndDate')} id="sub-trialEndDate" type="date" />
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Nothing is charged until this date.
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <Label htmlFor="sub-cancellationUrl">Cancellation link (optional)</Label>
-                <Input
-                  {...register('cancellationUrl')}
-                  id="sub-cancellationUrl"
-                  placeholder="https://…/account/cancel"
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  Where to go when you want out — worth saving now, not when you are annoyed.
-                </p>
-              </div>
-
-              {/* How it is paid. Every generated charge inherits these, so leaving them
-                  blank produces an uncategorised transaction attached to no account. */}
-              <div className="rounded-md border p-3 space-y-3">
-                <p className="text-sm font-medium">How it is paid</p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <Label htmlFor="sub-paymentMode">Payment type</Label>
-                    <select
-                      {...register('paymentMode')}
-                      id="sub-paymentMode"
-                      className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                    >
-                      <option value="">— Not set —</option>
-                      {PAYMENT_MODES.map((m) => (
-                        <option key={m} value={m}>{paymentModeLabel(m)}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <Label htmlFor="sub-bankAccountId">Paid from</Label>
-                    <select
-                      {...register('bankAccountId')}
-                      id="sub-bankAccountId"
-                      className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                    >
-                      <option value="">— Not set —</option>
-                      {accounts.map((a: any) => (
-                        <option key={a.id} value={a.id}>{formatAccountOption(a)}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <Label htmlFor="sub-categoryId">Category</Label>
-                  <select
-                    {...register('categoryId')}
-                    id="sub-categoryId"
-                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="">— Not set —</option>
-                    {showCurrentCategoryFallback && editingCategory && (
-                      <option value={editingCategory.id}>{editingCategory.name}</option>
-                    )}
-                    {categoryOptions.map(({ category, depth }) => (
-                      <option key={category.id} value={category.id}>
-                        {getCategoryTreeOptionLabel(category, depth)}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Each charge is recorded with these. Without a category the spend will
-                    not appear against any budget.
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <Label htmlFor="sub-notes">Notes (optional)</Label>
-                <Input {...register('notes')} id="sub-notes" />
-              </div>
-
-              {editing && (
-                <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
-                  <Button type="button" variant="outline" size="sm" onClick={() => openPriceChange(editing)}>
-                    <TrendingUp className="mr-1 h-3 w-3" aria-hidden="true" /> Price change
-                  </Button>
-                  {editing.status === 'CANCELLED'
-                    ? <Button type="button" variant="outline" size="sm" onClick={() => resumeMutation.mutate(editing.id)}>Resume</Button>
-                    : <Button type="button" variant="outline" size="sm" onClick={() => cancelMutation.mutate(editing.id)}>Cancel subscription</Button>}
-                  {editing.cancellationUrl && (
-                    <a
-                      href={editing.cancellationUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center text-xs text-primary-text underline"
-                    >
-                      How to cancel <ExternalLink className="ml-1 h-3 w-3" aria-hidden="true" />
-                    </a>
-                  )}
-                  {/* Two-step: deleting removes the subscription and its price history. */}
-                  <div className="ml-auto flex items-center gap-1">
-                    {confirmingDelete ? (
-                      <>
-                        <Button type="button" variant="destructive" size="sm" onClick={() => deleteMutation.mutate(editing.id)} disabled={deleteMutation.isPending}>
-                          Confirm delete
-                        </Button>
-                        <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmingDelete(false)}>Keep</Button>
-                      </>
-                    ) : (
-                      <Button type="button" variant="ghost" size="sm" className="text-danger-ink" aria-label="Delete subscription" onClick={() => setConfirmingDelete(true)}>
-                        <Trash2 className="mr-1 h-4 w-4" aria-hidden="true" /> Delete
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {editing && (
-                <p className="text-xs text-muted-foreground">
-                  Amount is fixed here on purpose. Use “Price change” to record a new
-                  price from a date, so past charges keep the price you actually paid.
-                </p>
-              )}
-
-              <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={closeForm}>Cancel</Button>
-                <Button type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
-                  {editing ? 'Save' : 'Add'}
-                </Button>
-              </div>
-            </form>
+            <div>
+              <Label htmlFor="sub-categoryId">Category</Label>
+              <select
+                {...register('categoryId')}
+                id="sub-categoryId"
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              >
+                <option value="">— Not set —</option>
+                {showCurrentCategoryFallback && editingCategory && (
+                  <option value={editingCategory.id}>{editingCategory.name}</option>
+                )}
+                {categoryOptions.map(({ category, depth }) => (
+                  <option key={category.id} value={category.id}>
+                    {getCategoryTreeOptionLabel(category, depth)}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground mt-1">
+                Each charge is recorded with these. Without a category the spend will
+                not appear against any budget.
+              </p>
+            </div>
           </div>
-        </div>
+
+          <div>
+            <Label htmlFor="sub-notes">Notes (optional)</Label>
+            <Input {...register('notes')} id="sub-notes" />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+            <Button type="button" variant="outline" size="sm" onClick={() => openPriceChange(editing)}>
+              <TrendingUp className="mr-1 h-3 w-3" aria-hidden="true" /> Price change
+            </Button>
+            {editing.status === 'CANCELLED'
+              ? <Button type="button" variant="outline" size="sm" onClick={() => resumeMutation.mutate(editing.id)}>Resume</Button>
+              : <Button type="button" variant="outline" size="sm" onClick={() => cancelMutation.mutate(editing.id)}>Cancel subscription</Button>}
+            {editing.cancellationUrl && (
+              <a
+                href={editing.cancellationUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center text-xs text-primary-text underline"
+              >
+                How to cancel <ExternalLink className="ml-1 h-3 w-3" aria-hidden="true" />
+              </a>
+            )}
+            {/* Two-step: deleting removes the subscription and its price history. */}
+            <div className="ml-auto flex items-center gap-1">
+              {confirmingDelete ? (
+                <>
+                  <Button type="button" variant="destructive" size="sm" onClick={() => deleteMutation.mutate(editing.id)} disabled={deleteMutation.isPending}>
+                    Confirm delete
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmingDelete(false)}>Keep</Button>
+                </>
+              ) : (
+                <Button type="button" variant="ghost" size="sm" className="text-danger-ink" aria-label="Delete subscription" onClick={() => setConfirmingDelete(true)}>
+                  <Trash2 className="mr-1 h-4 w-4" aria-hidden="true" /> Delete
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <p className="text-xs text-muted-foreground">
+            Amount is fixed here on purpose. Use “Price change” to record a new
+            price from a date, so past charges keep the price you actually paid.
+          </p>
+        </Dialog>
       )}
 
       {pricingFor && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4 z-50">
-          <div className="bg-background rounded-lg p-6 w-full max-w-md">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold">Price change — {pricingFor.name}</h2>
-              <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setPricingFor(null)}>
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-
-            <form
-              onSubmit={priceForm.handleSubmit((data) =>
-                priceMutation.mutate({ id: pricingFor.id, data }))}
-              className="space-y-4"
-            >
-              <div>
-                <Label htmlFor="price-amount">New amount (₹)</Label>
-                <Input {...priceForm.register('amount')} id="price-amount" type="number" step="0.01" />
-                {priceForm.formState.errors.amount && (
-                  <p className="text-xs text-destructive">{priceForm.formState.errors.amount.message}</p>
-                )}
-              </div>
-              <div>
-                <Label htmlFor="price-effectiveFrom">Effective from</Label>
-                <Input {...priceForm.register('effectiveFrom')} id="price-effectiveFrom" type="date" />
-                <p className="text-xs text-muted-foreground mt-1">
-                  Charges before this date keep the old price.
-                </p>
-              </div>
-              <div>
-                <Label htmlFor="price-note">Note (optional)</Label>
-                <Input {...priceForm.register('note')} id="price-note" placeholder="Annual price rise" />
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setPricingFor(null)}>Cancel</Button>
-                <Button type="submit" disabled={priceMutation.isPending}>Record</Button>
-              </div>
-            </form>
+        <Dialog
+          title={`Price change — ${pricingFor.name}`}
+          size="md"
+          onClose={() => setPricingFor(null)}
+          onSubmit={priceForm.handleSubmit((data) => priceMutation.mutate({ id: pricingFor.id, data }))}
+          footer={<>
+            <Button type="button" variant="outline" onClick={() => setPricingFor(null)}>Cancel</Button>
+            <Button type="submit" disabled={priceMutation.isPending}>Record</Button>
+          </>}
+        >
+          <div>
+            <Label htmlFor="price-amount">New amount (₹)</Label>
+            <Input {...priceForm.register('amount')} id="price-amount" type="number" step="0.01" />
+            {priceForm.formState.errors.amount && (
+              <p className="text-xs text-destructive">{priceForm.formState.errors.amount.message}</p>
+            )}
           </div>
-        </div>
+          <div>
+            <Label htmlFor="price-effectiveFrom">Effective from</Label>
+            <Input {...priceForm.register('effectiveFrom')} id="price-effectiveFrom" type="date" />
+            <p className="text-xs text-muted-foreground mt-1">
+              Charges before this date keep the old price.
+            </p>
+          </div>
+          <div>
+            <Label htmlFor="price-note">Note (optional)</Label>
+            <Input {...priceForm.register('note')} id="price-note" placeholder="Annual price rise" />
+          </div>
+        </Dialog>
       )}
     </div>
   );

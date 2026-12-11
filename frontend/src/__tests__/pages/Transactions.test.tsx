@@ -446,7 +446,7 @@ describe('Subscriptions tab', () => {
 
     await user.click(screen.getByRole('button', { name: /add subscription/i }));
     expect(await screen.findByRole('heading', { name: 'Add subscription' })).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Amount/i)).toBeEnabled();
+    expect(screen.getByLabelText(/^Price/)).toBeEnabled();
 
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('heading', { name: 'Add subscription' })).toBeNull();
@@ -472,7 +472,7 @@ describe('Subscriptions tab', () => {
 
     expect(await screen.findByRole('heading', { name: 'Add subscription' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Edit subscription' })).toBeNull();
-    expect(screen.getByLabelText(/^Name/i)).toHaveValue('');
+    expect(screen.getByLabelText(/^Service/)).toHaveValue('');
   });
 
   it('is not blanked while the (unrelated) transactions list is still loading', async () => {
