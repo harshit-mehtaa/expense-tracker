@@ -1,25 +1,20 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
 import { RefreshCw, Search, Trash2, Zap } from 'lucide-react';
+import { RecurringRuleDialog } from '@/components/transactions/RecurringRuleDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { StatTile } from '@/components/shared/StatTile';
 import { MerchantTile } from '@/components/transactions/MerchantTile';
 import { TxAmount } from '@/components/transactions/TxAmount';
 import { useToast } from '@/contexts/ToastContext';
 import {
   fetchRecurringRules,
-  createRecurringRule,
   updateRecurringRule,
   deleteRecurringRule,
   triggerGenerate,
   type RecurringRule,
-  type CreateRecurringRuleInput,
   type RecurringFrequency,
 } from '@/api/recurring';
 import api from '@/lib/api';
@@ -27,7 +22,6 @@ import { toDateInputValue } from '@/lib/dateFormat';
 import { cn } from '@/lib/utils';
 import { formatINRWhole } from '@/lib/indianFormat';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
-import { toCategoryTreeOptions, getCategoryTreeOptionLabel } from '@/lib/categoryUtils';
 import { paymentModeLabel } from '@/lib/paymentModes';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -38,18 +32,6 @@ const FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
   QUARTERLY: 'Quarterly',
   YEARLY: 'Yearly',
 };
-
-const ruleSchema = z.object({
-  description: z.string().min(1, 'Required').max(500),
-  amount: z.coerce.number().positive('Must be positive'),
-  type: z.enum(['INCOME', 'EXPENSE', 'TRANSFER']),
-  frequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY']),
-  categoryId: z.string().optional(),
-  bankAccountId: z.string().optional(),
-  nextRunDate: z.string().min(1, 'Required'),
-});
-
-type RuleForm = z.infer<typeof ruleSchema>;
 
 type Direction = 'all' | 'in' | 'out';
 type StatusFilter = 'all' | 'active' | 'paused';
@@ -160,27 +142,6 @@ function StatusSwitch({ rule, disabled, onToggle }: { rule: RecurringRule; disab
 /** "Direction  In and out ▾": the field's name inside the control, as in the reskin. */
 const LABELLED_SELECT = 'flex h-11 items-center gap-1.5 rounded-xl border border-border bg-card pl-3.5 pr-2 text-sm focus-within:ring-2 focus-within:ring-ring';
 const SELECT = 'h-full cursor-pointer bg-transparent pr-1 font-semibold focus:outline-none';
-const FIELD = 'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
-
-function useCategories() {
-  return useQuery({
-    queryKey: ['categories', 'all'],
-    queryFn: () =>
-      api.get<{ data: { id: string; name: string; type: string; icon?: string | null; parentId?: string | null; parent?: any }[] }>('/categories')
-        .then((r) => r.data.data),
-  });
-}
-
-function useBankAccounts(targetUserId?: string) {
-  return useQuery({
-    queryKey: ['accounts', targetUserId],
-    queryFn: () =>
-      api.get<{ data: { id: string; bankName: string; accountNumberLast4: string | null }[] }>('/accounts', {
-        params: targetUserId ? { userId: targetUserId } : {},
-      }).then((r) => r.data.data),
-  });
-}
-
 // Unlike Gold.tsx/RealEstate.tsx, this prop is REQUIRED, not optional: there is no
 // standalone route (App.tsx redirects /recurring -> /transactions?tab=recurring) and no
 // standalone test file, so nothing needs `<RecurringRulesPage />` to compile with zero
@@ -215,37 +176,12 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
     queryFn: () => fetchRecurringRules(viewUserId),
   });
 
-  const { data: categories = [] } = useCategories();
-  const { data: accounts = [] } = useBankAccounts(viewUserId);
-
-  const { register, handleSubmit, reset, setValue, watch, formState: { errors } } = useForm<RuleForm>({
-    resolver: zodResolver(ruleSchema),
-    defaultValues: {
-      type: 'EXPENSE',
-      frequency: 'MONTHLY',
-      nextRunDate: toDateInputValue(new Date()),
-    },
-  });
-
-  // A category fits only its own type, and a transfer takes none — the backend rejects
-  // anything else. The category can't be edited on an existing rule (hidden below), so
-  // the reset only runs while creating; startEdit's setValue calls must not trip it.
-  const selectedType = watch('type');
-  const ruleCategories = categories.filter((c) => c.type === selectedType);
-  const previousType = useRef(selectedType);
-  useEffect(() => {
-    if (previousType.current === selectedType) return;
-    previousType.current = selectedType;
-    if (!editingRule) setValue('categoryId', '');
-  }, [selectedType, editingRule, setValue]);
-
   const invalidate = () => qc.invalidateQueries({ queryKey: ['recurring-rules', viewUserId] });
 
   const closeForm = () => {
     onCreatingChange(false);
     setEditingRule(null);
     setDeleteConfirm(false);
-    reset();
   };
 
   // Reset form/confirm state when the viewed member changes.
@@ -253,36 +189,14 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
     onCreatingChange(false);
     setEditingRule(null);
     setDeleteConfirm(false);
-    reset();
-  }, [viewUserId, reset, onCreatingChange]);
+  }, [viewUserId, onCreatingChange]);
 
   // "New recurring rule" pressed while a rule is open for editing: start a blank form.
   useEffect(() => {
     if (!creating) return;
     setEditingRule(null);
     setDeleteConfirm(false);
-    reset();
-  }, [creating, reset]);
-
-  const createMutation = useMutation({
-    mutationFn: (data: CreateRecurringRuleInput) => createRecurringRule(data, viewUserId),
-    onSuccess: () => {
-      toast({ title: 'Recurring rule created', variant: 'success' });
-      invalidate();
-      closeForm();
-    },
-  });
-
-  // The form's save, which closes the form.
-  const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: { frequency: RecurringFrequency; nextRunDate: string } }) =>
-      updateRecurringRule(id, data),
-    onSuccess: () => {
-      toast({ title: 'Rule updated', variant: 'success' });
-      invalidate();
-      closeForm();
-    },
-  });
+  }, [creating]);
 
   // The list's switch: a separate mutation, so flipping one row neither closes a form
   // that is open nor disables the save button.
@@ -338,33 +252,10 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
     },
   });
 
-  const onSubmit = (data: RuleForm) => {
-    if (editingRule) {
-      updateMutation.mutate({ id: editingRule.id, data: { frequency: data.frequency, nextRunDate: data.nextRunDate } });
-      return;
-    }
-    createMutation.mutate({
-      description: data.description,
-      amount: data.amount,
-      type: data.type,
-      frequency: data.frequency,
-      nextRunDate: data.nextRunDate,
-      categoryId: data.categoryId || undefined,
-      bankAccountId: data.bankAccountId || undefined,
-    });
-  };
-
   const startEdit = (rule: RecurringRule) => {
     onCreatingChange(false);
     setDeleteConfirm(false);
     setEditingRule(rule);
-    setValue('description', rule.description);
-    setValue('amount', Number(rule.amount));
-    setValue('type', rule.type);
-    setValue('frequency', rule.frequency);
-    setValue('nextRunDate', rule.nextRunDate.slice(0, 10));
-    setValue('categoryId', rule.categoryId ?? '');
-    setValue('bankAccountId', rule.bankAccountId ?? '');
   };
 
   // ── Summary tiles ──────────────────────────────────────────────────────────
@@ -464,100 +355,40 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
       </div>
 
       {showForm && (
-        <div data-card="" className="space-y-4 rounded-2xl border border-border bg-card p-5">
-          <h2 className="text-base font-semibold">{editingRule ? 'Edit rule' : 'New recurring rule'}</h2>
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <Label htmlFor="description" required>Description</Label>
-                <Input id="description" {...register('description')} disabled={!!editingRule} />
-                {errors.description && <p className="mt-1 text-xs text-danger-ink">{errors.description.message}</p>}
-              </div>
-              <div>
-                <Label htmlFor="amount" required>Amount (₹)</Label>
-                <Input id="amount" type="number" step="0.01" {...register('amount')} disabled={!!editingRule} />
-                {errors.amount && <p className="mt-1 text-xs text-danger-ink">{errors.amount.message}</p>}
-              </div>
-              <div>
-                <Label htmlFor="type" required>Type</Label>
-                <select id="type" {...register('type')} disabled={!!editingRule} className={FIELD}>
-                  <option value="EXPENSE">Expense</option>
-                  <option value="INCOME">Income</option>
-                  <option value="TRANSFER">Transfer</option>
-                </select>
-              </div>
-              <div>
-                <Label htmlFor="frequency" required>Frequency</Label>
-                <select id="frequency" {...register('frequency')} className={FIELD}>
-                  {Object.entries(FREQUENCY_LABELS).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <Label htmlFor="nextRunDate" required>Next Run Date</Label>
-                <Input id="nextRunDate" type="date" {...register('nextRunDate')} />
-                {errors.nextRunDate && <p className="mt-1 text-xs text-danger-ink">{errors.nextRunDate.message}</p>}
-              </div>
-              {!editingRule && (
-                <div>
-                  <Label htmlFor="categoryId">Category (optional)</Label>
-                  <select id="categoryId" {...register('categoryId')} className={FIELD}>
-                    <option value="">— None —</option>
-                    {toCategoryTreeOptions(ruleCategories).map(({ category: c, depth }) => (
-                      <option key={c.id} value={c.id}>{getCategoryTreeOptionLabel(c, depth)}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              {!editingRule && (
-                <div>
-                  <Label htmlFor="bankAccountId">Bank Account (optional)</Label>
-                  <select id="bankAccountId" {...register('bankAccountId')} className={FIELD}>
-                    <option value="">— None —</option>
-                    {accounts.map((a) => (
-                      <option key={a.id} value={a.id}>{a.bankName}{a.accountNumberLast4 ? ` ···${a.accountNumberLast4}` : ''}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
+        <RecurringRuleDialog
+          key={editingRule?.id ?? 'new'}
+          rule={editingRule}
+          viewUserId={viewUserId}
+          onClose={closeForm}
+          actions={editingRule && (
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="submit" size="sm" disabled={createMutation.isPending || updateMutation.isPending}>
-                {editingRule ? 'Save Changes' : 'Create Rule'}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => applyMutation.mutate(editingRule)}
+                disabled={!editingRule.isActive || applyMutation.isPending}
+                title={editingRule.isActive ? 'Create this rule’s transaction for today' : 'Rule is paused'}
+              >
+                <Zap className="mr-1 h-4 w-4" aria-hidden="true" />
+                Run now
               </Button>
-              <Button type="button" variant="outline" size="sm" onClick={closeForm}>Cancel</Button>
-              {editingRule && (
-                <div className="ml-auto flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => applyMutation.mutate(editingRule)}
-                    disabled={!editingRule.isActive || applyMutation.isPending}
-                    title={editingRule.isActive ? 'Create this rule’s transaction for today' : 'Rule is paused'}
-                  >
-                    <Zap className="mr-1 h-4 w-4" aria-hidden="true" />
-                    Run now
+              {deleteConfirm ? (
+                <>
+                  <Button type="button" variant="destructive" size="sm" onClick={() => deleteMutation.mutate(editingRule.id)} disabled={deleteMutation.isPending}>
+                    Confirm delete
                   </Button>
-                  {deleteConfirm ? (
-                    <>
-                      <Button type="button" variant="destructive" size="sm" onClick={() => deleteMutation.mutate(editingRule.id)} disabled={deleteMutation.isPending}>
-                        Confirm delete
-                      </Button>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => setDeleteConfirm(false)}>Keep it</Button>
-                    </>
-                  ) : (
-                    <Button type="button" variant="ghost" size="sm" className="text-danger-ink" onClick={() => setDeleteConfirm(true)}>
-                      <Trash2 className="mr-1 h-4 w-4" aria-hidden="true" />
-                      Delete
-                    </Button>
-                  )}
-                </div>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setDeleteConfirm(false)}>Keep it</Button>
+                </>
+              ) : (
+                <Button type="button" variant="ghost" size="sm" className="text-danger-ink" onClick={() => setDeleteConfirm(true)}>
+                  <Trash2 className="mr-1 h-4 w-4" aria-hidden="true" />
+                  Delete
+                </Button>
               )}
             </div>
-          </form>
-        </div>
+          )}
+        />
       )}
 
       <section data-card="" aria-labelledby="recurring-rules-title" className="rounded-2xl border border-border bg-card p-5 sm:p-7">

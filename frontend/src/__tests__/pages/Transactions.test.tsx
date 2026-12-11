@@ -362,25 +362,26 @@ describe('Recurring tab — category picker follows the rule type', () => {
       handlers: [http.get(url('/recurring'), () => HttpResponse.json({ data: [] })), ...txHandlers()],
     });
     await user.click(await screen.findByRole('button', { name: /new recurring rule/i }));
-    return screen.findByLabelText('Category (optional)');
+    return screen.findByLabelText(/^Category/);
   }
 
-  it('offers only categories of the selected type, none for a transfer, and resets on a type change', async () => {
+  it('offers only categories of the selected money, none for a transfer, and resets on a change', async () => {
     const user = userEvent.setup();
     const category = await openAddRule(user);
-    const type = screen.getByLabelText(/^type/i);
+    const money = screen.getByRole('group', { name: 'Money' });
 
     await within(category).findByRole('option', { name: 'Food' });
     expect(within(category).queryByRole('option', { name: 'Salary' })).toBeNull();
     await user.selectOptions(category, 'cat-food');
 
-    await user.selectOptions(type, 'INCOME');
+    await user.click(within(money).getByRole('button', { name: 'Coming in' }));
     expect(category).toHaveValue('');
     expect(within(category).getByRole('option', { name: 'Salary' })).toBeInTheDocument();
     expect(within(category).queryByRole('option', { name: 'Food' })).toBeNull();
 
-    await user.selectOptions(type, 'TRANSFER');
-    expect(within(category).getAllByRole('option')).toHaveLength(1); // just "— None —"
+    await user.click(within(money).getByRole('button', { name: 'Transfer' }));
+    expect(category).toBeDisabled();
+    expect(within(category).getAllByRole('option')).toHaveLength(1); // just "None for a transfer"
   });
 });
 
@@ -679,7 +680,8 @@ describe('Recurring tab — summary, filters and rows', () => {
     ]);
     await user.click(await screen.findByRole('button', { name: 'Home loan EMI' }));
     expect(screen.getByRole('heading', { level: 2, name: 'Edit rule' })).toBeInTheDocument();
-    expect(screen.getByLabelText(/description/i)).toHaveValue('Home loan EMI');
+    expect(screen.getByLabelText(/^Name/)).toHaveValue('Home loan EMI');
+    expect(screen.getByLabelText(/^Name/)).toBeDisabled();
 
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     await user.click(screen.getByRole('button', { name: 'Confirm delete' }));
@@ -1371,11 +1373,12 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
     await pickMember(user, 'Ravi');
 
     await user.click(screen.getByRole('button', { name: /new recurring rule/i }));
-    await user.type(screen.getByLabelText(/description/i), 'Netflix');
-    await user.type(screen.getByLabelText(/^amount/i), '499');
-    // nextRunDate already has a valid default (toDateInputValue(new Date())) — typing
-    // into it would append onto the prefilled value instead of replacing it.
-    await user.click(screen.getByRole('button', { name: /create rule/i }));
+    await user.type(screen.getByLabelText(/^Name/), 'Netflix');
+    await user.type(screen.getByLabelText(/^Amount/), '499');
+    await user.selectOptions(await screen.findByLabelText(/^Category/), 'cat-food');
+    await user.selectOptions(screen.getByLabelText(/^Account/), 'acc-1');
+    // Starts already defaults to today.
+    await user.click(screen.getByRole('button', { name: 'Save rule' }));
 
     await waitFor(() => expect(capturedParam).toBe('u-member'));
   });
