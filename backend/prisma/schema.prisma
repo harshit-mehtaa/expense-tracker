@@ -254,6 +254,23 @@ enum ForeignAssetCategory {
   OTHER
 }
 
+enum NominationStatus {
+  /// One or more nominees are recorded.
+  SET
+  /// The user says the nomination needs redoing (e.g. made before a marriage).
+  NEEDS_UPDATE
+  /// Passes by will or law, or the holder formally opted out.
+  NOT_APPLICABLE
+}
+
+/// Where an investment's nomination lives when it is per account, not per holding: one
+/// demat account nominates for every stock in it, one folio set for the mutual funds.
+enum InvestmentNominationGroup {
+  MUTUAL_FUNDS
+  DEMAT
+  FOREIGN_BROKERAGE
+}
+
 enum HousePropertyUsage {
   SELF_OCCUPIED
   LET_OUT
@@ -308,6 +325,12 @@ model User {
   recurringRules          RecurringRule[]
   subscriptions           Subscription[]
   netWorthSnapshots       NetWorthSnapshot[]
+  nominations             Nomination[]
+
+  /// The member's will, as they describe it: when it was made and where it is kept.
+  /// Both null means no will is recorded (not that there is none).
+  willMadeOn              DateTime?
+  willLocation            String?
 
   @@index([email])
   @@index([deletedAt])
@@ -387,6 +410,7 @@ model BankAccount {
   loans             Loan[]
 
   recurringRules RecurringRule[]
+  nomination        Nomination?
   @@index([userId])
 }
 
@@ -413,6 +437,7 @@ model FixedDeposit {
 
   user        User         @relation(fields: [userId], references: [id])
   bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
+  nomination Nomination?
 
   @@index([userId])
   @@index([maturityDate])
@@ -441,6 +466,7 @@ model RecurringDeposit {
 
   user        User         @relation(fields: [userId], references: [id])
   bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
+  nomination Nomination?
 
   @@index([userId])
   @@index([maturityDate])
@@ -483,6 +509,7 @@ model Investment {
   sipTransactions SIPTransaction[]
   sip             SIP?
   capitalGains    CapitalGainEntry[]
+  nomination Nomination?
 
   @@index([userId])
   @@index([type])
@@ -568,6 +595,7 @@ model GoldHolding {
   user User @relation(fields: [userId], references: [id])
 
   asset Asset?
+  nomination Nomination?
   @@index([userId])
 }
 
@@ -598,6 +626,7 @@ model RealEstate {
   asset           Asset?
   houseProperties HousePropertyDetail[]
   owners          RealEstateOwner[]
+  nomination Nomination?
 
   @@index([userId])
 }
@@ -632,7 +661,6 @@ model InsurancePolicy {
   startDate        DateTime
   endDate          DateTime?
   maturityDate     DateTime?
-  nomineeName      String?
   agentName        String?
   agentContact     String?
   is80cEligible    Boolean             @default(false)
@@ -645,6 +673,7 @@ model InsurancePolicy {
   user         User          @relation(fields: [userId], references: [id])
   transactions Transaction[]
   assets       Asset[]
+  nomination Nomination?
 
   @@index([userId])
   @@index([endDate])
@@ -960,6 +989,7 @@ model Asset {
   /// lapsed motor policy must never delete the vehicle it once insured.
   insurancePolicy InsurancePolicy? @relation(fields: [insurancePolicyId], references: [id], onDelete: SetNull)
   loans       Loan[]
+  nomination Nomination?
 
   @@index([userId])
   @@index([assetType])
@@ -1327,4 +1357,58 @@ model SubscriptionPrice {
   // The @@unique index also serves lookups by these columns — a separate @@index would
   // be a second identical btree.
   @@unique([subscriptionId, effectiveFrom])
+}
+
+// ─── Nominees ─────────────────────────────────────────────────────────────────
+
+/// Who receives a holding if its holder dies, as the family records it. The app only
+/// stores what it is told; the bank's or fund's own record is what counts.
+///
+/// Points at exactly one holding (CHECK nomination_one_target in the migration), or at a
+/// holder's investment group. No row means Missing. A holding's hard delete cascades
+/// here; its *ForAudit snapshot carries the nomination so the delete audit keeps it.
+model Nomination {
+  id                 String                     @id @default(cuid())
+  /// Set only for investment-group rows; a row on a holding takes its holder from there.
+  userId             String?
+  status             NominationStatus
+  needsUpdateReason  String?
+  nominatedOn        DateTime?
+  bankAccountId      String?                    @unique
+  fixedDepositId     String?                    @unique
+  recurringDepositId String?                    @unique
+  investmentId       String?                    @unique
+  goldHoldingId      String?                    @unique
+  realEstateId       String?                    @unique
+  insurancePolicyId  String?                    @unique
+  assetId            String?                    @unique
+  investmentGroup    InvestmentNominationGroup?
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+
+  user             User?             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bankAccount      BankAccount?      @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  fixedDeposit     FixedDeposit?     @relation(fields: [fixedDepositId], references: [id], onDelete: Cascade)
+  recurringDeposit RecurringDeposit? @relation(fields: [recurringDepositId], references: [id], onDelete: Cascade)
+  investment       Investment?       @relation(fields: [investmentId], references: [id], onDelete: Cascade)
+  goldHolding      GoldHolding?      @relation(fields: [goldHoldingId], references: [id], onDelete: Cascade)
+  realEstate       RealEstate?       @relation(fields: [realEstateId], references: [id], onDelete: Cascade)
+  insurancePolicy  InsurancePolicy?  @relation(fields: [insurancePolicyId], references: [id], onDelete: Cascade)
+  asset            Asset?            @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  nominees         Nominee[]
+
+  @@unique([userId, investmentGroup])
+}
+
+model Nominee {
+  id           String   @id @default(cuid())
+  nominationId String
+  name         String
+  relation     String?
+  sharePercent Decimal  @db.Decimal(5, 2)
+  position     Int
+
+  nomination Nomination @relation(fields: [nominationId], references: [id], onDelete: Cascade)
+
+  @@index([nominationId])
 }

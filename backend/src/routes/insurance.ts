@@ -26,7 +26,6 @@ const policySchema = z.object({
   startDate: z.string().transform((s) => new Date(s)),
   endDate: z.string().transform((s) => new Date(s)).optional(),
   maturityDate: z.string().transform((s) => new Date(s)).optional(),
-  nomineeName: z.string().optional(),
   agentName: z.string().optional(),
   agentContact: z.string().optional(),
   is80cEligible: z.boolean().default(false),

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -7,7 +8,7 @@ import { Shield, Plus, Phone, User, Car } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { insuranceApi, type InsurancePolicy } from '@/api/insurance';
+import { insuranceApi, type InsurancePolicy, type PolicyNomination } from '@/api/insurance';
 import { assetsApi } from '@/api/assets';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { useAuth } from '@/contexts/AuthContext';
@@ -65,7 +66,6 @@ const policySchema = z.object({
   ),
   startDate: z.string(),
   endDate: z.string().optional(),
-  nomineeName: z.string().optional(),
   agentName: z.string().optional(),
   agentContact: z.string().optional(),
   is80cEligible: z.boolean().default(false),
@@ -77,6 +77,15 @@ const policySchema = z.object({
 type PolicyForm = z.infer<typeof policySchema>;
 
 interface Owner { name: string; color?: string | null }
+
+/** "Ananya" for a single nominee, "Ananya 50% · Papa 50%" for several. */
+function nominationText(n: PolicyNomination): string {
+  if (n.status === 'NOT_APPLICABLE' || n.nominees.length === 0) return 'none';
+  const names = n.nominees.length === 1
+    ? n.nominees[0].name
+    : n.nominees.map((x) => `${x.name} ${Number(x.sharePercent)}%`).join(' · ');
+  return n.status === 'NEEDS_UPDATE' ? `${names} (needs updating)` : names;
+}
 
 /** Each person's share of a group's cover, "Asha ₹2 Cr · Ravi ₹1 Cr", biggest first. */
 function coverSplit(policies: InsurancePolicy[], ownerOf: (p: InsurancePolicy) => Owner): string {
@@ -178,7 +187,7 @@ function PolicyCard({ policy, owner, now, onEdit }: {
           </span>
         ))}
       </div>
-      {(policy.nomineeName || policy.agentContact || (policy.assets && policy.assets.length > 0)) && (
+      {(policy.nomination || policy.agentContact || (policy.assets && policy.assets.length > 0)) && (
         <div className="space-y-1 text-xs text-muted-foreground">
           {policy.assets && policy.assets.length > 0 && (() => {
             const assets = policy.assets;
@@ -203,8 +212,11 @@ function PolicyCard({ policy, owner, now, onEdit }: {
               </div>
             );
           })()}
-          {policy.nomineeName && (
-            <div className="flex items-center gap-1"><User aria-hidden="true" className="h-3 w-3" /> Nominee: {policy.nomineeName}</div>
+          {policy.nomination && (
+            <div className="flex items-center gap-1">
+              <User aria-hidden="true" className="h-3 w-3" /> Nominee: {nominationText(policy.nomination)}
+              {' · '}<Link to="/settings?tab=nominees" className="font-semibold text-primary-text hover:underline">Nominees</Link>
+            </div>
           )}
           {policy.agentContact && (
             <div className="flex items-center gap-1"><Phone aria-hidden="true" className="h-3 w-3" /> {policy.agentContact}</div>
@@ -296,7 +308,8 @@ export default function InsurancePage() {
     setEditing(policy);
     // `assets` isn't a form field — it's a nested array, not a scalar the resolver can
     // validate — so it's excluded here rather than swept in by the blanket setValue loop.
-    const { assets: _assets, ...formFields } = policy;
+    // Nor is `nomination`: it is edited on Family settings → Nominees.
+    const { assets: _assets, nomination: _nomination, ...formFields } = policy;
     Object.entries(formFields).forEach(([k, v]) => setValue(k as any, v ?? ''));
     setValue('startDate', policy.startDate.slice(0, 10));
     if (policy.endDate) setValue('endDate', policy.endDate.slice(0, 10));
@@ -519,8 +532,13 @@ export default function InsurancePage() {
                   <Input {...register('endDate')} type="date" />
                 </div>
                 <div className="space-y-1">
-                  <Label>Nominee Name (optional)</Label>
-                  <Input {...register('nomineeName')} />
+                  <Label>Nominee</Label>
+                  <p className="flex min-h-9 items-center text-sm text-muted-foreground">
+                    {editing?.nomination ? `${nominationText(editing.nomination)} · ` : 'Recorded on '}
+                    <Link to="/settings?tab=nominees" className="ml-1 font-semibold text-primary-text hover:underline">
+                      {editing?.nomination ? 'edit on Nominees' : 'Nominees'}
+                    </Link>
+                  </p>
                 </div>
                 <div className="space-y-1">
                   <Label>Agent Contact (optional)</Label>

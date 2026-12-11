@@ -2,8 +2,16 @@ import { prisma } from '../config/prisma';
 import { AppError } from '../utils/AppError';
 import { ownerScopedWhere } from '../utils/resolveTargetUserId';
 import { TransactionType, type Prisma } from '@prisma/client';
+import { NOMINATION_FOR_AUDIT } from './nominationAudit';
 
 const policyPaymentInclude = {
+  // The nominee is recorded on the Nominees tab; the policy card shows who it is.
+  nomination: {
+    select: {
+      status: true,
+      nominees: { select: { name: true, sharePercent: true }, orderBy: { position: 'asc' as const } },
+    },
+  },
   transactions: {
     where: {
       deletedAt: null,
@@ -127,7 +135,7 @@ export async function deleteInsurancePolicy(requesterId: string, id: string, req
 
 /** Snapshot fetch for audit logging — see loanService.getLoanForAudit for the rationale. */
 export async function getInsurancePolicyForAudit(requesterId: string, id: string, requesterRole = 'MEMBER') {
-  return prisma.insurancePolicy.findFirst({ where: ownerScopedWhere(id, requesterId, requesterRole) });
+  return prisma.insurancePolicy.findFirst({ where: ownerScopedWhere(id, requesterId, requesterRole), include: NOMINATION_FOR_AUDIT });
 }
 
 export async function get80DSummary(userId: string, requesterId: string, requesterRole: string) {

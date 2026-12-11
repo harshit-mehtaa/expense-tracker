@@ -34,6 +34,7 @@ const NOUN: Record<string, string> = {
   InsurancePolicy: 'insurance policy',
   Investment: 'investment',
   Loan: 'loan',
+  Nomination: 'nomination',
   LoanPrepayment: 'loan prepayment',
   OtherSourceIncome: 'other income',
   RealEstate: 'property',
@@ -45,6 +46,7 @@ const NOUN: Record<string, string> = {
   TaxProfile: 'tax profile',
   Transaction: 'transaction',
   User: 'member',
+  Will: 'will',
 };
 
 const money = (v: string) => formatINR(Number(v));
@@ -97,6 +99,15 @@ export function describeActivity(e: ActivityEntry): string {
     const dupes = e.detail.duplicates ? ` · ${plural(e.detail.duplicates, 'duplicate')} skipped` : '';
     return `Imported ${plural(imported, 'row')} from ${file}${dupes}`;
   }
+
+  // Never the nominees' names: the log says which holding, not who receives it.
+  if (e.entityType === 'Nomination') {
+    const on = `the nominee on ${e.subject ?? 'a holding'}`;
+    if (e.action === 'CREATE') return `Recorded ${on}`;
+    if (e.action === 'DELETE') return `Cleared ${on}`;
+    return `Changed ${on}`;
+  }
+  if (e.entityType === 'Will') return `Updated ${e.subject ? `${e.subject}’s` : 'a member’s'} will record`;
 
   switch (e.action) {
     case 'EXPORT':

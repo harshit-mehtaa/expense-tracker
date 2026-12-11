@@ -32,6 +32,7 @@ import usersRouter from './routes/users';
 import subscriptionsRouter from './routes/subscriptions';
 import documentsRouter from './routes/documents';
 import activityRouter from './routes/activity';
+import nomineesRouter from './routes/nominees';
 
 /**
  * Build the Express app.
@@ -108,6 +109,7 @@ export function createApp() {
   app.use('/api/subscriptions', subscriptionsRouter);
   app.use('/api/documents', documentsRouter);
   app.use('/api/activity', activityRouter);
+  app.use('/api/nominees', nomineesRouter);
 
   // Must be last — Express only treats a 4-arg middleware as an error handler, and only
   // reaches it via next(err) from handlers registered above it.

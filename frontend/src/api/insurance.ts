@@ -10,6 +10,11 @@ export interface PolicyAssetRef {
   soldAt?: string | null;
 }
 
+export interface PolicyNomination {
+  status: 'SET' | 'NEEDS_UPDATE' | 'NOT_APPLICABLE';
+  nominees: { name: string; sharePercent: string }[];
+}
+
 export interface InsurancePolicy {
   id: string;
   userId: string;
@@ -23,7 +28,11 @@ export interface InsurancePolicy {
   premiumDueDate?: number;
   startDate: string;
   endDate?: string;
-  nomineeName?: string;
+  /**
+   * The policy's nominee, kept on Family settings → Nominees (the one place it is edited).
+   * Absent on create/update responses; null when none is recorded.
+   */
+  nomination?: PolicyNomination | null;
   agentName?: string;
   agentContact?: string;
   is80cEligible: boolean;

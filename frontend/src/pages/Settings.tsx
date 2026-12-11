@@ -20,6 +20,7 @@ import { PageTabs, tabPanelProps, usePanelId } from '@/components/shared/PageTab
 import { PermissionsCard } from '@/components/settings/PermissionsCard';
 import { FamilyCard } from '@/components/settings/FamilyCard';
 import { ActivityTab } from '@/components/settings/ActivityTab';
+import { NomineesTab } from '@/components/settings/NomineesTab';
 
 function ExchangeRateSettings() {
   const qc = useQueryClient();
@@ -75,11 +76,12 @@ function ExchangeRateSettings() {
 // URL-backed tabs (?tab=…), same pattern as Assets.tsx. This is the reskin's "Family
 // settings": things the whole family shares. Personal settings (profile, password,
 // theme, log out) are on My settings (/me). /categories and /family redirect here.
-const TABS = ['members', 'categories', 'activity', 'data'] as const;
+const TABS = ['members', 'categories', 'nominees', 'activity', 'data'] as const;
 type SettingsTab = (typeof TABS)[number];
 const TAB_LABEL: Record<SettingsTab, string> = {
   members: 'Members',
   categories: 'Categories',
+  nominees: 'Nominees',
   activity: 'Activity',
   data: 'Data & backup',
 };
@@ -180,6 +182,7 @@ function MembersTab({ inviting, setInviting }: { inviting: boolean; setInviting:
 // Members is drawn by MembersTab above, since it shares the header's invite state.
 const TAB_CONTENT: Record<Exclude<SettingsTab, 'members'>, () => JSX.Element> = {
   categories: () => <CategoriesPage />,
+  nominees: () => <NomineesTab />,
   activity: () => <ActivityTab />,
   data: () => (
     <div className="grid gap-5 xl:grid-cols-2">

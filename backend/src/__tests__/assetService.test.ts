@@ -6,6 +6,7 @@
  * still secures a loan cannot simply vanish.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { NOMINATION_FOR_AUDIT } from '../services/nominationAudit';
 
 vi.mock('../config/prisma', () => {
   const mock = {
@@ -297,10 +298,10 @@ describe('deleteAsset', () => {
 describe('getAssetForAudit', () => {
   it('scopes a MEMBER, and drops the filter for an ADMIN', async () => {
     await getAssetForAudit('u1', 'asset-1');
-    expect(assetMock.findFirst).toHaveBeenCalledWith({ where: { id: 'asset-1', userId: 'u1' } });
+    expect(assetMock.findFirst).toHaveBeenCalledWith({ where: { id: 'asset-1', userId: 'u1' }, include: NOMINATION_FOR_AUDIT });
 
     await getAssetForAudit('admin-1', 'asset-1', 'ADMIN');
-    expect(assetMock.findFirst).toHaveBeenCalledWith({ where: { id: 'asset-1' } });
+    expect(assetMock.findFirst).toHaveBeenCalledWith({ where: { id: 'asset-1' }, include: NOMINATION_FOR_AUDIT });
   });
 });
 

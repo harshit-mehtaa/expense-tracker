@@ -215,7 +215,7 @@ export default function AssetsPage() {
   // member selector is currently scoped to, else the current user. Fetched server-side
   // scoped via targetUserId (mirroring the gold-holding picker in Loans.tsx) rather than
   // an unscoped family-wide fetch filtered client-side — the latter would ship every
-  // other member's sumAssured/policyNumber/nomineeName into the browser just to filter
+  // other member's sumAssured/policyNumber into the browser just to filter
   // it away, and an admin editing one member's vehicle in family-wide view would see a
   // DIFFERENT member's policies in the picker.
   const policyOwnerId = editingAsset?.userId ?? viewUserId ?? user?.id;

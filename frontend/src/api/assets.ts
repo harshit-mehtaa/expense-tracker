@@ -36,7 +36,7 @@ export interface AssetLoanRef {
 }
 
 /** Deliberately minimal — matches assetService's assetInclude on the backend. Financially
- *  sensitive fields (sumAssured, premiumAmount, policyNumber, nomineeName, ...) belong to
+ *  sensitive fields (sumAssured, premiumAmount, policyNumber, ...) belong to
  *  the Insurance page, not every asset fetch. */
 export interface AssetInsuranceRef {
   id: string;

@@ -151,6 +151,12 @@ describe('POST /api/insurance', () => {
     const res = await request(app).post('/api/insurance').send({ ...VALID_BODY, sumAssured: -1000 });
     expect(res.status).toBe(422);
   });
+
+  it('drops a nominee sent by an old client: nominees now live on the Nominees tab', async () => {
+    const res = await request(app).post('/api/insurance').send({ ...VALID_BODY, nomineeName: 'Ananya' });
+    expect(res.status).toBe(201);
+    expect(createMock.mock.calls[0][1]).not.toHaveProperty('nomineeName');
+  });
 });
 
 // ─── PUT /api/insurance/:id ───────────────────────────────────────────────────
@@ -160,6 +166,11 @@ describe('PUT /api/insurance/:id', () => {
     const res = await request(app).put('/api/insurance/pol-1').send({ providerName: 'HDFC Life' });
     expect(res.status).toBe(200);
     expect(updateMock).toHaveBeenCalledWith('u1', 'pol-1', expect.objectContaining({ providerName: 'HDFC Life' }), 'ADMIN');
+  });
+
+  it('drops a nominee sent on update', async () => {
+    await request(app).put('/api/insurance/pol-1').send({ providerName: 'HDFC Life', nomineeName: 'Ananya' });
+    expect(updateMock.mock.calls[0][2]).not.toHaveProperty('nomineeName');
   });
 
   it('propagates 404 from service', async () => {

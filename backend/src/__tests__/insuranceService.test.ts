@@ -9,6 +9,7 @@
  * insuranceService uses named import { prisma }.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { NOMINATION_FOR_AUDIT } from '../services/nominationAudit';
 
 // insuranceService uses named import { prisma }
 vi.mock('../config/prisma', () => {
@@ -71,6 +72,16 @@ beforeEach(() => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('getInsurancePolicies', () => {
+  it('carries each policy\'s nominees, which now live on the Nominees tab', async () => {
+    await getInsurancePolicies(undefined, 'u1', 'MEMBER');
+    expect(policyMock.findMany.mock.calls[0][0].include.nomination).toEqual({
+      select: {
+        status: true,
+        nominees: { select: { name: true, sharePercent: true }, orderBy: { position: 'asc' } },
+      },
+    });
+  });
+
   it('MEMBER: scopes to requesterId, ordered by premiumDueDate', async () => {
     const result = await getInsurancePolicies(undefined, 'u1', 'MEMBER');
     expect(policyMock.findMany).toHaveBeenCalledWith(expect.objectContaining({
@@ -230,13 +241,13 @@ describe('getInsurancePolicyForAudit', () => {
   it('scopes to the requester for MEMBER', async () => {
     policyMock.findFirst.mockResolvedValue(MOCK_POLICY);
     const result = await getInsurancePolicyForAudit('u1', 'pol-1', 'MEMBER');
-    expect(policyMock.findFirst).toHaveBeenCalledWith({ where: { id: 'pol-1', userId: 'u1' } });
+    expect(policyMock.findFirst).toHaveBeenCalledWith({ where: { id: 'pol-1', userId: 'u1' }, include: NOMINATION_FOR_AUDIT });
     expect(result).toBe(MOCK_POLICY);
   });
 
   it('drops the owner filter for ADMIN', async () => {
     await getInsurancePolicyForAudit('admin-1', 'pol-1', 'ADMIN');
-    expect(policyMock.findFirst).toHaveBeenCalledWith({ where: { id: 'pol-1' } });
+    expect(policyMock.findFirst).toHaveBeenCalledWith({ where: { id: 'pol-1' }, include: NOMINATION_FOR_AUDIT });
   });
 
   it('returns null when not found', async () => {

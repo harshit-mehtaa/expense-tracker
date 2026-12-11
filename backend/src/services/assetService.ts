@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { AppError } from '../utils/AppError';
 import { ownerScopedWhere } from '../utils/resolveTargetUserId';
+import { NOMINATION_FOR_AUDIT } from './nominationAudit';
 
 /**
  * Assets are what secured loans are held against — a property, a vehicle, gold.
@@ -15,7 +16,7 @@ import { ownerScopedWhere } from '../utils/resolveTargetUserId';
 const assetInclude = {
   realEstate: { select: { id: true, propertyName: true, currentValue: true } },
   goldHolding: { select: { id: true, description: true, quantityGrams: true } },
-  // Deliberately minimal — sumAssured, premiumAmount, premiumFrequency, nomineeName,
+  // Deliberately minimal — sumAssured, premiumAmount, premiumFrequency,
   // agentName, agentContact, policyNumber, and the tax-eligibility flags are financially
   // sensitive and belong to the Insurance page, not every asset fetch.
   insurancePolicy: { select: { id: true, policyType: true, providerName: true, policyName: true, endDate: true } },
@@ -255,5 +256,5 @@ export async function deleteAsset(requesterId: string, id: string, requesterRole
 
 /** Snapshot fetch for the audit trail — not an authorization check. */
 export async function getAssetForAudit(requesterId: string, id: string, requesterRole = 'MEMBER') {
-  return prisma.asset.findFirst({ where: ownerScopedWhere(id, requesterId, requesterRole) });
+  return prisma.asset.findFirst({ where: ownerScopedWhere(id, requesterId, requesterRole), include: NOMINATION_FOR_AUDIT });
 }

@@ -41,6 +41,12 @@ describe('describeActivity', () => {
     ['a reconciliation', { action: 'RECONCILE', entityType: 'BankAccount', subject: 'HDFC' }, 'Reconciled HDFC'],
     ['an opening balance', { action: 'SET_OPENING_BALANCE', entityType: 'BankAccount', subject: 'HDFC' }, 'Set the opening balance of HDFC'],
     ['an unknown action', { action: 'ARCHIVE', entityType: 'Subscription', subject: 'Netflix' }, 'Archive: subscription Netflix'],
+    ['a recorded nominee', { entityType: 'Nomination', subject: 'HDFC savings' }, 'Recorded the nominee on HDFC savings'],
+    ['a changed nominee', { action: 'UPDATE', entityType: 'Nomination', subject: 'EPF' }, 'Changed the nominee on EPF'],
+    ['a cleared nominee', { action: 'DELETE', entityType: 'Nomination', subject: 'EPF' }, 'Cleared the nominee on EPF'],
+    ['a nominee on a removed holding', { action: 'UPDATE', entityType: 'Nomination' }, 'Changed the nominee on a holding'],
+    ['a will record', { action: 'UPDATE', entityType: 'Will', subject: 'Papa' }, 'Updated Papa’s will record'],
+    ['a will record of someone removed', { action: 'UPDATE', entityType: 'Will' }, 'Updated a member’s will record'],
   ])('describes %s', (_name, over, text) => {
     expect(describeActivity(entry(over))).toBe(text);
   });

@@ -412,7 +412,7 @@ export default function LoansPage() {
 
   // Same server-side-scoped pattern as linkableGold above — never an unscoped
   // family-wide fetch filtered client-side (see Assets.tsx's identical query for the
-  // full reasoning: it would ship other members' sumAssured/policyNumber/nomineeName
+  // full reasoning: it would ship other members' sumAssured/policyNumber
   // into the browser just to filter it away).
   //
   // The VEHICLE filter happens AFTER the query, not inside queryFn: Insurance.tsx caches

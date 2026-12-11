@@ -116,6 +116,25 @@ describe('listActivity — scope and filters', () => {
 });
 
 describe('listActivity — what an entry carries', () => {
+  it('names a nomination by its holding, never by who was nominated', async () => {
+    const e = await one({
+      entityType: 'Nomination', entityId: 'nom-1',
+      newValueJson: { userId: 'member-1', holdingLabel: 'SBI savings', status: 'SET', nominees: [{ name: 'Ananya', sharePercent: '100.00' }] },
+    });
+    expect(e).toMatchObject({ entityType: 'Nomination', subject: 'SBI savings' });
+    expect(JSON.stringify(e)).not.toContain('Ananya');
+  });
+
+  it('names a will by the member it belongs to, and keeps where it is kept out', async () => {
+    db.user.findMany.mockResolvedValue([{ id: 'member-1', name: 'Ravi' }]);
+    const e = await one({
+      entityType: 'Will', entityId: 'member-1',
+      newValueJson: { userId: 'member-1', madeOn: '2024-03-01T00:00:00.000Z', location: 'Bank locker 12' },
+    });
+    expect(e).toMatchObject({ entityType: 'Will', subject: 'Ravi' });
+    expect(JSON.stringify(e)).not.toContain('locker');
+  });
+
   it('maps a transaction: who, kind, label, amount as a decimal string, device', async () => {
     expect(await one({})).toEqual({
       id: 'a1',

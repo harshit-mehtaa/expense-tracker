@@ -5,6 +5,7 @@ import { getFYRange } from '../utils/financialYear';
 import { ownerScopedWhere } from '../utils/resolveTargetUserId';
 import { findActiveLoanSecuring, type RecordSaleInput } from './assetService';
 import type { Prisma, InvestmentType, FDStatus, RDStatus, SIPStatus } from '@prisma/client';
+import { NOMINATION_FOR_AUDIT } from './nominationAudit';
 
 // ─── XIRR (Newton-Raphson) ────────────────────────────────────────────────────
 
@@ -268,7 +269,7 @@ export async function deleteInvestment(requesterId: string, id: string, requeste
 }
 
 export async function getInvestmentForAudit(requesterId: string, id: string, requesterRole = 'MEMBER') {
-  return prisma.investment.findFirst({ where: ownerScopedWhere(id, requesterId, requesterRole) });
+  return prisma.investment.findFirst({ where: ownerScopedWhere(id, requesterId, requesterRole), include: NOMINATION_FOR_AUDIT });
 }
 
 // ─── CRUD: FDs ────────────────────────────────────────────────────────────────
@@ -351,7 +352,7 @@ export async function deleteFD(requesterId: string, id: string, requesterRole = 
 }
 
 export async function getFDForAudit(requesterId: string, id: string, requesterRole = 'MEMBER') {
-  return prisma.fixedDeposit.findFirst({ where: ownerScopedWhere(id, requesterId, requesterRole) });
+  return prisma.fixedDeposit.findFirst({ where: ownerScopedWhere(id, requesterId, requesterRole), include: NOMINATION_FOR_AUDIT });
 }
 
 // ─── CRUD: RDs ────────────────────────────────────────────────────────────────
@@ -422,7 +423,7 @@ export async function deleteRD(requesterId: string, id: string, requesterRole = 
 }
 
 export async function getRDForAudit(requesterId: string, id: string, requesterRole = 'MEMBER') {
-  return prisma.recurringDeposit.findFirst({ where: ownerScopedWhere(id, requesterId, requesterRole) });
+  return prisma.recurringDeposit.findFirst({ where: ownerScopedWhere(id, requesterId, requesterRole), include: NOMINATION_FOR_AUDIT });
 }
 
 // ─── CRUD: SIPs ───────────────────────────────────────────────────────────────
@@ -655,7 +656,7 @@ export async function setGoldPricePerGram(userId: string, pricePerGram: number) 
 }
 
 export async function getGoldHoldingForAudit(requesterId: string, id: string, requesterRole = 'MEMBER') {
-  return prisma.goldHolding.findFirst({ where: ownerScopedWhere(id, requesterId, requesterRole) });
+  return prisma.goldHolding.findFirst({ where: ownerScopedWhere(id, requesterId, requesterRole), include: NOMINATION_FOR_AUDIT });
 }
 
 // ─── CRUD: Real Estate ────────────────────────────────────────────────────────
@@ -937,7 +938,7 @@ export async function recordRealEstateSale(
  * trap for the next caller, and keeps it consistent with every other *ForAudit getter.
  */
 export async function getRealEstateForAudit(requesterId: string, id: string, requesterRole = 'MEMBER') {
-  return prisma.realEstate.findFirst({ where: userRealEstateWriteWhere(id, requesterId, requesterRole) });
+  return prisma.realEstate.findFirst({ where: userRealEstateWriteWhere(id, requesterId, requesterRole), include: NOMINATION_FOR_AUDIT });
 }
 
 // ─── Exchange Rates ───────────────────────────────────────────────────────────

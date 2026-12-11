@@ -644,3 +644,57 @@ describe('Insurance page — summary and cards', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
+
+describe('Insurance page — nominee', () => {
+  const submitButton = () => within(document.querySelector('form') as HTMLFormElement)
+    .getByRole('button', { name: /^(add|update) policy$/i });
+  const NOMINATED = {
+    ...POLICY,
+    nomination: { status: 'SET', nominees: [{ name: 'Ananya', sharePercent: '100.00' }] },
+  };
+
+  it('shows the policy\'s nominee from Nominees, with a link there', async () => {
+    renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([NOMINATED]) });
+    const card = (await screen.findByText(NOMINATED.policyName)).closest('[data-card]') as HTMLElement;
+    expect(card).toHaveTextContent('Nominee: Ananya');
+    expect(within(card).getByRole('link', { name: 'Nominees' })).toHaveAttribute('href', '/settings?tab=nominees');
+  });
+
+  it('names split nominees with their shares, and flags one that needs updating', async () => {
+    const SPLIT = {
+      ...POLICY,
+      nomination: { status: 'NEEDS_UPDATE', nominees: [{ name: 'Ananya', sharePercent: '50.00' }, { name: 'Papa', sharePercent: '50.00' }] },
+    };
+    renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([SPLIT]) });
+    const card = (await screen.findByText(SPLIT.policyName)).closest('[data-card]') as HTMLElement;
+    expect(card).toHaveTextContent('Nominee: Ananya 50% · Papa 50% (needs updating)');
+  });
+
+  it('shows no nominee line when none is recorded', async () => {
+    renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([POLICY]) });
+    const card = (await screen.findByText(POLICY.policyName)).closest('[data-card]') as HTMLElement;
+    expect(card).not.toHaveTextContent('Nominee');
+  });
+
+  it('the form points to Nominees instead of taking a name, and never sends one', async () => {
+    const user = userEvent.setup();
+    // The real shape (providerName, a valid frequency), so the edit validates and submits.
+    const EDITABLE = { ...VEHICLE_POLICY, nomination: NOMINATED.nomination };
+    let body: Record<string, unknown> | null = null;
+    renderPage(<InsurancePage />, {
+      route: '/insurance',
+      handlers: [
+        http.put(url('/insurance/:id'), async ({ request }) => { body = await request.json() as Record<string, unknown>; return HttpResponse.json({ data: EDITABLE }); }),
+        ...assetHandlers([]),
+        ...insuranceHandlers([EDITABLE]),
+      ],
+    });
+    await openEditForm(user, EDITABLE.policyName);
+    const form = submitButton().closest('form') as HTMLElement;
+    expect(form).toHaveTextContent('Ananya · edit on Nominees');
+    await user.click(submitButton());
+    await waitFor(() => expect(body).not.toBeNull());
+    expect(body).not.toHaveProperty('nomineeName');
+    expect(body).not.toHaveProperty('nomination');
+  });
+});

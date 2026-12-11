@@ -8,6 +8,7 @@
  * investmentService uses named import { prisma }.
  */
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
+import { NOMINATION_FOR_AUDIT } from '../services/nominationAudit';
 
 vi.mock('../config/prisma', () => {
   const mockPrisma = {
@@ -640,14 +641,14 @@ describe('getInvestmentForAudit', () => {
   it('scopes to the requester for MEMBER', async () => {
     invMock.findFirst.mockResolvedValue(MOCK_INV);
     const result = await getInvestmentForAudit('u1', 'inv-1', 'MEMBER');
-    expect(invMock.findFirst).toHaveBeenCalledWith({ where: { id: 'inv-1', userId: 'u1' } });
+    expect(invMock.findFirst).toHaveBeenCalledWith({ where: { id: 'inv-1', userId: 'u1' }, include: NOMINATION_FOR_AUDIT });
     expect(result).toBe(MOCK_INV);
   });
 
   it('drops the owner filter for ADMIN — can fetch another member\'s investment', async () => {
     invMock.findFirst.mockResolvedValue(MOCK_INV);
     await getInvestmentForAudit('admin-1', 'inv-1', 'ADMIN');
-    expect(invMock.findFirst).toHaveBeenCalledWith({ where: { id: 'inv-1' } });
+    expect(invMock.findFirst).toHaveBeenCalledWith({ where: { id: 'inv-1' }, include: NOMINATION_FOR_AUDIT });
   });
 
   it('returns null when not found', async () => {
@@ -824,14 +825,14 @@ describe('getFDForAudit', () => {
   it('scopes to the requester for MEMBER', async () => {
     fdMock.findFirst.mockResolvedValue({ id: 'fd-1' });
     const result = await getFDForAudit('u1', 'fd-1', 'MEMBER');
-    expect(fdMock.findFirst).toHaveBeenCalledWith({ where: { id: 'fd-1', userId: 'u1' } });
+    expect(fdMock.findFirst).toHaveBeenCalledWith({ where: { id: 'fd-1', userId: 'u1' }, include: NOMINATION_FOR_AUDIT });
     expect(result).toEqual({ id: 'fd-1' });
   });
 
   it('drops the owner filter for ADMIN — can fetch another member\'s FD', async () => {
     fdMock.findFirst.mockResolvedValue({ id: 'fd-1' });
     await getFDForAudit('admin-1', 'fd-1', 'ADMIN');
-    expect(fdMock.findFirst).toHaveBeenCalledWith({ where: { id: 'fd-1' } });
+    expect(fdMock.findFirst).toHaveBeenCalledWith({ where: { id: 'fd-1' }, include: NOMINATION_FOR_AUDIT });
   });
 
   it('returns null when not found', async () => {
@@ -962,14 +963,14 @@ describe('getRDForAudit', () => {
   it('scopes to the requester for MEMBER', async () => {
     rdMock.findFirst.mockResolvedValue({ id: 'rd-1' });
     const result = await getRDForAudit('u1', 'rd-1', 'MEMBER');
-    expect(rdMock.findFirst).toHaveBeenCalledWith({ where: { id: 'rd-1', userId: 'u1' } });
+    expect(rdMock.findFirst).toHaveBeenCalledWith({ where: { id: 'rd-1', userId: 'u1' }, include: NOMINATION_FOR_AUDIT });
     expect(result).toEqual({ id: 'rd-1' });
   });
 
   it('drops the owner filter for ADMIN — can fetch another member\'s RD', async () => {
     rdMock.findFirst.mockResolvedValue({ id: 'rd-1' });
     await getRDForAudit('admin-1', 'rd-1', 'ADMIN');
-    expect(rdMock.findFirst).toHaveBeenCalledWith({ where: { id: 'rd-1' } });
+    expect(rdMock.findFirst).toHaveBeenCalledWith({ where: { id: 'rd-1' }, include: NOMINATION_FOR_AUDIT });
   });
 
   it('returns null when not found', async () => {
@@ -1414,14 +1415,14 @@ describe('getGoldHoldingForAudit', () => {
   it('scopes to the requester for MEMBER', async () => {
     goldMock.findFirst.mockResolvedValue({ id: 'gold-1' });
     const result = await getGoldHoldingForAudit('u1', 'gold-1', 'MEMBER');
-    expect(goldMock.findFirst).toHaveBeenCalledWith({ where: { id: 'gold-1', userId: 'u1' } });
+    expect(goldMock.findFirst).toHaveBeenCalledWith({ where: { id: 'gold-1', userId: 'u1' }, include: NOMINATION_FOR_AUDIT });
     expect(result).toEqual({ id: 'gold-1' });
   });
 
   it('drops the owner filter for ADMIN — can fetch another member\'s gold holding', async () => {
     goldMock.findFirst.mockResolvedValue({ id: 'gold-1' });
     await getGoldHoldingForAudit('admin-1', 'gold-1', 'ADMIN');
-    expect(goldMock.findFirst).toHaveBeenCalledWith({ where: { id: 'gold-1' } });
+    expect(goldMock.findFirst).toHaveBeenCalledWith({ where: { id: 'gold-1' }, include: NOMINATION_FOR_AUDIT });
   });
 
   it('returns null when not found', async () => {
@@ -1739,6 +1740,7 @@ describe('getRealEstateForAudit', () => {
           { owners: { some: { userId: 'u1' } } },
         ],
       },
+      include: NOMINATION_FOR_AUDIT,
     });
     expect(result).toEqual({ id: 're-1' });
   });
@@ -1746,7 +1748,7 @@ describe('getRealEstateForAudit', () => {
   it('drops the owner filter for ADMIN — can snapshot another member\'s property', async () => {
     reMock.findFirst.mockResolvedValue({ id: 're-1' });
     await getRealEstateForAudit('admin-1', 're-1', 'ADMIN');
-    expect(reMock.findFirst).toHaveBeenCalledWith({ where: { id: 're-1' } });
+    expect(reMock.findFirst).toHaveBeenCalledWith({ where: { id: 're-1' }, include: NOMINATION_FOR_AUDIT });
   });
 
   it('returns null when a MEMBER asks for a property they do not own', async () => {

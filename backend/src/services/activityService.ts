@@ -86,6 +86,8 @@ const SUBJECTS: Record<string, SubjectRule> = {
   InsurancePolicy: { label: field('policyName'), amount: 'premiumAmount' },
   Investment: { label: field('name') },
   Loan: { label: field('lenderName'), amount: 'principalAmount' },
+  // Named by the holding; who was nominated never reaches the log's page or export.
+  Nomination: { label: field('holdingLabel') },
   LoanPrepayment: { amount: 'amount' },
   OtherSourceIncome: { label: field('description'), amount: 'amount' },
   RealEstate: { label: field('propertyName'), amount: 'currentValue' },
@@ -98,6 +100,8 @@ const SUBJECTS: Record<string, SubjectRule> = {
   Transaction: { label: field('description'), amount: 'amount' },
   // User is named from the users table (see userNames), never by email.
   User: {},
+  // A will is named by its member, like User; where it is kept stays out.
+  Will: {},
 };
 
 /** Snapshot keys that may pass, renamed to what the page calls them. */
@@ -189,7 +193,8 @@ async function namesById(
 }
 
 async function toEntries(rows: AuditRow[], isAdmin: boolean): Promise<ActivityEntry[]> {
-  const userIds = rows.filter((r) => r.entityType === 'User' && r.entityId !== 'unknown').map((r) => r.entityId);
+  const namedByUser = (r: AuditRow) => (r.entityType === 'User' || r.entityType === 'Will') && r.entityId !== UNKNOWN_ACCOUNT_ID;
+  const userIds = rows.filter(namedByUser).map((r) => r.entityId);
   const categoryIds = rows
     .filter((r) => r.entityType === 'Budget')
     .map((r) => (asSnapshot(r.newValueJson) ?? asSnapshot(r.oldValueJson))?.categoryId)
@@ -212,7 +217,7 @@ async function toEntries(rows: AuditRow[], isAdmin: boolean): Promise<ActivityEn
     const rule = SUBJECTS[r.entityType];
 
     let subject: string | null = null;
-    if (r.entityType === 'User') subject = userNames.get(r.entityId) ?? null;
+    if (namedByUser(r)) subject = userNames.get(r.entityId) ?? null;
     else if (r.entityType === 'Budget') subject = typeof snap.categoryId === 'string' ? categoryNames.get(snap.categoryId) ?? null : null;
     else if (r.entityType === 'BankStatementImport') subject = label(snap.filename) ?? label(importFiles.get(r.entityId));
     else if (rule?.label) subject = label(rule.label(snap, r.entityId));

@@ -61,7 +61,7 @@ const table = () => screen.findByRole('table', { name: /activity/i });
 describe('Activity tab — who gets it', () => {
   it('is a tab for admins and members alike', async () => {
     open({ user: MEMBER_USER, route: '/settings' });
-    await waitFor(() => expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Categories', 'Activity', 'Data & backup']));
+    await waitFor(() => expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Categories', 'Nominees', 'Activity', 'Data & backup']));
   });
 
   it('tells a member they see their own activity, and says the log is kept for good', async () => {

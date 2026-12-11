@@ -1,6 +1,6 @@
 /**
- * Family settings (/settings): what the whole family shares, in four tabs: Members
- * (admin-only roster), Categories, Activity (SettingsActivity.test) and Data & backup (exports, backup, recent imports,
+ * Family settings (/settings): what the whole family shares, in five tabs: Members
+ * (admin-only roster), Categories, Nominees (SettingsNominees.test), Activity (SettingsActivity.test) and Data & backup (exports, backup, recent imports,
  * exchange rates). Personal settings moved to My settings (MySettings.test).
  *
  * Bar deviations, documented:
@@ -43,11 +43,11 @@ describe('Family settings — page and tabs', () => {
     expect(screen.queryByRole('button', { name: /log out/i })).toBeNull();
   });
 
-  it('an ADMIN sees Members, Categories, Activity, Data & backup and opens on Members (the roster)', async () => {
+  it('an ADMIN sees Members, Categories, Nominees, Activity, Data & backup and opens on Members (the roster)', async () => {
     const seen: string[] = [];
     renderPage(<SettingsPage />, { route: '/settings', handlers: [adminUsers(seen)], user: ADMIN_USER });
     // Members appears once the session restore says this is an admin.
-    await waitFor(() => expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Members', 'Categories', 'Activity', 'Data & backup']));
+    await waitFor(() => expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Members', 'Categories', 'Nominees', 'Activity', 'Data & backup']));
     expect(screen.getByRole('tab', { name: 'Members' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByText('asha@example.com')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Members' })).toBeInTheDocument();
@@ -73,7 +73,7 @@ describe('Family settings — page and tabs', () => {
     const seen: string[] = [];
     renderPage(<SettingsPage />, { route: '/settings?tab=members', handlers: [adminUsers(seen)], user: MEMBER_USER });
     expect(await screen.findByRole('tab', { name: 'Categories' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Categories', 'Activity', 'Data & backup']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Categories', 'Nominees', 'Activity', 'Data & backup']);
     expect(await screen.findByRole('button', { name: /new category/i })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Members' })).toBeNull();
     expect(seen).toEqual([]);

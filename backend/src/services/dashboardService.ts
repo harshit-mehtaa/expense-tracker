@@ -11,6 +11,7 @@ import {
   getNetExpenseTotal,
   reportingIncomeWhere,
 } from '../utils/refundReporting';
+import { investmentCurrentValue } from '../utils/investmentValue';
 
 export async function getDashboardSummary(userId: string, requesterRole: string, fy?: string, targetUserId?: string) {
   // Lazy trigger: generate any due recurring transactions before computing the summary.
@@ -628,12 +629,11 @@ async function fetchAssetBreakdown(userId?: string) {
   const investmentItems = investments
     .map((i) => {
       const purchaseFx = i.currency === 'INR' ? 1 : (Number(i.purchaseExchangeRate) || 1);
-      const currentFx = i.currency === 'INR' ? 1 : (rateMap[i.currency] ?? 1);
       return {
         name: i.name,
         type: i.type,
         amount: Number(i.unitsOrQuantity) * Number(i.purchasePricePerUnit) * purchaseFx,
-        currentValue: Number(i.unitsOrQuantity) * Number(i.currentPricePerUnit) * currentFx,
+        currentValue: investmentCurrentValue(i, rateMap),
       };
     })
     .sort((a, b) => b.amount - a.amount);
