@@ -58,10 +58,16 @@ export function calcFDMaturity(
   return principal + principal * r * (tenureMonths / 12);
 }
 
+/**
+ * The standard Indian RD formula, compounded quarterly: the instalment paid k months before
+ * maturity grows to R × (1 + r/400)^(k/3), and the maturity is the sum over k = 1..n.
+ * frontend/src/lib/depositMaths.ts `rdMaturity` computes the same sum for the calculator.
+ */
 export function calcRDMaturity(monthly: number, annualRatePercent: number, tenureMonths: number): number {
-  const r = annualRatePercent / (4 * 100);
-  const n = tenureMonths / 3; // quarters
-  return monthly * (Math.pow(1 + r, n * 3) - 1) / (Math.pow(1 + r, 3) - 1) * Math.pow(1 + r, 3);
+  const quarterly = 1 + annualRatePercent / 400;
+  let total = 0;
+  for (let k = 1; k <= tenureMonths; k += 1) total += monthly * Math.pow(quarterly, k / 3);
+  return total;
 }
 
 // ─── Portfolio Summary ────────────────────────────────────────────────────────
@@ -614,6 +620,38 @@ export async function recordGoldHoldingSale(
       ...(linkedAsset ? { asset: { update: { soldAt, salePrice: input.salePrice } } } : {}),
     },
   });
+}
+
+/**
+ * Gold kinds whose value is grams x the market price per gram. GOLD_ETF is left out on
+ * purpose: an ETF unit trades at its own exchange NAV, which is neither one gram nor
+ * the spot rate, so stamping a per-gram price on it would misvalue it.
+ */
+export const PER_GRAM_GOLD_TYPES = ['PHYSICAL', 'SGB', 'DIGITAL'] as const;
+
+function perGramGoldWhere(userId: string) {
+  return { userId, soldAt: null, type: { in: [...PER_GRAM_GOLD_TYPES] } };
+}
+
+/** The rows setGoldPricePerGram is about to change, for the audit log's oldValue. */
+export async function getGoldPriceTargetsForAudit(userId: string) {
+  return prisma.goldHolding.findMany({
+    where: perGramGoldWhere(userId),
+    select: { id: true, type: true, currentPricePerGram: true },
+  });
+}
+
+/**
+ * One price for every gold holding the owner still has that is valued per gram — the
+ * "price used for valuation" on the Gold page. Sold holdings keep the price they had,
+ * since their value is the recorded sale, not today's rate.
+ */
+export async function setGoldPricePerGram(userId: string, pricePerGram: number) {
+  const { count } = await prisma.goldHolding.updateMany({
+    where: perGramGoldWhere(userId),
+    data: { currentPricePerGram: pricePerGram },
+  });
+  return { pricePerGram, updatedCount: count, types: [...PER_GRAM_GOLD_TYPES] };
 }
 
 export async function getGoldHoldingForAudit(requesterId: string, id: string, requesterRole = 'MEMBER') {

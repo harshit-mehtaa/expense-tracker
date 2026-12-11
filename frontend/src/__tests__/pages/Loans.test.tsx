@@ -9,7 +9,7 @@ import { http, HttpResponse } from 'msw';
 import LoansPage, { loanSchema } from '@/pages/loans/Loans';
 import { renderPage, failOnConsoleError } from '../support/renderPage';
 import { url } from '../support/handlers';
-import { MONEY_FORMATTED, MEMBER_USER } from '../support/fixtures';
+import { MEMBER_USER } from '../support/fixtures';
 
 failOnConsoleError();
 
@@ -54,11 +54,23 @@ const DERIVED = {
   outstandingBalance: 5000000,
 };
 
+/** The backend's schedule for LOAN, first three EMIs: what every card under the table reads. */
+const SCHEDULE = {
+  loan: LOAN,
+  schedule: [
+    { month: 1, date: '2026-12-11T00:00:00.000Z', openingBalance: 4000000, emi: 125000, principal: 96666.67, interest: 28333.33, closingBalance: 3903333.33, totalInterestPaid: 28333.33 },
+    { month: 2, date: '2027-01-11T00:00:00.000Z', openingBalance: 3903333.33, emi: 125000, principal: 97351.39, interest: 27648.61, closingBalance: 3805981.94, totalInterestPaid: 55981.94 },
+    { month: 3, date: '2027-02-11T00:00:00.000Z', openingBalance: 3805981.94, emi: 125000, principal: 98040.96, interest: 26959.04, closingBalance: 3707940.98, totalInterestPaid: 82940.98 },
+  ],
+  summary: { totalInterest: 1234567, remainingMonths: 3 },
+};
+
 const loanHandlers = (loans: unknown[] = [LOAN]) => [
   http.get(url('/loans'), () => HttpResponse.json({ data: loans })),
   http.get(url('/assets'), () => HttpResponse.json({ data: ASSETS })),
   http.post(url('/loans/derive'), () => HttpResponse.json({ data: DERIVED })),
   http.get(url('/loans/l-1/prepayments'), () => HttpResponse.json({ data: [] })),
+  http.get(url('/loans/:id/amortization-schedule'), () => HttpResponse.json({ data: SCHEDULE })),
 ];
 
 /** Open the create form as a MEMBER (create controls are hidden family-wide). */
@@ -80,8 +92,9 @@ describe('Loans page — smoke', () => {
     expect(await screen.findByText('HDFC Home Loan')).toBeInTheDocument();
     expect(screen.queryByText(/Loading loans/i)).toBeNull();
 
-    // Leg 4: the EMI renders with exact lakh grouping.
-    expect(screen.getAllByText(MONEY_FORMATTED).length).toBeGreaterThan(0);
+    // Leg 4: the EMI renders with exact lakh grouping, in whole rupees with its day.
+    expect(screen.getByText('₹1,25,000 · 5th')).toBeInTheDocument();
+    expect(screen.getAllByText('₹40,00,000').length).toBeGreaterThan(0);
   });
 
   it('renders the page heading', async () => {
@@ -109,38 +122,19 @@ describe('Loans page — smoke', () => {
     expect(await screen.findByRole('heading', { name: /^add loan$/i })).toBeInTheDocument();
   });
 
-  it('loads the amortization schedule on demand', async () => {
+  it('reads the backend schedule for the selected loan, and opens every EMI on demand', async () => {
     const user = userEvent.setup();
-    renderPage(<LoansPage />, {
-      route: '/loans',
-      handlers: [
-        ...loanHandlers(),
-        http.get(url('/loans/l-1/amortization-schedule'), () =>
-          HttpResponse.json({
-            data: {
-              loan: LOAN,
-              schedule: [{
-                month: 1,
-                date: '2023-02-01T00:00:00.000Z',
-                emi: 125000,
-                principal: 90000,
-                interest: 35000,
-                closingBalance: 4910000,
-              }],
-              summary: { totalInterest: 1000000, totalPayment: 6000000 },
-            },
-          })),
-      ],
-    });
+    renderPage(<LoansPage />, { route: '/loans', handlers: loanHandlers() });
     await screen.findByText('HDFC Home Loan');
 
-    await user.click(screen.getByRole('button', { name: /schedule/i }));
+    // The cards under the table come from the backend's schedule, not a second formula.
+    const next = (await screen.findByRole('heading', { name: /next 6 emis/i })).closest('section') as HTMLElement;
+    expect(within(next).getByText('₹39,03,333')).toBeInTheDocument();
+    expect(screen.getByText('₹12,34,567')).toBeInTheDocument(); // interest still to pay
 
-    // Asserting the RESOLVED row, not the transient "Loading schedule…" text: that
-    // state is too short-lived to observe reliably here, and the row proves the nested
-    // query ran and rendered.
-    expect(await screen.findByText('₹49,10,000.00')).toBeInTheDocument();
-    expect(screen.queryByText(/Loading schedule/i)).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^full schedule$/i }));
+    const dialog = await screen.findByRole('dialog', { name: /full schedule/i });
+    expect(within(dialog).getByText('₹39,03,333.33')).toBeInTheDocument();
   });
 
   it('surfaces an error toast when the loans request fails', async () => {
@@ -192,6 +186,7 @@ describe('Loans — auto-fill derived fields', () => {
         http.get(url('/loans'), () => HttpResponse.json({ data: [LOAN] })),
         http.get(url('/assets'), () => HttpResponse.json({ data: ASSETS })),
         http.post(url('/loans/derive'), () => { derives += 1; return HttpResponse.json({ data: DERIVED }); }),
+        http.get(url('/loans/:id/amortization-schedule'), () => HttpResponse.json({ data: SCHEDULE })),
       ],
     });
     await screen.findByText('HDFC Home Loan');
@@ -214,6 +209,7 @@ describe('Loans — auto-fill derived fields', () => {
         http.get(url('/loans'), () => HttpResponse.json({ data: [LOAN] })),
         http.get(url('/assets'), () => HttpResponse.json({ data: ASSETS })),
         http.post(url('/loans/derive'), () => HttpResponse.json({ message: 'nope' }, { status: 500 })),
+        http.get(url('/loans/:id/amortization-schedule'), () => HttpResponse.json({ data: SCHEDULE })),
       ],
     });
     await screen.findByText('HDFC Home Loan');
@@ -367,8 +363,9 @@ describe('Loans — asset link', () => {
         ...loanHandlers([]),
       ],
     });
-    await screen.findByRole('heading', { level: 1, name: /loans/i });
-    await user.click(screen.getByRole('button', { name: /add loan/i }));
+    await screen.findByText(/no loans added yet/i);
+    // The empty state offers Add loan as well as the header.
+    await user.click(screen.getAllByRole('button', { name: /add loan/i })[0]);
 
     const picker = await screen.findByLabelText(/Secured Against/i);
     expect(within(picker).getByRole('option', { name: /Swift Dzire/ })).toBeInTheDocument();
@@ -424,13 +421,11 @@ describe('Loans — co-ownership display', () => {
     });
     await screen.findByText('HDFC Home Loan');
 
-    // The monthly EMI burden card renders the SHARE (₹75,000), not the full ₹1,25,000.
-    // An unweighted sum here would contradict the share-weighted dashboard.
-    // The "Monthly EMI Burden" card sums emiAmountShare, so a 60% owner sees ₹75,000
-    // rather than the full ₹1,25,000 — matching what the dashboard reports.
-    await waitFor(() => {
-      expect(screen.getAllByText('₹75,000.00').length).toBeGreaterThan(0);
-    });
+    // The header and the table's total count the SHARE (₹75,000), not the full
+    // ₹1,25,000: an unweighted sum would contradict the share-weighted dashboard.
+    expect(screen.getByText('1 active loan · ₹75,000 a month in EMIs')).toBeInTheDocument();
+    expect(screen.getByText('Total · your share')).toBeInTheDocument();
+    expect(screen.getByText('₹75,000')).toBeInTheDocument();
   });
 
   it('omits the disclosure for a solely-owned loan', async () => {
@@ -443,28 +438,38 @@ describe('Loans — co-ownership display', () => {
 // ─── Pre-EMI display ─────────────────────────────────────────────────────────
 
 describe('Loans — pre-EMI', () => {
+  // Not on the page any more: the full schedule carries the loan's finer details.
+  const openSchedule = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole('button', { name: /^full schedule$/i }));
+    return screen.findByRole('dialog', { name: /full schedule/i });
+  };
+
   it('shows the pre-EMI interest when the loan has a moratorium', async () => {
+    const user = userEvent.setup();
     const withPreEmi = { ...LOAN, firstEmiDate: '2023-04-01T00:00:00.000Z', preEmiAmount: 67500 };
     renderPage(<LoansPage />, {
       route: '/loans', handlers: loanHandlers([withPreEmi]), user: MEMBER_USER,
     });
     await screen.findByText('HDFC Home Loan');
 
-    expect(await screen.findByText(/Pre-EMI Interest/i)).toBeInTheDocument();
-    expect(screen.getByText('₹67,500.00')).toBeInTheDocument();
+    const dialog = await openSchedule(user);
+    expect(within(dialog).getByText(/Pre-EMI interest/i)).toBeInTheDocument();
+    expect(within(dialog).getByText('₹67,500.00')).toBeInTheDocument();
   });
 
   it('hides the pre-EMI row when there is no moratorium', async () => {
+    const user = userEvent.setup();
     renderPage(<LoansPage />, { route: '/loans', handlers: loanHandlers(), user: MEMBER_USER });
     await screen.findByText('HDFC Home Loan');
-    expect(screen.queryByText(/Pre-EMI Interest/i)).toBeNull();
+    const dialog = await openSchedule(user);
+    expect(within(dialog).queryByText(/Pre-EMI interest/i)).toBeNull();
   });
 
   it('names the asset the loan is secured against', async () => {
     renderPage(<LoansPage />, { route: '/loans', handlers: loanHandlers(), user: MEMBER_USER });
     await screen.findByText('HDFC Home Loan');
-    expect(await screen.findByText(/Secured Against/i)).toBeInTheDocument();
-    expect(screen.getByText('Flat 3B')).toBeInTheDocument();
+    // In the table row's subline and the detail card's.
+    expect(screen.getAllByText('Flat 3B · Ravi')).toHaveLength(2);
   });
 });
 
@@ -560,22 +565,29 @@ describe('Loans page — submitted payload', () => {
  * Nothing asserted on rendered dates before, so a silent revert to the locale formatter
  * would have gone unnoticed everywhere outside Subscriptions.
  */
-describe('Loans page — dates render as dd/mm/yyyy', () => {
-  it('zero-pads a single-digit day and month', () => {
+describe('Loans page — dates', () => {
+  it('zero-pads a single-digit day and month in the full schedule', async () => {
     // LOAN.endDate is 2043-01-01 — the case en-IN got wrong.
+    const user = userEvent.setup();
     renderPage(<LoansPage />, { route: '/loans', handlers: loanHandlers(), user: MEMBER_USER });
-
-    return screen.findByText('01/01/2043').then((el) => expect(el).toBeInTheDocument());
+    await user.click(await screen.findByRole('button', { name: /^full schedule$/i }));
+    const dialog = await screen.findByRole('dialog', { name: /full schedule/i });
+    expect(within(dialog).getByText('01/01/2043')).toBeInTheDocument();
   });
 
-  it('shows the EMI as a real next date rather than a bare day number', async () => {
-    // emiDate is a day-of-month Int (5). It used to render "on 5th" — which also produced
-    // "1th" and "21th". Asserting SHAPE rather than a pinned date: the arithmetic is
-    // exhaustively covered in the pure tests, and fake timers here stall MSW.
+  it('shows the end as month and year on the page, as the design does', async () => {
     renderPage(<LoansPage />, { route: '/loans', handlers: loanHandlers(), user: MEMBER_USER });
+    expect(await screen.findByText('Jan 2043')).toBeInTheDocument();
+    expect(screen.getByText('Ends Jan 2043')).toBeInTheDocument();
+  });
 
-    expect(await screen.findByText(/^Next: \d{2}\/\d{2}\/\d{4}$/)).toBeInTheDocument();
-    expect(screen.queryByText(/on 5th/)).not.toBeInTheDocument();
+  it('names the EMI day with a correct ordinal, not "1th" or "21th"', async () => {
+    // emiDate is a day-of-month Int. A hardcoded "th" once rendered day 1 as "1th".
+    renderPage(<LoansPage />, {
+      route: '/loans', handlers: loanHandlers([{ ...LOAN, emiDate: 21 }]), user: MEMBER_USER,
+    });
+    expect(await screen.findByText('EMI on the 21st')).toBeInTheDocument();
+    expect(screen.getByText('₹1,25,000 · 21st')).toBeInTheDocument();
   });
 });
 
@@ -940,28 +952,35 @@ describe('Loans — recording a prepayment', () => {
     loan: { ...LOAN, outstandingBalance: 3500000, tenureMonths: 210 },
   };
 
+  const SIMULATION = {
+    current: { months: 220, totalInterest: 2000000 },
+    after: { months: 212, totalInterest: 1700000 },
+    savings: { interestSaved: 300000, monthsSaved: 8 },
+    prepaymentCharges: 0,
+  };
+
+  /** The header's "Record prepayment" opens the dialog; the backend simulates first. */
+  const openAndSimulate = async (user: ReturnType<typeof userEvent.setup>) => {
+    await screen.findByText('HDFC Home Loan');
+    await user.click(screen.getByRole('button', { name: /^record prepayment$/i }));
+    await screen.findByRole('dialog', { name: /record prepayment/i });
+    await user.type(screen.getByPlaceholderText(/prepay amount/i), '500000');
+    await user.click(screen.getByRole('button', { name: /^simulate$/i }));
+  };
+
   const simulateAndOpenRecordForm = async (user: ReturnType<typeof userEvent.setup>, handlers: any[] = []) => {
     renderPage(<LoansPage />, {
       route: '/loans',
       user: MEMBER_USER,
       handlers: [
         ...loanHandlers(),
-        http.post(url('/loans/l-1/prepayment-simulation'), () => HttpResponse.json({
-          data: {
-            current: { months: 220, totalInterest: 2000000 },
-            after: { months: 212, totalInterest: 1700000 },
-            savings: { interestSaved: 300000, monthsSaved: 8 },
-            prepaymentCharges: 0,
-          },
-        })),
+        http.post(url('/loans/l-1/prepayment-simulation'), () => HttpResponse.json({ data: SIMULATION })),
         http.get(url('/accounts'), () => HttpResponse.json({ data: ACCOUNTS })),
         http.get(url('/categories'), () => HttpResponse.json({ data: CATEGORIES })),
         ...handlers,
       ],
     });
-    await screen.findByText('HDFC Home Loan');
-    await user.type(screen.getByPlaceholderText(/prepay amount/i), '500000');
-    await user.click(screen.getByRole('button', { name: /^simulate$/i }));
+    await openAndSimulate(user);
     await screen.findByText(/savings with prepayment/i);
     await user.click(screen.getByRole('button', { name: /record this prepayment/i }));
   };
@@ -1059,23 +1078,25 @@ describe('Loans — recording a prepayment', () => {
       handlers: [
         ...loanHandlers(),
         http.post(url('/loans/l-1/prepayment-simulation'), () => HttpResponse.json({
-          data: {
-            current: { months: 220, totalInterest: 2000000 },
-            after: { months: 212, totalInterest: 1700000 },
-            savings: { interestSaved: 300000, monthsSaved: 8 },
-            prepaymentCharges: 2500,
-          },
+          data: { ...SIMULATION, prepaymentCharges: 2500 },
         })),
       ],
     });
-    await screen.findByText('HDFC Home Loan');
-    await user.type(screen.getByPlaceholderText(/prepay amount/i), '500000');
-    await user.click(screen.getByRole('button', { name: /^simulate$/i }));
+    await openAndSimulate(user);
 
     expect(await screen.findByText(/this lender charges/i)).toBeInTheDocument();
   });
 
-  it('shows prepayment history in the amortization modal, with the right strategy label', async () => {
+  it('closes the dialog after recording', async () => {
+    const user = userEvent.setup();
+    await simulateAndOpenRecordForm(user, [
+      http.post(url('/loans/l-1/prepayments'), () => HttpResponse.json({ data: RECORD_RESULT }, { status: 201 })),
+    ]);
+    await user.click(screen.getByRole('button', { name: /^confirm$/i }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /record prepayment/i })).toBeNull());
+  });
+
+  it('shows prepayment history in the full schedule, with the right strategy label', async () => {
     const user = userEvent.setup();
     renderPage(<LoansPage />, {
       route: '/loans',
@@ -1089,20 +1110,10 @@ describe('Loans — recording a prepayment', () => {
           ],
         })),
         ...loanHandlers(),
-        http.get(url('/loans/l-1/amortization-schedule'), () => HttpResponse.json({
-          data: {
-            loan: LOAN,
-            schedule: [{
-              month: 1, date: '2023-02-01T00:00:00.000Z', emi: 125000,
-              principal: 90000, interest: 35000, closingBalance: 4910000,
-            }],
-            summary: { totalInterest: 1000000, totalPayment: 6000000 },
-          },
-        })),
       ],
     });
     await screen.findByText('HDFC Home Loan');
-    await user.click(screen.getByRole('button', { name: /schedule/i }));
+    await user.click(await screen.findByRole('button', { name: /^full schedule$/i }));
 
     expect(await screen.findByText(/prepayment history/i)).toBeInTheDocument();
     expect(screen.getByText('Bonus')).toBeInTheDocument();
@@ -1129,30 +1140,22 @@ describe('Loans — recording a prepayment', () => {
 
   it('omits the history section entirely when nothing has been recorded', async () => {
     const user = userEvent.setup();
-    renderPage(<LoansPage />, {
-      route: '/loans',
-      user: MEMBER_USER,
-      handlers: [
-        ...loanHandlers(),
-        http.get(url('/loans/l-1/amortization-schedule'), () => HttpResponse.json({
-          data: {
-            loan: LOAN,
-            schedule: [{
-              month: 1, date: '2023-02-01T00:00:00.000Z', emi: 125000,
-              principal: 90000, interest: 35000, closingBalance: 4910000,
-            }],
-            summary: { totalInterest: 1000000, totalPayment: 6000000 },
-          },
-        })),
-      ],
-    });
+    renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers() });
     await screen.findByText('HDFC Home Loan');
-    await user.click(screen.getByRole('button', { name: /schedule/i }));
+    await user.click(await screen.findByRole('button', { name: /^full schedule$/i }));
 
-    // "Full Schedule" also appears on the trigger button ("View Full Schedule →"); the
-    // modal's own heading is the more specific match.
     await screen.findByText(/full schedule \(\d+ months\)/i);
     expect(screen.queryByText(/prepayment history/i)).not.toBeInTheDocument();
+  });
+
+  it('offers only loans that can still be prepaid', async () => {
+    const user = userEvent.setup();
+    const closed = { ...LOAN, id: 'l-2', lenderName: 'SBI Car Loan', loanType: 'AUTO', outstandingBalance: 0, closedAt: '2026-01-01T00:00:00.000Z' };
+    renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([LOAN, closed]) });
+    await screen.findByText('HDFC Home Loan');
+    await user.click(screen.getByRole('button', { name: /^record prepayment$/i }));
+    const picker = await screen.findByLabelText(/^loan$/i);
+    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['HDFC Home Loan']);
   });
 });
 
@@ -1176,8 +1179,9 @@ describe('Loans — a closed loan', () => {
       route: '/loans', user: MEMBER_USER, handlers: loanHandlers([CLOSED_LOAN]),
     });
     await screen.findByText('HDFC Home Loan');
-    expect(screen.getByText(/closed/i)).toBeInTheDocument();
-    expect(screen.getByText(/months early/i)).toBeInTheDocument();
+    // In the table's Ends column and on the detail card, its badge and its progress line.
+    expect(screen.getAllByText(/^closed · \d+ months early$/i).length).toBeGreaterThan(0);
+    expect(screen.getByText('0 active loans · ₹0 a month in EMIs')).toBeInTheDocument();
   });
 
   it('says just "Closed", with no early/late claim, when it ran its full course', async () => {
@@ -1189,24 +1193,26 @@ describe('Loans — a closed loan', () => {
       handlers: loanHandlers([{ ...CLOSED_LOAN, closedAt: CLOSED_LOAN.endDate }]),
     });
     await screen.findByText('HDFC Home Loan');
-    expect(screen.getByText(/^closed$/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/^closed$/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/months early/i)).not.toBeInTheDocument();
   });
 
-  it('hides the Prepayment Simulator — nothing left to prepay', async () => {
+  it('hides the Prepayment Simulator and Record prepayment — nothing left to prepay', async () => {
     renderPage(<LoansPage />, {
       route: '/loans', user: MEMBER_USER, handlers: loanHandlers([CLOSED_LOAN]),
     });
     await screen.findByText('HDFC Home Loan');
     expect(screen.queryByText(/prepayment simulator/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^record prepayment$/i })).not.toBeInTheDocument();
   });
 
-  it('hides the "Next" EMI line — implying a payment is still due would be wrong', async () => {
+  it('shows no upcoming EMIs — implying a payment is still due would be wrong', async () => {
     renderPage(<LoansPage />, {
       route: '/loans', user: MEMBER_USER, handlers: loanHandlers([CLOSED_LOAN]),
     });
     await screen.findByText('HDFC Home Loan');
-    expect(screen.queryByText(/^next:/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/next 6 emis/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^ends /i)).not.toBeInTheDocument();
   });
 
   it('an active loan (closedAt absent) shows none of the above', async () => {
@@ -1216,22 +1222,80 @@ describe('Loans — a closed loan', () => {
     await screen.findByText('HDFC Home Loan');
     expect(screen.queryByText(/^closed$/i)).not.toBeInTheDocument();
     expect(screen.getByText(/prepayment simulator/i)).toBeInTheDocument();
-    expect(screen.getByText(/^next:/i)).toBeInTheDocument();
+    expect(await screen.findByText(/next 6 emis/i)).toBeInTheDocument();
   });
 });
 
-describe('Loans page — loan-type chip color', () => {
-  it('renders different loan types with distinct colors, not one flat color', async () => {
+describe('Loans page — loan-type pill colour', () => {
+  it('renders different loan types with distinct colours, not one flat colour', async () => {
     const BUSINESS_LOAN = { ...LOAN, id: 'l-2', lenderName: 'ICICI Business Loan', loanType: 'BUSINESS' };
     renderPage(<LoansPage />, { route: '/loans', handlers: loanHandlers([LOAN, BUSINESS_LOAN]) });
     await screen.findByText('HDFC Home Loan');
     await screen.findByText('ICICI Business Loan');
 
-    const homeChip = screen.getByText('Home Loan');
-    const businessChip = screen.getByText('Business Loan');
-    // Assert the exact hue, not just "different" — a swap between two colors in
-    // LOAN_TYPE_COLORS would still pass a mere inequality check.
+    const homeChip = screen.getByText('Home');
+    const businessChip = screen.getByText('Business');
+    // Assert the exact hue, not just "different" — a swap between two colours would
+    // still pass a mere inequality check.
     expect(homeChip.className).toMatch(/bg-info\/\[0\.12\] text-info-ink/);
-    expect(businessChip.className).toMatch(/bg-danger\/\[0\.12\] text-danger-ink/);
+    expect(businessChip.className).toMatch(/bg-danger\/\[0\.11\] text-danger-ink/);
+  });
+});
+
+describe('Loans page — the table drives the cards', () => {
+  const CAR = {
+    ...LOAN, id: 'l-2', lenderName: 'Axis', loanType: 'AUTO', principalAmount: 800000,
+    outstandingBalance: 300000, outstandingBalanceShare: 300000, emiAmount: 16000, emiAmountShare: 16000,
+    asset: { id: 'a-2', assetType: 'VEHICLE', name: 'Swift Dzire', value: 600000 },
+  };
+
+  it('opens on the largest loan, and a row button switches the cards to that loan', async () => {
+    const user = userEvent.setup();
+    renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([CAR, LOAN]) });
+
+    // Biggest outstanding first, and selected by default.
+    const home = await screen.findByRole('button', { name: 'HDFC Home Loan' });
+    expect(home).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('region', { name: 'Home loan · HDFC Home Loan' })).toBeInTheDocument();
+
+    // A lender name without "loan" in it gets the type added.
+    const car = screen.getByRole('button', { name: 'Axis car loan' });
+    expect(car).toHaveAttribute('aria-pressed', 'false');
+    await user.click(car);
+    expect(car).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('region', { name: 'Car loan · Axis' })).toBeInTheDocument();
+  });
+
+  it('totals the outstanding and the EMIs', async () => {
+    renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([CAR, LOAN]) });
+    await screen.findByText('HDFC Home Loan');
+    const total = screen.getByText('Total').closest('tr') as HTMLElement;
+    expect(total).toHaveTextContent('₹43,00,000');
+    expect(total).toHaveTextContent('₹1,41,000');
+    expect(screen.getByText('2 active loans · ₹1,41,000 a month in EMIs')).toBeInTheDocument();
+  });
+
+  it('shows how much of the loan is repaid, in EMIs and principal', async () => {
+    renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([LOAN]) });
+    await screen.findByText('HDFC Home Loan');
+    // ₹10L of ₹50L repaid.
+    expect(screen.getByText(/^\d+ of 240 EMIs · 20% of principal$/)).toBeInTheDocument();
+    // No EMI payment is stored, so the count is of EMIs fallen due, and says so.
+    expect(screen.getByText(/^\d+ of 240 EMIs due so far$/)).toBeInTheDocument();
+    expect(screen.getByText('of ₹50,00,000 borrowed in Jan 2023')).toBeInTheDocument();
+  });
+
+  it('simulates a prepayment as the slider and quick amounts move', async () => {
+    const user = userEvent.setup();
+    renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([LOAN]) });
+    await screen.findByText('HDFC Home Loan');
+    const five = screen.getByRole('button', { name: '₹5L' });
+    expect(five).toHaveAttribute('aria-pressed', 'false');
+    await user.click(five);
+    expect(five).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText(/one-time prepayment/i)).toHaveValue('500000');
+    expect(screen.getByText(/^₹[\d,]+ saved$/)).toBeInTheDocument();
+    expect(screen.getByText(/^\d+ months sooner · ends [A-Z][a-z]{2} \d{4}$/)).toBeInTheDocument();
+    expect(screen.getByText(/^₹[\d,]+ less$/)).toBeInTheDocument();
   });
 });

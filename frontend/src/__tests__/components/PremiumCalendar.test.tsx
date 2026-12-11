@@ -11,6 +11,8 @@ const policy = (p: Partial<InsurancePolicy> & Pick<InsurancePolicy, 'id' | 'poli
   ({ ...base, ...p }) as InsurancePolicy;
 
 const NOW = new Date('2026-12-05T06:00:00Z');
+// The page labels by owner and type; naming by policy keeps these assertions readable.
+const byName = (p: InsurancePolicy) => p.policyName;
 const POLICIES = [
   // Car: due 14 Apr, paid on time.
   policy({ id: 'car', policyName: 'Car', startDate: '2024-04-14T00:00:00.000Z', premiumFrequency: 'ANNUALLY', premiumAmount: 14200, lastPaidDate: '2026-04-10T00:00:00.000Z' }),
@@ -24,7 +26,7 @@ const POLICIES = [
 
 describe('PremiumCalendar', () => {
   it('lays out Apr→Mar with each month\'s premiums and an honest status', () => {
-    render(<PremiumCalendar policies={POLICIES} fy="2026-27" now={NOW} />);
+    render(<PremiumCalendar policies={POLICIES} fy="2026-27" now={NOW} labelOf={byName} />);
     const months = screen.getAllByRole('listitem');
     expect(months.map((m) => m.getAttribute('aria-label'))).toEqual([
       'Apr 2026', 'May 2026', 'Jun 2026', 'Jul 2026', 'Aug 2026', 'Sep 2026',
@@ -33,19 +35,19 @@ describe('PremiumCalendar', () => {
     const month = (label: string) => screen.getByRole('listitem', { name: label });
     expect(month('Apr 2026')).toHaveTextContent('₹14,200CarPaid');
     expect(month('Aug 2026')).toHaveTextContent('₹50,000Papa healthNo payment linked');
-    expect(within(month('Dec 2026')).getByText('18 Dec · 13 days')).toHaveClass('text-danger-ink');
+    expect(within(month('Dec 2026')).getByText('18 Dec · 13 days')).toHaveClass('text-warning-ink');
     expect(month('Feb 2027')).toHaveTextContent('Upcoming');
     expect(month('May 2026')).toHaveTextContent(/^May$/);
   });
 
   it('summarises paid count and what is still to go this FY', () => {
-    render(<PremiumCalendar policies={POLICIES} fy="2026-27" now={NOW} />);
+    render(<PremiumCalendar policies={POLICIES} fy="2026-27" now={NOW} labelOf={byName} />);
     expect(screen.getByText('1 of 4 paid · ₹50,000 to go')).toBeInTheDocument();
   });
 
   it('collapses several policies in one month to "first +n"', () => {
     const twin = policy({ id: 'twin', policyName: 'Spouse term', startDate: '2020-12-02T00:00:00.000Z', premiumFrequency: 'ANNUALLY', premiumAmount: 11800 });
-    render(<PremiumCalendar policies={[...POLICIES, twin]} fy="2026-27" now={NOW} />);
+    render(<PremiumCalendar policies={[...POLICIES, twin]} fy="2026-27" now={NOW} labelOf={byName} />);
     const dec = screen.getByRole('listitem', { name: 'Dec 2026' });
     expect(dec).toHaveTextContent('₹33,400');
     expect(within(dec).getByTitle('Term plan, Spouse term')).toHaveTextContent('Term plan +1');
@@ -61,5 +63,19 @@ describe('PremiumCalendar', () => {
     for (const label of ['Apr 2026', 'Sep 2026', 'Dec 2026']) expect(month(label)).toHaveTextContent('Paid');
     expect(month('Jan 2027')).not.toHaveTextContent('Paid');
     expect(screen.getByText(/9 of 12 paid/)).toBeInTheDocument();
+  });
+
+  it('labels by type by default, and colours each premium by its type', () => {
+    const car = policy({ id: 'v', policyName: 'Hatchback', policyType: 'VEHICLE', startDate: '2024-04-14T00:00:00.000Z', premiumFrequency: 'ANNUALLY', premiumAmount: 14200, lastPaidDate: '2026-04-10T00:00:00.000Z' });
+    const { container } = render(<PremiumCalendar policies={[car, ...POLICIES.slice(2)]} fy="2026-27" now={NOW} />);
+    expect(screen.getByRole('listitem', { name: 'Apr 2026' })).toHaveTextContent('₹14,200CarPaid');
+    expect(screen.getByRole('listitem', { name: 'Dec 2026' })).toHaveTextContent('Term');
+    // Bars are decorative (the text under each month carries the facts): solid when paid
+    // or next, a dashed outline when still to come.
+    const bars = (label: string) => screen.getByRole('listitem', { name: label }).querySelector('[aria-hidden="true"]')!;
+    expect(bars('Apr 2026').firstElementChild).toHaveClass('bg-cyan');
+    expect(bars('Dec 2026').firstElementChild).toHaveClass('bg-violet');
+    expect(bars('Feb 2027').firstElementChild).toHaveClass('border-dashed');
+    expect(container.querySelector('h2')).toHaveTextContent('Premium calendar · FY 2026–27');
   });
 });

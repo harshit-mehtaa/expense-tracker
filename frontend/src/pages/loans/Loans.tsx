@@ -1,36 +1,33 @@
-import { useState, useEffect, useId, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { CreditCard, Plus, Trash2, Edit2, Calculator, X } from 'lucide-react';
-import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { Landmark, Plus, Trash2, Edit2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { INRDisplay } from '@/components/shared/INRDisplay';
-import { loansApi, type Loan, type AmortizationRow, type LoanPrepayment } from '@/api/loans';
+import { loansApi, type Loan, type AmortizationRow } from '@/api/loans';
 import { assetsApi, ASSET_TYPES, VEHICLE_TYPES, FUEL_TYPES, type AssetType } from '@/api/assets';
 import { investmentsApi } from '@/api/investments';
 import { insuranceApi } from '@/api/insurance';
-import { formatINRShort } from '@/lib/indianFormat';
-import { formatDate, formatNextOccurrence, toDateInputValue, addMonths } from '@/lib/dateFormat';
-import { CHART_PALETTE, AXIS_STYLE, GRID_STYLE, CustomTooltip } from '@/lib/chartUtils';
-import { CHIP_COLOR_FALLBACK, LOAN_TYPE_COLORS } from '@/lib/chipColors';
+import { formatINRWhole } from '@/lib/indianFormat';
+import { toDateInputValue, addMonths } from '@/lib/dateFormat';
+import { emisDue, monthYear, ordinal, principalRepaidPct, upcomingEmiDates } from '@/lib/loanMaths';
+import { cn } from '@/lib/utils';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { useAuth } from '@/contexts/AuthContext';
-import { useToast } from '@/contexts/ToastContext';
-import { formatAccountOption } from '@/lib/accountFormat';
-import { toCategoryTreeOptions, getCategoryTreeOptionLabel } from '@/lib/categoryUtils';
-import api from '@/lib/api';
-import { StatTile } from '@/components/shared/StatTile';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { EmptyState } from '@/components/shared/EmptyState';
+import {
+  LOAN_TYPES, firstEmiOf, loanLook, loanName, loanSubline, loanTitle, localDay,
+} from '@/components/loans/loanDisplay';
+import { PrepaymentSimulator } from '@/components/loans/PrepaymentSimulator';
+import { NextEmisCard, YearlySplitCard } from '@/components/loans/ScheduleCards';
+import { ScheduleDialog } from '@/components/loans/ScheduleDialog';
+import { RecordPrepaymentDialog } from '@/components/loans/RecordPrepaymentDialog';
 
-const LOAN_TYPES: Record<string, string> = {
-  HOME: 'Home Loan', AUTO: 'Car Loan', PERSONAL: 'Personal Loan',
-  EDUCATION: 'Education Loan', GOLD: 'Gold Loan', LAP: 'Loan Against Property',
-  BUSINESS: 'Business Loan', OTHER: 'Other',
-};
+const rupees = (n: number) => `₹${formatINRWhole(n)}`;
 
 /** Whole months between two dates — display-only rounding, not the financial math
  *  computeEmi/deriveEndDate own. "About 3 months early" tolerates a day of imprecision;
@@ -42,6 +39,17 @@ function monthsEarly(closedAt: string, endDate: string): number {
   if (end.getDate() < closed.getDate()) months -= 1;
   return Math.max(months, 0);
 }
+
+/** "Closed · 3 months early", or just "Closed" when it ran its course. closedAt is set
+ *  only by a prepayment reaching 0, so a loan merely near its end date is never "closed". */
+function closedLabel(loan: Loan): string {
+  const early = loan.closedAt ? monthsEarly(loan.closedAt, loan.endDate) : 0;
+  return early > 0 ? `Closed · ${early} month${early === 1 ? '' : 's'} early` : 'Closed';
+}
+
+/** What this view counts of a loan: the user's share, or the whole loan without owner rows. */
+const outstandingShare = (l: Loan) => l.outstandingBalanceShare ?? l.outstandingBalance;
+const emiShare = (l: Loan) => l.emiAmountShare ?? l.emiAmount;
 
 /** The asset kind a secured loan is normally held against, used to pre-select the type
  *  when creating one inline. A guess, not a constraint — the user can change it. */
@@ -131,530 +139,235 @@ export const loanSchema = z.object({
 
 type LoanForm = z.infer<typeof loanSchema>;
 
-interface AmortData {
-  schedule: AmortizationRow[];
-  summary: { totalInterest: number; remainingMonths: number };
+interface LoanProgress {
+  paid: number;
+  total: number;
+  principalPct: number;
 }
 
-function AmortizationModal({ loan, amortData, prepayments, onClose }: { loan: Loan; amortData: AmortData; prepayments: LoanPrepayment[]; onClose: () => void }) {
-  const uid = useId().replace(/:/g, '');
-  const balanceGradId = `amort-balance-${uid}`;
+function progressOf(loan: Loan, now: Date): LoanProgress {
+  return {
+    paid: loan.closedAt ? loan.tenureMonths : emisDue(firstEmiOf(loan), now, loan.tenureMonths),
+    total: loan.tenureMonths,
+    principalPct: principalRepaidPct(loan.principalAmount, loan.outstandingBalance),
+  };
+}
 
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [onClose]);
+/** A label shown only where the table collapses into a list, on a phone. */
+const PhoneLabel = ({ children }: { children: string }) => (
+  <span className="mr-1 text-xs text-muted-foreground md:hidden">{children}</span>
+);
 
-  const { schedule, summary } = amortData;
-  const totalEmiCost = schedule.reduce((s, r) => s + r.emi, 0);
-
-  // Yearly aggregates for stacked bar chart (max 30 bars for 30-year loan)
-  const yearlyData = schedule.reduce<{ year: number; principal: number; interest: number }[]>((acc, row) => {
-    const yr = Math.ceil(row.month / 12);
-    const existing = acc.find((y) => y.year === yr);
-    if (existing) {
-      existing.principal += row.principal;
-      existing.interest += row.interest;
-    } else {
-      acc.push({ year: yr, principal: row.principal, interest: row.interest });
-    }
-    return acc;
-  }, []);
-
+/**
+ * Every loan in one table; the button in the Loan cell picks which one the cards below
+ * describe. Below md the rows stack into a list rather than scroll sideways.
+ */
+function LoansTable({ loans, selectedId, onSelect, now }: {
+  loans: Loan[];
+  selectedId: string | undefined;
+  onSelect: (id: string) => void;
+  now: Date;
+}) {
+  const active = loans.filter((l) => !l.closedAt);
+  const partShare = loans.some((l) => l.sharePercent != null && l.sharePercent < 100);
+  const cell = 'md:table-cell md:border-b md:border-border md:px-3 md:py-3 md:align-middle';
   return (
-    <div
-      className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 space-y-6">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-xl font-semibold">{loan.lenderName} — Amortization Schedule</h2>
-            <p className="text-sm text-muted-foreground">{LOAN_TYPES[loan.loanType] ?? loan.loanType} · {loan.interestRate}% p.a.</p>
-          </div>
-          <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
-        </div>
-
-        {/* Summary stat cards */}
-        <div className="grid grid-cols-3 gap-4">
-          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-            <p className="text-xs text-muted-foreground mb-1">Total Interest Payable</p>
-            <INRDisplay amount={summary.totalInterest} className="font-bold text-base text-danger-ink" />
-          </div>
-          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-            <p className="text-xs text-muted-foreground mb-1">Months Remaining</p>
-            <p className="font-bold text-base">{summary.remainingMonths}</p>
-          </div>
-          <div data-card="" className="rounded-[18px] border border-border bg-card p-4">
-            <p className="text-xs text-muted-foreground mb-1">Total EMI Cost</p>
-            <INRDisplay amount={totalEmiCost} className="font-bold text-base" />
-          </div>
-        </div>
-
-        {/* Prepayment history — a table with rows and no reader is as broken as a
-            feature nobody can use; this is the read half of "log a prepayment". */}
-        {prepayments.length > 0 && (
-          <div>
-            <p className="text-sm font-medium text-muted-foreground mb-2">
-              Prepayment History ({prepayments.length})
-            </p>
-            <div className="rounded-lg border divide-y">
-              {prepayments.map((p) => (
-                <div key={p.id} className="flex items-center justify-between px-3 py-2 text-sm">
-                  <div>
-                    <p className="font-medium">{formatDate(p.date)}</p>
-                    {p.notes && <p className="text-xs text-muted-foreground">{p.notes}</p>}
-                  </div>
-                  <div className="text-right">
-                    <INRDisplay amount={p.amount} className="font-semibold" />
-                    <p className="text-xs text-muted-foreground">
-                      {p.reducedEmi != null
-                        ? <>EMI reduced to <INRDisplay amount={p.reducedEmi} /></>
-                        : p.tenureReduced != null
-                        ? `${p.tenureReduced} month${p.tenureReduced === 1 ? '' : 's'} saved`
-                        : null}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Charts */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Balance decay */}
-          <div className="min-w-0 overflow-hidden">
-            <p className="text-sm font-medium text-muted-foreground mb-2">Outstanding Balance</p>
-            <ResponsiveContainer width="100%" height={200}>
-              <AreaChart data={schedule} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id={balanceGradId} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor={CHART_PALETTE.net} stopOpacity={0.5} />
-                    <stop offset="95%" stopColor={CHART_PALETTE.net} stopOpacity={0.05} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid {...GRID_STYLE} />
-                <XAxis
-                  dataKey="date"
-                  {...AXIS_STYLE}
-                  tickFormatter={(d) => new Date(d).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' })}
-                  interval={Math.max(1, Math.floor(schedule.length / 6) - 1)}
-                />
-                <YAxis {...AXIS_STYLE} tickFormatter={formatINRShort} width={56} />
-                <Tooltip content={<CustomTooltip formatter={(v) => formatINRShort(Number(v))} />} />
-                <Area
-                  type="monotone"
-                  dataKey="closingBalance"
-                  name="Balance"
-                  stroke={CHART_PALETTE.net}
-                  fill={`url(#${balanceGradId})`}
-                  strokeWidth={2}
-                  dot={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-
-          {/* Principal vs Interest yearly */}
-          <div className="min-w-0 overflow-hidden">
-            <p className="text-sm font-medium text-muted-foreground mb-2">Principal vs Interest (by year)</p>
-            <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={yearlyData} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
-                <CartesianGrid {...GRID_STYLE} />
-                <XAxis dataKey="year" {...AXIS_STYLE} tickFormatter={(y) => `Yr ${y}`} />
-                <YAxis {...AXIS_STYLE} tickFormatter={formatINRShort} width={56} />
-                <Tooltip content={<CustomTooltip formatter={(v) => formatINRShort(Number(v))} />} />
-                <Bar dataKey="principal" name="Principal" stackId="a" fill={CHART_PALETTE.income} radius={[0, 0, 0, 0]} />
-                <Bar dataKey="interest" name="Interest" stackId="a" fill={CHART_PALETTE.expense} radius={[2, 2, 0, 0]} />
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Full table */}
-        <div>
-          <p className="text-sm font-medium text-muted-foreground mb-2">Full Schedule ({schedule.length} months)</p>
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-xs">
-              <thead className="sticky top-0 bg-background z-10">
-                <tr className="text-muted-foreground border-b bg-muted/50">
-                  <th className="text-left px-3 py-2">Month</th>
-                  <th className="text-right px-3 py-2">EMI</th>
-                  <th className="text-right px-3 py-2">Principal</th>
-                  <th className="text-right px-3 py-2">Interest</th>
-                  <th className="text-right px-3 py-2">Balance</th>
-                </tr>
-              </thead>
-              <tbody>
-                {schedule.map((row) => (
-                  <tr key={row.month} className="border-b border-muted last:border-0 hover:bg-muted/20">
-                    <td className="px-3 py-1.5">{new Date(row.date).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' })}</td>
-                    <td className="text-right px-3 py-1.5"><INRDisplay amount={row.emi} /></td>
-                    <td className="text-right px-3 py-1.5 text-success-ink"><INRDisplay amount={row.principal} /></td>
-                    <td className="text-right px-3 py-1.5 text-danger-ink"><INRDisplay amount={row.interest} /></td>
-                    <td className="text-right px-3 py-1.5"><INRDisplay amount={row.closingBalance} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+    <section data-card="" aria-labelledby="your-loans" className="flex min-w-0 flex-col gap-[18px] rounded-3xl border border-border bg-card p-5 sm:p-7">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 id="your-loans" className="eyebrow">Your loans</h2>
+        <span className="text-[13px] text-muted-foreground">Personal, education, gold and business loans show up here too</span>
       </div>
-    </div>
+      <table className="block w-full text-sm md:table md:min-w-[900px]">
+        <thead className="hidden md:table-header-group">
+          <tr className="text-xs font-semibold text-muted-foreground">
+            <th scope="col" className="w-[26%] border-b border-border px-3 pb-2.5 text-left font-semibold">Loan</th>
+            <th scope="col" className="w-[10%] border-b border-border px-3 pb-2.5 text-left font-semibold">Type</th>
+            <th scope="col" className="w-[14%] border-b border-border px-3 pb-2.5 text-right font-semibold">Outstanding</th>
+            <th scope="col" className="w-[11%] border-b border-border px-3 pb-2.5 text-right font-semibold">EMI</th>
+            <th scope="col" className="w-[8%] border-b border-border px-3 pb-2.5 text-right font-semibold">Rate</th>
+            <th scope="col" className="w-[17%] border-b border-border px-3 pb-2.5 text-left font-semibold">Paid off</th>
+            <th scope="col" className="w-[14%] border-b border-border px-3 pb-2.5 text-right font-semibold">Ends</th>
+          </tr>
+        </thead>
+        <tbody className="block md:table-row-group">
+          {loans.map((loan) => {
+            const look = loanLook(loan.loanType);
+            const Icon = look.icon;
+            const progress = progressOf(loan, now);
+            const isSelected = loan.id === selectedId;
+            return (
+              <tr
+                key={loan.id}
+                className={cn(
+                  'grid grid-cols-2 gap-x-3 gap-y-2 border-b border-border py-3.5 md:table-row md:py-0',
+                  isSelected && 'bg-primary/[0.04]',
+                )}
+              >
+                <th scope="row" className={cn('col-span-2 text-left font-normal', cell)}>
+                  <div className="flex items-center gap-3">
+                    <span className={cn('flex h-10 w-10 flex-none items-center justify-center rounded-xl', look.soft)}>
+                      <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                    </span>
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <button
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => onSelect(loan.id)}
+                        className="max-w-full truncate text-left font-semibold hover:underline"
+                        title="Show this loan's details below"
+                      >
+                        {loanName(loan)}
+                      </button>
+                      <span className="truncate text-xs text-muted-foreground">{loanSubline(loan)}</span>
+                    </div>
+                  </div>
+                </th>
+                <td className={cn('flex items-center', cell)}>
+                  <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold', look.soft)}>
+                    <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', look.solid)} />
+                    {look.pill}
+                  </span>
+                </td>
+                <td className={cn('text-right md:text-right', cell)}>
+                  <PhoneLabel>Outstanding</PhoneLabel>
+                  <span className="font-bold tabular-nums">{rupees(loan.outstandingBalance)}</span>
+                </td>
+                <td className={cn('whitespace-nowrap tabular-nums md:text-right', cell)}>
+                  <PhoneLabel>EMI</PhoneLabel>
+                  {rupees(loan.emiAmount)} · {ordinal(loan.emiDate)}
+                </td>
+                <td className={cn('text-right tabular-nums', cell)}>
+                  <PhoneLabel>Rate</PhoneLabel>
+                  {Number(loan.interestRate).toFixed(2)}%
+                </td>
+                <td className={cn('col-span-2', cell)}>
+                  <div className="flex flex-col gap-1">
+                    <div className="h-2 min-w-[120px] rounded-full bg-track" aria-hidden="true">
+                      <div className={cn('h-2 rounded-full', look.solid)} style={{ width: `${progress.principalPct}%` }} />
+                    </div>
+                    <span className="text-xs text-muted-foreground">
+                      {progress.paid} of {progress.total} EMIs · {Math.round(progress.principalPct)}% of principal
+                    </span>
+                  </div>
+                </td>
+                <td className={cn('col-span-2 md:text-right', cell)}>
+                  <PhoneLabel>Ends</PhoneLabel>
+                  {loan.closedAt ? closedLabel(loan) : monthYear(localDay(loan.endDate))}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot className="block md:table-footer-group">
+          <tr className="flex flex-wrap gap-x-4 gap-y-1 pt-3 font-bold md:table-row md:pt-0">
+            <td className="md:border-t-2 md:border-border md:p-3">{partShare ? 'Total · your share' : 'Total'}</td>
+            <td className="hidden md:table-cell md:border-t-2 md:border-border md:p-3" />
+            <td className="tabular-nums md:border-t-2 md:border-border md:p-3 md:text-right">
+              <PhoneLabel>Outstanding</PhoneLabel>{rupees(active.reduce((s, l) => s + outstandingShare(l), 0))}
+            </td>
+            <td className="tabular-nums md:border-t-2 md:border-border md:p-3 md:text-right">
+              <PhoneLabel>EMIs</PhoneLabel>{rupees(active.reduce((s, l) => s + emiShare(l), 0))}
+            </td>
+            <td className="hidden md:table-cell md:border-t-2 md:border-border md:p-3" colSpan={3} />
+          </tr>
+        </tfoot>
+      </table>
+    </section>
   );
 }
 
-function LoanCard({ loan, onEdit, onDelete, readOnly = false }: { loan: Loan; onEdit: () => void; onDelete: () => void; readOnly?: boolean }) {
-  const qc = useQueryClient();
-  const { toast } = useToast();
-  const [showModal, setShowModal] = useState(false);
-  const [prepayAmt, setPrepayAmt] = useState('');
-  const [prepayMode, setPrepayMode] = useState<'reduce_tenure' | 'reduce_emi'>('reduce_tenure');
-  const [prepayResult, setPrepayResult] = useState<any>(null);
-
-  // Confirmation details, shown only once a simulation exists — recording without first
-  // seeing the effect would ask for trust the simulator already earns for free.
-  const [showRecordForm, setShowRecordForm] = useState(false);
-  const [recordDate, setRecordDate] = useState(toDateInputValue(new Date()));
-  const [recordNotes, setRecordNotes] = useState('');
-  const [recordBankAccountId, setRecordBankAccountId] = useState('');
-  const [recordCategoryId, setRecordCategoryId] = useState('');
-
-  const { data: amortData, isLoading: amortLoading } = useQuery({
-    queryKey: ['loan-amort', loan.id],
-    queryFn: () => loansApi.getAmortization(loan.id),
-    enabled: showModal,
-  });
-
-  const { data: prepayments = [] } = useQuery({
-    queryKey: ['loan-prepayments', loan.id],
-    queryFn: () => loansApi.getPrepayments(loan.id),
-    enabled: showModal,
-  });
-
-  // Fetched only once the record form is open — every other loan card on the page would
-  // otherwise fire the same two requests for no reason.
-  const { data: accounts = [] } = useQuery({
-    queryKey: ['accounts', loan.userId],
-    queryFn: () => api.get<{ data: any[] }>('/accounts', { params: { userId: loan.userId } }).then((r) => r.data.data),
-    enabled: showRecordForm,
-  });
-  const { data: categories = [] } = useQuery({
-    queryKey: ['categories', 'all'],
-    queryFn: () => api.get<{ data: any[] }>('/categories').then((r) => r.data.data),
-    enabled: showRecordForm,
-  });
-  // A prepayment is recorded as an EXPENSE; the backend rejects any other category type.
-  const categoryOptions = useMemo(
-    () => toCategoryTreeOptions(categories.filter((c: any) => c.type === 'EXPENSE')),
-    [categories],
-  );
-
-  const simulateMutation = useMutation({
-    mutationFn: () => loansApi.simulatePrepayment(loan.id, { prepaymentAmount: Number(prepayAmt), mode: prepayMode }),
-    onSuccess: (data) => { setPrepayResult(data); setShowRecordForm(false); },
-  });
-
-  const recordMutation = useMutation({
-    mutationFn: () => loansApi.recordPrepayment(loan.id, {
-      amount: Number(prepayAmt),
-      date: recordDate,
-      mode: prepayMode,
-      notes: recordNotes || undefined,
-      bankAccountId: recordBankAccountId || null,
-      categoryId: recordCategoryId || null,
-    }),
-    onSuccess: () => {
-      // The loan's own numbers (outstanding, EMI, endDate) changed, the amortization
-      // schedule and prepayment history are now stale, and a real expense landed in the
-      // ledger — each has its own cache key, so each needs its own invalidation.
-      qc.invalidateQueries({ queryKey: ['loans'] });
-      qc.invalidateQueries({ queryKey: ['report-networth'] });
-      qc.invalidateQueries({ queryKey: ['loan-amort', loan.id] });
-      qc.invalidateQueries({ queryKey: ['loan-prepayments', loan.id] });
-      qc.invalidateQueries({ queryKey: ['transactions'] });
-      qc.invalidateQueries({ queryKey: ['assets'] });
-      setShowRecordForm(false);
-      setPrepayResult(null);
-      setPrepayAmt('');
-      setRecordNotes('');
-      setRecordBankAccountId('');
-      setRecordCategoryId('');
-      toast({ title: 'Prepayment recorded', variant: 'success' });
-    },
-    onError: (err: any) => {
-      toast({ title: err?.response?.data?.message ?? 'Failed to record prepayment', variant: 'error' });
-    },
-  });
-
-  const paidPct = loan.principalAmount > 0
-    ? ((loan.principalAmount - loan.outstandingBalance) / loan.principalAmount) * 100
-    : 0;
-
-  // closedAt is set exactly once, by a prepayment reaching 0 — never by an ordinary
-  // linked payment or a manual edit, so a loan that simply hasn't caught up to its
-  // scheduled endDate yet is never mistaken for closed.
-  const isClosed = Boolean(loan.closedAt);
-  const early = isClosed && loan.closedAt ? monthsEarly(loan.closedAt, loan.endDate) : 0;
-
+/** The loan picked in the table: where it stands, and the two figures that matter monthly. */
+function SelectedLoanCard({ loan, interestToPay, now, onEdit, onDelete }: {
+  loan: Loan;
+  /** Interest left on the backend's schedule; undefined while it loads. */
+  interestToPay: number | undefined;
+  now: Date;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const look = loanLook(loan.loanType);
+  const Icon = look.icon;
+  const progress = progressOf(loan, now);
+  const paidPct = progress.total > 0 ? (progress.paid / progress.total) * 100 : 0;
+  const share = loan.sharePercent;
   return (
-    <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-4">
-      <div className="flex items-start justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${LOAN_TYPE_COLORS[loan.loanType] ?? CHIP_COLOR_FALLBACK}`}>
-              {LOAN_TYPES[loan.loanType] ?? loan.loanType}
-            </span>
-            {loan.section24bEligible && (
-              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-success/[0.12] text-success-ink">Sec 24(b)</span>
-            )}
-            {isClosed && (
-              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-track text-subtle">
-                Closed{early > 0 ? ` · ${early} month${early === 1 ? '' : 's'} early` : ''}
-              </span>
-            )}
+    <section data-card="" aria-label={loanTitle(loan)} className="flex min-w-0 flex-[3_1_560px] flex-col gap-[18px] rounded-3xl border border-border bg-card p-5 sm:p-7">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className={cn('flex h-11 w-11 flex-none items-center justify-center rounded-[14px]', look.soft)}>
+            <Icon className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div className="flex min-w-0 flex-col">
+            <span className="text-base font-bold">{loanTitle(loan)}</span>
+            <span className="text-xs text-muted-foreground">{loanSubline(loan, true)}</span>
           </div>
-          <h3 className="font-semibold mt-1">{loan.lenderName}</h3>
-          {loan.loanAccountNumber && <p className="text-xs text-muted-foreground">Ac: ···{loan.loanAccountNumber.slice(-4)}</p>}
-          {loan.userName && <p className="text-xs text-muted-foreground mt-0.5">{loan.userName}</p>}
         </div>
-        {!readOnly && (
-          <div className="flex gap-1">
-            <Button variant="ghost" size="icon" onClick={onEdit} aria-label="Edit loan"><Edit2 className="h-4 w-4" /></Button>
-            <Button variant="ghost" size="icon" onClick={onDelete} aria-label="Delete loan"><Trash2 className="h-4 w-4 text-destructive" /></Button>
-          </div>
-        )}
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 text-sm">
-        <div>
-          <p className="text-muted-foreground">Outstanding</p>
-          <INRDisplay amount={loan.outstandingBalance} className="font-bold text-base" />
-        </div>
-        <div>
-          <p className="text-muted-foreground">EMI</p>
-          <p className="font-semibold"><INRDisplay amount={loan.emiAmount} /></p>
-          {/* emiDate is a day-of-month Int, so the bare number made the reader do the
-              arithmetic — and the hardcoded "th" rendered day 1 as "1th". Once closed
-              there is no next payment — showing one anyway implies money still due. */}
-          {!isClosed && (
-            <p className="text-xs text-muted-foreground">Next: {formatNextOccurrence(loan.emiDate)}</p>
+        <div className="flex items-center gap-1">
+          {loan.closedAt && (
+            <span className="rounded-full bg-track px-2.5 py-1 text-xs font-semibold text-subtle">{closedLabel(loan)}</span>
           )}
-        </div>
-        <div>
-          <p className="text-muted-foreground">Rate</p>
-          <p className="font-semibold">{loan.interestRate}% p.a.</p>
-        </div>
-        <div>
-          <p className="text-muted-foreground">End Date</p>
-          <p className="font-semibold">{formatDate(loan.endDate)}</p>
-        </div>
-        {loan.preEmiAmount != null && loan.preEmiAmount > 0 && (
-          <div>
-            <p className="text-muted-foreground">Pre-EMI Interest</p>
-            <INRDisplay amount={loan.preEmiAmount} className="font-semibold" />
-          </div>
-        )}
-        {loan.asset && (
-          <div>
-            <p className="text-muted-foreground">Secured Against</p>
-            <p className="font-semibold">{loan.asset.name}</p>
-          </div>
-        )}
-      </div>
-
-      {loan.owners && loan.owners.length > 0 && (
-        <div className="rounded-md bg-muted/40 px-3 py-2">
-          <p className="text-xs font-medium text-muted-foreground mb-1">Owners</p>
-          <div className="flex flex-wrap gap-1.5">
-            {loan.owners.map((owner) => (
-              <span key={owner.userId} className="text-xs rounded-full border bg-background px-2 py-0.5">
-                {owner.userName || 'Owner'} {owner.sharePercent}%
-              </span>
-            ))}
-          </div>
-          {loan.sharePercent != null && loan.sharePercent < 100 && (
-            <p className="text-xs text-muted-foreground mt-1">
-              This view counts {loan.sharePercent}% of this loan:
-              {' '}
-              <INRDisplay amount={loan.outstandingBalanceShare ?? 0} className="text-xs font-medium" />
-            </p>
-          )}
-        </div>
-      )}
-
-      <div>
-        <div className="flex justify-between text-xs text-muted-foreground mb-1">
-          <span>Repaid {paidPct.toFixed(0)}%</span>
-          <span><INRDisplay amount={loan.principalAmount - loan.outstandingBalance} /> of <INRDisplay amount={loan.principalAmount} /></span>
-        </div>
-        <div className="h-2 bg-muted rounded-full overflow-hidden">
-          <div className="h-full bg-warning rounded-full transition-all" style={{ width: `${paidPct}%` }} />
+          {/* The rate type (fixed or floating) is not stored, so the design's rate pill
+              is left out rather than guessed. */}
+          <Button variant="ghost" size="icon" onClick={onEdit} aria-label="Edit loan"><Edit2 className="h-4 w-4" aria-hidden="true" /></Button>
+          <Button variant="ghost" size="icon" onClick={onDelete} aria-label="Delete loan"><Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" /></Button>
         </div>
       </div>
 
-      {/* Prepayment Simulator — nothing left to prepay once closed. */}
-      {!isClosed && (
-      <div className="border-t pt-3 space-y-2">
-        <p className="text-sm font-medium flex items-center gap-1"><Calculator className="h-4 w-4" /> Prepayment Simulator</p>
-        <div className="flex gap-2">
-          <Input
-            placeholder="Prepay amount (₹)"
-            value={prepayAmt}
-            onChange={(e) => {
-              // Editing after a simulation invalidates it — the confirm step below
-              // would otherwise record whatever amount is currently typed while still
-              // showing savings computed for a DIFFERENT amount. Force a fresh
-              // simulation before recording can happen again.
-              setPrepayAmt(e.target.value);
-              setPrepayResult(null);
-              setShowRecordForm(false);
-            }}
-            className="text-sm h-8"
-          />
-          <select
-            value={prepayMode}
-            onChange={(e) => {
-              setPrepayMode(e.target.value as any);
-              setPrepayResult(null);
-              setShowRecordForm(false);
-            }}
-            className="rounded-md border bg-background px-2 py-1 text-sm"
-          >
-            <option value="reduce_tenure">Reduce Tenure</option>
-            <option value="reduce_emi">Reduce EMI</option>
-          </select>
-          <Button size="sm" onClick={() => simulateMutation.mutate()} disabled={!prepayAmt || simulateMutation.isPending}>
-            Simulate
-          </Button>
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-2.5">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-xs text-muted-foreground">Outstanding</span>
+          <span className="figure text-[40px] leading-none tracking-[-0.04em] sm:text-[52px]">{rupees(loan.outstandingBalance)}</span>
         </div>
-        {prepayResult && (
-          <div className="rounded-md bg-success/[0.08] p-3 text-sm space-y-2">
-            <p className="font-medium text-success-ink">Savings with prepayment:</p>
-            <p>Interest saved: <INRDisplay amount={prepayResult.savings.interestSaved} className="font-semibold" /></p>
-            <p>Months saved: <span className="font-semibold">{prepayResult.savings.monthsSaved}</span></p>
-            <p>New tenure: <span className="font-semibold">{prepayResult.after.months} months</span></p>
-            {prepayResult.prepaymentCharges > 0 && (
-              <p className="text-xs text-muted-foreground">
-                This lender charges <INRDisplay amount={prepayResult.prepaymentCharges} /> to
-                prepay — not included above; add it to the amount yourself if you are
-                paying it as part of this payment.
-              </p>
-            )}
-
-            {!showRecordForm ? (
-              <Button size="sm" variant="outline" onClick={() => setShowRecordForm(true)}>
-                Record this prepayment
-              </Button>
-            ) : (
-              <div className="space-y-2 border-t pt-2">
-                <p className="text-xs text-muted-foreground">
-                  This is real — it will reduce the outstanding balance and add an expense
-                  to the ledger.
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <Label htmlFor={`prepay-date-${loan.id}`} className="text-xs">Date</Label>
-                    <Input
-                      id={`prepay-date-${loan.id}`}
-                      type="date"
-                      value={recordDate}
-                      onChange={(e) => setRecordDate(e.target.value)}
-                      className="h-8 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor={`prepay-account-${loan.id}`} className="text-xs">Paid from</Label>
-                    <select
-                      id={`prepay-account-${loan.id}`}
-                      value={recordBankAccountId}
-                      onChange={(e) => setRecordBankAccountId(e.target.value)}
-                      className="w-full rounded-md border bg-background px-2 py-1.5 text-sm h-8"
-                    >
-                      <option value="">— Not set —</option>
-                      {accounts.map((a: any) => (
-                        <option key={a.id} value={a.id}>{formatAccountOption(a)}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <Label htmlFor={`prepay-category-${loan.id}`} className="text-xs">Category</Label>
-                  <select
-                    id={`prepay-category-${loan.id}`}
-                    value={recordCategoryId}
-                    onChange={(e) => setRecordCategoryId(e.target.value)}
-                    className="w-full rounded-md border bg-background px-2 py-1.5 text-sm h-8"
-                  >
-                    <option value="">— Not set —</option>
-                    {categoryOptions.map(({ category, depth }) => (
-                      <option key={category.id} value={category.id}>
-                        {getCategoryTreeOptionLabel(category, depth)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <Label htmlFor={`prepay-notes-${loan.id}`} className="text-xs">Notes (optional)</Label>
-                  <Input
-                    id={`prepay-notes-${loan.id}`}
-                    value={recordNotes}
-                    onChange={(e) => setRecordNotes(e.target.value)}
-                    placeholder="e.g. Annual bonus"
-                    className="h-8 text-sm"
-                  />
-                </div>
-                <div className="flex gap-2 justify-end">
-                  <Button size="sm" variant="ghost" onClick={() => setShowRecordForm(false)}>Cancel</Button>
-                  <Button size="sm" onClick={() => recordMutation.mutate()} disabled={recordMutation.isPending}>
-                    {recordMutation.isPending ? 'Recording…' : 'Confirm'}
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        <span className="pb-1.5 text-[13px] text-muted-foreground">
+          of {rupees(loan.principalAmount)} borrowed in {monthYear(localDay(loan.disbursementDate))}
+        </span>
       </div>
+      {share != null && share < 100 && (
+        <p className="-mt-2 text-xs text-muted-foreground">
+          This view counts {share}% of this loan: {rupees(loan.outstandingBalanceShare ?? 0)}
+        </p>
       )}
 
-      <Button
-        variant="ghost"
-        size="sm"
-        className="w-full text-muted-foreground hover:text-foreground"
-        onClick={() => setShowModal(true)}
-      >
-        View Full Schedule →
-      </Button>
+      <div className="flex flex-col gap-2">
+        <div className="flex h-3 overflow-hidden rounded-full bg-track" aria-hidden="true">
+          <div className="bg-primary" style={{ width: `${paidPct}%` }} />
+        </div>
+        <div className="flex justify-between text-xs text-muted-foreground">
+          {/* Counted from the EMI dates, not from recorded payments: no EMI payment is stored. */}
+          <span>{progress.paid} of {progress.total} EMIs {loan.closedAt ? 'paid' : 'due so far'}</span>
+          <span>{loan.closedAt ? closedLabel(loan) : `Ends ${monthYear(localDay(loan.endDate))}`}</span>
+        </div>
+      </div>
 
-      {showModal && (
-        amortLoading
-          ? (
-            <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50">
-              <div className="bg-background rounded-lg border p-8 text-sm text-muted-foreground">Loading schedule…</div>
-            </div>
-          )
-          : amortData && (
-            <AmortizationModal
-              loan={loan}
-              amortData={amortData}
-              prepayments={prepayments}
-              onClose={() => setShowModal(false)}
-            />
-          )
-      )}
-    </div>
+      {/* The design's third tile, "Tax benefit claimed this FY", is left out: nothing
+          records a per-loan claim, and the Tax Centre's 24(b) figure is a capped,
+          person-level projection, not this loan's. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(160px,100%),1fr))] gap-2.5">
+        <div className="flex flex-col gap-0.5 rounded-2xl bg-muted/60 p-3.5">
+          <span className="text-xs text-muted-foreground">EMI on the {ordinal(loan.emiDate)}</span>
+          <span className="text-lg font-bold tabular-nums">{rupees(loan.emiAmount)}</span>
+        </div>
+        <div className="flex flex-col gap-0.5 rounded-2xl bg-muted/60 p-3.5">
+          <span className="text-xs text-muted-foreground">Interest still to pay</span>
+          <span className="text-lg font-bold tabular-nums text-warning-ink">
+            {interestToPay === undefined ? '—' : rupees(interestToPay)}
+          </span>
+        </div>
+      </div>
+    </section>
   );
 }
+
+const SCHEDULE_CARD = 'flex min-w-0 items-center justify-center rounded-3xl border border-border bg-card p-7 text-sm text-muted-foreground';
 
 export default function LoansPage() {
   const qc = useQueryClient();
   const { user } = useAuth();
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Loan | null>(null);
+  const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
+  const [showSchedule, setShowSchedule] = useState(false);
+  const [showPrepayment, setShowPrepayment] = useState(false);
   const { isAdmin, viewUserId, members } = useMemberSelector();
   const isViewingFamilyWide = isAdmin && !viewUserId;
 
@@ -949,67 +662,126 @@ export default function LoansPage() {
     setShowForm(true);
   }
 
+
+  // Active loans first, biggest first, so the default pick is the one that matters most.
+  const sortedLoans = useMemo(
+    () => [...loans].sort((a, b) => Number(!!a.closedAt) - Number(!!b.closedAt) || outstandingShare(b) - outstandingShare(a)),
+    [loans],
+  );
+  const activeLoans = sortedLoans.filter((l) => !l.closedAt);
+  const selected = sortedLoans.find((l) => l.id === selectedId) ?? sortedLoans[0];
+  const hasSchedule = !!selected && !selected.closedAt && selected.outstandingBalance > 0;
+
+  // The schedule is the backend's (one formula, server-side); every card below reads it.
+  const { data: amort, isError: isAmortError } = useQuery({
+    queryKey: ['loan-amort', selected?.id],
+    queryFn: () => loansApi.getAmortization(selected!.id),
+    enabled: hasSchedule,
+  });
+  const schedule: AmortizationRow[] = hasSchedule ? amort?.schedule ?? [] : [];
+  // The backend dates rows from today; the EMI really falls on the loan's own day.
+  const now = useMemo(() => new Date(), []);
+  const emiDates = useMemo(
+    () => (selected ? upcomingEmiDates(selected.emiDate, now, schedule.length) : []),
+    [selected, now, schedule.length],
+  );
+  const interestToPay = !selected ? undefined
+    : !hasSchedule ? 0
+    : amort ? Number(amort.summary?.totalInterest ?? 0) : undefined;
+
   // Share-weighted, matching the dashboard. Falls back to the full figure for loans
-  // with no owner rows (pre-multi-owner records).
-  const totalEMI = loans.reduce((s, l) => s + (l.emiAmountShare ?? l.emiAmount), 0);
-  const totalOutstanding = loans.reduce((s, l) => s + (l.outstandingBalanceShare ?? l.outstandingBalance), 0);
+  // with no owner rows (pre-multi-owner records). A closed loan has no EMI left to count.
+  const totalEMI = activeLoans.reduce((s, l) => s + emiShare(l), 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        eyebrow={<>
-          {loans.length} active loans · Total EMI <INRDisplay amount={totalEMI} /> /month
-          {isAdmin && viewUserId
-            ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
-            : isAdmin ? ' · Whole family' : ''}
-        </>}
+        eyebrow={`${activeLoans.length} active loan${activeLoans.length === 1 ? '' : 's'} · ${rupees(totalEMI)} a month in EMIs`}
         title="Loans & EMIs"
-        actions={!isViewingFamilyWide && (
-          <Button className="h-11" onClick={startCreate}>
-            <Plus className="h-4 w-4 mr-2" /> Add loan
-          </Button>
-        )}
-      >
-      </PageHeader>
-
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-        <StatTile
-          label="Total Outstanding"
-          value={<INRDisplay amount={totalOutstanding} headline className="text-danger-ink" />} />
-        <StatTile
-          label="Monthly EMI Burden"
-          value={<INRDisplay headline amount={totalEMI} />} />
-        <StatTile
-          label="Sec 24(b) Home Loans"
-          value={
-            <INRDisplay
-              amount={loans.filter((l) => l.section24bEligible)
-              .reduce((s, l) => s + (l.outstandingBalanceShare ?? l.outstandingBalance), 0)}
-              headline className="text-success-ink"
-            />
-          }
-        />
-      </div>
+        actions={<>
+          {activeLoans.length > 0 && (
+            <Button variant="outline" className="h-11" onClick={() => setShowPrepayment(true)}>
+              Record prepayment
+            </Button>
+          )}
+          {!isViewingFamilyWide && (
+            <Button className="h-11" onClick={startCreate}>
+              <Plus className="mr-2 h-4 w-4" aria-hidden="true" /> Add loan
+            </Button>
+          )}
+        </>}
+      />
 
       {isLoading ? (
-        <div className="text-center py-12 text-muted-foreground">Loading loans…</div>
-      ) : loans.length === 0 ? (
-        <div className="text-center py-12 border rounded-lg">
-          <CreditCard className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-          <p className="font-medium">No loans added yet</p>
-          <p className="text-sm text-muted-foreground mt-1">Track EMIs, amortization schedules, and prepayment savings</p>
-        </div>
+        <div className="py-12 text-center text-muted-foreground">Loading loans…</div>
+      ) : !selected ? (
+        <section data-card="" className="rounded-3xl border border-border bg-card">
+          <EmptyState
+            icon={Landmark}
+            title="No loans added yet"
+            description="Add a home, car or any other loan to see its EMIs, what is left to pay and what a prepayment would save."
+            actionLabel={isViewingFamilyWide ? undefined : 'Add loan'}
+            onAction={isViewingFamilyWide ? undefined : startCreate}
+          />
+        </section>
       ) : (
-        <div className="grid md:grid-cols-2 gap-6">
-          {loans.map((loan) => (
-            <LoanCard
-              key={loan.id}
-              loan={loan}
-              onEdit={() => startEdit(loan)}
-              onDelete={() => deleteMutation.mutate(loan.id)}
+        <>
+          <LoansTable loans={sortedLoans} selectedId={selected.id} onSelect={setSelectedId} now={now} />
+
+          <div className="flex flex-wrap gap-5">
+            <SelectedLoanCard
+              loan={selected}
+              interestToPay={interestToPay}
+              now={now}
+              onEdit={() => startEdit(selected)}
+              onDelete={() => deleteMutation.mutate(selected.id)}
             />
-          ))}
-        </div>
+            {!selected.closedAt && (
+              <div className="flex min-w-0 flex-[2_1_380px] flex-col">
+                <PrepaymentSimulator key={selected.id} loan={selected} now={now} />
+              </div>
+            )}
+          </div>
+
+          {hasSchedule && (
+            <div className="flex flex-wrap gap-5">
+              {amort ? (
+                <>
+                  <div className="flex min-w-0 flex-[3_1_560px] flex-col">
+                    <YearlySplitCard schedule={schedule} dates={emiDates} />
+                  </div>
+                  <div className="flex min-w-0 flex-[2_1_380px] flex-col">
+                    <NextEmisCard schedule={schedule} dates={emiDates} onFullSchedule={() => setShowSchedule(true)} />
+                  </div>
+                </>
+              ) : (
+                <div className={cn(SCHEDULE_CARD, 'flex-1')}>
+                  {isAmortError
+                    ? 'Could not work out this loan’s schedule. Check its rate and EMI: the EMI has to cover a month’s interest.'
+                    : 'Loading schedule…'}
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {showSchedule && selected && amort && (
+        <ScheduleDialog
+          loan={selected}
+          schedule={schedule}
+          dates={emiDates}
+          totalInterest={interestToPay ?? 0}
+          onClose={() => setShowSchedule(false)}
+        />
+      )}
+
+      {showPrepayment && (
+        <RecordPrepaymentDialog
+          loans={activeLoans}
+          initialLoanId={selected && !selected.closedAt ? selected.id : undefined}
+          onClose={() => setShowPrepayment(false)}
+        />
       )}
 
       {showForm && (

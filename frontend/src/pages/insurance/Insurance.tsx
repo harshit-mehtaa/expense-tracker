@@ -3,11 +3,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Shield, Plus, Trash2, Edit2, Phone, User, Calendar, CheckCircle2, Car } from 'lucide-react';
+import { Shield, Plus, Phone, User, Car } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { INRDisplay } from '@/components/shared/INRDisplay';
 import { insuranceApi, type InsurancePolicy } from '@/api/insurance';
 import { assetsApi } from '@/api/assets';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
@@ -15,12 +14,19 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { cn } from '@/lib/utils';
 import { formatDate } from '@/lib/dateFormat';
+import { formatINR, formatINRWhole } from '@/lib/indianFormat';
+import { monthYear } from '@/lib/loanMaths';
 import { useFY } from '@/contexts/FYContext';
-import { nextPremiumDue, asLocalDate } from '@/lib/premiumSchedule';
 import { PremiumCalendar } from '@/components/insurance/PremiumCalendar';
-import { StatTile } from '@/components/shared/StatTile';
+import {
+  GROUP_LOOK, STATUS_LOOK, annualPremium, coverAmount, coverGroup, firstName, policyStatus,
+  taxChips, typeIcon, typeNoun, yearlyPremiums, type CoverGroup,
+} from '@/components/insurance/insuranceDisplay';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { FYSelect } from '@/components/shared/FYSelect';
+import { MemberAvatar } from '@/components/shared/MemberAvatar';
+import { EmptyState } from '@/components/shared/EmptyState';
+
 
 const POLICY_TYPE_LABELS: Record<string, string> = {
   TERM_LIFE: 'Term Life', ENDOWMENT: 'Endowment', ULIP: 'ULIP',
@@ -70,20 +76,143 @@ const policySchema = z.object({
 
 type PolicyForm = z.infer<typeof policySchema>;
 
-function getAnnualPremium(policy: InsurancePolicy): number {
-  const m: Record<string, number> = { MONTHLY: 12, QUARTERLY: 4, HALF_YEARLY: 2, ANNUALLY: 1, SINGLE: 1 };
-  return policy.premiumAmount * (m[policy.premiumFrequency] ?? 1);
+interface Owner { name: string; color?: string | null }
+
+/** Each person's share of a group's cover, "Asha ₹2 Cr · Ravi ₹1 Cr", biggest first. */
+function coverSplit(policies: InsurancePolicy[], ownerOf: (p: InsurancePolicy) => Owner): string {
+  const byOwner = new Map<string, number>();
+  for (const p of policies) {
+    // Only the policyholder is stored, not who is insured; a parents' policy is theirs.
+    const who = p.isForParents ? 'Parents' : firstName(ownerOf(p).name) || 'Unknown';
+    byOwner.set(who, (byOwner.get(who) ?? 0) + p.sumAssured);
+  }
+  return [...byOwner.entries()].sort((a, b) => b[1] - a[1]).map(([who, sum]) => `${who} ${coverAmount(sum, true)}`).join(' · ');
 }
 
-function policyColor(type: string): string {
-  const map: Record<string, string> = {
-    TERM_LIFE: 'bg-info/[0.12] text-info-ink',
-    HEALTH: 'bg-success/[0.12] text-success-ink',
-    SUPER_TOP_UP: 'bg-cyan/[0.12] text-cyan-ink',
-    VEHICLE: 'bg-warning/[0.12] text-warning-ink',
-    ULIP: 'bg-violet/[0.12] text-violet-ink',
-  };
-  return map[type] ?? 'bg-muted text-foreground';
+/** Who provides the cover, "Star Health · LIC"; the policy names are on the cards below. */
+function providers(policies: InsurancePolicy[]): string {
+  return [...new Set(policies.map((p) => p.providerName).filter(Boolean))].join(' · ');
+}
+
+const TILE_GROUPS: CoverGroup[] = ['life', 'health', 'vehicle', 'home'];
+
+/** One cover tile: the group's total sum assured and what it is made of. */
+function CoverTile({ group, policies, ownerOf, manyOwners }: {
+  group: CoverGroup;
+  policies: InsurancePolicy[];
+  ownerOf: (p: InsurancePolicy) => Owner;
+  manyOwners: boolean;
+}) {
+  const look = GROUP_LOOK[group];
+  const total = policies.reduce((s, p) => s + p.sumAssured, 0);
+  let detail: string;
+  if (policies.length === 0) detail = 'No policy yet';
+  else if (group === 'vehicle') {
+    const vehicles = policies.flatMap((p) => p.assets ?? []).filter((a) => !a.soldAt).map((a) => a.name);
+    detail = vehicles.length ? vehicles.join(' · ') : providers(policies);
+  } else if (manyOwners) detail = coverSplit(policies, ownerOf);
+  else detail = providers(policies);
+  return (
+    <div data-card="" className="flex min-w-0 flex-col gap-1 rounded-[18px] border border-border bg-card px-5 py-[18px]">
+      <span className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span aria-hidden="true" className={cn('h-2 w-2 rounded-[3px]', look.solid)} />{look.label}
+      </span>
+      <span className="font-display text-[26px] font-semibold tracking-[-0.02em]">
+        {policies.length === 0 ? '—' : `${coverAmount(total)}${group === 'vehicle' ? ' IDV' : ''}`}
+      </span>
+      <span className="truncate text-xs text-muted-foreground" title={detail}>{detail}</span>
+    </div>
+  );
+}
+
+function PolicyCard({ policy, owner, now, onEdit }: {
+  policy: InsurancePolicy;
+  owner: Owner;
+  now: Date;
+  onEdit: () => void;
+}) {
+  const group = coverGroup(policy.policyType);
+  const look = GROUP_LOOK[group];
+  const Icon = typeIcon(policy.policyType);
+  const status = policyStatus(policy, now);
+  const statusLook = STATUS_LOOK[status.kind];
+  const yearly = annualPremium(policy);
+  const chips = taxChips(policy);
+  const cover = `${coverAmount(policy.sumAssured)}${group === 'vehicle' ? ' IDV' : ' cover'}`;
+  const paidNote = policy.isPaid && policy.lastPaidDate
+    ? `Paid via a linked transaction on ${formatDate(policy.lastPaidDate)}${policy.lastPaidAmount != null ? ` for ${formatINR(policy.lastPaidAmount)}` : ''}`
+    : undefined;
+  return (
+    <article data-card="" className="flex min-w-0 flex-col gap-3.5 rounded-3xl border border-border bg-card p-[22px]">
+      <div className="flex items-center gap-3">
+        <span aria-hidden="true" className={cn('flex h-10 w-10 flex-none items-center justify-center rounded-xl', look.soft)}>
+          <Icon className="h-5 w-5" />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* The name opens the policy: editing, and deleting from inside the dialog. */}
+          <button type="button" onClick={onEdit} className="truncate text-left font-bold hover:underline focus-visible:underline">
+            {policy.policyName}
+          </button>
+          <span className="truncate text-xs text-muted-foreground">
+            {cover} · {policy.providerName}{policy.endDate ? ` · till ${monthYear(new Date(policy.endDate))}` : ''}
+          </span>
+        </div>
+        <MemberAvatar name={owner.name} color={owner.color} />
+        <span className="sr-only">Owner: {owner.name}</span>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <span className="text-lg font-bold tabular-nums">
+          {yearly === null ? `₹${formatINRWhole(policy.premiumAmount)} single premium` : `₹${formatINRWhole(yearly)} / year`}
+        </span>
+        <span title={paidNote} className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold', statusLook.pill)}>
+          {statusLook.dot && <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', statusLook.dot)} />}
+          {status.label}
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {chips.length === 0 ? (
+          <span className="rounded-full bg-track px-2.5 py-1 text-xs font-semibold text-muted-foreground">No tax benefit</span>
+        ) : chips.map((c) => (
+          <span key={c} className="inline-flex items-center gap-1.5 rounded-full bg-violet/[0.12] px-2.5 py-1 text-xs font-semibold text-violet-ink">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-violet" />{c}
+          </span>
+        ))}
+      </div>
+      {(policy.nomineeName || policy.agentContact || (policy.assets && policy.assets.length > 0)) && (
+        <div className="space-y-1 text-xs text-muted-foreground">
+          {policy.assets && policy.assets.length > 0 && (() => {
+            const assets = policy.assets;
+            return (
+              <div className="flex items-start gap-1">
+                <Car aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0" />
+                <span className="flex flex-wrap items-center gap-1">
+                  Covers:
+                  {assets.map((a, i) => (
+                    <span key={a.id} className="inline-flex items-center gap-1">
+                      {a.name}
+                      {a.registrationNumber && <span>({a.registrationNumber})</span>}
+                      {a.soldAt && (
+                        <span className="rounded-full bg-track px-2 py-0.5 font-medium text-subtle">
+                          Sold {formatDate(a.soldAt)}
+                        </span>
+                      )}
+                      {i < assets.length - 1 && ','}
+                    </span>
+                  ))}
+                </span>
+              </div>
+            );
+          })()}
+          {policy.nomineeName && (
+            <div className="flex items-center gap-1"><User aria-hidden="true" className="h-3 w-3" /> Nominee: {policy.nomineeName}</div>
+          )}
+          {policy.agentContact && (
+            <div className="flex items-center gap-1"><Phone aria-hidden="true" className="h-3 w-3" /> {policy.agentContact}</div>
+          )}
+        </div>
+      )}
+    </article>
+  );
 }
 
 export default function InsurancePage() {
@@ -95,7 +224,7 @@ export default function InsurancePage() {
   const [isSaving, setIsSaving] = useState(false);
 
   const { user } = useAuth();
-  const { isAdmin, viewUserId } = useMemberSelector();
+  const { isAdmin, viewUserId, members } = useMemberSelector();
   const isViewingFamilyWide = isAdmin && !viewUserId;
 
   const { data: policies = [], isLoading } = useQuery({
@@ -103,10 +232,6 @@ export default function InsurancePage() {
     queryFn: () => insuranceApi.getAll(viewUserId ? { targetUserId: viewUserId } : undefined),
   });
 
-  const { data: deduction80D } = useQuery({
-    queryKey: ['insurance', '80d', viewUserId],
-    queryFn: () => insuranceApi.get80D(viewUserId ? { targetUserId: viewUserId } : undefined),
-  });
 
   const { register, handleSubmit, reset, setValue, watch, formState: { errors } } = useForm<PolicyForm>({
     resolver: zodResolver(policySchema),
@@ -162,7 +287,9 @@ export default function InsurancePage() {
     mutationFn: insuranceApi.delete,
     onSuccess: () => {
       invalidateInsurance();
+      toast({ title: 'Policy deleted' });
     },
+    onError: (err: any) => toast({ title: err?.response?.data?.message ?? 'Failed to delete policy', variant: 'error' }),
   });
 
   function startEdit(policy: InsurancePolicy) {
@@ -249,177 +376,100 @@ export default function InsurancePage() {
     }
   }
 
-  const totalAnnualPremium = policies.reduce((s, p) => s + getAnnualPremium(p), 0);
-  const totalSumAssured = policies.reduce((s, p) => s + p.sumAssured, 0);
-  const paidPolicies = policies.filter((p) => p.isPaid).length;
   const { selectedFY } = useFY();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const now = new Date();
+
+  // The policy list is the owner's (or everyone's, family-wide): the member list gives
+  // names and avatar colours; the API's userName covers anyone it does not list.
+  function ownerOf(p: InsurancePolicy): Owner {
+    const m = members.find((x) => x.id === p.userId);
+    if (m) return { name: m.name, color: m.colorTag };
+    const own = p.userId === user?.id ? user?.name : undefined;
+    return { name: p.userName || own || 'Unknown' };
+  }
+  const manyOwners = new Set(policies.map((p) => p.userId)).size > 1;
+  // "Asha term" when several people's policies share the calendar; just "Term" otherwise.
+  const calendarLabel = (p: InsurancePolicy) => {
+    const noun = typeNoun(p.policyType);
+    return manyOwners ? `${firstName(ownerOf(p).name)} ${noun}` : noun.charAt(0).toUpperCase() + noun.slice(1);
+  };
+  // An ended policy is no longer cover, and its premium is no longer paid.
+  const inForce = policies.filter((p) => policyStatus(p, now).kind !== 'ended');
+  const yearly = yearlyPremiums(inForce);
+
+  function openAdd() {
+    setEditing(null); reset(); setSelectedVehicleIds([]); setConfirmDelete(false); setShowForm(true);
+  }
+  function closeForm() {
+    setShowForm(false); setEditing(null); setSelectedVehicleIds([]); setConfirmDelete(false); reset();
+  }
 
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={<>{policies.length} policies · Annual premium <INRDisplay amount={totalAnnualPremium} /></>}
+        eyebrow={`${policies.length} ${policies.length === 1 ? 'policy' : 'policies'} · ₹${formatINRWhole(yearly)} in premiums a year`}
         title="Insurance"
         actions={<>
+          {/* The mock has no FY picker, but the premium calendar is per FY and this is
+              the only way to look at another year's. */}
           <FYSelect />
           {!isViewingFamilyWide && (
-            <Button className="h-11" onClick={() => { setEditing(null); reset(); setSelectedVehicleIds([]); setShowForm(true); }}>
-              <Plus className="h-4 w-4 mr-2" /> Add Policy
+            <Button className="h-11" onClick={openAdd}>
+              <Plus aria-hidden="true" className="mr-2 h-4 w-4" /> Add policy
             </Button>
           )}
         </>}
-      >
-      </PageHeader>
+      />
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-        <StatTile
-          label="Total Sum Assured"
-          value={<INRDisplay amount={totalSumAssured} headline />} />
-        <StatTile
-          label="Annual Premium"
-          value={<INRDisplay headline amount={totalAnnualPremium} />} />
-        <StatTile
-          label="80C Eligible"
-          value={
-            <INRDisplay
-              headline
-              amount={policies.filter((p) => p.is80cEligible).reduce((s, p) => s + getAnnualPremium(p), 0)}
-              className="text-success-ink"
-            />
-          }
-        />
-        <StatTile
-          label="Paid Policies"
-          value={<span className="text-success-ink">{paidPolicies}/{policies.length}</span>} />
-        <StatTile
-          label="80D Deduction"
-          value={<INRDisplay headline amount={deduction80D?.total} className="text-success-ink" fallback="—" />} />
-      </div>
-
-      {policies.length > 0 && <PremiumCalendar policies={policies} fy={selectedFY} />}
-
-      {/* Policy Cards */}
       {isLoading ? (
-        <div className="text-center py-12 text-muted-foreground">Loading policies…</div>
+        <div className="py-12 text-center text-muted-foreground">Loading policies…</div>
       ) : policies.length === 0 ? (
-        <div className="text-center py-12 border rounded-lg">
-          <Shield className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-          <p className="font-medium">No insurance policies added yet</p>
-          <p className="text-sm text-muted-foreground mt-1">Add your first policy to track premiums and coverage</p>
-        </div>
+        <EmptyState
+          icon={Shield}
+          title="No insurance policies added yet"
+          description="Add your first policy to track premiums and cover."
+          actionLabel={isViewingFamilyWide ? undefined : 'Add policy'}
+          onAction={isViewingFamilyWide ? undefined : openAdd}
+        />
       ) : (
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {policies.map((policy) => (
-            <div key={policy.id} data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-3">
-              <div className="flex items-start justify-between">
-                <div>
-                  <span className={cn('text-xs font-medium px-2 py-0.5 rounded-full', policyColor(policy.policyType))}>
-                    {POLICY_TYPE_LABELS[policy.policyType] ?? policy.policyType}
-                  </span>
-                  <h3 className="font-semibold mt-2">{policy.policyName}</h3>
-                  <p className="text-sm text-muted-foreground">{policy.providerName}</p>
-                  {isViewingFamilyWide && policy.userName && (
-                    <p className="text-xs text-muted-foreground mt-0.5">{policy.userName}</p>
-                  )}
-                </div>
-                <div className="flex gap-1">
-                  <Button variant="ghost" size="icon" onClick={() => startEdit(policy)}>
-                    <Edit2 className="h-4 w-4" />
-                  </Button>
-                  <Button variant="ghost" size="icon" onClick={() => deleteMutation.mutate(policy.id)}>
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
-                </div>
-              </div>
+        <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {TILE_GROUPS.map((g) => (
+              <CoverTile
+                key={g}
+                group={g}
+                policies={inForce.filter((p) => coverGroup(p.policyType) === g)}
+                ownerOf={ownerOf}
+                manyOwners={manyOwners}
+              />
+            ))}
+          </div>
 
-              <div className="grid grid-cols-2 gap-2 text-sm">
-                <div>
-                  <p className="text-muted-foreground">Sum Assured</p>
-                  <INRDisplay amount={policy.sumAssured} short className="font-semibold" />
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Premium</p>
-                  <p className="font-semibold">
-                    <INRDisplay amount={policy.premiumAmount} /> / {FREQ_LABELS[policy.premiumFrequency]?.split('-')[0] ?? ''}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Next Due</p>
-                  <p className="font-semibold flex items-center gap-1">
-                    <Calendar className="h-3 w-3" />
-                    {(() => { const next = nextPremiumDue(policy, new Date()); return next ? formatDate(asLocalDate(next)) : '—'; })()}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Maturity/End</p>
-                  <p className="font-semibold">{policy.endDate ? formatDate(policy.endDate) : '—'}</p>
-                </div>
-              </div>
+          <PremiumCalendar policies={policies} fy={selectedFY} now={now} labelOf={calendarLabel} />
 
-              {policy.nomineeName && (
-                <div className="text-sm flex items-center gap-1 text-muted-foreground">
-                  <User className="h-3 w-3" /> Nominee: {policy.nomineeName}
-                </div>
-              )}
-              {policy.agentContact && (
-                <div className="text-sm flex items-center gap-1 text-muted-foreground">
-                  <Phone className="h-3 w-3" /> {policy.agentContact}
-                </div>
-              )}
-              {policy.assets && policy.assets.length > 0 && (() => {
-                const assets = policy.assets;
-                return (
-                  <div className="text-sm flex items-start gap-1 text-muted-foreground">
-                    <Car className="h-3 w-3 mt-0.5 shrink-0" />
-                    <span className="flex flex-wrap items-center gap-1">
-                      Covers:
-                      {assets.map((a, i) => (
-                        <span key={a.id} className="inline-flex items-center gap-1">
-                          {a.name}
-                          {a.registrationNumber && <span className="text-xs">({a.registrationNumber})</span>}
-                          {a.soldAt && (
-                            <span className="text-xs font-medium bg-track text-subtle px-2 py-0.5 rounded-full">
-                              Sold {formatDate(a.soldAt)}
-                            </span>
-                          )}
-                          {i < assets.length - 1 && ','}
-                        </span>
-                      ))}
-                    </span>
-                  </div>
-                );
-              })()}
-
-              <div className="flex gap-2 pt-1">
-                {policy.isPaid && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-success/[0.12] px-2 py-0.5 text-xs text-success-ink">
-                    <CheckCircle2 className="h-3 w-3" /> Paid
-                  </span>
-                )}
-                {policy.is80cEligible && (
-                  <span className="text-xs bg-success/[0.12] text-success-ink px-2 py-0.5 rounded-full">80C</span>
-                )}
-                {policy.is80dEligible && (
-                  <span className="text-xs bg-info/[0.12] text-info-ink px-2 py-0.5 rounded-full">80D</span>
-                )}
-              </div>
-              {policy.isPaid && (
-                <div className="rounded-md border border-success/25 bg-success/[0.08] px-3 py-2 text-xs text-success-ink">
-                  Paid via linked transaction
-                  {policy.lastPaidDate && <> on {formatDate(policy.lastPaidDate)}</>}
-                  {policy.lastPaidAmount != null && <> for <INRDisplay amount={policy.lastPaidAmount} /></>}
-                </div>
-              )}
+          <section aria-labelledby="policies-heading" className="flex flex-col gap-3.5">
+            <h2 id="policies-heading" className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">Policies</h2>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {policies.map((policy) => (
+                <PolicyCard
+                  key={policy.id}
+                  policy={policy}
+                  owner={ownerOf(policy)}
+                  now={now}
+                  onEdit={() => { setConfirmDelete(false); startEdit(policy); }}
+                />
+              ))}
             </div>
-          ))}
-        </div>
+          </section>
+        </>
       )}
 
       {/* Add/Edit Form Modal */}
       {showForm && (
         <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
-            <h2 className="text-xl font-semibold mb-4">{editing ? 'Edit Policy' : 'Add Insurance Policy'}</h2>
+          <div role="dialog" aria-modal="true" aria-labelledby="policy-form-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
+            <h2 id="policy-form-title" className="text-xl font-semibold mb-4">{editing ? 'Edit Policy' : 'Add Insurance Policy'}</h2>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
@@ -532,7 +582,23 @@ export default function InsurancePage() {
                 <Label>Notes (optional)</Label>
                 <Input {...register('notes')} placeholder="Optional notes" />
               </div>
-              <div className="flex justify-end gap-3 pt-2">
+              <div className="flex flex-wrap justify-end gap-3 pt-2">
+                {/* Delete lives here, behind a second click, rather than as a bare icon on
+                    every card where one stray tap removed a policy. */}
+                {editing && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="mr-auto text-destructive"
+                    disabled={isSaving || deleteMutation.isPending}
+                    onClick={() => {
+                      if (!confirmDelete) { setConfirmDelete(true); return; }
+                      deleteMutation.mutate(editing.id, { onSuccess: closeForm });
+                    }}
+                  >
+                    {confirmDelete ? 'Yes, delete this policy' : 'Delete policy'}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="outline"
@@ -542,7 +608,7 @@ export default function InsurancePage() {
                   // end-of-flow (setShowForm(false) etc.) from later closing/resetting
                   // a DIFFERENT form the user opened in the meantime.
                   disabled={isSaving}
-                  onClick={() => { setShowForm(false); setEditing(null); setSelectedVehicleIds([]); reset(); }}
+                  onClick={closeForm}
                 >
                   Cancel
                 </Button>

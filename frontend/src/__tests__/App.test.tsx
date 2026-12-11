@@ -114,7 +114,9 @@ describe('App routing — legacy /gold redirect', () => {
       ],
     });
 
-    expect(await screen.findByRole('heading', { level: 1, name: /^assets$/i })).toBeInTheDocument();
+    // The Gold tab draws its own header under the Assets tab bar.
+    expect(await screen.findByRole('heading', { level: 1, name: /^gold$/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /^gold$/i })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText(/no gold holdings added yet/i)).toBeInTheDocument();
   });
 });
@@ -180,10 +182,11 @@ describe('App routing — legacy /real-estate redirect', () => {
       handlers: [
         ...shellHandlers(),
         http.get(url('/investments/real-estate'), () => HttpResponse.json({ data: { properties: [], summary: null } })),
+        http.get(url('/tax/house-property'), () => HttpResponse.json({ data: [] })),
       ],
     });
 
-    expect(await screen.findByRole('heading', { level: 1, name: /^assets$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^real estate$/i })).toBeInTheDocument();
     // Not just "landed somewhere that renders Assets content" — proves the redirect
     // target is exactly /assets?tab=real-estate, not e.g. a default-tab landing that
     // happens to satisfy the h1 assertion.

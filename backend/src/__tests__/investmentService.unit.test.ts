@@ -53,6 +53,7 @@ vi.mock('../config/prisma', () => {
       findFirst: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
       delete: vi.fn(),
     },
     realEstate: {
@@ -120,6 +121,9 @@ import {
   getRealEstateForAudit,
   recordRealEstateSale,
   recordGoldHoldingSale,
+  getGoldPriceTargetsForAudit,
+  setGoldPricePerGram,
+  PER_GRAM_GOLD_TYPES,
   getExchangeRates,
   upsertExchangeRate,
   getExchangeRateForAudit,
@@ -265,9 +269,22 @@ describe('calcRDMaturity', () => {
     expect(result).toBeGreaterThan(0);
   });
 
-  it('matches known formula output: monthly=5K, rate=8%, 12 months', () => {
-    const result = calcRDMaturity(5_000, 8, 12);
-    expect(result).toBeCloseTo(23_254, 0);
+  // The old figure here (23,254) was less than the 60,000 paid in: the formula raised a
+  // quarterly rate to a monthly power. Bank calculators give ₹12,462 for ₹1,000 a month
+  // at 7% for a year, compounded quarterly.
+  it('matches the standard Indian RD formula (quarterly compounding)', () => {
+    expect(calcRDMaturity(1_000, 7, 12)).toBeCloseTo(12_462.13, 1);
+    expect(calcRDMaturity(5_000, 8, 12)).toBeCloseTo(62_646.63, 1);
+  });
+
+  it('always pays back more than the instalments at a positive rate', () => {
+    for (const [m, r, n] of [[1_000, 7, 12], [5_000, 6.5, 60], [10_000, 9, 120]] as const) {
+      expect(calcRDMaturity(m, r, n)).toBeGreaterThan(m * n);
+    }
+  });
+
+  it('at a 0% rate pays back exactly the instalments (not NaN)', () => {
+    expect(calcRDMaturity(5_000, 0, 12)).toBe(60_000);
   });
 });
 
@@ -1272,6 +1289,31 @@ describe('getGoldHoldings', () => {
     ]);
     const result = await getGoldHoldings(undefined, 'admin-1', 'ADMIN');
     expect((result.holdings[0] as any).userName).toBe('');
+  });
+});
+
+describe('setGoldPricePerGram / getGoldPriceTargetsForAudit', () => {
+  const PER_GRAM_WHERE = { userId: 'u1', soldAt: null, type: { in: ['PHYSICAL', 'SGB', 'DIGITAL'] } };
+
+  it('leaves Gold ETFs out: their units trade at their own NAV, not a per-gram rate', () => {
+    expect(PER_GRAM_GOLD_TYPES).toEqual(['PHYSICAL', 'SGB', 'DIGITAL']);
+  });
+
+  it('updates only the owner\'s unsold per-gram holdings and reports how many changed', async () => {
+    goldMock.updateMany.mockResolvedValue({ count: 3 });
+    const result = await setGoldPricePerGram('u1', 7250.5);
+    expect(goldMock.updateMany).toHaveBeenCalledWith({ where: PER_GRAM_WHERE, data: { currentPricePerGram: 7250.5 } });
+    expect(result).toEqual({ pricePerGram: 7250.5, updatedCount: 3, types: ['PHYSICAL', 'SGB', 'DIGITAL'] });
+  });
+
+  it('reads the same rows it is about to change, for the audit log', async () => {
+    goldMock.findMany.mockResolvedValue([{ id: 'g-1', type: 'SGB', currentPricePerGram: 6000 }]);
+    const rows = await getGoldPriceTargetsForAudit('u1');
+    expect(goldMock.findMany).toHaveBeenCalledWith({
+      where: PER_GRAM_WHERE,
+      select: { id: true, type: true, currentPricePerGram: true },
+    });
+    expect(rows).toEqual([{ id: 'g-1', type: 'SGB', currentPricePerGram: 6000 }]);
   });
 });
 

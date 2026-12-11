@@ -189,7 +189,6 @@ export interface NetWorthStatement {
   totalLiabilities: number;
   netWorth: number;
   // The item lists and per-loan-type liabilities Reports renders.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   [key: string]: any;
 }
 

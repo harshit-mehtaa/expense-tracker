@@ -8,13 +8,13 @@
  * data sentinel. The indistinguishability is a real UX gap, flagged not fixed.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import RealEstatePage from '@/pages/investments/RealEstate';
 import { renderPage, failOnConsoleError } from '../support/renderPage';
 import { url } from '../support/handlers';
-import { MONEY_FORMATTED, MEMBER_USER } from '../support/fixtures';
+import { MEMBER_USER } from '../support/fixtures';
 
 failOnConsoleError();
 
@@ -39,9 +39,17 @@ const SUMMARY = {
   totalMonthlyRental: 125000,
 };
 
-const reHandlers = (properties: unknown[] = [PROPERTY], summary: unknown = SUMMARY) => [
+// The page also reads the FY's Schedule HP entries and the selected property's
+// documents; both default to none so each test opts in to what it is about.
+const reHandlers = (
+  properties: unknown[] = [PROPERTY],
+  summary: unknown = SUMMARY,
+  { hp = [], documents = [] }: { hp?: unknown[]; documents?: unknown[] } = {},
+) => [
   http.get(url('/investments/real-estate'), () =>
     HttpResponse.json({ data: { properties, summary } })),
+  http.get(url('/tax/house-property'), () => HttpResponse.json({ data: hp })),
+  http.get(url('/documents'), () => HttpResponse.json({ data: documents })),
 ];
 
 describe('Real Estate page — smoke', () => {
@@ -55,14 +63,14 @@ describe('Real Estate page — smoke', () => {
     expect(await screen.findByText('Koramangala Flat')).toBeInTheDocument();
     expect(screen.queryByText(/No properties added yet/i)).toBeNull();
 
-    // Leg 4: monthly rental renders with exact lakh grouping.
-    expect(screen.getAllByText(MONEY_FORMATTED).length).toBeGreaterThan(0);
+    // Leg 4: monthly rental renders as whole rupees with exact lakh grouping.
+    expect(screen.getAllByText('₹1,25,000').length).toBeGreaterThan(0);
   });
 
   it('renders the page heading', async () => {
     renderPage(<RealEstatePage />, { route: '/real-estate', handlers: reHandlers() });
     expect(
-      await screen.findByRole('heading', { level: 2, name: /real estate/i }),
+      await screen.findByRole('heading', { level: 1, name: /real estate/i }),
     ).toBeInTheDocument();
   });
 
@@ -70,8 +78,8 @@ describe('Real Estate page — smoke', () => {
     renderPage(<RealEstatePage />, { route: '/real-estate', handlers: reHandlers() });
     await screen.findByText('Koramangala Flat');
 
-    expect(screen.getByText('Bengaluru')).toBeInTheDocument();
-    expect(screen.getByText('1')).toBeInTheDocument();
+    expect(screen.getAllByText(/Bengaluru/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Assets › Real estate · 1 property$/)).toBeInTheDocument();
   });
 
   it('renders the owner split', async () => {
@@ -180,6 +188,7 @@ describe('Real Estate page — smoke', () => {
       handlers: [
         http.get(url('/investments/real-estate'), () =>
           HttpResponse.json({ message: 'Server exploded' }, { status: 500 })),
+        http.get(url('/tax/house-property'), () => HttpResponse.json({ data: [] })),
       ],
     });
 
@@ -286,16 +295,16 @@ describe('Real Estate page — recording a sale', () => {
     });
   });
 
-  it('hides the Sell button and shows Sale Price instead of Current Value once sold', async () => {
+  it('hides the Sell button and shows the sale price instead of the value once sold', async () => {
     const SOLD = { ...PROPERTY, soldAt: '2026-06-01T00:00:00.000Z', salePrice: 9500000 };
     renderPage(<RealEstatePage />, { route: '/real-estate', user: MEMBER_USER, handlers: reHandlers([SOLD]) });
     await screen.findByText('Koramangala Flat');
 
     expect(screen.queryByRole('button', { name: /^sell$/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/sale price/i)).toBeInTheDocument();
-    // Exact text — "Total Current Value" in the portfolio summary card is unrelated and
-    // must not collide with this.
-    expect(screen.queryByText('Current Value')).not.toBeInTheDocument();
+    expect(screen.getByText(/sold for/i)).toBeInTheDocument();
+    // A sold property has left the totals: nothing is valued today.
+    expect(screen.getByText(/Assets › Real estate · 0 properties/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /update value/i })).not.toBeInTheDocument();
   });
 });
 
@@ -310,5 +319,189 @@ describe('Real Estate page — property-type chip color', () => {
     const commercialChip = screen.getByText('Commercial');
     expect(residentialChip.className).toMatch(/bg-info\/\[0\.12\] text-info-ink/);
     expect(commercialChip.className).toMatch(/bg-violet\/\[0\.12\] text-violet-ink/);
+  });
+});
+
+// ─── The reskinned layout ────────────────────────────────────────────────────
+
+const FLAT = {
+  ...PROPERTY,
+  id: 're-2',
+  propertyName: 'Indiranagar Flat',
+  location: 'Bengaluru',
+  purchasePrice: 2000000,
+  currentValue: 2500000,
+  rentalIncomeMonthly: null,
+  currentValueShare: 2500000,
+  purchasePriceShare: 2000000,
+  rentalIncomeMonthlyShare: 0,
+  loan: { lenderName: 'SBI home loan', outstandingBalance: '1200000' },
+  owners: [
+    { userId: 'u-a', name: 'Asha Rao', sharePercent: 50 },
+    { userId: 'u-b', name: 'Ravi Rao', sharePercent: 50 },
+  ],
+};
+
+const HP_LET_OUT = {
+  id: 'hp-1', userId: 'u-admin', fyYear: '2026-27', realEstateId: 're-1', propertyName: 'Koramangala Flat',
+  usage: 'LET_OUT', grossAnnualRent: '1500000', municipalTaxesPaid: '50000', isPreConstruction: false,
+  createdAt: '2026-04-01T00:00:00.000Z', updatedAt: '2026-04-01T00:00:00.000Z',
+};
+
+describe('Real Estate page — reskinned layout', () => {
+  it('sums the tiles and the Total row from the properties still owned', async () => {
+    renderPage(<RealEstatePage />, { route: '/real-estate', handlers: reHandlers([PROPERTY, FLAT]) });
+    await screen.findByText('Koramangala Flat');
+
+    // 80L + 25L today, 50L + 20L paid.
+    expect(screen.getAllByText('₹1,05,00,000').length).toBe(2); // tile + Total row
+    expect(screen.getAllByText('₹70,00,000').length).toBe(2);
+    expect(screen.getByText('+₹35,00,000')).toBeInTheDocument();
+    expect(screen.getByText('+50%')).toBeInTheDocument();
+    // Rent received is not tracked; the tile says expected, from the monthly rent.
+    expect(screen.getByText('Rent expected this FY')).toBeInTheDocument();
+    expect(screen.getAllByText('₹15,00,000').length).toBeGreaterThan(0);
+    expect(screen.getByText(/1 let out/)).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Total' })).toBeInTheDocument();
+  });
+
+  it('lists owners with their shares', async () => {
+    renderPage(<RealEstatePage />, { route: '/real-estate', handlers: reHandlers([FLAT]) });
+    expect(await screen.findByText('Asha Rao 50% · Ravi Rao 50%')).toBeInTheDocument();
+  });
+
+  it('selecting a row drives the property card, which shows purchase-to-today, not a fake history', async () => {
+    const user = userEvent.setup();
+    renderPage(<RealEstatePage />, { route: '/real-estate', handlers: reHandlers([PROPERTY, FLAT]) });
+    const first = await screen.findByRole('button', { name: 'Koramangala Flat' });
+    const second = screen.getByRole('button', { name: 'Indiranagar Flat' });
+    expect(first).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('heading', { name: 'Koramangala Flat · Bengaluru' })).toBeInTheDocument();
+
+    await user.click(second);
+
+    expect(second).toHaveAttribute('aria-pressed', 'true');
+    expect(first).toHaveAttribute('aria-pressed', 'false');
+    const card = screen.getByRole('region', { name: 'Indiranagar Flat · Bengaluru' });
+    expect(within(card).getByText(/since purchase/)).toHaveTextContent('+₹5,00,000 since purchase');
+    expect(within(card).getByText('Value today')).toBeInTheDocument();
+    expect(within(card).getByText(/^Paid ·/)).toBeInTheDocument();
+  });
+
+  it('links the loan, and says so when nothing is linked', async () => {
+    const user = userEvent.setup();
+    renderPage(<RealEstatePage />, { route: '/real-estate', handlers: reHandlers([PROPERTY, FLAT]) });
+    await screen.findByText('Koramangala Flat');
+    const linked = () => screen.getByRole('region', { name: 'Linked records' });
+    expect(within(linked()).getByText(/No loan, Schedule HP entry or document/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Indiranagar Flat' }));
+
+    expect(within(linked()).getByText('SBI home loan')).toBeInTheDocument();
+    expect(within(linked()).getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/loans');
+  });
+
+  it('shows the Schedule HP entry and documents as linked records', async () => {
+    renderPage(<RealEstatePage />, {
+      route: '/real-estate',
+      handlers: reHandlers([PROPERTY], SUMMARY, {
+        hp: [HP_LET_OUT],
+        documents: [{ id: 'doc-1', fileName: 'sale-deed.pdf' }],
+      }),
+    });
+    const linked = await screen.findByRole('region', { name: 'Linked records' });
+    expect(await within(linked).findByText('Schedule HP · FY 2026-27')).toBeInTheDocument();
+    expect(await within(linked).findByText('sale-deed.pdf')).toBeInTheDocument();
+    expect(within(linked).getByRole('button', { name: 'Open sale-deed.pdf' })).toBeInTheDocument();
+  });
+
+  it('works the rental card from the Schedule HP entry when there is one', async () => {
+    renderPage(<RealEstatePage />, {
+      route: '/real-estate',
+      handlers: reHandlers([PROPERTY], SUMMARY, { hp: [HP_LET_OUT] }),
+    });
+    const rental = await screen.findByRole('region', { name: 'Rental · Koramangala Flat' });
+    // 15L rent − 50k municipal tax = 14.5L; 30% of that = 4.35L; taxable 10.15L.
+    expect(await within(rental).findByText('−₹50,000')).toBeInTheDocument();
+    expect(within(rental).getByText('−₹4,35,000')).toBeInTheDocument();
+    expect(within(rental).getByText('₹10,15,000')).toBeInTheDocument();
+    expect(within(rental).getByText(/Schedule HP entry for FY 2026-27/)).toBeInTheDocument();
+  });
+
+  it('estimates the rental card from the monthly rent, and says it is an estimate', async () => {
+    renderPage(<RealEstatePage />, { route: '/real-estate', handlers: reHandlers() });
+    const rental = await screen.findByRole('region', { name: 'Rental · Koramangala Flat' });
+    // 1.25L × 12 = 15L; 30% = 4.5L; taxable 10.5L.
+    expect(within(rental).getByText('₹15,00,000')).toBeInTheDocument();
+    expect(within(rental).getByText('₹10,50,000')).toBeInTheDocument();
+    expect(within(rental).getByText(/Estimated from the monthly rent/)).toBeInTheDocument();
+  });
+
+  it('has no rental card when nothing is let out', async () => {
+    renderPage(<RealEstatePage />, { route: '/real-estate', handlers: reHandlers([FLAT]) });
+    await screen.findByText('Indiranagar Flat');
+    expect(screen.queryByRole('region', { name: /^Rental/ })).toBeNull();
+  });
+
+  it('renders the tabs it is given under its header', async () => {
+    renderPage(<RealEstatePage tabs={<div role="tablist" aria-label="Assets sections" />} />, {
+      route: '/real-estate', handlers: reHandlers(),
+    });
+    expect(await screen.findByRole('tablist', { name: 'Assets sections' })).toBeInTheDocument();
+  });
+
+  it('the header\'s Record a sale asks which property, then sells that one', async () => {
+    const user = userEvent.setup();
+    let soldPath = '';
+    renderPage(<RealEstatePage />, {
+      route: '/real-estate',
+      user: MEMBER_USER,
+      handlers: [
+        ...reHandlers([PROPERTY, FLAT]),
+        http.post(url('/investments/real-estate/:id/sell'), ({ params }) => {
+          soldPath = String(params.id);
+          return HttpResponse.json({ data: { ...FLAT, soldAt: '2026-06-01T00:00:00.000Z', salePrice: 2600000 } });
+        }),
+      ],
+    });
+    await screen.findByText('Koramangala Flat');
+
+    await user.click(screen.getByRole('button', { name: /record a sale/i }));
+    await user.selectOptions(screen.getByLabelText(/what did you sell/i), 'Indiranagar Flat');
+    expect(screen.getByLabelText(/sale price/i)).toHaveValue(2500000);
+    await user.click(screen.getByRole('button', { name: /confirm sale/i }));
+
+    await waitFor(() => expect(soldPath).toBe('re-2'));
+  });
+
+  it('updates a value inline from the row', async () => {
+    const user = userEvent.setup();
+    let body: any;
+    renderPage(<RealEstatePage />, {
+      route: '/real-estate',
+      user: MEMBER_USER,
+      handlers: [
+        ...reHandlers(),
+        http.put(url('/investments/real-estate/re-1'), async ({ request }) => {
+          body = await request.json();
+          return HttpResponse.json({ data: PROPERTY });
+        }),
+      ],
+    });
+    await screen.findByText('Koramangala Flat');
+
+    await user.click(screen.getByRole('button', { name: /update value/i }));
+    const input = screen.getByLabelText(/new value for koramangala flat/i);
+    await user.clear(input);
+    await user.type(input, '8500000{Enter}');
+
+    await waitFor(() => expect(body).toEqual({ currentValue: 8500000 }));
+  });
+
+  it('hides Add property for an admin viewing the whole family', async () => {
+    renderPage(<RealEstatePage />, { route: '/real-estate', handlers: reHandlers() });
+    await screen.findByText('Koramangala Flat');
+    expect(screen.queryByRole('button', { name: /add property/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /record a sale/i })).toBeInTheDocument();
   });
 });

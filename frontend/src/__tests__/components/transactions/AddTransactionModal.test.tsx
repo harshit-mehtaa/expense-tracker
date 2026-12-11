@@ -616,7 +616,7 @@ describe('AddTransactionModal', () => {
 
     it('fills from a quick-add draft as soon as the form opens', async () => {
       const { container } = renderPage(
-        <AddTransactionModal onClose={vi.fn()} budgetActuals={[]} prefill={{ description: 'Swiggy', amount: 450 }} />,
+        <AddTransactionModal onClose={vi.fn()} budgetActuals={[]} prefill={{ description: 'Swiggy', amount: '450' }} />,
         { route: '/', handlers: [...formHandlers(), suggest({ Swiggy: SWIGGY })] },
       );
       await waitFor(() => expect(fields(container).category).toHaveValue('cat-food'));

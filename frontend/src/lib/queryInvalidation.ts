@@ -54,3 +54,14 @@ export function invalidateTransactionMutationCaches(
     qc.invalidateQueries({ queryKey: ['report-networth'] });
   }
 }
+
+/**
+ * Everything that counts toward net worth (accounts, deposits, gold…) shows up on Home,
+ * Reports › Net worth and the net-worth history. Call this from any mutation that changes
+ * one of those values, so the three refresh together instead of waiting out staleTime.
+ */
+export function invalidateNetWorth(qc: QueryClient) {
+  qc.invalidateQueries({ queryKey: ['dashboard'] });
+  qc.invalidateQueries({ queryKey: ['report-networth'] });
+  qc.invalidateQueries({ queryKey: ['net-worth-history'] });
+}

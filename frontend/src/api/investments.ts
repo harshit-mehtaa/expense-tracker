@@ -88,6 +88,7 @@ export interface SIP {
 
 export interface GoldHolding {
   id: string;
+  userId?: string;
   type: string;
   description?: string;
   quantityGrams: number;
@@ -99,6 +100,24 @@ export interface GoldHolding {
   /** Set once, by recording a sale. Null means still held. */
   soldAt?: string | null;
   salePrice?: number | null;
+  /** Bumped by any edit, not only a price change. */
+  updatedAt?: string;
+}
+
+/**
+ * Gold kinds valued at grams × the price per gram: what PUT /investments/gold/price updates.
+ * Must match PER_GRAM_GOLD_TYPES in backend/src/services/investmentService.ts (the backend
+ * can't import shared code; see backend/src/utils/loanMath.ts). An ETF unit trades at its
+ * own NAV, so its price is per unit and set on the holding itself.
+ */
+export const PER_GRAM_GOLD_TYPES: ReadonlySet<string> = new Set(['PHYSICAL', 'SGB', 'DIGITAL']);
+
+/** PUT /investments/gold/price: one per-gram price for every unsold physical, SGB and
+ *  digital holding the owner has. Gold ETFs are left alone (priced per unit). */
+export interface GoldPriceResult {
+  pricePerGram: number;
+  updatedCount: number;
+  types: string[];
 }
 
 export interface RealEstateOwner {
@@ -222,6 +241,17 @@ export const investmentsApi = {
         pageSize: params?.pageSize ?? 25,
       },
     }).then((res) => ({ items: res.data.data.map(normalizeInvestment), pagination: res.data.pagination })),
+  /** Every holding, a page at a time: GET /investments caps a page at 100. */
+  getEvery: async (params?: { type?: string; targetUserId?: string }): Promise<Investment[]> => {
+    const items: Investment[] = [];
+    // The cap on pages is a backstop against a server that never says it's done.
+    for (let page = 1; page <= 100; page += 1) {
+      const res = await investmentsApi.getAll({ ...params, page, pageSize: 100 });
+      items.push(...res.items);
+      if (!res.pagination?.hasMore) break;
+    }
+    return items;
+  },
   create: (data: object, opts?: { targetUserId?: string }) =>
     api.post<{ data: Investment }>('/investments', data, { params: opts?.targetUserId ? { targetUserId: opts.targetUserId } : {} }).then(unwrap).then(normalizeInvestment),
   update: (id: string, data: object) => api.put<{ data: Investment }>(`/investments/${id}`, data).then(unwrap).then(normalizeInvestment),
@@ -258,6 +288,8 @@ export const investmentsApi = {
     api.post('/investments/gold', data, { params: opts?.targetUserId ? { targetUserId: opts.targetUserId } : {} }).then((r) => normalizeGoldHolding(r.data.data)),
   updateGold: (id: string, data: object) => api.put(`/investments/gold/${id}`, data).then((r) => normalizeGoldHolding(r.data.data)),
   deleteGold: (id: string) => api.delete(`/investments/gold/${id}`),
+  setGoldPrice: (pricePerGram: number, opts?: { targetUserId?: string }) =>
+    api.put<{ data: GoldPriceResult }>('/investments/gold/price', { pricePerGram }, { params: opts?.targetUserId ? { targetUserId: opts.targetUserId } : {} }).then(unwrap),
   sellGold: (id: string, data: { salePrice: number; date: string }) =>
     api.post(`/investments/gold/${id}/sell`, data).then((r) => normalizeGoldHolding(r.data.data)),
   getRealEstate: (opts?: { targetUserId?: string }) =>

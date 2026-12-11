@@ -56,6 +56,8 @@ vi.mock('../../services/investmentService', () => ({
   deleteGoldHolding: vi.fn(),
   getGoldHoldingForAudit: vi.fn(),
   recordGoldHoldingSale: vi.fn(),
+  getGoldPriceTargetsForAudit: vi.fn(),
+  setGoldPricePerGram: vi.fn(),
   getRealEstate: vi.fn(),
   createRealEstate: vi.fn(),
   updateRealEstate: vi.fn(),
@@ -138,6 +140,8 @@ beforeEach(() => {
   m(svc.updateGoldHolding).mockResolvedValue({ id: 'gold-1' });
   m(svc.deleteGoldHolding).mockResolvedValue(undefined);
   m(svc.getGoldHoldingForAudit).mockResolvedValue({ id: 'gold-1', quantityGrams: 10 });
+  m(svc.getGoldPriceTargetsForAudit).mockResolvedValue([{ id: 'gold-1', type: 'PHYSICAL', currentPricePerGram: 6000 }]);
+  m(svc.setGoldPricePerGram).mockResolvedValue({ pricePerGram: 7000, updatedCount: 1, types: ['PHYSICAL', 'SGB', 'DIGITAL'] });
   m(svc.getRealEstate).mockResolvedValue([]);
   m(svc.createRealEstate).mockResolvedValue({ id: 're-1' });
   m(svc.updateRealEstate).mockResolvedValue({ id: 're-1' });
@@ -746,6 +750,76 @@ describe('PUT /api/investments/gold/:id', () => {
       oldValue: oldHolding,
       newValue: newHolding,
     }));
+  });
+});
+
+describe('PUT /api/investments/gold/price', () => {
+  it('sets the price for the requester and returns the result', async () => {
+    const res = await request(app).put('/api/investments/gold/price').send({ pricePerGram: 7000 });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ pricePerGram: 7000, updatedCount: 1, types: ['PHYSICAL', 'SGB', 'DIGITAL'] });
+    expect(m(svc.setGoldPricePerGram)).toHaveBeenCalledWith('u1', 7000);
+    // Matched before /gold/:id, so "price" is never treated as a holding id.
+    expect(m(svc.updateGoldHolding)).not.toHaveBeenCalled();
+  });
+
+  it('records one UPDATE audit entry keyed by the owner, with the old prices', async () => {
+    await request(app).put('/api/investments/gold/price').send({ pricePerGram: 7000 });
+    expect(m(svc.getGoldPriceTargetsForAudit)).toHaveBeenCalledWith('u1');
+    expect(m(recordAuditLog)).toHaveBeenCalledWith({
+      performedByUserId: 'u1',
+      action: 'UPDATE',
+      entityType: 'GoldHolding',
+      entityId: 'u1',
+      oldValue: [{ id: 'gold-1', type: 'PHYSICAL', currentPricePerGram: 6000 }],
+      newValue: { pricePerGram: 7000, updatedCount: 1, types: ['PHYSICAL', 'SGB', 'DIGITAL'] },
+    });
+  });
+
+  it('accepts a price in rupees and paise', async () => {
+    const res = await request(app).put('/api/investments/gold/price').send({ pricePerGram: 7123.45 });
+    expect(res.status).toBe(200);
+    expect(m(svc.setGoldPricePerGram)).toHaveBeenCalledWith('u1', 7123.45);
+  });
+
+  it('writes no audit entry when the owner has no per-gram gold to change', async () => {
+    m(svc.setGoldPricePerGram).mockResolvedValueOnce({ pricePerGram: 7000, updatedCount: 0, types: ['PHYSICAL', 'SGB', 'DIGITAL'] } as any);
+    const res = await request(app).put('/api/investments/gold/price').send({ pricePerGram: 7000 });
+    expect(res.status).toBe(200);
+    expect(res.body.data.updatedCount).toBe(0);
+    expect(m(recordAuditLog)).not.toHaveBeenCalled();
+  });
+
+  it('an admin sets the price for the member passed as targetUserId', async () => {
+    await request(app).put(`/api/investments/gold/price?targetUserId=${VALID_TARGET_ID}`).send({ pricePerGram: 7000 });
+    expect(m(svc.setGoldPricePerGram)).toHaveBeenCalledWith(VALID_TARGET_ID, 7000);
+    expect(m(recordAuditLog)).toHaveBeenCalledWith(expect.objectContaining({ performedByUserId: 'u1', entityId: VALID_TARGET_ID }));
+  });
+
+  it('a member always sets their own price, whatever targetUserId says', async () => {
+    await request(makeMemberApp()).put(`/api/investments/gold/price?targetUserId=${VALID_TARGET_ID}`).send({ pricePerGram: 7000 });
+    expect(m(svc.setGoldPricePerGram)).toHaveBeenCalledWith('m1', 7000);
+  });
+
+  it.each([
+    ['zero', { pricePerGram: 0 }],
+    ['negative', { pricePerGram: -10 }],
+    ['a string', { pricePerGram: '7000' }],
+    ['missing', {}],
+    // Decimal(15,2): past this a write overflows (500), and sub-paisa rounds to ₹0.00.
+    ['beyond ₹1 crore a gram', { pricePerGram: 10_000_001 }],
+    ['finer than a paisa', { pricePerGram: 0.001 }],
+  ])('422s when the price is %s, and changes nothing', async (_label, body) => {
+    const res = await request(app).put('/api/investments/gold/price').send(body);
+    expect(res.status).toBe(422);
+    expect(m(svc.setGoldPricePerGram)).not.toHaveBeenCalled();
+    expect(m(recordAuditLog)).not.toHaveBeenCalled();
+  });
+
+  it('400s an admin targetUserId that is not a valid id', async () => {
+    const res = await request(app).put('/api/investments/gold/price?targetUserId=bad!').send({ pricePerGram: 7000 });
+    expect(res.status).toBe(400);
+    expect(m(svc.setGoldPricePerGram)).not.toHaveBeenCalled();
   });
 });
 

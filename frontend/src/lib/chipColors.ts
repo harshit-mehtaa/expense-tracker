@@ -12,24 +12,12 @@
  *   FUEL_TYPE_COLORS all at once. Assigned: asset type -> info/muted/caution,
  *   vehicle type -> violet/pink, fuel type -> warning/danger/success/cyan/info. A
  *   vehicle card always shows asset type VEHICLE (muted), so no hue co-renders twice.
- * - Every other map here (loan type, property type, gold type, investment type, regime)
+ * - Every other map here (property type, gold type, investment type, regime)
  *   is the only multi-value chip on its page, so no cross-map collision risk exists for
  * them — freely reused hues across pages are fine (different pages, never co-rendered).
  */
 
 const FALLBACK = 'bg-muted text-foreground';
-
-/** LoanType (schema.prisma) — Loans.tsx loan-type chip. */
-export const LOAN_TYPE_COLORS: Record<string, string> = {
-  HOME: 'bg-info/[0.12] text-info-ink',
-  AUTO: 'bg-warning/[0.12] text-warning-ink',
-  PERSONAL: 'bg-violet/[0.12] text-violet-ink',
-  EDUCATION: 'bg-cyan/[0.12] text-cyan-ink',
-  GOLD: 'bg-caution/[0.12] text-caution-ink',
-  LAP: 'bg-pink/[0.12] text-pink-ink',
-  BUSINESS: 'bg-danger/[0.12] text-danger-ink',
-  OTHER: FALLBACK,
-};
 
 /** AssetType (schema.prisma) — Assets.tsx card's outer type chip. */
 export const ASSET_TYPE_COLORS: Record<string, string> = {

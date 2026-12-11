@@ -317,6 +317,27 @@ router.post('/gold', asyncHandler(async (req, res) => {
   sendCreated(res, holding);
 }));
 
+// Registered before /gold/:id so "price" is never read as a holding id.
+// currentPricePerGram is Decimal(15,2): a ceiling keeps a typo from overflowing the column
+// (a 500), and whole paise keep a 0.001 from being stored as ₹0.00 on every holding.
+const goldPriceSchema = z.object({
+  pricePerGram: z.number().positive().max(10_000_000)
+    .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'Price must be in whole paise'),
+});
+
+router.put('/gold/price', asyncHandler(async (req, res) => {
+  const { pricePerGram } = goldPriceSchema.parse(req.body);
+  // Same owner resolution as creating a holding: members set their own price, an admin
+  // sets the price for the member passed as ?targetUserId= (or their own without it).
+  const ownerUserId = await resolveWriteUserId(req);
+  const previous = await svc.getGoldPriceTargetsForAudit(ownerUserId);
+  const result = await svc.setGoldPricePerGram(ownerUserId, pricePerGram);
+  // A bulk change has no single holding id; the owner's id keys the entry, the way
+  // other owner-wide writes (routes/recurring.ts) do. Nothing changed, nothing to log.
+  if (result.updatedCount > 0) await recordAuditLog({ performedByUserId: req.user!.userId, action: 'UPDATE', entityType: 'GoldHolding', entityId: ownerUserId, oldValue: previous, newValue: result });
+  sendSuccess(res, result);
+}));
+
 router.put('/gold/:id', asyncHandler(async (req, res) => {
   const data = goldSchema.partial().parse(req.body);
   const oldHolding = await svc.getGoldHoldingForAudit(req.user!.userId, req.params.id, req.user!.role);

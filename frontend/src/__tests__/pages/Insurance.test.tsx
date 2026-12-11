@@ -3,14 +3,14 @@
  * ("Loading policies…") distinct from its empty state, so the loading -> loaded
  * transition is genuinely observable.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import InsurancePage from '@/pages/insurance/Insurance';
 import { renderPage, failOnConsoleError } from '../support/renderPage';
 import { url } from '../support/handlers';
-import { MONEY_FORMATTED, MEMBER_USER, ADMIN_USER } from '../support/fixtures';
+import { MEMBER_USER, ADMIN_USER } from '../support/fixtures';
 import { formatDate } from '@/lib/dateFormat';
 
 failOnConsoleError();
@@ -50,8 +50,7 @@ const assetHandlers = (assets: unknown[] = [VEHICLE_A, VEHICLE_B]) => [
   http.get(url('/assets'), () => HttpResponse.json({ data: assets })),
 ];
 
-/** The card's Edit button has no accessible name (icon-only) — it's the FIRST of the
- *  card's two icon buttons (Edit2 before Trash2 in Insurance.tsx's JSX). */
+/** A card's policy name is its edit button, and the card's first button. */
 async function openEditForm(user: ReturnType<typeof userEvent.setup>, policyName: string) {
   await screen.findByText(policyName);
   const card = screen.getByText(policyName).closest('[data-card]') as HTMLElement;
@@ -79,8 +78,8 @@ describe('Insurance page — smoke', () => {
     expect(await screen.findByText('Family Floater')).toBeInTheDocument();
     expect(screen.queryByText(/Loading policies/i)).toBeNull();
 
-    // Leg 4: exact Indian formatting with lakh grouping.
-    expect(screen.getAllByText(MONEY_FORMATTED).length).toBeGreaterThan(0);
+    // Leg 4: exact Indian formatting with lakh grouping, annualised on the card.
+    expect(screen.getByText('₹1,25,000 / year')).toBeInTheDocument();
   });
 
   it('renders the page heading', async () => {
@@ -93,26 +92,6 @@ describe('Insurance page — smoke', () => {
   it('renders the empty state when there are no policies', async () => {
     renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([]) });
     expect(await screen.findByText(/No insurance policies added yet/i)).toBeInTheDocument();
-  });
-
-  it('renders the 80D deduction from its own query', async () => {
-    renderPage(<InsurancePage />, {
-      route: '/insurance',
-      handlers: insuranceHandlers([POLICY], { total: 50000 }),
-    });
-    await screen.findByText('Family Floater');
-    // A summary tile: whole rupees, with the exact figure on hover.
-    const tile = screen.getByText('80D Deduction').closest('[data-card]') as HTMLElement;
-    expect(within(tile).getByText('₹50,000')).toHaveAttribute('title', '₹50,000.00');
-  });
-
-  it('falls back to an em dash when 80D has no total', async () => {
-    renderPage(<InsurancePage />, {
-      route: '/insurance',
-      handlers: insuranceHandlers([POLICY], {}),
-    });
-    await screen.findByText('Family Floater');
-    expect(screen.getAllByText('—').length).toBeGreaterThan(0);
   });
 
   it('a MEMBER can open the add-policy form', async () => {
@@ -198,7 +177,7 @@ describe('Insurance page — vehicle picker', () => {
   // by that property would match either button. Scoping to the <form> itself (the
   // header button lives outside it) is unambiguous regardless.
   const submitButton = () => within(document.querySelector('form') as HTMLFormElement)
-    .getByRole('button', { name: /policy/i });
+    .getByRole('button', { name: /^(add|update) policy$/i });
 
   it('editing a VEHICLE policy pre-selects its currently-linked vehicles', async () => {
     const user = userEvent.setup();
@@ -563,5 +542,105 @@ describe('Insurance page — vehicle picker', () => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['insurance'] });
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['assets'] });
     });
+  });
+});
+
+// ─── The reskin: header, cover tiles, policy cards ───────────────────────────
+describe('Insurance page — summary and cards', () => {
+  // Fixed "today" for the status pill: 5 Dec 2026 IST. Only Date is faked, so MSW's
+  // timers keep running.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-05T06:00:00Z')); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const TERM = {
+    // Owners outside the support MEMBERS list, so the API's userName names them.
+    id: 'p-term', userId: 'u-asha-rao', policyName: 'Term plan', policyType: 'TERM_LIFE', providerName: 'LIC',
+    policyNumber: 'T-1', sumAssured: 20000000, premiumAmount: 21600, premiumFrequency: 'ANNUALLY',
+    startDate: '2019-12-18T00:00:00.000Z', lastPaidDate: '2025-12-18T00:00:00.000Z', isPaid: false,
+    is80cEligible: true, is80dEligible: false, isForParents: false, userName: 'Asha Rao',
+  };
+  const CAR = {
+    id: 'p-car', userId: 'u-ravi-rao', policyName: 'Car cover', policyType: 'VEHICLE', providerName: 'HDFC Ergo',
+    policyNumber: 'C-1', sumAssured: 640000, premiumAmount: 1200, premiumFrequency: 'MONTHLY',
+    startDate: '2024-04-14T00:00:00.000Z', lastPaidDate: '2026-11-14T00:00:00.000Z', isPaid: true, lastPaidAmount: 1200,
+    is80cEligible: false, is80dEligible: false, isForParents: false, userName: 'Ravi Rao',
+    assets: [{ id: 'a-1', name: 'Hatchback', registrationNumber: null, soldAt: null }],
+  };
+
+  it('counts policies and a year of premiums in the header', async () => {
+    renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([TERM, CAR]) });
+    // 21,600 a year + 1,200 a month.
+    expect(await screen.findByText('2 policies · ₹36,000 in premiums a year')).toBeInTheDocument();
+  });
+
+  it('leaves an ended policy out of the cover and the premiums a year', async () => {
+    const LAPSED = { ...TERM, id: 'p-lapsed', policyName: 'Old term plan', endDate: '2025-03-31T00:00:00.000Z' };
+    renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([TERM, LAPSED, CAR]) });
+    expect(await screen.findByText('3 policies · ₹36,000 in premiums a year')).toBeInTheDocument();
+    const life = screen.getByText('Life cover').closest('[data-card]') as HTMLElement;
+    expect(life).toHaveTextContent('₹2 Cr');
+  });
+
+  it('credits a parents\' policy to Parents, not to whoever holds it', async () => {
+    const PARENTS = { ...TERM, id: 'p-parents', policyType: 'HEALTH', policyName: 'Parents floater', sumAssured: 500000, isForParents: true, userId: 'u-ravi-rao', userName: 'Ravi Rao' };
+    const MINE = { ...TERM, id: 'p-mine', policyType: 'HEALTH', policyName: 'My floater', sumAssured: 1000000 };
+    renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([MINE, PARENTS]) });
+    await screen.findByText('My floater');
+    const health = screen.getByText('Health cover').closest('[data-card]') as HTMLElement;
+    expect(health).toHaveTextContent(/Parents ₹5L/);
+    expect(health).not.toHaveTextContent(/Ravi/);
+  });
+
+  it('sums cover into tiles, split by person when the policies are several people\'s', async () => {
+    renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([TERM, CAR]) });
+    await screen.findByText('Term plan');
+    const tile = (label: string) => screen.getByText(label).closest('[data-card]') as HTMLElement;
+    expect(tile('Life cover')).toHaveTextContent('₹2 Cr');
+    expect(tile('Life cover')).toHaveTextContent('Asha ₹2 Cr');
+    expect(tile('Vehicle')).toHaveTextContent('₹6.4 lakh IDV');
+    expect(tile('Vehicle')).toHaveTextContent('Hatchback');
+    expect(tile('Health cover')).toHaveTextContent('No policy yet');
+  });
+
+  it('gives each card its yearly premium, status and tax chips', async () => {
+    renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([TERM, CAR]) });
+    const term = (await screen.findByText('Term plan')).closest('[data-card]') as HTMLElement;
+    expect(term).toHaveTextContent('₹2 Cr cover · LIC');
+    expect(within(term).getByText('₹21,600 / year')).toBeInTheDocument();
+    expect(within(term).getByText('Due 18 Dec')).toBeInTheDocument();
+    expect(within(term).getByText('80C')).toBeInTheDocument();
+    expect(within(term).getByText('Owner: Asha Rao')).toBeInTheDocument();
+
+    const car = screen.getByText('Car cover').closest('[data-card]') as HTMLElement;
+    expect(within(car).getByText('₹14,400 / year')).toBeInTheDocument();
+    expect(within(car).getByText('No tax benefit')).toBeInTheDocument();
+    // Paid 14 Nov; the 14 Dec premium is 9 days out, so it is due.
+    expect(within(car).getByText('Due 14 Dec')).toBeInTheDocument();
+  });
+
+  it('labels the calendar by person and type when several people own policies', async () => {
+    renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([TERM, CAR]) });
+    await screen.findByText('Term plan');
+    const dec = screen.getByRole('listitem', { name: 'Dec 2026' });
+    expect(within(dec).getByTitle('Asha term, Ravi car')).toBeInTheDocument();
+  });
+
+  it('deletes a policy from its dialog, only after a second click', async () => {
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    let deleted: string | null = null;
+    renderPage(<InsurancePage />, {
+      route: '/insurance',
+      handlers: [
+        http.delete(url('/insurance/:id'), ({ params }) => { deleted = String(params.id); return HttpResponse.json({ data: null }); }),
+        ...insuranceHandlers([TERM]),
+      ],
+    });
+    await openEditForm(user, 'Term plan');
+    await user.click(screen.getByRole('button', { name: 'Delete policy' }));
+    expect(deleted).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Yes, delete this policy' }));
+    await waitFor(() => expect(deleted).toBe('p-term'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

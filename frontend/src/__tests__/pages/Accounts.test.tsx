@@ -1,29 +1,59 @@
 /**
- * Accounts page — smoke.
+ * Accounts & deposits › Accounts tab.
  *
  * Two behaviours worth knowing before reading the assertions:
- *  - The <h1> is at :661 and the loading switch at :738, so awaiting the heading would
- *    resolve mid-load. The loaded sentinel is the bank name from the fixture.
- *  - `maskedBalances` defaults to TRUE (:204), so balances render as `₹ ••••••` until
- *    the "Show Balances" toggle is clicked. The money-format leg therefore has to
- *    unmask first — asserting ₹1,25,000.00 on first paint would fail for a real reason.
+ *  - The <h1> paints before the accounts load, so awaiting the heading would resolve
+ *    mid-load. The loaded sentinel is the bank name from the fixture.
+ *  - Balances start hidden (`₹ ••••••`) until the eye button is pressed. The money-format
+ *    leg therefore has to unmask first.
  *
- * Handler count: 1 page-specific (/accounts, already in base) + 5 base.
+ * Each card's actions (edit, delete, reconcile, opening balance, statement, reveal number
+ * or IFSC) live in its "Actions for <name>" menu.
  */
-import { describe, it, expect } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import AccountsPage from '@/pages/accounts/Accounts';
 import { renderPage, failOnConsoleError } from '../support/renderPage';
 import { url } from '../support/handlers';
-import { ACCOUNTS, MONEY_FORMATTED, MEMBER_USER } from '../support/fixtures';
+import { ACCOUNTS, MEMBER_USER } from '../support/fixtures';
 
 failOnConsoleError();
 
+/** The fixture's ₹1,25,000.00, as the reskin shows it: whole rupees. */
+const MONEY_WHOLE = '₹1,25,000';
+
+// The page totals deposits on this tab too, so it always asks for them.
+const depositHandlers = (fds: unknown[] = [], rds: unknown[] = []) => [
+  http.get(url('/investments/fd'), () => HttpResponse.json({ data: fds })),
+  http.get(url('/investments/rd'), () => HttpResponse.json({ data: rds })),
+];
+
 const accountHandlers = (data: unknown = ACCOUNTS) => [
   http.get(url('/accounts'), () => HttpResponse.json({ data })),
+  ...depositHandlers(),
 ];
+
+type User = ReturnType<typeof userEvent.setup>;
+
+async function openMenu(user: User, name: string) {
+  await user.click(await screen.findByRole('button', { name: `Actions for ${name}` }));
+  return screen.findByRole('menu');
+}
+
+async function menuItems(user: User, name: string) {
+  const menu = await openMenu(user, name);
+  return within(menu).getAllByRole('menuitem').map((item) => item.textContent?.trim());
+}
+
+async function edit(user: User, name: string) {
+  const menu = await openMenu(user, name);
+  await user.click(within(menu).getByRole('menuitem', { name: 'Edit account' }));
+  return screen.findByRole('dialog', { name: 'Edit account' });
+}
+
+afterEach(() => { vi.useRealTimers(); });
 
 describe('Accounts page — smoke', () => {
   it('shows loading, then renders account data (the loading->loaded transition)', async () => {
@@ -35,17 +65,19 @@ describe('Accounts page — smoke', () => {
     expect(screen.queryByText(/Loading accounts/i)).toBeNull();
   });
 
-  it('renders the page heading', async () => {
+  it('renders the page heading and says how many accounts across how many people', async () => {
     renderPage(<AccountsPage />, { route: '/accounts', handlers: accountHandlers() });
     expect(
       await screen.findByRole('heading', { level: 1, name: /^accounts & deposits$/i }),
     ).toBeInTheDocument();
+    expect(await screen.findByText('1 account across 1 family member')).toBeInTheDocument();
   });
 
-  it('gives the account-type chip a semantic token colour, which carries its own dark-mode value', async () => {
+  it('gives the type tile a semantic token colour, which carries its own dark-mode value', async () => {
     renderPage(<AccountsPage />, { route: '/accounts', handlers: accountHandlers() });
-    const chip = await screen.findByText('Savings');
-    expect(chip.className).toMatch(/bg-info\/\[0\.12\] text-info-ink/);
+    const card = await screen.findByRole('article', { name: 'HDFC Bank' });
+    expect(card.querySelector('[data-type-tile]')?.className).toMatch(/bg-info\/\[0\.12\] text-info-ink/);
+    expect(card).toHaveTextContent('Savings');
   });
 
   it('masks balances by default and reveals Indian-formatted money on toggle', async () => {
@@ -55,11 +87,12 @@ describe('Accounts page — smoke', () => {
 
     // Masked on first paint — this is the default, not a bug.
     expect(screen.getAllByText('₹ ••••••').length).toBeGreaterThan(0);
-    expect(screen.queryByText(MONEY_FORMATTED)).toBeNull();
+    expect(screen.queryByText(MONEY_WHOLE)).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: /show balances/i }));
+    await user.click(screen.getByRole('button', { name: 'Show balances' }));
 
-    expect(screen.getAllByText(MONEY_FORMATTED).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(MONEY_WHOLE).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Hide balances' })).toBeInTheDocument();
   });
 
   it('renders the empty state when there are no accounts', async () => {
@@ -67,25 +100,42 @@ describe('Accounts page — smoke', () => {
     expect(await screen.findByText(/No accounts added yet/i)).toBeInTheDocument();
   });
 
-  it('an ADMIN viewing family-wide gets no create button', async () => {
-    // Same gate as Budgets: create is hidden while !isViewingFamilyWide is false (:691).
-    renderPage(<AccountsPage />, { route: '/accounts', handlers: accountHandlers(), memberSwitch: true });
+  // Changed in the reskin: an admin viewing the whole family used to get no create
+  // button. The dialog now asks whose account it is, so the button is always there.
+  it('an ADMIN viewing family-wide can add an account for another member', async () => {
+    const user = userEvent.setup();
+    let posted: { body: any; userId: string | null } | undefined;
+    renderPage(<AccountsPage />, {
+      route: '/accounts',
+      memberSwitch: true,
+      handlers: [
+        ...accountHandlers(),
+        http.post(url('/accounts'), async ({ request }) => {
+          posted = { body: await request.json(), userId: new URL(request.url).searchParams.get('userId') };
+          return HttpResponse.json({ data: { id: 'acc-new' } });
+        }),
+      ],
+    });
     await screen.findByText(/HDFC Bank/);
-    // Wait for the ADMIN state to exist before asserting a negative: the sidebar switch is a
-    // button only once auth resolves as ADMIN (a member gets a plain label). Without it this
-    // races the session restore and passes for the wrong reason.
     expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Everyone/);
-    expect(screen.queryByRole('button', { name: /add bank account/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /add card/i })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Add account' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add account' });
+    await user.selectOptions(within(dialog).getByLabelText('Belongs to'), 'u-member');
+    await user.click(within(dialog).getByRole('button', { name: 'Add savings account' }));
+    await waitFor(() => expect(posted).toBeDefined());
+    expect(posted!.userId).toBe('u-member');
+    expect(posted!.body).toMatchObject({ bankName: 'HDFC Bank', accountType: 'SAVINGS' });
   });
 
-  it('a MEMBER gets the create button', async () => {
+  it('a MEMBER gets the create button, without a Belongs to choice', async () => {
+    const user = userEvent.setup();
     renderPage(<AccountsPage />, {
       route: '/accounts', handlers: accountHandlers(), user: MEMBER_USER,
     });
     await screen.findByText(/HDFC Bank/);
-    expect(await screen.findByRole('button', { name: /add bank account/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /add card/i })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Add account' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add account' });
+    expect(within(dialog).queryByLabelText('Belongs to')).toBeNull();
   });
 
   it('surfaces an error toast when the accounts request fails', async () => {
@@ -94,12 +144,208 @@ describe('Accounts page — smoke', () => {
       handlers: [
         http.get(url('/accounts'), () =>
           HttpResponse.json({ message: 'Server exploded' }, { status: 500 })),
+        ...depositHandlers(),
       ],
     });
 
     await waitFor(() => {
       expect(screen.getByText(/Server exploded/i)).toBeInTheDocument();
     });
+  });
+});
+
+// ─── The add dialog ──────────────────────────────────────────────────────────
+
+describe('Accounts page — add account dialog', () => {
+  it('picks a type with pressed chips, shows the card fields only for a credit card, and names the submit after the type', async () => {
+    const user = userEvent.setup();
+    renderPage(<AccountsPage />, { route: '/accounts', user: MEMBER_USER, handlers: accountHandlers() });
+    await screen.findByText(/HDFC Bank/);
+    await user.click(screen.getByRole('button', { name: 'Add account' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add account' });
+    const chips = within(dialog).getByRole('group', { name: 'Account type' });
+
+    expect(within(chips).getByRole('button', { name: 'Savings' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(dialog).queryByLabelText(/credit limit/i)).toBeNull();
+    expect(within(dialog).getByLabelText(/^IFSC/)).toBeInTheDocument();
+
+    await user.click(within(chips).getByRole('button', { name: 'Credit card' }));
+    expect(within(chips).getByRole('button', { name: 'Credit card' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(chips).getByRole('button', { name: 'Savings' })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(dialog).getByLabelText(/credit limit/i)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Payment due')).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/^IFSC/)).toBeNull();
+    // The app keeps the whole number (masked to the last four), so the label says so.
+    expect(within(dialog).getByLabelText(/^Card number/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Add credit card account' })).toBeInTheDocument();
+
+    await user.click(within(chips).getByRole('button', { name: 'PPF' }));
+    expect(within(dialog).getByRole('button', { name: 'Add PPF account' })).toBeInTheDocument();
+  });
+
+  it('never offers the cash wallet as a type', async () => {
+    const user = userEvent.setup();
+    renderPage(<AccountsPage />, { route: '/accounts', user: MEMBER_USER, handlers: accountHandlers() });
+    await screen.findByText(/HDFC Bank/);
+    await user.click(screen.getByRole('button', { name: 'Add account' }));
+    const chips = within(await screen.findByRole('dialog')).getByRole('group', { name: 'Account type' });
+    const names = within(chips).getAllByRole('button').map((b) => b.textContent);
+    expect(names).not.toContain('Cash');
+  });
+
+  it('creates a credit card with its limit and billing days, owed balance negative', async () => {
+    const user = userEvent.setup();
+    let body: any;
+    renderPage(<AccountsPage />, {
+      route: '/accounts',
+      user: MEMBER_USER,
+      handlers: [
+        ...accountHandlers(),
+        http.post(url('/accounts'), async ({ request }) => {
+          body = await request.json();
+          return HttpResponse.json({ data: { id: 'acc-new' } });
+        }),
+      ],
+    });
+    await screen.findByText(/HDFC Bank/);
+    await user.click(screen.getByRole('button', { name: 'Add account' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add account' });
+    await user.click(within(dialog).getByRole('button', { name: 'Credit card' }));
+    await user.selectOptions(within(dialog).getByLabelText(/^Bank or institution/), 'Axis Bank');
+    await user.type(within(dialog).getByLabelText(/credit limit/i), '200000');
+    await user.selectOptions(within(dialog).getByLabelText('Cycle starts'), '3');
+    await user.selectOptions(within(dialog).getByLabelText('Statement day'), '2');
+    await user.selectOptions(within(dialog).getByLabelText('Payment due'), '22');
+    await user.type(within(dialog).getByLabelText(/^Amount owed/), '4500');
+    await user.click(within(dialog).getByRole('button', { name: 'Add credit card account' }));
+    await waitFor(() => expect(body).toBeDefined());
+    expect(body).toMatchObject({
+      bankName: 'Axis Bank', accountType: 'CREDIT_CARD', creditLimit: 200000,
+      billingCycleStartDay: 3, billingCycleEndDay: 2, paymentDueDay: 22, currentBalance: -4500,
+    });
+    expect(body.ifscCode).toBeUndefined();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add account' })).toBeNull());
+  });
+
+  it('closes on Escape and on the close button', async () => {
+    const user = userEvent.setup();
+    renderPage(<AccountsPage />, { route: '/accounts', user: MEMBER_USER, handlers: accountHandlers() });
+    await screen.findByText(/HDFC Bank/);
+    await user.click(screen.getByRole('button', { name: 'Add account' }));
+    await screen.findByRole('dialog', { name: 'Add account' });
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Add account' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Add account' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Add account' })).toBeNull();
+  });
+});
+
+// ─── Tiles, filters and sections ─────────────────────────────────────────────
+
+describe('Accounts page — tiles, filters and sections', () => {
+  const MIXED = [
+    ...ACCOUNTS,
+    { id: 'acc-sal', bankName: 'SBI', accountType: 'SALARY', currentBalance: '25000', userId: 'u-member', isActive: true },
+    {
+      id: 'acc-cc', bankName: 'Axis Bank', accountType: 'CREDIT_CARD', accountNumberLast4: '4021', currentBalance: '-30000',
+      creditLimit: '200000', billingCycleStartDay: 3, billingCycleEndDay: 2, paymentDueDay: 22, userId: 'u-admin', isActive: true,
+    },
+    { id: 'acc-ppf', bankName: 'SBI', accountType: 'PPF', currentBalance: '400000', userId: 'u-admin', isActive: true },
+    { id: 'acc-epf', bankName: 'EPFO', accountType: 'EPF', currentBalance: '600000', userId: 'u-member', isActive: true },
+  ];
+
+  it('totals cash, card dues and EPF & PPF across every open account', async () => {
+    const user = userEvent.setup();
+    renderPage(<AccountsPage />, { route: '/accounts', handlers: accountHandlers(MIXED) });
+    await screen.findByText(/HDFC Bank/);
+    expect(screen.getByText('5 accounts across 2 family members')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show balances' }));
+    const tile = (label: string) => screen.getByText(label).closest('[data-card]') as HTMLElement;
+    expect(tile('Cash in bank')).toHaveTextContent('₹1,50,000');
+    expect(tile('Card dues')).toHaveTextContent('₹30,000');
+    expect(tile('Card dues')).toHaveTextContent('1 card with a balance due');
+    expect(tile('EPF & PPF')).toHaveTextContent('₹10,00,000');
+  });
+
+  it('files cards under their sections, with the credit card limit, due date and cycle', async () => {
+    const user = userEvent.setup();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-11T10:00:00+05:30'));
+    renderPage(<AccountsPage />, { route: '/accounts', handlers: accountHandlers(MIXED) });
+    await screen.findByText(/HDFC Bank/);
+    const banks = screen.getByRole('region', { name: 'Bank accounts' });
+    expect(within(banks).getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['HDFC Bank', 'SBI']);
+    const card = within(screen.getByRole('region', { name: 'Credit cards' })).getByRole('article', { name: 'Axis Bank' });
+    expect(card).toHaveTextContent('Credit card · ••4021');
+    expect(card).toHaveTextContent('Limit ₹2,00,000');
+    expect(card).toHaveTextContent('Due 22 Dec');
+    expect(card).toHaveTextContent('Cycle 3rd → 2nd');
+    // How much of the limit is used would give a hidden balance away.
+    expect(card).not.toHaveTextContent('% used');
+    await user.click(screen.getByRole('button', { name: 'Show balances' }));
+    expect(card).toHaveTextContent('15% used');
+    const savings = screen.getByRole('region', { name: 'Deposits, retirement & demat' });
+    expect(within(savings).getByRole('article', { name: 'PPF' })).toHaveTextContent('Retirement · SBI');
+  });
+
+  it('narrows the cards by type, leaves the totals alone, and clears', async () => {
+    const user = userEvent.setup();
+    renderPage(<AccountsPage />, { route: '/accounts', handlers: accountHandlers(MIXED) });
+    await screen.findByText(/HDFC Bank/);
+    await user.selectOptions(screen.getByLabelText('Type'), 'CREDIT_CARD');
+    expect(screen.queryByRole('region', { name: 'Bank accounts' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Credit cards' })).toBeInTheDocument();
+    expect(screen.getByText('Cash in bank')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByRole('region', { name: 'Bank accounts' })).toBeInTheDocument();
+  });
+
+  it('has no Status filter: the server never returns closed accounts', async () => {
+    renderPage(<AccountsPage />, { route: '/accounts', handlers: accountHandlers(MIXED) });
+    await screen.findByText(/HDFC Bank/);
+    expect(screen.queryByLabelText('Status')).toBeNull();
+  });
+
+  it('says so when nothing matches, and offers to clear the filters', async () => {
+    const user = userEvent.setup();
+    renderPage(<AccountsPage />, { route: '/accounts', handlers: accountHandlers(MIXED) });
+    await screen.findByText(/HDFC Bank/);
+    // MIXED holds no NRE account.
+    await user.selectOptions(screen.getByLabelText('Type'), 'NRE');
+    expect(screen.getByText('No accounts match these filters.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByRole('region', { name: 'Bank accounts' })).toBeInTheDocument();
+  });
+
+  it('lists running deposits beside EPF and PPF, and counts them in Fixed deposits', async () => {
+    const user = userEvent.setup();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-11T10:00:00+05:30'));
+    renderPage(<AccountsPage />, {
+      route: '/accounts',
+      handlers: [
+        http.get(url('/accounts'), () => HttpResponse.json({ data: ACCOUNTS })),
+        ...depositHandlers(
+          [{ id: 'fd-1', bankName: 'HDFC Bank', principalAmount: '500000', maturityAmount: '575571', interestRate: '7.1', tenureMonths: 24,
+            startDate: '2026-03-14', maturityDate: '2028-03-14', status: 'ACTIVE', interestPayoutType: 'MONTHLY', isTaxSaver: false, userId: 'u-admin' }],
+          [{ id: 'rd-1', bankName: 'ICICI Bank', monthlyInstallment: '10000', maturityAmount: '257658', totalDeposited: '70000', interestRate: '6.8',
+            tenureMonths: 24, startDate: '2026-06-06', maturityDate: '2028-06-06', status: 'ACTIVE', installmentsPaid: 7, userId: 'u-admin' }],
+        ),
+      ],
+    });
+    const section = await screen.findByRole('region', { name: 'Deposits, retirement & demat' });
+    const fd = within(section).getByRole('article', { name: 'HDFC Bank Fixed deposit' });
+    expect(fd).toHaveTextContent('7.10% · 2 years');
+    expect(fd).toHaveTextContent('Matures 14 Mar 2028 → ₹ ••••••');
+    const rd = within(section).getByRole('article', { name: 'ICICI Bank Recurring deposit' });
+    expect(rd).toHaveTextContent('7 of 24 paid · next 6 Jan');
+    await user.click(screen.getByRole('button', { name: 'Show balances' }));
+    expect(fd).toHaveTextContent('Matures 14 Mar 2028 → ₹5,75,571');
+    // A monthly-payout FD stays at its principal; an RD counts what has gone in.
+    const tile = screen.getByText('Fixed deposits').closest('[data-card]') as HTMLElement;
+    expect(tile).toHaveTextContent('₹5,70,000');
+    expect(tile).toHaveTextContent('FDs ₹5,00,000 · RDs ₹70,000');
   });
 });
 
@@ -122,36 +368,28 @@ describe('Accounts page — credit card balance sign', () => {
     isActive: true,
   };
 
-  const openCardEditor = async (user: ReturnType<typeof userEvent.setup>) => {
-    await screen.findByText(/HDFC Bank/);
-    const editButtons = await screen.findAllByRole('button', { name: /edit/i });
-    await user.click(editButtons[0]);
-  };
+  const handlers = (onPut: (body: any) => void) => [
+    ...accountHandlers([OWED_CARD]),
+    http.put(url('/accounts/card-1'), async ({ request }) => {
+      onPut(await request.json());
+      return HttpResponse.json({ data: OWED_CARD });
+    }),
+  ];
 
   it('lets a wrongly-signed card be corrected to what is owed', async () => {
     const user = userEvent.setup();
     let body: any;
-    renderPage(<AccountsPage />, {
-      route: '/accounts',
-      user: MEMBER_USER,
-      handlers: [
-        http.get(url('/accounts'), () => HttpResponse.json({ data: [OWED_CARD] })),
-        http.put(url('/accounts/card-1'), async ({ request }) => {
-          body = await request.json();
-          return HttpResponse.json({ data: OWED_CARD });
-        }),
-      ],
-    });
+    renderPage(<AccountsPage />, { route: '/accounts', user: MEMBER_USER, handlers: handlers((b) => { body = b; }) });
 
-    await openCardEditor(user);
+    const dialog = await edit(user, 'HDFC Bank');
 
     // Opening the form reflects what is stored: currently flagged as a credit balance.
-    const creditToggle = await screen.findByLabelText(/credit balance, not an amount owed/i);
+    const creditToggle = within(dialog).getByLabelText(/credit balance, not an amount owed/i);
     expect(creditToggle).toBeChecked();
 
     // Say it is actually owed — previously impossible.
     await user.click(creditToggle);
-    await user.click(screen.getByRole('button', { name: /save|update/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(body).toBeDefined());
     expect(body.currentBalance).toBe(-6547);
@@ -160,21 +398,11 @@ describe('Accounts page — credit card balance sign', () => {
   it('keeps a genuine credit balance positive when the user says so', async () => {
     const user = userEvent.setup();
     let body: any;
-    renderPage(<AccountsPage />, {
-      route: '/accounts',
-      user: MEMBER_USER,
-      handlers: [
-        http.get(url('/accounts'), () => HttpResponse.json({ data: [OWED_CARD] })),
-        http.put(url('/accounts/card-1'), async ({ request }) => {
-          body = await request.json();
-          return HttpResponse.json({ data: OWED_CARD });
-        }),
-      ],
-    });
+    renderPage(<AccountsPage />, { route: '/accounts', user: MEMBER_USER, handlers: handlers((b) => { body = b; }) });
 
-    await openCardEditor(user);
-    expect(await screen.findByLabelText(/credit balance, not an amount owed/i)).toBeChecked();
-    await user.click(screen.getByRole('button', { name: /save|update/i }));
+    const dialog = await edit(user, 'HDFC Bank');
+    expect(within(dialog).getByLabelText(/credit balance, not an amount owed/i)).toBeChecked();
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(body).toBeDefined());
     expect(body.currentBalance).toBe(6547);
@@ -193,62 +421,102 @@ describe('Accounts page — cash account', () => {
     isCashAccount: true,
   };
 
-  it('does not offer CASH as a selectable type in the Add Bank Account form', async () => {
+  const BANK_ACCOUNT = {
+    id: 'acc-bank-1', bankName: 'HDFC Bank', accountType: 'SAVINGS', accountNumber: '123456789012',
+    accountNumberLast4: '9012', ifscCode: 'HDFC0001234', upiId: 'name@upi', currentBalance: 50000, isActive: true,
+  };
+
+  it('offers neither edit nor delete for the cash wallet, but still Reconcile balance', async () => {
     const user = userEvent.setup();
     renderPage(<AccountsPage />, {
       route: '/accounts', user: MEMBER_USER, handlers: accountHandlers([CASH_ACCOUNT]),
     });
-    await screen.findAllByText(/^Cash$/);
-
-    await user.click(screen.getByRole('button', { name: /add bank account/i }));
-    const typeSelect = await screen.findByLabelText(/account type/i);
-    const optionValues = Array.from(typeSelect.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value);
-    expect(optionValues).not.toContain('CASH');
+    const items = await menuItems(user, 'Cash');
+    expect(items).toContain('Reconcile balance');
+    expect(items).toContain('Set opening balance');
+    expect(items).not.toContain('Edit account');
+    expect(items).not.toContain('Delete account');
+    expect(items).not.toContain('Set balance from statement');
   });
 
-  it('hides the delete and edit actions for the cash account row', async () => {
-    renderPage(<AccountsPage />, {
-      route: '/accounts', user: MEMBER_USER, handlers: accountHandlers([CASH_ACCOUNT]),
-    });
-    await screen.findAllByText(/^Cash$/);
-    expect(screen.queryByRole('button', { name: /delete account/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /edit account/i })).toBeNull();
-  });
-
-  it('still offers Reconcile balance for the cash account row', async () => {
-    renderPage(<AccountsPage />, {
-      route: '/accounts', user: MEMBER_USER, handlers: accountHandlers([CASH_ACCOUNT]),
-    });
-    await screen.findAllByText(/^Cash$/);
-    expect(await screen.findByRole('button', { name: /reconcile balance/i })).toBeInTheDocument();
-  });
-
-  it('shows the delete and edit actions for a regular (non-cash) account row', async () => {
+  it('offers edit and delete for a regular (non-cash) account', async () => {
+    const user = userEvent.setup();
     renderPage(<AccountsPage />, {
       route: '/accounts', user: MEMBER_USER, handlers: accountHandlers(ACCOUNTS),
     });
-    await screen.findByText(/HDFC Bank/);
-    expect(await screen.findByRole('button', { name: /delete account/i })).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /edit account/i })).toBeInTheDocument();
+    const items = await menuItems(user, 'HDFC Bank');
+    expect(items).toEqual(expect.arrayContaining(['Edit account', 'Delete account', 'Set balance from statement']));
   });
 
-  it('does not show the Account/IFSC/UPI grid — none of them apply to a cash wallet', async () => {
+  it('deletes an account from its menu', async () => {
+    const user = userEvent.setup();
+    let deleted = false;
+    renderPage(<AccountsPage />, {
+      route: '/accounts',
+      user: MEMBER_USER,
+      handlers: [
+        ...accountHandlers(ACCOUNTS),
+        http.delete(url('/accounts/acc-1'), () => { deleted = true; return HttpResponse.json({ data: null }); }),
+      ],
+    });
+    const menu = await openMenu(user, 'HDFC Bank');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Delete account' }));
+    await waitFor(() => expect(deleted).toBe(true));
+  });
+
+  it('says "Cash in hand" instead of UPI and IFSC — neither applies to a cash wallet', async () => {
     renderPage(<AccountsPage />, {
       route: '/accounts', user: MEMBER_USER, handlers: accountHandlers([CASH_ACCOUNT]),
     });
-    await screen.findAllByText(/^Cash$/);
-    expect(screen.queryByText('IFSC')).toBeNull();
-    expect(screen.queryByText('UPI')).toBeNull();
-    expect(screen.queryByText('Account')).toBeNull();
+    const card = await screen.findByRole('article', { name: 'Cash' });
+    expect(card).toHaveTextContent('Cash in hand');
+    expect(card).not.toHaveTextContent('IFSC');
+    expect(card).not.toHaveTextContent('UPI');
   });
 
-  it('still shows the Account/IFSC/UPI grid for a regular (non-cash) account row', async () => {
+  it('shows UPI and a masked IFSC for a bank account, and reveals the number and IFSC from the menu', async () => {
+    const user = userEvent.setup();
     renderPage(<AccountsPage />, {
-      route: '/accounts', user: MEMBER_USER, handlers: accountHandlers(ACCOUNTS),
+      route: '/accounts', user: MEMBER_USER, handlers: accountHandlers([BANK_ACCOUNT]),
     });
-    await screen.findByText(/HDFC Bank/);
-    expect(await screen.findByText('IFSC')).toBeInTheDocument();
-    expect(await screen.findByText('UPI')).toBeInTheDocument();
+    const card = await screen.findByRole('article', { name: 'HDFC Bank' });
+    expect(card).toHaveTextContent('UPI name@upi · IFSC ••1234');
+    expect(card).toHaveTextContent('Savings · ••9012');
+
+    let menu = await openMenu(user, 'HDFC Bank');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Show account number' }));
+    expect(card).toHaveTextContent('Savings · 123456789012');
+
+    menu = await openMenu(user, 'HDFC Bank');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Show IFSC code' }));
+    expect(card).toHaveTextContent('IFSC HDFC0001234');
+
+    menu = await openMenu(user, 'HDFC Bank');
+    expect(within(menu).getByRole('menuitem', { name: 'Hide account number' })).toBeInTheDocument();
+  });
+
+  it('reconciles a balance from the menu', async () => {
+    const user = userEvent.setup();
+    let body: any;
+    renderPage(<AccountsPage />, {
+      route: '/accounts',
+      user: MEMBER_USER,
+      handlers: [
+        ...accountHandlers([CASH_ACCOUNT]),
+        http.post(url('/accounts/cash-1/reconcile'), async ({ request }) => {
+          body = await request.json();
+          return HttpResponse.json({ data: {} });
+        }),
+      ],
+    });
+    const menu = await openMenu(user, 'Cash');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Reconcile balance' }));
+    const dialog = screen.getByRole('dialog', { name: 'Reconcile Balance' });
+    const balance = within(dialog).getByLabelText(/actual balance/i);
+    await user.clear(balance);
+    await user.type(balance, '450');
+    await user.click(within(dialog).getByRole('button', { name: /reconcile/i }));
+    await waitFor(() => expect(body).toMatchObject({ actualBalance: 450 }));
   });
 });
 
@@ -257,7 +525,7 @@ describe('Accounts page — cash account', () => {
 /**
  * Every field on this form is sent on every save (no partial diffing), so `null` is the
  * only way to signal "the user cleared this" — `undefined`/omitted means "not provided".
- * A field the current mode doesn't render must stay `undefined` (untouched), never `null`
+ * A field the current type doesn't render must stay `undefined` (untouched), never `null`
  * (which would destructively clear a column the user never saw). See cleanAccountPayload.
  */
 describe('Accounts page — clearing a field sends null, not omission', () => {
@@ -294,136 +562,86 @@ describe('Accounts page — clearing a field sends null, not omission', () => {
     isActive: true,
   };
 
-  const openEditor = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => {
-    await screen.findAllByText(name);
-    const editButtons = await screen.findAllByRole('button', { name: /edit/i });
-    await user.click(editButtons[0]);
+  const setup = (account: { id: string }) => {
+    const sent: { body?: any } = {};
+    renderPage(<AccountsPage />, {
+      route: '/accounts',
+      user: MEMBER_USER,
+      handlers: [
+        ...accountHandlers([account]),
+        http.put(url(`/accounts/${account.id}`), async ({ request }) => {
+          sent.body = await request.json();
+          return HttpResponse.json({ data: account });
+        }),
+      ],
+    });
+    return sent;
   };
 
-  it('BANK mode: blanking IFSC/UPI sends null; card-only fields stay absent', async () => {
+  it('bank account: blanking IFSC/UPI sends null; card-only fields stay absent', async () => {
     const user = userEvent.setup();
-    let body: any;
-    renderPage(<AccountsPage />, {
-      route: '/accounts',
-      user: MEMBER_USER,
-      handlers: [
-        http.get(url('/accounts'), () => HttpResponse.json({ data: [BANK_ACCOUNT] })),
-        http.put(url('/accounts/acc-bank-1'), async ({ request }) => {
-          body = await request.json();
-          return HttpResponse.json({ data: BANK_ACCOUNT });
-        }),
-      ],
-    });
+    const sent = setup(BANK_ACCOUNT);
+    const dialog = await edit(user, 'HDFC Bank');
+    await user.clear(within(dialog).getByLabelText(/^IFSC/));
+    await user.clear(within(dialog).getByLabelText(/^UPI ID/));
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
 
-    await openEditor(user, /HDFC Bank/);
-    await user.clear(await screen.findByLabelText(/^IFSC Code/i));
-    await user.clear(screen.getByLabelText(/^UPI ID/i));
-    await user.click(screen.getByRole('button', { name: /save|update/i }));
-
-    await waitFor(() => expect(body).toBeDefined());
-    expect(body.ifscCode).toBeNull();
-    expect(body.upiId).toBeNull();
-    expect(body).not.toHaveProperty('creditLimit');
-    expect(body).not.toHaveProperty('billingCycleStartDay');
-    expect(body).not.toHaveProperty('billingCycleEndDay');
-    expect(body).not.toHaveProperty('paymentDueDay');
+    await waitFor(() => expect(sent.body).toBeDefined());
+    expect(sent.body.ifscCode).toBeNull();
+    expect(sent.body.upiId).toBeNull();
+    expect(sent.body).not.toHaveProperty('creditLimit');
+    expect(sent.body).not.toHaveProperty('billingCycleStartDay');
+    expect(sent.body).not.toHaveProperty('billingCycleEndDay');
+    expect(sent.body).not.toHaveProperty('paymentDueDay');
   });
 
-  it('BANK mode: blanking the account number (rendered in both modes) sends null', async () => {
+  it('bank account: blanking the account number (shown for every type) sends null', async () => {
     const user = userEvent.setup();
-    let body: any;
-    renderPage(<AccountsPage />, {
-      route: '/accounts',
-      user: MEMBER_USER,
-      handlers: [
-        http.get(url('/accounts'), () => HttpResponse.json({ data: [BANK_ACCOUNT] })),
-        http.put(url('/accounts/acc-bank-1'), async ({ request }) => {
-          body = await request.json();
-          return HttpResponse.json({ data: BANK_ACCOUNT });
-        }),
-      ],
-    });
+    const sent = setup(BANK_ACCOUNT);
+    const dialog = await edit(user, 'HDFC Bank');
+    await user.clear(within(dialog).getByLabelText(/^Account number/));
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
 
-    await openEditor(user, /HDFC Bank/);
-    await user.clear(await screen.findByLabelText(/^Account Number/i));
-    await user.click(screen.getByRole('button', { name: /save|update/i }));
-
-    await waitFor(() => expect(body).toBeDefined());
-    expect(body.accountNumber).toBeNull();
+    await waitFor(() => expect(sent.body).toBeDefined());
+    expect(sent.body.accountNumber).toBeNull();
   });
 
-  it('CREDIT_CARD mode: blanking previously-set billing cycle days sends null for each', async () => {
+  it('credit card: unsetting previously-set billing cycle days sends null for each', async () => {
     const user = userEvent.setup();
-    let body: any;
-    renderPage(<AccountsPage />, {
-      route: '/accounts',
-      user: MEMBER_USER,
-      handlers: [
-        http.get(url('/accounts'), () => HttpResponse.json({ data: [CREDIT_CARD] })),
-        http.put(url('/accounts/acc-card-1'), async ({ request }) => {
-          body = await request.json();
-          return HttpResponse.json({ data: CREDIT_CARD });
-        }),
-      ],
-    });
+    const sent = setup(CREDIT_CARD);
+    const dialog = await edit(user, 'ICICI Bank');
+    await user.selectOptions(within(dialog).getByLabelText('Cycle starts'), '');
+    await user.selectOptions(within(dialog).getByLabelText('Statement day'), '');
+    await user.selectOptions(within(dialog).getByLabelText('Payment due'), '');
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
 
-    await openEditor(user, /ICICI Bank/);
-    await user.clear(await screen.findByLabelText(/start day/i));
-    await user.clear(screen.getByLabelText(/statement day/i));
-    await user.clear(screen.getByLabelText(/due day/i));
-    await user.click(screen.getByRole('button', { name: /save|update/i }));
-
-    await waitFor(() => expect(body).toBeDefined());
-    expect(body.billingCycleStartDay).toBeNull();
-    expect(body.billingCycleEndDay).toBeNull();
-    expect(body.paymentDueDay).toBeNull();
+    await waitFor(() => expect(sent.body).toBeDefined());
+    expect(sent.body.billingCycleStartDay).toBeNull();
+    expect(sent.body.billingCycleEndDay).toBeNull();
+    expect(sent.body.paymentDueDay).toBeNull();
   });
 
-  it('CREDIT_CARD mode: blanking credit limit sends null; bank-only fields stay absent', async () => {
+  it('credit card: blanking credit limit sends null; bank-only fields stay absent', async () => {
     const user = userEvent.setup();
-    let body: any;
-    renderPage(<AccountsPage />, {
-      route: '/accounts',
-      user: MEMBER_USER,
-      handlers: [
-        http.get(url('/accounts'), () => HttpResponse.json({ data: [CREDIT_CARD] })),
-        http.put(url('/accounts/acc-card-1'), async ({ request }) => {
-          body = await request.json();
-          return HttpResponse.json({ data: CREDIT_CARD });
-        }),
-      ],
-    });
+    const sent = setup(CREDIT_CARD);
+    const dialog = await edit(user, 'ICICI Bank');
+    await user.clear(within(dialog).getByLabelText(/credit limit/i));
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
 
-    await openEditor(user, /ICICI Bank/);
-    await user.clear(await screen.findByLabelText(/credit limit/i));
-    await user.click(screen.getByRole('button', { name: /save|update/i }));
-
-    await waitFor(() => expect(body).toBeDefined());
-    expect(body.creditLimit).toBeNull();
-    expect(body).not.toHaveProperty('ifscCode');
-    expect(body).not.toHaveProperty('upiId');
+    await waitFor(() => expect(sent.body).toBeDefined());
+    expect(sent.body.creditLimit).toBeNull();
+    expect(sent.body).not.toHaveProperty('ifscCode');
+    expect(sent.body).not.toHaveProperty('upiId');
   });
 
-  it('DEBIT_CARD mode: creditLimit is never rendered, so it stays absent (not nulled) on save', async () => {
+  it('debit card: creditLimit is never rendered, so it stays absent (not nulled) on save', async () => {
     const user = userEvent.setup();
-    let body: any;
-    renderPage(<AccountsPage />, {
-      route: '/accounts',
-      user: MEMBER_USER,
-      handlers: [
-        http.get(url('/accounts'), () => HttpResponse.json({ data: [DEBIT_CARD] })),
-        http.put(url('/accounts/acc-debit-1'), async ({ request }) => {
-          body = await request.json();
-          return HttpResponse.json({ data: DEBIT_CARD });
-        }),
-      ],
-    });
+    const sent = setup(DEBIT_CARD);
+    const dialog = await edit(user, 'SBI');
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
 
-    await openEditor(user, /SBI/);
-    await user.click(screen.getByRole('button', { name: /save|update/i }));
-
-    await waitFor(() => expect(body).toBeDefined());
-    expect(body).not.toHaveProperty('creditLimit');
+    await waitFor(() => expect(sent.body).toBeDefined());
+    expect(sent.body).not.toHaveProperty('creditLimit');
   });
 });
 
@@ -435,7 +653,7 @@ describe('Accounts page — balance checks', () => {
 
   async function showBalances() {
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: /show balances/i }));
+    await user.click(await screen.findByRole('button', { name: 'Show balances' }));
     return user;
   }
 
@@ -459,7 +677,7 @@ describe('Accounts page — balance checks', () => {
     const user = await showBalances();
     const note = screen.getByRole('note', { name: 'Balance check' });
     expect(note).toHaveTextContent(/below zero and isn't tied to a statement/);
-    await user.click(screen.getByRole('button', { name: 'Set balance from statement' }));
+    await user.click(within(note).getByRole('button', { name: 'Set balance from statement' }));
     const dialog = screen.getByRole('dialog', { name: 'Set balance from statement' });
     expect(dialog).toBeInTheDocument();
     await user.clear(screen.getByLabelText('Statement date'));
@@ -468,8 +686,16 @@ describe('Accounts page — balance checks', () => {
     await user.click(screen.getByRole('button', { name: 'Set balance' }));
     expect(await screen.findByRole('status', { name: 'Statement balance' })).toHaveTextContent('Balance now ₹37,177.13');
     expect(bodies).toEqual([{ balance: 37177.13, asOf: '2026-11-30' }]);
-    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog', { name: 'Set balance from statement' })).toBeNull();
+  });
+
+  it('also opens the statement dialog from the card menu', async () => {
+    const user = userEvent.setup();
+    renderPage(<AccountsPage />, { route: '/accounts', handlers: accountHandlers([ICICI]) });
+    const menu = await openMenu(user, 'ICICI Bank');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Set balance from statement' }));
+    expect(screen.getByRole('dialog', { name: 'Set balance from statement' })).toBeInTheDocument();
   });
 
   it('sends a negative account that already has an opening balance to the opening-balance dialog', async () => {
@@ -482,6 +708,7 @@ describe('Accounts page — balance checks', () => {
     expect(screen.getByRole('note', { name: 'Balance check' })).toHaveTextContent(/opening balance or its date is wrong/);
     await user.click(screen.getByRole('button', { name: 'Check opening balance' }));
     expect(screen.getByRole('heading', { name: 'Opening Balance' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Balance as of that date/)).toHaveValue(100);
   });
 
   it('says nothing for a healthy account, a card in debt, or the cash wallet', async () => {
