@@ -38,7 +38,7 @@ describe('Accounts page — smoke', () => {
   it('renders the page heading', async () => {
     renderPage(<AccountsPage />, { route: '/accounts', handlers: accountHandlers() });
     expect(
-      await screen.findByRole('heading', { level: 1, name: /accounts & cards/i }),
+      await screen.findByRole('heading', { level: 1, name: /^accounts & deposits$/i }),
     ).toBeInTheDocument();
   });
 
@@ -69,12 +69,12 @@ describe('Accounts page — smoke', () => {
 
   it('an ADMIN viewing family-wide gets no create button', async () => {
     // Same gate as Budgets: create is hidden while !isViewingFamilyWide is false (:691).
-    renderPage(<AccountsPage />, { route: '/accounts', handlers: accountHandlers() });
+    renderPage(<AccountsPage />, { route: '/accounts', handlers: accountHandlers(), memberSwitch: true });
     await screen.findByText(/HDFC Bank/);
-    // Wait for the ADMIN state to exist before asserting a negative: the member selector
-    // renders only once auth resolves as ADMIN. Without it this races the session restore
-    // and passes for the wrong reason (proved by delaying /auth/me).
-    await screen.findByRole('radiogroup', { name: 'View' });
+    // Wait for the ADMIN state to exist before asserting a negative: the sidebar switch is a
+    // button only once auth resolves as ADMIN (a member gets a plain label). Without it this
+    // races the session restore and passes for the wrong reason.
+    expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Everyone/);
     expect(screen.queryByRole('button', { name: /add bank account/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /add card/i })).toBeNull();
   });

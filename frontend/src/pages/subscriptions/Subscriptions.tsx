@@ -392,9 +392,9 @@ export default function SubscriptionsPage({ viewUserId }: { viewUserId: string |
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h1 className="page-title flex items-center gap-2">
+          <h2 className="font-display text-xl font-semibold tracking-tight flex items-center gap-2">
             <CalendarClock className="h-6 w-6" /> Subscriptions
-          </h1>
+          </h2>
           <p className="text-sm text-muted-foreground">
             {active.length} active — <INRDisplay amount={totalPerYear} /> a year
             {viewUserId
@@ -403,11 +403,11 @@ export default function SubscriptionsPage({ viewUserId }: { viewUserId: string |
           </p>
         </div>
         {/* A new subscription needs exactly one owner, so the family-wide view cannot
-            create one. Say so rather than simply omitting the button. ("Above" is the
-            Transactions page's member selector, which scopes this tab.) */}
+            create one. Say so rather than simply omitting the button. The choice is the
+            sidebar's Showing switch, which scopes every page. */}
         {isAdmin && !viewUserId ? (
           <p className="text-xs text-muted-foreground max-w-[16rem] text-right">
-            Choose a member above to add a subscription.
+            Choose a member in the sidebar to add a subscription.
           </p>
         ) : (
           <Button onClick={() => { setEditing(null); setShowForm(true); }}>

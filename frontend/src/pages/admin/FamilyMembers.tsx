@@ -43,6 +43,12 @@ const MEMBER_COLORS = ['#FF9933', '#138808', '#000080', '#9B2335', '#2E86C1', '#
 
 export default function FamilyMembersPage() {
   const qc = useQueryClient();
+  // Both member lists: this page's (admin-users) and the one behind the sidebar's
+  // Showing switch and the owner pickers (family-members).
+  const invalidateMembers = () => {
+    qc.invalidateQueries({ queryKey: ['admin-users'] });
+    qc.invalidateQueries({ queryKey: ['family-members'] });
+  };
   const { user: currentUser } = useAuth();
   const [showForm, setShowForm] = useState(false);
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
@@ -86,22 +92,22 @@ export default function FamilyMembersPage() {
   // ── Mutations ──────────────────────────────────────────────────────────────
   const createMutation = useMutation({
     mutationFn: (data: UserForm) => api.post('/admin/users', data),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-users'] }); setShowForm(false); reset(); },
+    onSuccess: () => { invalidateMembers(); setShowForm(false); reset(); },
   });
 
   const toggleActiveMutation = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => api.put(`/admin/users/${id}`, { isActive }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-users'] }),
+    onSuccess: () => invalidateMembers(),
   });
 
   const resetPwdMutation = useMutation({
     mutationFn: ({ id, password }: { id: string; password: string }) => api.post(`/admin/users/${id}/reset-password`, { password }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-users'] }); setResetPwdUser(null); setNewPwd(''); },
+    onSuccess: () => { invalidateMembers(); setResetPwdUser(null); setNewPwd(''); },
   });
 
   const editMutation = useMutation({
     mutationFn: ({ id, ...data }: EditUserForm & { id: string }) => api.put(`/admin/users/${id}`, data),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-users'] }); setEditUser(null); setEditError(null); },
+    onSuccess: () => { invalidateMembers(); setEditUser(null); setEditError(null); },
     onError: (err: any) => {
       const msg = err?.response?.data?.message ?? err?.message ?? 'Failed to save changes';
       setEditError(msg);
@@ -110,7 +116,7 @@ export default function FamilyMembersPage() {
 
   const deleteMutation = useMutation({
     mutationFn: ({ id }: { id: string }) => api.delete(`/admin/users/${id}`),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['admin-users'] }); setDeleteUser(null); setDeleteError(null); },
+    onSuccess: () => { invalidateMembers(); setDeleteUser(null); setDeleteError(null); },
     onError: (err: any) => {
       const msg = err?.response?.data?.message ?? err?.message ?? 'Failed to delete member';
       setDeleteError(msg);
@@ -142,7 +148,7 @@ export default function FamilyMembersPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="page-title">Family Members</h1>
+          <h2 className="font-display text-xl font-semibold tracking-tight">Family Members</h2>
           <p className="text-muted-foreground text-sm mt-1">Manage who has access to this family finance tracker</p>
         </div>
         {isAdmin && (

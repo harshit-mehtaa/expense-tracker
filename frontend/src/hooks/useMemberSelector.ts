@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
+import { useViewMember } from '@/contexts/ViewMemberContext';
 import api from '@/lib/api';
 
 interface Member {
@@ -21,6 +22,9 @@ interface Member {
  * ADMIN needs no more than that here either; the richer `/admin/users` payload (email,
  * PAN, last login, counts) belongs to the admin screens that actually use it.
  *
+ * `viewUserId` is the app-wide choice from the sidebar's "Showing" switch
+ * (ViewMemberContext). Outside that provider it falls back to local state.
+ *
  * `viewUserId` remains admin-only. It is gated on `isAdmin` in every consumer, and
  * `resolveTargetUserId` on the server refuses a targetUserId from a non-admin regardless
  * — so a populated member list cannot become a way to read someone else's data.
@@ -28,7 +32,10 @@ interface Member {
 export function useMemberSelector() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
-  const [viewUserId, setViewUserId] = useState<string | undefined>(undefined);
+  const shared = useViewMember();
+  const [localViewUserId, setLocalViewUserId] = useState<string | undefined>(undefined);
+  const viewUserId = shared ? shared.viewUserId : localViewUserId;
+  const setViewUserId = shared ? shared.setViewUserId : setLocalViewUserId;
 
   const { data: members = [], isLoading: isMembersLoading, isError: isMembersError } = useQuery<Member[]>({
     queryKey: ['family-members'],

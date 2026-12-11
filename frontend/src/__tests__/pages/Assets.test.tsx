@@ -11,7 +11,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import AssetsPage from '@/pages/investments/Assets';
-import { renderPage, failOnConsoleError, SearchParamsProbe } from '../support/renderPage';
+import { renderPage, failOnConsoleError, SearchParamsProbe, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { MEMBER_USER } from '../support/fixtures';
 
@@ -282,6 +282,7 @@ describe('Assets page — member filter persists across tabs', () => {
     const goldRequests: (string | null)[] = [];
     const reRequests: (string | null)[] = [];
     renderPage(<AssetsPage />, {
+      memberSwitch: true,
       route: '/assets',
       handlers: [
         ...assetHandlers(undefined, assetRequests),
@@ -294,7 +295,7 @@ describe('Assets page — member filter persists across tabs', () => {
     // Initial mount fetches family-wide (targetUserId absent, captured as null) before
     // any selection is made.
     await waitFor(() => expect(assetRequests).toEqual([null]));
-    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
+    await pickMember(user, 'Ravi');
     await waitFor(() => expect(assetRequests).toEqual([null, 'u-member']));
 
     await user.click(screen.getByRole('button', { name: /^gold$/i }));
@@ -304,52 +305,56 @@ describe('Assets page — member filter persists across tabs', () => {
     // Asserting the full array, not just the last entry, so a spurious unscoped fetch
     // sneaking in ahead of the scoped one can't hide behind an `.at(-1)` check.
     expect(goldRequests).toEqual(['u-member']);
-    expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/);
 
     await user.click(screen.getByRole('button', { name: /real estate/i }));
     await screen.findByText('Koramangala Flat');
     expect(reRequests).toEqual(['u-member']);
-    expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/);
 
     await user.click(screen.getByRole('button', { name: /^vehicle$/i }));
     await screen.findByText('Honda City');
     // Returning to Vehicles re-triggers the (now re-enabled) assets query — assert the
-    // actual refetch carried the selection, not just that the parent-owned <select>
-    // DOM value (which cannot change across a tab switch) still reads correctly.
+    // actual refetch carried the selection, not just that the app-wide switch (which
+    // cannot change across a tab switch) still reads correctly.
     await waitFor(() => expect(assetRequests).toEqual([null, 'u-member', 'u-member']));
-    expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/);
   });
 
   it('changing the member while on the Gold tab immediately re-scopes it, not just the tab switched from', async () => {
     const user = userEvent.setup();
     const goldRequests: (string | null)[] = [];
     renderPage(<AssetsPage />, {
+      memberSwitch: true,
       route: '/assets?tab=gold',
       handlers: [...assetHandlers(), ...goldHandlers(undefined, goldRequests)],
     });
     await screen.findByText('Wedding bangles');
     await waitFor(() => expect(goldRequests).toEqual([null]));
 
-    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
+    await pickMember(user, 'Ravi');
 
     await waitFor(() => expect(goldRequests).toEqual([null, 'u-member']));
   });
 
   it('the selector is absent for a MEMBER role on all three tabs', async () => {
     renderPage(<AssetsPage />, {
-      route: '/assets', user: MEMBER_USER, handlers: [...assetHandlers(), ...goldHandlers(), ...reHandlers()],
+      route: '/assets', user: MEMBER_USER, handlers: [...assetHandlers(), ...goldHandlers(), ...reHandlers()], memberSwitch: true,
     });
     await screen.findByText('Honda City');
-    expect(screen.queryByRole('radiogroup', { name: 'View' })).not.toBeInTheDocument();
+    // A member's "Showing" is a fixed label, never a control.
+    expect(await screen.findByText('Mine + shared')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Whose money to show' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /^gold$/i }));
     await screen.findByText('Wedding bangles');
-    expect(screen.queryByRole('radiogroup', { name: 'View' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /real estate/i }));
     await screen.findByText('Koramangala Flat');
-    expect(screen.queryByRole('radiogroup', { name: 'View' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
   });
 });
 

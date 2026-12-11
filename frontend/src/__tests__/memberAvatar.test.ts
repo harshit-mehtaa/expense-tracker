@@ -96,3 +96,57 @@ describe('palette accessibility', () => {
     },
   );
 });
+
+describe('memberInitials / firstName / softAvatarStyle', () => {
+  it('takes the first and last word, up to two letters', async () => {
+    const { memberInitials } = await import('@/lib/memberAvatar');
+    expect(memberInitials('Harshit Mehta')).toBe('HM');
+    expect(memberInitials('R. Mehta')).toBe('RM');
+    expect(memberInitials('ananya kumari mehta')).toBe('AM');
+    expect(memberInitials('Asha')).toBe('A');
+    expect(memberInitials('  ')).toBe('');
+  });
+
+  it('first name is the first word', async () => {
+    const { firstName } = await import('@/lib/memberAvatar');
+    expect(firstName('Harshit Mehta')).toBe('Harshit');
+    expect(firstName('Asha')).toBe('Asha');
+  });
+
+  // WCAG relative luminance / contrast, written out here so the test doesn't trust the
+  // implementation's own maths.
+  const rgbOf = (css: string) => css.match(/\d+/g)!.map(Number);
+  const lum = (css: string) => {
+    const [r, g, b] = rgbOf(css).map((c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a: string, b: string) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+
+  it('soft style is an opaque tint with initials readable at 4.5:1 in both themes', async () => {
+    const { softAvatarStyle } = await import('@/lib/memberAvatar');
+    // Saturated, pale (yellow, white) and dark member colours: all must stay readable.
+    for (const colour of ['#4f46e5', '#ec4899', '#eab308', '#fff', '#fde68a', '#111827', '#0d9488']) {
+      const v = softAvatarStyle(colour)!;
+      for (const key of Object.keys(v)) expect(v[key as keyof typeof v]).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+      expect(ratio(v['--avatar-ink'], v['--avatar-bg'])).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(v['--avatar-ink-dark'], v['--avatar-bg-dark'])).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('keeps the member colour itself when it is already readable, and tints toward it', async () => {
+    const { softAvatarStyle } = await import('@/lib/memberAvatar');
+    const v = softAvatarStyle('#4f46e5')!;
+    expect(v['--avatar-ink']).toBe('rgb(79, 70, 229)');
+    // 14% of the colour over white.
+    expect(v['--avatar-bg']).toBe('rgb(230, 229, 251)');
+    expect(softAvatarStyle('#abc')).not.toBeNull();
+  });
+
+  it('is null for colours that are not hex', async () => {
+    const { softAvatarStyle } = await import('@/lib/memberAvatar');
+    expect(softAvatarStyle('6366f1')).toBeNull();
+    expect(softAvatarStyle('red')).toBeNull();
+    expect(softAvatarStyle(null)).toBeNull();
+    expect(softAvatarStyle(undefined)).toBeNull();
+  });
+});

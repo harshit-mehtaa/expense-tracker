@@ -62,7 +62,7 @@ describe('Real Estate page — smoke', () => {
   it('renders the page heading', async () => {
     renderPage(<RealEstatePage />, { route: '/real-estate', handlers: reHandlers() });
     expect(
-      await screen.findByRole('heading', { level: 1, name: /real estate/i }),
+      await screen.findByRole('heading', { level: 2, name: /real estate/i }),
     ).toBeInTheDocument();
   });
 

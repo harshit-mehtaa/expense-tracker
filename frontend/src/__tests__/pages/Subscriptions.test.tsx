@@ -401,7 +401,7 @@ describe('Subscriptions page — as an ADMIN', () => {
     });
 
     await screen.findByText('Netflix');
-    expect(screen.getByText(/choose a member above/i)).toBeInTheDocument();
+    expect(screen.getByText(/choose a member in the sidebar/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add subscription/i })).not.toBeInTheDocument();
   });
 

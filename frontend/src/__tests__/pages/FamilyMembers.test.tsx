@@ -60,7 +60,7 @@ describe('Family Members page — smoke', () => {
   it('renders the page heading', async () => {
     renderPage(<FamilyMembersPage />, { route: '/family', handlers: memberHandlers() });
     expect(
-      await screen.findByRole('heading', { level: 1, name: /family members/i }),
+      await screen.findByRole('heading', { level: 2, name: /family members/i }),
     ).toBeInTheDocument();
   });
 

@@ -14,6 +14,7 @@ import LoansPage from '@/pages/loans/Loans';
 import TaxCentrePage from '@/pages/tax/TaxCentre';
 import ReportsPage from '@/pages/admin/Reports';
 import SettingsPage from '@/pages/Settings';
+import MySettingsPage from '@/pages/MySettings';
 import AssetsPage from '@/pages/investments/Assets';
 import ChangePasswordPage from '@/pages/ChangePassword';
 
@@ -48,6 +49,9 @@ export default function App() {
         <Route path="recurring" element={<Navigate to="/transactions?tab=recurring" replace />} />
         <Route path="accounts/*" element={<AccountsPage />} />
         <Route path="investments/*" element={<InvestmentsPage />} />
+        {/* Deposits are a tab of Accounts & deposits; Import is a tab of Transactions. */}
+        <Route path="deposits" element={<Navigate to="/accounts?tab=deposits" replace />} />
+        <Route path="import" element={<Navigate to="/transactions?tab=import" replace />} />
         <Route path="gold" element={<Navigate to="/assets?tab=gold" replace />} />
         <Route path="real-estate" element={<Navigate to="/assets?tab=real-estate" replace />} />
         <Route path="assets" element={<AssetsPage />} />
@@ -58,12 +62,14 @@ export default function App() {
         <Route path="subscriptions" element={<Navigate to="/transactions?tab=subscriptions" replace />} />
         <Route path="tax/*" element={<TaxCentrePage />} />
         <Route path="profit-loss" element={<Navigate to="/reports" replace />} />
+        {/* Family settings (shared) and My settings (personal), as in the reskin. */}
         <Route path="settings" element={<SettingsPage />} />
-        {/* Categories moved under Settings; keep old links and bookmarks working. */}
+        <Route path="me" element={<MySettingsPage />} />
+        {/* Categories moved under Family settings; keep old links and bookmarks working. */}
         <Route path="categories" element={<Navigate to="/settings?tab=categories" replace />} />
 
-        {/* Family Members moved under Settings as an admin-only tab (gated there). */}
-        <Route path="family" element={<Navigate to="/settings?tab=family" replace />} />
+        {/* Family Members is Family settings' admin-only Members tab (gated there). */}
+        <Route path="family" element={<Navigate to="/settings?tab=members" replace />} />
         <Route path="reports" element={<ReportsPage />} />
       </Route>
 

@@ -95,12 +95,12 @@ describe('Budgets page — smoke', () => {
   });
 
   it('an ADMIN viewing family-wide gets no create button', async () => {
-    renderPage(<BudgetsPage />, { route: '/budgets', handlers: budgetHandlers() });
+    renderPage(<BudgetsPage />, { route: '/budgets', handlers: budgetHandlers(), memberSwitch: true });
     await screen.findByText('Food', { selector: 'p' });
-    // Wait for the ADMIN state to actually exist before asserting a negative: the member
-    // selector renders only once auth has resolved as ADMIN. Without this the assertion
+    // Wait for the ADMIN state to exist before asserting a negative: the sidebar switch is a
+    // button only once auth resolves as ADMIN (a member gets a plain label). Without it this
     // races the session restore and passes for the wrong reason.
-    await screen.findByRole('radiogroup', { name: 'View' });
+    expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Everyone/);
     expect(screen.queryByRole('button', { name: /add budget/i })).toBeNull();
   });
 

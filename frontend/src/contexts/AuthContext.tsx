@@ -38,6 +38,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // Re-read a user who is already signed in (after they change their own details). A
+  // failure keeps the session: a blip on /auth/me must not sign out someone whose save
+  // just succeeded. A real expiry still signs them out, through the api client's 401
+  // handling (refresh, then auth:logout).
+  const refreshUser = useCallback(async () => {
+    try {
+      const response = await api.get<{ data: User }>('/auth/me');
+      setUser(response.data.data);
+    } catch {
+      // Keep the current user; the error toast comes from the api client.
+    }
+  }, []);
+
   // Restore session on app load by attempting a token refresh.
   // The ref guard prevents React StrictMode's double-invoke from firing two concurrent refresh calls
   // (which would trigger the backend's token-reuse detection and nuke valid sessions).
@@ -107,7 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: !!user,
         login,
         logout,
-        refreshUser: fetchCurrentUser,
+        refreshUser,
       }}
     >
       {children}

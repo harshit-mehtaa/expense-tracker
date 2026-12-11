@@ -13,6 +13,7 @@ import { useFY } from '@/contexts/FYContext';
 import { taxApi } from '@/api/tax';
 import { loansApi } from '@/api/loans';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
+import { OwnDataNote } from '@/components/shared/OwnDataNote';
 import { cn } from '@/lib/utils';
 import { formatDate } from '@/lib/dateFormat';
 import { formatINR } from '@/lib/indianFormat';
@@ -26,7 +27,8 @@ import ScheduleOS from './ScheduleOS';
 import ScheduleHP from './ScheduleHP';
 import ScheduleFA from './ScheduleFA';
 import ITR2Summary from './ITR2Summary';
-import { MemberChips } from '@/components/shared/MemberChips';
+import { PageHeader } from '@/components/shared/PageHeader';
+import { FYSelect } from '@/components/shared/FYSelect';
 
 function ProgressBar({ value, max, color = 'bg-success', label }: { value: number; max: number; color?: string; label?: string }) {
   const pct = Math.min((value / max) * 100, 100);
@@ -133,7 +135,7 @@ export default function TaxCentrePage() {
   const [hraResult, setHraResult] = useState<{ exempt: number; taxable: number } | null>(null);
   const [hraError, setHraError] = useState<string | null>(null);
 
-  const { isAdmin, viewUserId, setViewUserId, members, isMembersLoading } = useMemberSelector();
+  const { isAdmin, viewUserId, members } = useMemberSelector();
 
   // For tax, viewUserId = undefined means "my own data" (admin defaults to self, not family aggregate)
   // Only changes the display text below (":240,:318") — the edit form itself is NOT
@@ -312,17 +314,13 @@ export default function TaxCentrePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="page-title">Tax Centre</h1>
-          <p className="text-muted-foreground text-sm mt-1">
-            FY {selectedFY} · {isViewingOther ? `Viewing: ${selectedMemberName}` : 'Indian Tax Planning'}
-          </p>
-          {isAdmin && !isMembersLoading && (
-            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} allLabel="My Data" className="mt-1 print:hidden" />
-          )}
-        </div>
-      </div>
+      <PageHeader
+        eyebrow={<>FY {selectedFY} · {isViewingOther ? `Viewing: ${selectedMemberName}` : 'Indian Tax Planning'}</>}
+        title="Tax Centre"
+        actions={<FYSelect prefix="Tax year" className="print:hidden" />}
+      >
+        {isAdmin && !viewUserId && <OwnDataNote reason="a tax return is one person’s." className="print:hidden" />}
+      </PageHeader>
 
       {/* Tabs */}
       {/* One scrolling row: wrapped labels stacked into ragged two-line tabs. */}

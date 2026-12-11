@@ -6,7 +6,7 @@ import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
-import { MemberChips } from '@/components/shared/MemberChips';
+import { PageHeader } from '@/components/shared/PageHeader';
 
 /** Exhaustive against the FRONTEND's own `UpcomingAlert['type']` union — a Record
  *  literal missing a key fails `tsc` here. That does NOT make this exhaustive against
@@ -19,8 +19,8 @@ import { MemberChips } from '@/components/shared/MemberChips';
 export const ALERT_TYPE_ROUTE: Record<UpcomingAlert['type'], string> = {
   EMI: '/loans',
   SIP: '/investments',
-  FD_MATURITY: '/investments',
-  RD_MATURITY: '/investments',
+  FD_MATURITY: '/accounts?tab=deposits',
+  RD_MATURITY: '/accounts?tab=deposits',
   INSURANCE_PREMIUM: '/insurance',
   SUBSCRIPTION_TRIAL: '/transactions?tab=subscriptions',
   SUBSCRIPTION_RENEWAL: '/transactions?tab=subscriptions',
@@ -29,7 +29,7 @@ export const ALERT_TYPE_ROUTE: Record<UpcomingAlert['type'], string> = {
 };
 
 export default function RemindersPage() {
-  const { isAdmin, viewUserId, setViewUserId, members, isMembersLoading, isMembersError } = useMemberSelector();
+  const { isAdmin, viewUserId, members } = useMemberSelector();
 
   // Byte-identical to Dashboard.tsx's own alerts query — shares one cache entry
   // instead of a duplicate fetch when both pages have been visited this session.
@@ -40,22 +40,15 @@ export default function RemindersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="page-title">Reminders</h1>
-          {/* Not FY-scoped — getUpcomingAlerts is a rolling ~30-day window off
-              today's date, unlike most other pages' FY-year subtitle. */}
-          <p className="text-muted-foreground text-sm mt-1">
-            Due in the next 30 days
-            {isAdmin && viewUserId
-              ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
-              : isAdmin ? ' · Whole family' : ''}
-          </p>
-          {isAdmin && !isMembersLoading && (
-            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} className="mt-1" />
-          )}
-        </div>
-      </div>
+      {/* Not FY-scoped — getUpcomingAlerts is a rolling ~30-day window off today's
+          date, so there is no FY select. */}
+      <PageHeader
+        eyebrow={<>Due in the next 30 days{isAdmin && viewUserId
+          ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
+          : isAdmin ? ' · Whole family' : ''}</>}
+        title="Reminders"
+      >
+      </PageHeader>
 
       {isLoading ? (
         <PageLoader />

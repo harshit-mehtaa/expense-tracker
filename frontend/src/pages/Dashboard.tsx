@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousFYOf } from '@/lib/queryPlaceholders';
 import {
   AreaChart,
   Area,
@@ -14,7 +15,7 @@ import {
 } from 'recharts';
 import { CHART_PALETTE, useChartGradients, CustomTooltip, AXIS_STYLE, GRID_STYLE, reportCategoryName } from '@/lib/chartUtils';
 import { toDateInputValue } from '@/lib/dateFormat';
-import { TrendingUp, TrendingDown, ArrowUpRight, ArrowDown, ArrowLeftRight } from 'lucide-react';
+import { TrendingUp, TrendingDown, ArrowUpRight, ArrowDown, ArrowLeftRight, Plus } from 'lucide-react';
 import { useFY } from '@/contexts/FYContext';
 import { getISTMonthKey } from '@/lib/financialYear';
 import { fetchDashboardSummary, fetchCashflow, fetchUpcomingAlerts, fetchNetWorthHistory, upsertNetWorthSnapshot, fetchFamilyOverview, fetchSpendingByCategory, type CashflowMonth } from '@/api/dashboard';
@@ -28,7 +29,9 @@ import { PageLoader } from '@/components/shared/LoadingSpinner';
 import { formatINRShort, formatINRWhole, formatINRHeadline } from '@/lib/indianFormat';
 import { fetchRecentTransactions, type RecentTransaction } from '@/api/transactions';
 import { avatarInitial } from '@/lib/memberAvatar';
-import { MemberChips } from '@/components/shared/MemberChips';
+import { PageHeader } from '@/components/shared/PageHeader';
+import { FYSelect } from '@/components/shared/FYSelect';
+import { SearchField } from '@/components/shared/SearchField';
 import {
   allocationSlices,
   dateTile,
@@ -102,16 +105,20 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const { gradIds, GradDefs } = useChartGradients();
   const navigate = useNavigate();
-  const { isAdmin, viewUserId, setViewUserId, members, isMembersLoading, isMembersError } = useMemberSelector();
+  const { isAdmin, viewUserId, members, isMembersLoading } = useMemberSelector();
   const isViewingFamilyWide = isAdmin && !viewUserId;
   const [quickAddType, setQuickAddType] = useState<'EXPENSE' | 'INCOME' | null>(null);
   const selectedMemberName = viewUserId
     ? members.find((m) => m.id === viewUserId)?.name ?? (viewUserId === user?.id ? user.name : undefined)
     : undefined;
 
-  const { data: summary, isLoading: summaryLoading } = useQuery({
+  // Changing the FY must not drop back to the full-page loader, which would unmount the
+  // FY select mid-use and lose keyboard focus: keep the last FY's figures meanwhile.
+  // Only across FYs of the same member, so one member's numbers never show under another.
+  const { data: summary, isLoading: summaryLoading, isPlaceholderData: summaryStale } = useQuery({
     queryKey: ['dashboard', 'summary', selectedFY, viewUserId],
     queryFn: () => fetchDashboardSummary(selectedFY, viewUserId),
+    placeholderData: keepPreviousFYOf(viewUserId),
   });
 
   const { data: cashflow, isLoading: cashflowLoading } = useQuery({
@@ -241,47 +248,41 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-5">
-      {/* Greeting */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-sm text-muted-foreground">
-            {formatLongDate(now)} · FY {selectedFY}
-            {monthOfFY ? `, month ${monthOfFY} of 12` : ''}
-          </p>
-          <h1 className="page-title mt-1">
-            {greeting(now)}{firstName ? `, ${firstName}` : ''}.
-          </h1>
-        </div>
-        {/* Hidden (not disabled) when viewing family-wide — matches the established
-            convention every other resource page uses for its own create action
-            (Accounts, Budgets, Gold, Investments, Assets, Insurance, Loans, RealEstate
-            all gate with `{!isViewingFamilyWide && <Button>...}`). */}
-        {!isViewingFamilyWide && (
-          <div className="flex gap-2 shrink-0">
-            <Button size="sm" variant="outline" onClick={() => setQuickAddType('EXPENSE')}>
-              <TrendingDown className="h-3.5 w-3.5 text-danger-ink" />
-              Add Expense
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setQuickAddType('INCOME')}>
-              <TrendingUp className="h-3.5 w-3.5 text-success-ink" />
-              Add Income
-            </Button>
-          </div>
-        )}
-      </div>
+      <PageHeader
+        eyebrow={<>{formatLongDate(now)} · FY {selectedFY}{monthOfFY ? `, month ${monthOfFY} of 12` : ''}</>}
+        title={<>{greeting(now)}{firstName ? `, ${firstName}` : ''}.</>}
+        lead={<SearchField className="w-full sm:w-[300px]" />}
+        actions={<>
+          <FYSelect />
+          {/* Moved here from the old app-wide top bar: always available, even family-wide
+              (Transactions decides whose row it is). */}
+          <Button asChild className="h-11 px-[18px]">
+            <Link to="/transactions?add=1" aria-label="Add transaction">
+              <Plus className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" />
+              Add
+            </Link>
+          </Button>
+          {/* Hidden (not disabled) when viewing family-wide — matches the established
+              convention every other resource page uses for its own create action. */}
+          {!isViewingFamilyWide && (
+            <>
+              <Button variant="outline" className="h-11" onClick={() => setQuickAddType('EXPENSE')}>
+                <TrendingDown className="h-4 w-4 text-danger-ink" />
+                Add Expense
+              </Button>
+              <Button variant="outline" className="h-11" onClick={() => setQuickAddType('INCOME')}>
+                <TrendingUp className="h-4 w-4 text-success-ink" />
+                Add Income
+              </Button>
+            </>
+          )}
+        </>}
+      >
+      </PageHeader>
 
-      {/* Whose numbers: the whole family, or one member (admins only) */}
-      {isAdmin && (
-        <MemberChips
-          members={members}
-          value={viewUserId}
-          isError={isMembersError}
-          onChange={(id) => { setViewUserId(id); setQuickAddType(null); }}
-        />
-      )}
-
-      {/* Net worth + this month */}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
+      {/* Net worth + this month. While a newly picked FY loads, the last FY's figures stay
+          (so the page doesn't blank) but are dimmed and marked busy, not passed off as the new year's. */}
+      <div aria-busy={summaryStale || undefined} className={cn('grid gap-5 transition-opacity lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]', summaryStale && 'opacity-50')}>
         <section data-card="" aria-labelledby="home-net-worth" className="dot-grid rounded-3xl border border-border bg-card p-6 md:p-7 min-w-0">
           <div className="flex items-center justify-between gap-3">
             <h2 id="home-net-worth" className="eyebrow">{isViewingFamilyWide ? 'Family net worth' : 'Net worth'}</h2>
@@ -473,7 +474,7 @@ export default function DashboardPage() {
             <h2 id="home-cash" className="eyebrow">Cash flow · FY {selectedFY}</h2>
             <Link to="/reports" className="text-sm font-semibold text-primary-text hover:underline">Monthly report</Link>
           </div>
-          <dl className="mt-5 flex flex-wrap gap-x-10 gap-y-4">
+          <dl aria-busy={summaryStale || undefined} className={cn('mt-5 flex flex-wrap gap-x-10 gap-y-4 transition-opacity', summaryStale && 'opacity-50')}>
             <div>
               <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className="h-2 w-2 rounded-sm bg-success" />Money in</dt>
               <dd className="figure mt-1 text-[1.75rem] leading-none"><INRDisplay amount={summary?.totalIncome ?? 0} headline /></dd>

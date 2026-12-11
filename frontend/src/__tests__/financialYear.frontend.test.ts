@@ -10,7 +10,6 @@ import {
   getCurrentFY,
   getPreviousFY,
   getNextFY,
-  formatFYLabel,
   listFYOptions,
   getISTMonthKey,
   getISTDateKey,
@@ -49,13 +48,6 @@ describe('getNextFY', () => {
   it('returns the year after', () => {
     expect(getNextFY('2024-25')).toBe('2025-26');
     expect(getNextFY('2025-26')).toBe('2026-27');
-  });
-});
-
-describe('formatFYLabel', () => {
-  it('formats correctly', () => {
-    expect(formatFYLabel('2025-26')).toBe('FY 2025-26 (Apr 2025 – Mar 2026)');
-    expect(formatFYLabel('2024-25')).toBe('FY 2024-25 (Apr 2024 – Mar 2025)');
   });
 });
 

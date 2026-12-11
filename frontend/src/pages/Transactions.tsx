@@ -14,7 +14,7 @@ import { INRDisplay } from '@/components/shared/INRDisplay';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
 import { BankLogo } from '@/components/shared/BankLogo';
-import { CalendarClock, Receipt, Upload, X, CheckCircle, AlertCircle, Download, Pencil, Trash2, SlidersHorizontal, ChevronDown, Repeat, Paperclip, TrendingUp, Shield, Undo2, CreditCard, MoreHorizontal } from 'lucide-react';
+import { CalendarClock, Receipt, Upload, X, CheckCircle, AlertCircle, Download, Pencil, Trash2, SlidersHorizontal, ChevronDown, Repeat, Paperclip, TrendingUp, Shield, Undo2, CreditCard, MoreHorizontal, Plus } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -35,6 +35,8 @@ import { useToast } from '@/contexts/ToastContext';
 import { describeKeptBalances, keptBalanceToast } from '@/api/imports';
 import { useBudgetsVsActuals } from '@/hooks/useBudgetsVsActuals';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
+import { OwnDataNote } from '@/components/shared/OwnDataNote';
+import { PageTabs, tabPanelProps, usePanelId } from '@/components/shared/PageTabs';
 import RecurringRulesPage from '@/pages/transactions/RecurringRules';
 import SubscriptionsPage from '@/pages/subscriptions/Subscriptions';
 import { formatINR } from '@/lib/indianFormat';
@@ -46,13 +48,14 @@ import { invalidateFinancialReports, invalidateTransactionMutationCaches } from 
 import { useCategories, useAccounts } from '@/hooks/useTransactionFormOptions';
 import { AddTransactionModal } from '@/components/transactions/AddTransactionModal';
 import { CategoryRulesManager, useCategoryRules } from '@/components/categories/CategoryRulesManager';
-import { MemberChips } from '@/components/shared/MemberChips';
 import { TransactionStats } from '@/components/transactions/TransactionStats';
 import {
   ASSIGN_ACCOUNT_LIMIT, assignAccount, describeAssignResult, downloadTransactionsCsv, fetchLinkSuggestion, type SuggestedLink,
 } from '@/api/transactions';
 import { draftFromParams, type QuickAddDraft } from '@/lib/quickAdd';
 import { formatTagInput, parseTagInput } from '@/lib/tags';
+import { PageHeader } from '@/components/shared/PageHeader';
+import { FYSelect } from '@/components/shared/FYSelect';
 
 interface Transaction {
   id: string;
@@ -916,7 +919,9 @@ function deriveBankHintFromBankName(bankName: string | null | undefined): string
   return null;
 }
 
-function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUserId?: string }) {
+// The Import tab's body. It used to be a modal over the list; the reskin makes Import a
+// tab of Transactions, so it renders in the page and "close" means back to the list.
+function ImportPanel({ onClose, targetUserId }: { onClose: () => void; targetUserId?: string }) {
   const qc = useQueryClient();
   const { data: accounts = [] } = useAccounts(targetUserId);
   const { data: categories = [] } = useCategories();
@@ -1008,11 +1013,11 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
   });
 
   return (
-    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
+    <section aria-labelledby="import-heading" className="w-full max-w-xl rounded-3xl border border-border bg-card p-6 shadow-card">
+      <div className="space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold">Import Bank Statement</h2>
-          <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
+          <h2 id="import-heading" className="text-xl font-semibold">Import Bank Statement</h2>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close import"><X className="h-4 w-4" /></Button>
         </div>
 
         {!result ? (
@@ -1199,7 +1204,7 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
                 </div>
               )}
             </div>
-            <ImportDateRangeNote range={result.dateRange} />
+            <ImportDateRangeNote range={result.dateRange} onViewYear={onClose} />
             {/* Undo right here, while a wrong file or account is fresh in mind. Older servers
                 send no importId; nothing to undo then, and nothing imported means the same. */}
             {undone ? (
@@ -1232,7 +1237,7 @@ function ImportModal({ onClose, targetUserId }: { onClose: () => void; targetUse
           </div>
         )}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -2289,22 +2294,26 @@ function TransactionDocumentsModal({ tx, onClose }: { tx: Transaction; onClose: 
 
 // Tab ids are the frozen URL contract (`?tab=<id>`) — mirrors the pattern in
 // Assets.tsx. Labels are free to change; ids are not.
-const TABS = ['transactions', 'recurring', 'subscriptions'] as const;
+const TABS = ['transactions', 'recurring', 'subscriptions', 'import'] as const;
 type TxTab = (typeof TABS)[number];
 const DEFAULT_TAB: TxTab = 'transactions';
 const TAB_META: Record<TxTab, { label: string; icon: LucideIcon }> = {
   transactions: { label: 'Transactions', icon: Receipt },
   recurring: { label: 'Recurring', icon: Repeat },
   subscriptions: { label: 'Subscriptions', icon: CalendarClock },
+  import: { label: 'Import', icon: Upload },
 };
-// What the member selector's empty option means on each tab. Recurring can't express true
-// family-wide scope (recurring.ts's `targetUserId ?? userId` fallback means "no selection"
-// = the admin's own rules only), so "Whole family" would misrepresent it there. A Record, so
-// a new tab can't compile without deciding.
-const EMPTY_SCOPE_LABEL: Record<TxTab, string> = {
-  transactions: 'Whole family',
-  recurring: 'My Data',
-  subscriptions: 'Whole family',
+// Tabs where the sidebar's "Everyone" cannot mean the whole family. Recurring can't
+// express family-wide scope (recurring.ts's `targetUserId ?? userId` fallback means "no
+// selection" = the admin's own rules only), and an import lands in one person's accounts
+// (`viewUserId ?? user.id` below). These say so under the title instead of letting
+// "Showing: Everyone" misrepresent them. A Record, so a new tab can't compile without
+// deciding.
+const OWN_DATA_WHEN_EVERYONE: Record<TxTab, boolean> = {
+  transactions: false,
+  recurring: true,
+  subscriptions: false,
+  import: true,
 };
 // Array membership, NOT an object-key lookup (`TAB_META[raw]`): a plain object's
 // inherited keys ('constructor', 'toString', '__proto__', ...) are truthy lookups too,
@@ -2319,14 +2328,13 @@ export default function TransactionsPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const { toast } = useToast();
-  const { isAdmin, viewUserId, setViewUserId, members, isMembersLoading, isMembersError } = useMemberSelector();
+  const { isAdmin, viewUserId, setViewUserId, members } = useMemberSelector();
   const isViewingFamilyWide = isAdmin && !viewUserId;
   // Bulk "Set account" targets: the viewed member's (or, family-wide, everyone's) live,
   // non-cash accounts. The cash account is reached through the payment mode instead.
   const { data: pickerAccounts = [] } = useAccounts(viewUserId);
   const assignableAccounts = pickerAccounts.filter((a: any) => a.isActive !== false && !a.isCashAccount);
   const canCreateForView = !isViewingFamilyWide;
-  const [showImport, setShowImport] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   // Quick add's draft ("450 swiggy dinner" from the ⌘K box), read once off the ?add=1 link.
   const [addPrefill, setAddPrefill] = useState<Partial<QuickAddDraft>>({});
@@ -2354,6 +2362,7 @@ export default function TransactionsPage() {
   // below, which has its own documented history of an ordering bug (see its comment).
   const rawTab = searchParams.get('tab');
   const activeTab: TxTab = rawTab && isTab(rawTab) ? rawTab : DEFAULT_TAB;
+  const panelId = usePanelId();
   function setActiveTab(tab: TxTab) {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -2405,17 +2414,14 @@ export default function TransactionsPage() {
         setShowAdd(true);
       }
     }
-    // ?import=1 — the sidebar's "Import statement" button deep-links here.
-    if (searchParams.get('import') === '1') {
-      setShowImport(true);
-    }
     if (searchParams.get('startDate') || searchParams.get('endDate')) {
       setShowFilters(true);
     }
     if (searchParams.get('add') || searchParams.get('import') || searchParams.get('startDate') || searchParams.get('endDate')) {
       setSearchParams((prev) => {
         const next = new URLSearchParams();
-        const tab = prev.get('tab');
+        // ?import=1 is the old "Import statement" deep link: it now means the Import tab.
+        const tab = prev.get('import') === '1' ? 'import' : prev.get('tab');
         if (tab) next.set('tab', tab);
         return next;
       }, { replace: true });
@@ -2635,24 +2641,20 @@ export default function TransactionsPage() {
 
   return (
     <div className="min-w-0 space-y-4">
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="page-title">Transactions</h1>
-          {activeTab === 'transactions' && (
-            <p className="text-muted-foreground">
-              {/* Not "0" while the first page is still loading. */}
-              FY {selectedFY} · {isLoading ? '…' : total} transactions
-              {isAdmin && viewUserId
-                ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
-                : isAdmin ? ' · Whole family' : ''}
-            </p>
-          )}
-          {isAdmin && !isMembersLoading && (
-            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} allLabel={EMPTY_SCOPE_LABEL[activeTab]} className="mt-1" />
-          )}
-        </div>
-        {activeTab === 'transactions' && <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" onClick={() => setShowFilters((v) => !v)} className="relative">
+      <PageHeader
+        eyebrow={activeTab === 'transactions' ? (
+          <>
+            {/* Not "0" while the first page is still loading. */}
+            FY {selectedFY} · {isLoading ? '…' : total} transactions
+            {isAdmin && viewUserId
+              ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
+              : isAdmin ? ' · Whole family' : ''}
+          </>
+        ) : undefined}
+        title="Transactions"
+        actions={activeTab === 'transactions' && <>
+          <FYSelect />
+          <Button variant="outline" onClick={() => setShowFilters((v) => !v)} className="relative h-11">
             <SlidersHorizontal className="h-4 w-4 sm:mr-2" />
             <span className="hidden sm:inline">Filters</span>
             {activeFilterCount > 0 && (
@@ -2661,38 +2663,41 @@ export default function TransactionsPage() {
               </span>
             )}
           </Button>
-          <Button variant="outline" onClick={handleExport} disabled={exporting}>
+          <Button variant="outline" className="h-11" onClick={handleExport} disabled={exporting}>
             <Download className="h-4 w-4 sm:mr-2" />
             <span className="hidden sm:inline">{exporting ? 'Exporting…' : 'Export CSV'}</span>
           </Button>
-          <Button variant="outline" onClick={() => setShowImport(true)}>
+          <Button variant="outline" className="h-11" onClick={() => setActiveTab('import')}>
             <Upload className="h-4 w-4 sm:mr-2" />
-            <span className="hidden sm:inline">Import CSV</span>
+            <span className="hidden sm:inline">Import</span>
           </Button>
-        </div>}
-      </div>
+          {/* Add moved here from the old app-wide top bar (same ?add=1 deep link). The
+              FY select and these controls belong to the transactions list only; the
+              Recurring and Subscriptions tabs carry their own actions. */}
+          <Button asChild className="h-11 px-[18px]">
+            <Link to="/transactions?add=1" aria-label="Add transaction">
+              <Plus className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" />
+              Add
+            </Link>
+          </Button>
+        </>}
+      >
+        {isAdmin && !viewUserId && OWN_DATA_WHEN_EVERYONE[activeTab] && (
+          <OwnDataNote
+            reason={activeTab === 'import' ? 'a statement goes into one person’s accounts.' : 'recurring rules belong to one person.'}
+          />
+        )}
+      </PageHeader>
 
-      {/* Tab switcher */}
-      <div className="flex border-b border-border">
-        {TABS.map((tab) => {
-          const Icon = TAB_META[tab].icon;
-          return (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={cn(
-                'flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors',
-                activeTab === tab
-                  ? 'border-primary text-primary-text'
-                  : 'border-transparent text-muted-foreground hover:text-foreground hover:border-muted-foreground/30',
-              )}
-            >
-              <Icon className="h-4 w-4" />
-              {TAB_META[tab].label}
-            </button>
-          );
-        })}
-      </div>
+      <PageTabs
+        label="Transactions sections"
+        tabs={TABS.map((id) => ({ id, label: TAB_META[id].label, icon: TAB_META[id].icon }))}
+        value={activeTab}
+        onChange={setActiveTab}
+        panelId={panelId}
+      />
+
+      <div {...tabPanelProps(panelId, activeTab)} className="space-y-4">
 
       {activeTab === 'transactions' && (
         <TransactionStats
@@ -2710,6 +2715,11 @@ export default function TransactionsPage() {
 
       {activeTab === 'recurring' && <RecurringRulesPage viewUserId={viewUserId} />}
       {activeTab === 'subscriptions' && <SubscriptionsPage viewUserId={viewUserId} />}
+      {/* Keyed by whose import it is: switching member mid-import must not keep the
+          previous member's chosen account, file or result. */}
+      {activeTab === 'import' && (
+        <ImportPanel key={viewUserId ?? user?.id} onClose={() => setActiveTab('transactions')} targetUserId={viewUserId ?? user?.id} />
+      )}
 
       {/* Filter bar */}
       {activeTab === 'transactions' && showFilters && (
@@ -2931,7 +2941,7 @@ export default function TransactionsPage() {
           title="No transactions yet"
           description="Add your first transaction or import a bank statement to start tracking."
           actionLabel="Import Bank Statement"
-          onAction={() => setShowImport(true)}
+          onAction={() => setActiveTab('import')}
         />
       ) : (<>
         <div className="hidden xl:block rounded-2xl border border-border bg-card overflow-hidden">
@@ -3216,7 +3226,6 @@ export default function TransactionsPage() {
 
       {/* Import always targets a concrete owner: the selected member, or the admin's own
           account when viewing "Whole family" — without changing the page's own view scope. */}
-      {showImport && <ImportModal onClose={() => setShowImport(false)} targetUserId={viewUserId ?? user?.id} />}
       {showAdd && canCreateForView && (
         <AddTransactionModal
           // The form reads its prefill once, on mount: a new quick add while it is open
@@ -3237,6 +3246,7 @@ export default function TransactionsPage() {
       {linkingRefundTx && <LinkRefundModal tx={linkingRefundTx} onClose={() => setLinkingRefundTx(null)} />}
       {editingTx && <EditTransactionModal tx={editingTx} onClose={() => setEditingTx(null)} />}
       {deletingTx && <DeleteConfirmModal tx={deletingTx} onClose={() => setDeletingTx(null)} />}
+      </div>
     </div>
   );
 }

@@ -21,7 +21,7 @@ import { ASSET_TYPE_COLORS, CHIP_COLOR_FALLBACK, FUEL_TYPE_COLORS, VEHICLE_TYPE_
 import { insuranceApi } from '@/api/insurance';
 import GoldPage from '@/pages/investments/Gold';
 import RealEstatePage from '@/pages/investments/RealEstate';
-import { MemberChips } from '@/components/shared/MemberChips';
+import { PageHeader } from '@/components/shared/PageHeader';
 
 /**
  * Vehicles and other unsecured items, plus Gold and Real Estate as sibling tabs — the
@@ -117,7 +117,7 @@ export default function AssetsPage() {
   const [sellDate, setSellDate] = useState(toDateInputValue(new Date()));
 
   const { user } = useAuth();
-  const { isAdmin, viewUserId, setViewUserId, members, isMembersLoading, isMembersError } = useMemberSelector();
+  const { isAdmin, viewUserId } = useMemberSelector();
   const isViewingFamilyWide = isAdmin && !viewUserId;
 
   // Any value not in TABS (missing, bogus, or a stale/hand-typed query param) must
@@ -347,22 +347,16 @@ export default function AssetsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="page-title">Assets</h1>
-          {activeTab === 'assets' && (
-            <p className="text-muted-foreground text-sm mt-1">Vehicles and other items you own outright.</p>
-          )}
-          {isAdmin && !isMembersLoading && (
-            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} className="mt-1" />
-          )}
-        </div>
-        {activeTab === 'assets' && !isViewingFamilyWide && (
-          <Button size="sm" onClick={() => { setEditingAsset(null); setShowForm(true); }}>
+      <PageHeader
+        eyebrow={activeTab === 'assets' ? 'Vehicles and other items you own outright.' : undefined}
+        title="Assets"
+        actions={activeTab === 'assets' && !isViewingFamilyWide && (
+          <Button className="h-11" onClick={() => { setEditingAsset(null); setShowForm(true); }}>
             <Plus className="h-4 w-4 mr-1" /> Add Item
           </Button>
         )}
-      </div>
+      >
+      </PageHeader>
 
       {/* Tab switcher — Gold and Real Estate live here instead of their own nav items. */}
       <div className="flex border-b border-border">

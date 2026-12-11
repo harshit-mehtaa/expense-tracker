@@ -32,8 +32,8 @@ const goldSchema = z.object({
 type GoldForm = z.infer<typeof goldSchema>;
 
 // No standalone route renders this without a parent any more (App.tsx redirects
-// /gold -> /assets?tab=gold) — an ADMIN mounting this directly would have no way to
-// pick a member, since the "View:" selector now lives solely in AssetsPage.
+// /gold -> /assets?tab=gold). AssetsPage passes viewUserId from the sidebar's Showing
+// switch (useMemberSelector).
 export default function GoldPage({ viewUserId }: { viewUserId?: string }) {
   const qc = useQueryClient();
   const [showGoldForm, setShowGoldForm] = useState(false);
@@ -133,7 +133,7 @@ export default function GoldPage({ viewUserId }: { viewUserId?: string }) {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="page-title">Gold Holdings</h1>
+        <h2 className="font-display text-xl font-semibold tracking-tight">Gold Holdings</h2>
         {!isViewingFamilyWide && (
           <Button size="sm" onClick={() => setShowGoldForm(true)}><Plus className="h-4 w-4 mr-1" /> Add Gold</Button>
         )}

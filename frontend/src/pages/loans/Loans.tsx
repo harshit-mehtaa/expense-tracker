@@ -23,8 +23,8 @@ import { useToast } from '@/contexts/ToastContext';
 import { formatAccountOption } from '@/lib/accountFormat';
 import { toCategoryTreeOptions, getCategoryTreeOptionLabel } from '@/lib/categoryUtils';
 import api from '@/lib/api';
-import { MemberChips } from '@/components/shared/MemberChips';
 import { StatTile } from '@/components/shared/StatTile';
+import { PageHeader } from '@/components/shared/PageHeader';
 
 const LOAN_TYPES: Record<string, string> = {
   HOME: 'Home Loan', AUTO: 'Car Loan', PERSONAL: 'Personal Loan',
@@ -654,7 +654,7 @@ export default function LoansPage() {
   const { user } = useAuth();
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Loan | null>(null);
-  const { isAdmin, viewUserId, setViewUserId, members, isMembersLoading, isMembersError } = useMemberSelector();
+  const { isAdmin, viewUserId, members } = useMemberSelector();
   const isViewingFamilyWide = isAdmin && !viewUserId;
 
   const { data: loans = [], isLoading } = useQuery({
@@ -951,25 +951,21 @@ export default function LoansPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="page-title">Loans & EMIs</h1>
-          <p className="text-muted-foreground text-sm mt-1">
-            {loans.length} active loans · Total EMI <INRDisplay amount={totalEMI} /> /month
-            {isAdmin && viewUserId
-              ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
-              : isAdmin ? ' · Whole family' : ''}
-          </p>
-          {isAdmin && !isMembersLoading && (
-            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} className="mt-1" />
-          )}
-        </div>
-        {!isViewingFamilyWide && (
-          <Button onClick={startCreate}>
-            <Plus className="h-4 w-4 mr-2" /> Add Loan
+      <PageHeader
+        eyebrow={<>
+          {loans.length} active loans · Total EMI <INRDisplay amount={totalEMI} /> /month
+          {isAdmin && viewUserId
+            ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
+            : isAdmin ? ' · Whole family' : ''}
+        </>}
+        title="Loans & EMIs"
+        actions={!isViewingFamilyWide && (
+          <Button className="h-11" onClick={startCreate}>
+            <Plus className="h-4 w-4 mr-2" /> Add loan
           </Button>
         )}
-      </div>
+      >
+      </PageHeader>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
         <StatTile

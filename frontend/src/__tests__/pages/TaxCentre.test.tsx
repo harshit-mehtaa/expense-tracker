@@ -18,9 +18,9 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import TaxCentrePage from '@/pages/tax/TaxCentre';
-import { renderPage, failOnConsoleError } from '../support/renderPage';
+import { renderPage, failOnConsoleError, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
-import { MONEY, MONEY_FORMATTED } from '../support/fixtures';
+import { MONEY, MONEY_FORMATTED, MEMBER_USER } from '../support/fixtures';
 
 failOnConsoleError();
 
@@ -156,14 +156,35 @@ describe('TaxCentre — smoke', () => {
     expect(screen.getAllByText(MONEY_FORMATTED).length).toBeGreaterThan(0);
   });
 
-  it('shows the member selector for an ADMIN', async () => {
-    mount();
-    await screen.findByText('Gross Income Components');
-    // The /admin/users query is `enabled: isAdmin`, so it only starts once the auth
-    // restore resolves — the selector appears a tick after the summary does.
-    await waitFor(() => {
-      expect(screen.getByRole('radiogroup', { name: 'View' })).toBeInTheDocument();
+  it('tells an ADMIN with nobody chosen that it shows their own data, until a member is picked', async () => {
+    const user = userEvent.setup();
+    const seen: (string | null)[] = [];
+    renderPage(<TaxCentrePage />, {
+      route: '/tax',
+      memberSwitch: true,
+      handlers: [
+        http.get(url('/tax/summary'), ({ request }) => {
+          seen.push(new URL(request.url).searchParams.get('targetUserId'));
+          return HttpResponse.json({ data: TAX_SUMMARY });
+        }),
+        ...taxHandlers(),
+      ],
     });
+    await screen.findByText('Gross Income Components');
+    // isAdmin only becomes true once the auth restore resolves, so the note appears a
+    // tick after the summary does.
+    expect(await screen.findByText(/Showing your own data: a tax return is one person’s\./)).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+
+    await pickMember(user, 'Ravi');
+    await waitFor(() => expect(screen.queryByText(/Showing your own data/)).toBeNull());
+    await waitFor(() => expect(seen).toContain('u-member'));
+  });
+
+  it('a MEMBER gets no own-data note (their view is always their own)', async () => {
+    renderPage(<TaxCentrePage />, { route: '/tax', user: MEMBER_USER, handlers: taxHandlers() });
+    await screen.findByText('Gross Income Components');
+    expect(screen.queryByText(/Showing your own data/)).toBeNull();
   });
 
   it('surfaces an error toast when the summary request fails', async () => {
@@ -397,6 +418,7 @@ describe('TaxCentre — profile editing', () => {
     const SELF = { ...TAX_PROFILE, grossSalary: 111111 };
     const OTHER = { ...TAX_PROFILE, id: 'prof-other', grossSalary: 222222 };
     renderPage(<TaxCentrePage />, {
+      memberSwitch: true,
       route: '/tax',
       gcTime: 10 * 60 * 1000,
       staleTime: 5 * 60 * 1000,
@@ -414,13 +436,13 @@ describe('TaxCentre — profile editing', () => {
       ],
     });
     await screen.findByText('Gross Income Components');
-    await waitFor(() => expect(screen.getByRole('radiogroup', { name: 'View' })).toBeInTheDocument());
+    await screen.findByRole('button', { name: 'Whose money to show' });
 
     // Warm BOTH profiles into cache before dirtying anything (switch to the other
     // member and back), matching the exact conditions that reproduce the bug.
-    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
+    await pickMember(user, 'Ravi');
     await waitFor(() => expect(screen.getByLabelText(/gross salary/i)).toHaveValue(222222));
-    await user.click(screen.getByRole('radio', { name: 'My Data' }));
+    await pickMember(user, 'Everyone');
     await waitFor(() => expect(screen.getByLabelText(/gross salary/i)).toHaveValue(111111));
 
     // Dirty self's grossSalary without saving, then switch to the other member.
@@ -428,7 +450,7 @@ describe('TaxCentre — profile editing', () => {
     await user.clear(salaryInput);
     await user.type(salaryInput, '999999');
 
-    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
+    await pickMember(user, 'Ravi');
     // Must show the OTHER member's real value, not the leaked dirty one.
     await waitFor(() => expect(screen.getByLabelText(/gross salary/i)).toHaveValue(222222));
 

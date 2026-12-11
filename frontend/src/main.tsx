@@ -8,6 +8,7 @@ import { AuthProvider } from './contexts/AuthContext';
 import { FYProvider } from './contexts/FYContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { ViewMemberProvider } from './contexts/ViewMemberContext';
 import './index.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
@@ -17,9 +18,11 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <BrowserRouter>
           <ToastProvider>
             <AuthProvider>
-              <FYProvider>
-                <App />
-              </FYProvider>
+              <ViewMemberProvider>
+                <FYProvider>
+                  <App />
+                </FYProvider>
+              </ViewMemberProvider>
             </AuthProvider>
           </ToastProvider>
         </BrowserRouter>

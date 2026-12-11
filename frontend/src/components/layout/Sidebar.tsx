@@ -6,55 +6,76 @@ import {
   Landmark,
   TrendingUp,
   Gem,
+  Bell,
   Percent,
   Shield,
   ReceiptText,
   PieChart,
-  FileText,
+  BarChart3,
   Upload,
   IndianRupee,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { BUILD_INFO, builtAtLabel, versionLabel } from '@/lib/appVersion';
+import { useAuth } from '@/contexts/AuthContext';
+import { UserBlock } from './UserBlock';
+import { MemberSwitch } from './MemberSwitch';
 
 interface NavEntry { to: string; icon: ElementType; label: string; exact?: boolean }
+interface NavGroup { label?: string; items: NavEntry[] }
 
-// One flat list, in the reskin mock's order, plus the two pages the mock omits (Assets,
-// Reports) so nothing becomes unreachable. Moved out of the sidebar earlier (old URLs
-// redirect in App.tsx): Reminders → the header bell's "View all"; Subscriptions → a
-// Transactions tab; Categories and Family Members (admin-only) → Settings tabs.
-// Settings itself lives in the account menu at the header's top-right corner (UserMenu).
-export const NAV_ITEMS: NavEntry[] = [
-  { to: '/', icon: Home, label: 'Home', exact: true },
-  { to: '/transactions', icon: ArrowDownUp, label: 'Transactions' },
-  { to: '/accounts', icon: Landmark, label: 'Accounts' },
-  { to: '/investments', icon: TrendingUp, label: 'Investments' },
-  { to: '/assets', icon: Gem, label: 'Assets' },
-  { to: '/loans', icon: Percent, label: 'Loans' },
-  { to: '/insurance', icon: Shield, label: 'Insurance' },
-  { to: '/tax', icon: ReceiptText, label: 'Tax Centre' },
-  { to: '/budgets', icon: PieChart, label: 'Budgets' },
-  { to: '/reports', icon: FileText, label: 'Reports' },
+// The reskin's grouped nav, in its order. Home stands alone; the rest sit under a small
+// heading. Family settings and My settings live at the foot, not here.
+export const NAV_GROUPS: NavGroup[] = [
+  { items: [{ to: '/', icon: Home, label: 'Home', exact: true }] },
+  {
+    label: 'Money',
+    items: [
+      { to: '/transactions', icon: ArrowDownUp, label: 'Transactions' },
+      { to: '/budgets', icon: PieChart, label: 'Budgets' },
+      { to: '/reminders', icon: Bell, label: 'Reminders' },
+    ],
+  },
+  {
+    label: 'Wealth',
+    items: [
+      { to: '/accounts', icon: Landmark, label: 'Accounts & deposits' },
+      { to: '/investments', icon: TrendingUp, label: 'Investments' },
+      { to: '/assets', icon: Gem, label: 'Assets' },
+    ],
+  },
+  {
+    label: 'Protection & debt',
+    items: [
+      { to: '/loans', icon: Percent, label: 'Loans & EMIs' },
+      { to: '/insurance', icon: Shield, label: 'Insurance' },
+    ],
+  },
+  {
+    label: 'Planning',
+    items: [
+      { to: '/tax', icon: ReceiptText, label: 'Tax Centre' },
+      { to: '/reports', icon: BarChart3, label: 'Reports' },
+    ],
+  },
 ];
+
+/** The sidebar link look, shared by the main nav and the Family settings link. */
+const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors',
+    isActive
+      ? 'bg-primary/[0.08] font-bold text-primary-text'
+      : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
+  );
 
 // Renders an <li>; must be used inside a <ul>/<ol> or the browser default list
 // marker (disc) shows up, since Tailwind preflight only resets list-style on ul/ol.
 function NavItem({ to, icon: Icon, label, exact, onNavigate }: NavEntry & { onNavigate?: () => void }) {
   return (
     <li>
-      <NavLink
-        to={to}
-        end={exact}
-        onClick={onNavigate}
-        className={({ isActive }) =>
-          cn(
-            'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors',
-            isActive
-              ? 'bg-primary/[0.08] font-bold text-primary-text'
-              : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
-          )
-        }
-      >
+      <NavLink to={to} end={exact} onClick={onNavigate} className={navLinkClass}>
         <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
         {label}
       </NavLink>
@@ -72,32 +93,57 @@ export function BrandMark({ className }: { className?: string }) {
 }
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
+  const { user } = useAuth();
+  // Family settings is an admin's page; a member's foot goes straight from Import
+  // statement to their own user block, as in the reskin's member board.
+  const isAdmin = user?.role === 'ADMIN';
   return (
-    <aside className="flex h-full w-64 flex-col gap-7 border-r border-border bg-card px-4 py-6">
-      <div className="flex items-center gap-3 px-2">
+    <aside className="flex h-full w-[220px] flex-col gap-5 border-r border-border bg-card px-4 py-6">
+      <div className="flex items-center gap-3 px-2 py-1">
         <BrandMark />
-        <span className="font-display text-lg font-bold leading-tight tracking-[-0.02em] text-foreground">
+        <span className="whitespace-nowrap font-display text-[17px] font-bold leading-tight tracking-[-0.02em] text-foreground">
           Family Finance
         </span>
       </div>
 
-      <nav aria-label="Main" className="-mx-1 flex-1 overflow-y-auto px-1">
-        <ul className="space-y-0.5">
-          {NAV_ITEMS.map((item) => <NavItem key={item.to} {...item} onNavigate={onNavigate} />)}
-        </ul>
+      <MemberSwitch />
+
+      <nav aria-label="Main" className="-mx-1 flex-1 space-y-4 overflow-y-auto px-1">
+        {NAV_GROUPS.map((group) => {
+          const headingId = group.label && `nav-${group.label.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+          return (
+            <div key={group.label ?? 'top'}>
+              {group.label && (
+                <p id={headingId} className="mb-1 px-3 text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+                  {group.label}
+                </p>
+              )}
+              <ul aria-labelledby={headingId} className="space-y-0.5">
+                {group.items.map((item) => <NavItem key={item.to} {...item} onNavigate={onNavigate} />)}
+              </ul>
+            </div>
+          );
+        })}
       </nav>
 
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3.5">
         <Link
-          to="/transactions?import=1"
+          to="/transactions?tab=import"
           onClick={onNavigate}
           className="flex h-11 items-center justify-center gap-2.5 rounded-xl border border-dashed border-border-strong text-sm font-semibold text-foreground transition-colors hover:border-primary hover:text-primary-text"
         >
           <Upload className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
           Import statement
         </Link>
+        {isAdmin && (
+          <NavLink to="/settings" onClick={onNavigate} className={navLinkClass}>
+            <SlidersHorizontal className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
+            Family settings
+          </NavLink>
+        )}
+        <UserBlock onNavigate={onNavigate} />
         <p
-          className="px-2 text-[11px] text-muted-foreground tabular-nums"
+          className="-mt-2 px-2 text-[11px] text-muted-foreground tabular-nums"
           title={builtAtLabel(BUILD_INFO)}
         >
           <span className="sr-only">App version </span>

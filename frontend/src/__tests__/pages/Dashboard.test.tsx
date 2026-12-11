@@ -22,8 +22,9 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
 import { useLocation } from 'react-router-dom';
 import DashboardPage, { handleCashflowClick, handleFamilyMemberClick } from '@/pages/Dashboard';
-import { renderPage, failOnConsoleError } from '../support/renderPage';
+import { renderPage, failOnConsoleError, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
+import { listFYOptions } from '@/lib/financialYear';
 import { MONEY, MONEY_FORMATTED, BUDGETS_VS_ACTUALS, MEMBER_USER } from '../support/fixtures';
 
 failOnConsoleError();
@@ -178,7 +179,9 @@ async function card(name: string | RegExp) {
 }
 
 async function settled() {
-  return screen.findByRole('radiogroup', { name: 'View' });
+  // The greeting needs the restored session (so isAdmin is final) AND the page past its
+  // `summaryLoading || (isAdmin && isMembersLoading)` loader, so it marks the true end.
+  return screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), \S+\.$/ });
 }
 
 describe('Dashboard page — smoke', () => {
@@ -406,6 +409,7 @@ describe('Dashboard page — smoke', () => {
     // (i.e. after the toggle flips) should fail.
     let shouldFail = false;
     renderPage(<DashboardPage />, {
+      memberSwitch: true,
       route: '/',
       handlers: [
         http.get(url('/categories'), () => HttpResponse.json({ data: [] })),
@@ -425,8 +429,8 @@ describe('Dashboard page — smoke', () => {
     expect(await screen.findAllByTestId('spend-category-row')).toHaveLength(3);
 
     // Add Expense/Income is hidden while `isViewingFamilyWide` (ADMIN, no selection).
-    await user.click(await screen.findByRole('radio', { name: /Ravi/ }));
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Ravi/ })).toHaveAttribute('aria-checked', 'true'));
+    await pickMember(user, 'Ravi');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/));
     expect(await screen.findAllByTestId('spend-category-row')).toHaveLength(3);
 
     await user.click(await screen.findByRole('button', { name: /Add Expense/i }));
@@ -493,6 +497,7 @@ describe('Dashboard page — smoke', () => {
     const user = userEvent.setup();
     const seenTargetUserIds: (string | null)[] = [];
     renderPage(<DashboardPage />, {
+      memberSwitch: true,
       route: '/',
       handlers: [
         // Listed before dashboardHandlers()'s own spending-by-category handler —
@@ -506,8 +511,8 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    await user.click(await screen.findByRole('radio', { name: /Ravi/ }));
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Ravi/ })).toHaveAttribute('aria-checked', 'true'));
+    await pickMember(user, 'Ravi');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/));
 
     await waitFor(() => expect(seenTargetUserIds).toContain('u-member'));
   });
@@ -686,6 +691,7 @@ describe('Dashboard page — smoke', () => {
     const user = userEvent.setup();
     const seenTargetUserIds: (string | null)[] = [];
     renderPage(<DashboardPage />, {
+      memberSwitch: true,
       route: '/',
       handlers: [
         http.get(url('/tax/80c-tracker'), ({ request }) => {
@@ -697,8 +703,8 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    await user.click(await screen.findByRole('radio', { name: /Ravi/ }));
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Ravi/ })).toHaveAttribute('aria-checked', 'true'));
+    await pickMember(user, 'Ravi');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/));
 
     await waitFor(() => expect(seenTargetUserIds).toContain('u-member'));
   });
@@ -792,34 +798,42 @@ describe('Dashboard page — smoke', () => {
     expect(await screen.findByText(/No FY budgets configured/i)).toBeInTheDocument();
   });
 
-  it('an ADMIN gets the member selector and can switch to a member', async () => {
+  it('an ADMIN gets the member switch and can switch to a member', async () => {
     const user = userEvent.setup();
-    renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
+    renderPage(<DashboardPage />, { memberSwitch: true, route: '/', handlers: dashboardHandlers() });
     await screen.findByText('55.5%');
 
     // ADMIN defaults to the whole family.
-    expect(await screen.findByRole('radio', { name: 'Whole family' })).toHaveAttribute('aria-checked', 'true');
+    const sw = await screen.findByRole('button', { name: 'Whose money to show' });
+    expect(sw).toHaveTextContent(/Showing\s*Everyone/);
     expect(screen.getByRole('heading', { level: 2, name: 'Family net worth' })).toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: /Ravi/ }));
+    await user.click(sw);
+    expect(screen.getByRole('option', { name: 'Everyone' })).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('option', { name: 'Ravi' }));
 
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Ravi/ })).toHaveAttribute('aria-checked', 'true'));
-    expect(screen.getByRole('radio', { name: 'Whole family' })).toHaveAttribute('aria-checked', 'false');
+    await waitFor(() => expect(sw).toHaveTextContent(/Showing\s*Ravi/));
+    await user.click(sw);
+    expect(screen.getByRole('option', { name: 'Ravi' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('option', { name: 'Everyone' })).toHaveAttribute('aria-selected', 'false');
     expect(await screen.findByRole('heading', { level: 2, name: 'Net worth' })).toBeInTheDocument();
   });
 
-  it('shows "Could not load members" instead of the selector when the member-list fetch fails for an ADMIN', async () => {
+  it('shows "Could not load members" in the switch when the member-list fetch fails for an ADMIN', async () => {
+    const user = userEvent.setup();
     renderPage(<DashboardPage />, {
+      memberSwitch: true,
       route: '/',
       handlers: [
         http.get(url('/users/members'), () => HttpResponse.json({ message: 'boom' }, { status: 500 })),
         ...dashboardHandlers(),
       ],
     });
-    // Not settled() — the chip group that helper waits for never mounts on this branch.
     await screen.findByText('55.5%');
 
-    expect(await screen.findByText(/Could not load members/i)).toBeInTheDocument();
-    expect(screen.queryByRole('radiogroup', { name: 'View' })).toBeNull();
+    // The failure surfaces in the sidebar switch's list, and the page still renders.
+    await user.click(await screen.findByRole('button', { name: 'Whose money to show' }));
+    expect(await within(screen.getByRole('listbox')).findByText(/Could not load members/i)).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 
   it('skips the snapshot write when the current month already has one', async () => {
@@ -946,6 +960,41 @@ describe('Dashboard page — smoke', () => {
 
     expect(screen.queryByRole('button', { name: /Add Expense/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /Add Income/i })).toBeNull();
+    // The title row's Add (moved from the old top bar) stays, even family-wide.
+    expect(screen.getByRole('link', { name: 'Add transaction' })).toHaveAttribute('href', '/transactions?add=1');
+  });
+
+  it('keeps the FY select mounted and focused while the newly chosen FY loads', async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: [
+        // Every summary after the first waits, so the second FY is still loading.
+        http.get(url('/dashboard/summary'), async ({ request }) => {
+          const fy = new URL(request.url).searchParams.get('fy');
+          if (fy !== listFYOptions(5)[0]) await gate;
+          return HttpResponse.json({ data: SUMMARY });
+        }),
+        ...dashboardHandlers(),
+      ],
+    });
+    await screen.findByText('55.5%');
+    const select = screen.getByRole('combobox', { name: 'Financial year' });
+    select.focus();
+    await user.selectOptions(select, listFYOptions(5)[1]);
+    // Still the same element, still focused: no full-page loader swapped it out.
+    expect(screen.getByRole('combobox', { name: 'Financial year' })).toBe(select);
+    expect(select).toHaveFocus();
+    // Last FY's figures stay up meanwhile, but dimmed and marked busy, not passed off as
+    // the new year's; they clear once the new FY lands.
+    const netWorth = screen.getByRole('region', { name: /net worth/i }).parentElement!;
+    expect(netWorth).toHaveAttribute('aria-busy', 'true');
+    expect(netWorth).toHaveClass('opacity-50');
+    release();
+    await waitFor(() => expect(netWorth).not.toHaveAttribute('aria-busy'));
+    expect(netWorth).not.toHaveClass('opacity-50');
   });
 
   it('shows the Add Expense/Add Income buttons for a MEMBER', async () => {
@@ -959,6 +1008,7 @@ describe('Dashboard page — smoke', () => {
   it('shows the buttons for an ADMIN once a specific member is selected, and clicking "Add Income" opens the modal pre-set to Income', async () => {
     const user = userEvent.setup();
     renderPage(<DashboardPage />, {
+      memberSwitch: true,
       route: '/',
       handlers: [
         http.get(url('/categories'), () => HttpResponse.json({ data: [] })),
@@ -968,8 +1018,8 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    await user.click(await screen.findByRole('radio', { name: /Ravi/ }));
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Ravi/ })).toHaveAttribute('aria-checked', 'true'));
+    await pickMember(user, 'Ravi');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/));
 
     const incomeButton = await screen.findByRole('button', { name: /Add Income/i });
     await user.click(incomeButton);
@@ -983,6 +1033,7 @@ describe('Dashboard page — smoke', () => {
   it('clicking "Add Expense" opens the modal pre-set to Expense (the mirror of the Income case above — catches a swapped onClick)', async () => {
     const user = userEvent.setup();
     renderPage(<DashboardPage />, {
+      memberSwitch: true,
       route: '/',
       handlers: [
         http.get(url('/categories'), () => HttpResponse.json({ data: [] })),
@@ -992,8 +1043,8 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    await user.click(await screen.findByRole('radio', { name: /Ravi/ }));
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Ravi/ })).toHaveAttribute('aria-checked', 'true'));
+    await pickMember(user, 'Ravi');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/));
 
     const expenseButton = await screen.findByRole('button', { name: /Add Expense/i });
     await user.click(expenseButton);
@@ -1008,6 +1059,7 @@ describe('Dashboard page — smoke', () => {
     const user = userEvent.setup();
     let seenTargetUserId: string | null | undefined;
     renderPage(<DashboardPage />, {
+      memberSwitch: true,
       route: '/',
       handlers: [
         http.get(url('/categories'), () => HttpResponse.json({ data: [] })),
@@ -1021,8 +1073,8 @@ describe('Dashboard page — smoke', () => {
     });
     await screen.findByText('55.5%');
 
-    await user.click(await screen.findByRole('radio', { name: /Ravi/ }));
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Ravi/ })).toHaveAttribute('aria-checked', 'true'));
+    await pickMember(user, 'Ravi');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/));
 
     await user.click(await screen.findByRole('button', { name: /Add Expense/i }));
     const heading = await screen.findByRole('heading', { level: 2, name: 'Add Transaction' });

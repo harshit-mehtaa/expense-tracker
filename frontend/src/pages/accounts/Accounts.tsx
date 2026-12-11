@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -14,9 +15,11 @@ import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { ACCOUNT_TYPE_LABELS } from '@/lib/accountFormat';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
-import { MemberChips } from '@/components/shared/MemberChips';
 import { BalanceFromStatement } from '@/components/accounts/BalanceFromStatement';
 import { balanceWarning } from '@/lib/accountWarnings';
+import { PageHeader } from '@/components/shared/PageHeader';
+import { PageTabs, tabPanelProps, usePanelId, type PageTab } from '@/components/shared/PageTabs';
+import { DepositsPanel, useDeposits } from './Deposits';
 
 
 const ACCOUNT_TYPE_COLORS: Record<string, string> = {
@@ -227,6 +230,12 @@ function hashString(value: string) {
   return hash;
 }
 
+type AccountsTab = 'accounts' | 'deposits';
+const ACCOUNT_TABS: readonly PageTab<AccountsTab>[] = [
+  { id: 'accounts', label: 'Accounts' },
+  { id: 'deposits', label: 'Fixed & recurring deposits' },
+];
+
 export default function AccountsPage() {
   const qc = useQueryClient();
   const [showForm, setShowForm] = useState(false);
@@ -239,8 +248,20 @@ export default function AccountsPage() {
   const [reconcileBalance, setReconcileBalance] = useState('');
   const [reconcileNote, setReconcileNote] = useState('');
 
-  const { isAdmin, viewUserId, setViewUserId, members, isMembersLoading, isMembersError } = useMemberSelector();
+  const { isAdmin, viewUserId, members } = useMemberSelector();
   const isViewingFamilyWide = isAdmin && !viewUserId;
+  // ?tab=deposits opens Fixed & recurring deposits (it used to be FD/RD on Investments).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const panelId = usePanelId();
+  const tab: AccountsTab = searchParams.get('tab') === 'deposits' ? 'deposits' : 'accounts';
+  // Counted for the header on the deposits tab; the panel shares these queries.
+  const deposits = useDeposits(viewUserId, tab === 'deposits');
+  const setTab = (next: AccountsTab) => setSearchParams((prev) => {
+    const params = new URLSearchParams(prev);
+    if (next === 'accounts') params.delete('tab');
+    else params.set('tab', next);
+    return params;
+  }, { replace: true });
 
   const { data: accounts = [], isLoading } = useAccounts(viewUserId);
 
@@ -761,33 +782,38 @@ export default function AccountsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="page-title">Accounts & Cards</h1>
-          <p className="text-muted-foreground text-sm mt-1">
-            {accounts.length} account{accounts.length !== 1 ? 's' : ''}
-            {isAdmin && viewUserId ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}` : isAdmin ? ' · Whole family' : ''}
-          </p>
-          {isAdmin && !isMembersLoading && (
-            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} className="mt-1" />
-          )}
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => setMaskedBalances(!maskedBalances)}>
+      <PageHeader
+        eyebrow={<>
+          {tab === 'deposits'
+            ? `${deposits.fds.length} fixed deposit${deposits.fds.length !== 1 ? 's' : ''} · ${deposits.rds.length} recurring deposit${deposits.rds.length !== 1 ? 's' : ''}`
+            : `${accounts.length} account${accounts.length !== 1 ? 's' : ''}`}
+          {isAdmin && viewUserId ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}` : isAdmin ? ' · Whole family' : ''}
+        </>}
+        title="Accounts & deposits"
+        actions={tab === 'accounts' && <>
+          <Button variant="outline" className="h-11" onClick={() => setMaskedBalances(!maskedBalances)}>
             <Eye className="h-4 w-4 mr-1" /> {maskedBalances ? 'Show' : 'Hide'} Balances
           </Button>
           {!isViewingFamilyWide && (
             <>
-              <Button variant="outline" onClick={openAddCreditCard}>
+              <Button variant="outline" className="h-11" onClick={openAddCreditCard}>
                 <CreditCard className="h-4 w-4 mr-2" /> Add Card
               </Button>
-              <Button onClick={openAddBankAccount}>
+              <Button className="h-11" onClick={openAddBankAccount}>
                 <Plus className="h-4 w-4 mr-2" /> Add Bank Account
               </Button>
             </>
           )}
-        </div>
-      </div>
+        </>}
+      >
+      </PageHeader>
+
+      <PageTabs label="Accounts and deposits sections" tabs={ACCOUNT_TABS} value={tab} onChange={setTab} panelId={panelId} />
+
+      <div {...tabPanelProps(panelId, tab)} className="space-y-6">
+      {tab === 'deposits' && <DepositsPanel viewUserId={viewUserId} isViewingFamilyWide={isViewingFamilyWide} />}
+
+      {tab === 'accounts' && (<>
 
       <div className="grid gap-4 md:grid-cols-3">
         <div data-card="" className="rounded-[18px] border border-border bg-card p-5">
@@ -875,6 +901,8 @@ export default function AccountsPage() {
           )}
         </div>
       )}
+      </>)}
+      </div>
 
       {/* Set balance from statement */}
       {statementAccount && (

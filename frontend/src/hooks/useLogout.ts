@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 
 /**
- * The logout action for every "Log out" control (UserMenu, Settings > Session).
+ * The logout action for every "Log out" control (My settings › Devices).
  *
  * AuthContext.logout clears the local session in a `finally` and then RETHROWS a failed
  * server call, so `onClick={logout}` turned one into an unhandled rejection. The user is

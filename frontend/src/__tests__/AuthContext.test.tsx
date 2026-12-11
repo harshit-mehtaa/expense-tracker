@@ -245,15 +245,19 @@ describe('useAuth — refreshUser()', () => {
     expect(result.current.user?.name).toBe('Alice Updated');
   });
 
-  it('clears user when /auth/me returns an error', async () => {
+  // refreshUser runs after the user saved their own details. A failed re-read (a 5xx, a
+  // network blip) must not sign out someone whose save just succeeded; a real expiry
+  // still signs them out through the api client's 401 handling (auth:logout).
+  it('keeps the signed-in user when /auth/me fails', async () => {
     mockPost.mockResolvedValueOnce({ data: { data: { accessToken: 'tok' } } });
     mockGet.mockResolvedValueOnce({ data: { data: MOCK_USER } });
     const { result } = await renderAuth();
 
-    mockGet.mockRejectedValueOnce(new Error('401'));
+    mockGet.mockRejectedValueOnce(new Error('500'));
 
     await act(async () => { await result.current.refreshUser(); });
 
-    expect(result.current.user).toBeNull();
+    expect(result.current.user).toEqual(MOCK_USER);
+    expect(mockSetAccessToken).not.toHaveBeenCalledWith(null);
   });
 });

@@ -66,8 +66,8 @@ type PropertyForm = z.infer<typeof propertySchema>;
 type OwnersForm = z.infer<typeof ownersEditorSchema>;
 
 // No standalone route renders this without a parent any more (App.tsx redirects
-// /real-estate -> /assets?tab=real-estate) — an ADMIN mounting this directly would have
-// no way to pick a member, since the "View:" selector now lives solely in AssetsPage.
+// /real-estate -> /assets?tab=real-estate). AssetsPage passes viewUserId from the
+// sidebar's Showing switch (useMemberSelector).
 export default function RealEstatePage({ viewUserId }: { viewUserId?: string }) {
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -223,7 +223,7 @@ export default function RealEstatePage({ viewUserId }: { viewUserId?: string }) 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="page-title">Real Estate</h1>
+        <h2 className="font-display text-xl font-semibold tracking-tight">Real Estate</h2>
         {!isViewingFamilyWide && (
           <Button size="sm" onClick={openAddPropertyForm}><Plus className="h-4 w-4 mr-1" /> Add Property</Button>
         )}

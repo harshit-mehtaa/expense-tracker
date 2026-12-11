@@ -20,6 +20,7 @@ import ReportsPage from '@/pages/admin/Reports';
 import { renderPage, failOnConsoleError } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { MEMBER_USER } from '../support/fixtures';
+import { listFYOptions } from '@/lib/financialYear';
 
 failOnConsoleError();
 
@@ -82,6 +83,34 @@ describe('Reports page — smoke', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: /reports/i })).toBeInTheDocument();
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('keeps the FY select focused while a new FY loads, with the old P&L dimmed and busy', async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    const first = listFYOptions(5)[0];
+    renderPage(<ReportsPage />, {
+      route: '/reports',
+      user: MEMBER_USER,
+      handlers: [
+        http.get(url('/reports/profit-and-loss'), async ({ request }) => {
+          if (new URL(request.url).searchParams.get('fy') !== first) await gate;
+          return HttpResponse.json({ data: PNL });
+        }),
+        ...reportHandlers(),
+      ],
+    });
+    const select = await screen.findByRole('combobox', { name: 'Financial year' });
+    await waitFor(() => expect(document.querySelector('[aria-busy]')).toBeNull());
+    select.focus();
+    await user.selectOptions(select, listFYOptions(5)[1]);
+    expect(screen.getByRole('combobox', { name: 'Financial year' })).toBe(select);
+    expect(select).toHaveFocus();
+    const stale = document.querySelector('[aria-busy="true"]');
+    expect(stale).toHaveClass('opacity-50');
+    release();
+    await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
   });
 
   it('renders every tab control', async () => {
@@ -302,15 +331,18 @@ describe('Reports page — deep link from Dashboard\'s family-spending chart', (
     await waitFor(() => expect(seenTargetUserId).toBeNull());
   });
 
-  it('reflects the scoped member in the View: selector after arriving via the deep link', async () => {
+  it('reflects the scoped member in the sidebar switch after arriving via the deep link', async () => {
+    const user = userEvent.setup();
     renderPage(<ReportsPage />, {
       route: '/reports?tab=spending&targetUserId=u-member',
       handlers: reportHandlers(),
+      memberSwitch: true,
     });
 
     await screen.findByText(/Spending by Category/);
-    await waitFor(() => {
-      expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true');
-    });
+    const sw = await screen.findByRole('button', { name: 'Whose money to show' });
+    await waitFor(() => expect(sw).toHaveTextContent(/Showing\s*Ravi/));
+    await user.click(sw);
+    expect(screen.getByRole('option', { name: 'Ravi' })).toHaveAttribute('aria-selected', 'true');
   });
 });

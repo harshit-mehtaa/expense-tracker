@@ -64,7 +64,7 @@ describe('Gold page — smoke', () => {
   it('renders the page heading', async () => {
     renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers() });
     expect(
-      await screen.findByRole('heading', { level: 1, name: /gold holdings/i }),
+      await screen.findByRole('heading', { level: 2, name: /gold holdings/i }),
     ).toBeInTheDocument();
   });
 

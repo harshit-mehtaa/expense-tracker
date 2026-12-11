@@ -87,7 +87,7 @@ describe('Loans page — smoke', () => {
   it('renders the page heading', async () => {
     renderPage(<LoansPage />, { route: '/loans', handlers: loanHandlers() });
     expect(
-      await screen.findByRole('heading', { level: 1, name: /loans & emis/i }),
+      await screen.findByRole('heading', { level: 1, name: /^loans & EMIs$/i }),
     ).toBeInTheDocument();
   });
 

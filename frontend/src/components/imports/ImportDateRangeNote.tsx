@@ -27,7 +27,11 @@ function yearsLabel(years: string[]): string {
  * at a time, so a statement for last year imports "successfully" and then seems to
  * vanish: say which year the rows are in, and offer to switch to it.
  */
-export function ImportDateRangeNote({ range }: { range?: ImportDateRange | null }) {
+export function ImportDateRangeNote({ range, onViewYear }: {
+  range?: ImportDateRange | null;
+  /** Called after "View FY" switches the year, e.g. to leave the Import tab for the list. */
+  onViewYear?: () => void;
+}) {
   const { selectedFY, setSelectedFY, fyOptions } = useFY();
   if (!range) return null;
 
@@ -50,17 +54,17 @@ export function ImportDateRangeNote({ range }: { range?: ImportDateRange | null 
       </p>
       {viewing ? (
         years.length > 1 && (
-          <p className="mt-1 pl-6 text-xs">Rows in other years show when you switch the year at the top.</p>
+          <p className="mt-1 pl-6 text-xs">Rows in other years show when you switch the year on the Transactions list.</p>
         )
       ) : (
         <div className="mt-2 space-y-2 pl-6">
-          <p>You're viewing FY {selectedFY}, so these rows aren't in the list below.</p>
+          <p>You're viewing FY {selectedFY}, so these rows aren't in your transactions list.</p>
           {fyOptions.includes(target) ? (
-            <Button size="sm" variant="outline" onClick={() => setSelectedFY(target)}>
+            <Button size="sm" variant="outline" onClick={() => { setSelectedFY(target); onViewYear?.(); }}>
               View FY {target}
             </Button>
           ) : (
-            <p className="text-xs text-muted-foreground">That year is older than the year picker at the top goes back.</p>
+            <p className="text-xs text-muted-foreground">That year is older than the year picker goes back.</p>
           )}
         </div>
       )}

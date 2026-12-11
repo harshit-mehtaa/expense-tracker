@@ -119,8 +119,44 @@ describe('App routing — legacy /gold redirect', () => {
   });
 });
 
+describe('App routing — reskin pages', () => {
+  it('/me renders My settings', async () => {
+    authState.user = ADMIN_USER;
+    authState.isAuthenticated = true;
+    renderPage(<App />, { route: '/me', handlers: shellHandlers() });
+    expect(await screen.findByRole('heading', { level: 1, name: /^my settings$/i })).toBeInTheDocument();
+  });
+
+  it('/deposits opens Accounts & deposits on its deposits tab', async () => {
+    authState.user = ADMIN_USER;
+    authState.isAuthenticated = true;
+    renderPage(<><App /><LocationProbe /></>, {
+      route: '/deposits',
+      handlers: [
+        ...['/accounts', '/investments/fd', '/investments/rd'].map((p) => http.get(url(p), () => HttpResponse.json({ data: [] }))),
+        ...shellHandlers(),
+      ],
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Accounts & deposits' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/accounts?tab=deposits');
+    expect(screen.getByRole('tab', { name: 'Fixed & recurring deposits' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('/import opens the Transactions Import tab', async () => {
+    authState.user = ADMIN_USER;
+    authState.isAuthenticated = true;
+    renderPage(<><App /><LocationProbe /></>, {
+      route: '/import',
+      // The Transactions page's own reads; this test is about where /import lands.
+      handlers: [...shellHandlers(), http.get(url('/*'), () => HttpResponse.json({ data: [] }))],
+    });
+    expect(await screen.findByRole('heading', { name: 'Import Bank Statement' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/transactions?tab=import');
+  });
+});
+
 describe('App routing — legacy /categories redirect', () => {
-  it('redirects an authenticated visitor from /categories to the Settings page\'s Categories tab', async () => {
+  it('redirects an authenticated visitor from /categories to Family settings\' Categories tab', async () => {
     authState.user = ADMIN_USER;
     authState.isAuthenticated = true;
     renderPage(<><App /><LocationProbe /></>, {
@@ -128,7 +164,7 @@ describe('App routing — legacy /categories redirect', () => {
       handlers: shellHandlers(),
     });
 
-    expect(await screen.findByRole('heading', { level: 1, name: /^settings$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^family settings$/i })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/settings?tab=categories');
     expect(await screen.findByRole('button', { name: /add category/i })).toBeInTheDocument();
   });
@@ -155,17 +191,17 @@ describe('App routing — legacy /real-estate redirect', () => {
   });
 });
 
-describe('App routing — legacy /family redirect (Family Members is now a Settings tab)', () => {
-  it('takes an ADMIN from /family to the Settings page\'s Family Members tab', async () => {
+describe('App routing — legacy /family redirect (Family Members is Family settings\' Members tab)', () => {
+  it('takes an ADMIN from /family to Family settings\' Members tab', async () => {
     authState.user = ADMIN_USER;
     authState.isAuthenticated = true;
     renderPage(<><App /><LocationProbe /></>, { route: '/family', handlers: shellHandlers() });
 
-    expect(await screen.findByRole('heading', { level: 1, name: /^family members$/i })).toBeInTheDocument();
-    expect(screen.getByTestId('location')).toHaveTextContent('/settings?tab=family');
+    expect(await screen.findByRole('heading', { level: 2, name: /^family members$/i })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/settings?tab=members');
   });
 
-  it('lands a MEMBER on Settings → General, with no admin page and no admin request', async () => {
+  it('lands a MEMBER on Family settings → Categories, with no admin page and no admin request', async () => {
     authState.user = MEMBER_USER;
     authState.isAuthenticated = true;
     const adminRequests: string[] = [];
@@ -173,14 +209,13 @@ describe('App routing — legacy /family redirect (Family Members is now a Setti
       route: '/family',
       handlers: [
         http.get(url('/admin/users'), ({ request }) => { adminRequests.push(request.url); return HttpResponse.json({ data: [] }); }),
-        http.get(url('/investments/exchange-rates'), () => HttpResponse.json({ data: [] })), // General tab's own data
         ...shellHandlers(),
       ],
     });
 
-    expect(await screen.findByRole('heading', { name: /profile/i })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'Categories' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('heading', { name: /^family members$/i })).toBeNull();
-    expect(screen.queryByRole('tab', { name: /family/i })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Members' })).toBeNull();
     expect(adminRequests).toEqual([]);
   });
 
@@ -203,7 +238,7 @@ describe('App routing — legacy /subscriptions redirect (Subscriptions is now a
       ],
     });
 
-    expect(await screen.findByRole('heading', { level: 1, name: /subscriptions/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: /subscriptions/i })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/transactions?tab=subscriptions');
   });
 });

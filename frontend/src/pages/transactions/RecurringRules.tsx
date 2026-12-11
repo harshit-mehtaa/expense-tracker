@@ -227,7 +227,7 @@ export default function RecurringRulesPage({ viewUserId }: { viewUserId: string 
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="page-title">Recurring Transactions</h1>
+          <h2 className="font-display text-xl font-semibold tracking-tight">Recurring Transactions</h2>
           <p className="text-muted-foreground text-sm">Transactions generated automatically on schedule</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">

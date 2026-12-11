@@ -13,9 +13,10 @@ import api from '@/lib/api';
 import { CategoryIcon } from '@/components/shared/CategoryIcon';
 import { cn } from '@/lib/utils';
 import { getCategoryPath, toCategoryTreeOptions, getCategoryTreeOptionLabel } from '@/lib/categoryUtils';
-import { MemberChips } from '@/components/shared/MemberChips';
 import { CHART_PALETTE } from '@/lib/chartUtils';
 import { formatINRWhole } from '@/lib/indianFormat';
+import { PageHeader } from '@/components/shared/PageHeader';
+import { FYSelect } from '@/components/shared/FYSelect';
 
 function useBudgets(fy: string, targetUserId?: string) {
   return useQuery({
@@ -50,7 +51,7 @@ export default function BudgetsPage() {
   const { selectedFY } = useFY();
   const qc = useQueryClient();
   const [showForm, setShowForm] = useState(false);
-  const { isAdmin, viewUserId, setViewUserId, members, isMembersLoading, isMembersError } = useMemberSelector();
+  const { isAdmin, viewUserId, members } = useMemberSelector();
 
   const { data: budgets = [], isLoading } = useBudgets(selectedFY, viewUserId);
   const { data: categories = [] } = useCategories();
@@ -102,23 +103,22 @@ export default function BudgetsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="page-title">Budgets</h1>
-          <p className="text-muted-foreground text-sm mt-1">
-            FY {selectedFY}
-            {isAdmin && viewUserId
-              ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
-              : isAdmin ? ' · Whole family' : ''}
-          </p>
-          {isAdmin && !isMembersLoading && (
-            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} className="mt-1" />
+      <PageHeader
+        eyebrow={<>
+          FY {selectedFY}
+          {isAdmin && viewUserId
+            ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
+            : isAdmin ? ' · Whole family' : ''}
+        </>}
+        title="Budgets"
+        actions={<>
+          <FYSelect />
+          {!isViewingFamilyWide && (
+            <Button className="h-11" onClick={() => setShowForm(true)}><PlusCircle className="h-4 w-4 mr-2" /> Add Budget</Button>
           )}
-        </div>
-        {!isViewingFamilyWide && (
-          <Button onClick={() => setShowForm(true)}><PlusCircle className="h-4 w-4 mr-2" /> Add Budget</Button>
-        )}
-      </div>
+        </>}
+      >
+      </PageHeader>
 
       {/* Summary: how much of everything budgeted has gone, split by category. */}
       <section data-card="" aria-label="Budget summary" className="rounded-3xl border border-border bg-card p-6 sm:p-7">

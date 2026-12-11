@@ -14,10 +14,10 @@ import { describe, it, expect } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
+import { Link, Route, Routes } from 'react-router-dom';
 import InvestmentsPage from '@/pages/investments/Investments';
-import { renderPage, failOnConsoleError } from '../support/renderPage';
+import { renderPage, failOnConsoleError, SearchParamsProbe } from '../support/renderPage';
 import { url } from '../support/handlers';
-import { MEMBER_USER } from '../support/fixtures';
 
 failOnConsoleError();
 
@@ -40,32 +40,6 @@ const INVESTMENT = {
   gainPct: 50,
 };
 
-const FD = {
-  id: 'fd-1',
-  bankName: 'HDFC Bank',
-  principalAmount: '100000',
-  maturityAmount: '110000',
-  interestRate: '7.1',
-  tenureMonths: 12,
-  startDate: '2025-01-01',
-  maturityDate: '2026-01-01',
-  status: 'ACTIVE',
-  interestPayoutType: 'CUMULATIVE',
-};
-
-const RD = {
-  id: 'rd-1',
-  bankName: 'ICICI Bank',
-  monthlyInstallment: '5000',
-  maturityAmount: '62000',
-  totalDeposited: '60000',
-  interestRate: '6.5',
-  tenureMonths: 12,
-  startDate: '2025-01-01',
-  maturityDate: '2026-01-01',
-  status: 'ACTIVE',
-};
-
 const SIP = {
   id: 'sip-1',
   fundName: 'Axis Bluechip SIP',
@@ -86,7 +60,7 @@ const PORTFOLIO = {
 };
 
 function investmentHandlers(over: Partial<{
-  investments: unknown[]; fds: unknown[]; rds: unknown[]; sips: unknown[];
+  investments: unknown[]; sips: unknown[];
 }> = {}) {
   const invs = over.investments ?? [INVESTMENT];
   return [
@@ -100,17 +74,13 @@ function investmentHandlers(over: Partial<{
         data: invs,
         pagination: { total: invs.length, page: 1, pageSize: 25, hasMore: false },
       })),
-    http.get(url('/investments/fd'), () => HttpResponse.json({ data: over.fds ?? [FD] })),
-    http.get(url('/investments/rd'), () => HttpResponse.json({ data: over.rds ?? [RD] })),
     http.get(url('/investments/sip'), () => HttpResponse.json({ data: over.sips ?? [SIP] })),
   ];
 }
 
-/** Mirrors the literal `tabs` array at Investments.tsx:321-326. Labels carry counts. */
+/** Mirrors the literal `tabs` array in Investments.tsx. FD and RD moved to Accounts & deposits. */
 const TABS = [
   { id: 'portfolio', name: /^Portfolio$/ },
-  { id: 'fd', name: /^FD \(\d+\)$/ },
-  { id: 'rd', name: /^RD \(\d+\)$/ },
   { id: 'sip', name: /^SIP Mandates \(\d+\)$/ },
 ] as const;
 
@@ -148,46 +118,45 @@ describe('Investments page — smoke', () => {
     renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers() });
     await screen.findByText(/Axis Bluechip Fund/);
 
-    await user.click(await screen.findByRole('button', { name }));
+    await user.click(await screen.findByRole('tab', { name }));
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
     });
+    expect(screen.getByRole('tabpanel')).toBeInTheDocument();
   });
 
-  it('shows deposit counts in the tab labels, derived from the API', async () => {
+  it('has no FD or RD tabs: deposits live under Accounts & deposits', async () => {
     renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers() });
-    // One FD, one RD, one SIP in the fixtures.
-    expect(await screen.findByRole('button', { name: 'FD (1)' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'RD (1)' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'SIP Mandates (1)' })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'SIP Mandates (1)' })).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Portfolio', 'SIP Mandates (1)']);
+    expect(screen.queryByRole('tab', { name: /^(FD|RD) \(/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(FD|RD) \(/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /add (fd|rd)/i })).toBeNull();
   });
 
-  it('an ADMIN viewing family-wide gets no add-FD control', async () => {
+  it('keeps the tab in the URL, so a later link to /investments shows Portfolio again', async () => {
     const user = userEvent.setup();
-    renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers() });
-    await screen.findByText(/Axis Bluechip Fund/);
-    // Wait for the ADMIN state to exist before asserting a negative: the member selector
-    // renders only once auth resolves as ADMIN. Without it this races the session restore
-    // and passes for the wrong reason (proved by delaying /auth/me).
-    await screen.findByRole('radiogroup', { name: 'View' });
-
-    await user.click(await screen.findByRole('button', { name: /^FD \(\d+\)$/ }));
-
-    // Gated on !isViewingFamilyWide (:760), same pattern as Budgets and Accounts.
-    expect(screen.queryByRole('button', { name: /add fd/i })).toBeNull();
-  });
-
-  it('a MEMBER gets the add-FD control on the FD tab', async () => {
-    const user = userEvent.setup();
-    renderPage(<InvestmentsPage />, {
-      route: '/investments', handlers: investmentHandlers(), user: MEMBER_USER,
+    renderPage(<><InvestmentsPage /><SearchParamsProbe /><Link to="/investments">nav</Link></>, {
+      route: '/investments', handlers: investmentHandlers(),
     });
-    await screen.findByText(/Axis Bluechip Fund/);
+    await user.click(await screen.findByRole('tab', { name: /^SIP Mandates/ }));
+    expect(screen.getByTestId('search-params')).toHaveTextContent(/^tab=sip$/);
+    expect(await screen.findByRole('heading', { name: 'SIP Mandates' })).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'nav' }));
+    expect(screen.getByTestId('search-params')).toHaveTextContent(/^$/);
+    expect(screen.queryByRole('heading', { name: 'SIP Mandates' })).toBeNull();
+  });
 
-    await user.click(await screen.findByRole('button', { name: /^FD \(\d+\)$/ }));
-
-    expect(await screen.findByRole('button', { name: /add fd/i })).toBeInTheDocument();
+  it.each(['fd', 'rd'])('the old ?tab=%s link goes to Accounts & deposits', async (tab) => {
+    renderPage(
+      <Routes>
+        <Route path="/investments" element={<InvestmentsPage />} />
+        <Route path="/accounts" element={<h1>Accounts stand-in</h1>} />
+      </Routes>,
+      { route: `/investments?tab=${tab}`, handlers: investmentHandlers() },
+    );
+    expect(await screen.findByRole('heading', { name: 'Accounts stand-in' })).toBeInTheDocument();
   });
 
   it('surfaces an error toast when the portfolio request fails', async () => {

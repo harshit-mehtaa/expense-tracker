@@ -41,7 +41,7 @@ describe('Categories page — smoke', () => {
   it('renders the page heading', async () => {
     renderPage(<CategoriesPage />, { route: '/categories', handlers: categoryHandlers() });
     expect(
-      await screen.findByRole('heading', { level: 1, name: /categories/i }),
+      await screen.findByRole('heading', { level: 2, name: /categories/i }),
     ).toBeInTheDocument();
   });
 

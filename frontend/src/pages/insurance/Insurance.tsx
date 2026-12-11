@@ -18,8 +18,9 @@ import { formatDate } from '@/lib/dateFormat';
 import { useFY } from '@/contexts/FYContext';
 import { nextPremiumDue, asLocalDate } from '@/lib/premiumSchedule';
 import { PremiumCalendar } from '@/components/insurance/PremiumCalendar';
-import { MemberChips } from '@/components/shared/MemberChips';
 import { StatTile } from '@/components/shared/StatTile';
+import { PageHeader } from '@/components/shared/PageHeader';
+import { FYSelect } from '@/components/shared/FYSelect';
 
 const POLICY_TYPE_LABELS: Record<string, string> = {
   TERM_LIFE: 'Term Life', ENDOWMENT: 'Endowment', ULIP: 'ULIP',
@@ -94,7 +95,7 @@ export default function InsurancePage() {
   const [isSaving, setIsSaving] = useState(false);
 
   const { user } = useAuth();
-  const { isAdmin, viewUserId, setViewUserId, members, isMembersLoading, isMembersError } = useMemberSelector();
+  const { isAdmin, viewUserId } = useMemberSelector();
   const isViewingFamilyWide = isAdmin && !viewUserId;
 
   const { data: policies = [], isLoading } = useQuery({
@@ -255,22 +256,19 @@ export default function InsurancePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="page-title">Insurance</h1>
-          <p className="text-muted-foreground text-sm mt-1">
-            {policies.length} policies · Annual premium <INRDisplay amount={totalAnnualPremium} />
-          </p>
-          {isAdmin && !isMembersLoading && (
-            <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} className="mt-1" />
+      <PageHeader
+        eyebrow={<>{policies.length} policies · Annual premium <INRDisplay amount={totalAnnualPremium} /></>}
+        title="Insurance"
+        actions={<>
+          <FYSelect />
+          {!isViewingFamilyWide && (
+            <Button className="h-11" onClick={() => { setEditing(null); reset(); setSelectedVehicleIds([]); setShowForm(true); }}>
+              <Plus className="h-4 w-4 mr-2" /> Add Policy
+            </Button>
           )}
-        </div>
-        {!isViewingFamilyWide && (
-          <Button onClick={() => { setEditing(null); reset(); setSelectedVehicleIds([]); setShowForm(true); }}>
-            <Plus className="h-4 w-4 mr-2" /> Add Policy
-          </Button>
-        )}
-      </div>
+        </>}
+      >
+      </PageHeader>
 
       {/* Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">

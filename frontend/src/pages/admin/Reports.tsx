@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { keepPreviousFYOf } from '@/lib/queryPlaceholders';
 import {
   AreaChart, Area,
   BarChart, Bar,
@@ -16,7 +17,6 @@ import { formatINRShort } from '@/lib/indianFormat';
 import { cn } from '@/lib/utils';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { useAuth } from '@/contexts/AuthContext';
-import { MemberChips } from '@/components/shared/MemberChips';
 import { StatTile } from '@/components/shared/StatTile';
 import {
   useChartGradients,
@@ -28,6 +28,8 @@ import {
   topReportCategoriesByTotal,
   reportCategoryName,
 } from '@/lib/chartUtils';
+import { PageHeader } from '@/components/shared/PageHeader';
+import { FYSelect } from '@/components/shared/FYSelect';
 
 type TabId = 'pl' | 'spending' | 'networth' | 'trialbalance';
 
@@ -70,7 +72,7 @@ const GOLD_TYPE_LABELS: Record<string, string> = {
 export default function ReportsPage() {
   const { selectedFY } = useFY();
   const { user } = useAuth();
-  const { isAdmin, viewUserId, setViewUserId, members, isMembersLoading, isMembersError } = useMemberSelector();
+  const { isAdmin, viewUserId, setViewUserId, members, isMembersLoading } = useMemberSelector();
   const { gradIds, GradDefs } = useChartGradients();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -115,9 +117,13 @@ export default function ReportsPage() {
   ];
 
   // ── P&L query (all users) ────────────────────────────────────────────────────
-  const { data: plData, isLoading: isPnLLoading, isError: isPnLError, refetch: refetchPnL } = useQuery({
+  const { data: plData, isLoading: isPnLLoading, isError: isPnLError, refetch: refetchPnL, isPlaceholderData: isPnLStale } = useQuery({
     queryKey: ['profit-and-loss', selectedFY, viewUserId],
     queryFn: () => fetchProfitAndLoss(selectedFY, isAdmin ? viewUserId : undefined),
+    // Changing the FY must not drop back to the full-page loader, which would unmount
+    // the FY select mid-use and lose keyboard focus. Only across FYs of the same member,
+    // so one member's numbers never show under another.
+    placeholderData: keepPreviousFYOf(viewUserId),
   });
 
   // ── Spending-by-category query (all users, scoped to effectiveUserId) ─────────
@@ -223,16 +229,8 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-8">
-      {/* Header */}
-      <div>
-        <h1 className="page-title">Reports</h1>
-        <p className="text-muted-foreground text-sm mt-1">FY {selectedFY} · {scopeLabel}</p>
-      </div>
-
-      {/* Admin member selector — shared across all tabs */}
-      {isAdmin && (
-        <MemberChips members={members} value={viewUserId} onChange={setViewUserId} isError={isMembersError} />
-      )}
+      <PageHeader eyebrow={<>FY {selectedFY} · {scopeLabel}</>} title="Reports" actions={<FYSelect />}>
+      </PageHeader>
 
       {/* Tab bar */}
       <div className="flex gap-1 border-b">
@@ -254,7 +252,8 @@ export default function ReportsPage() {
 
       {/* ── P&L Tab ──────────────────────────────────────────────────────────────── */}
       {activeTab === 'pl' && (
-        <>
+        // Last FY's P&L stays up while a newly picked FY loads, dimmed and marked busy.
+        <div aria-busy={isPnLStale || undefined} className={cn('space-y-8 transition-opacity', isPnLStale && 'opacity-50')}>
           {isPnLError ? (
             <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center space-y-3">
               <p className="text-sm font-medium text-destructive">Failed to load P&amp;L data</p>
@@ -411,7 +410,7 @@ export default function ReportsPage() {
               </section>
             </>
           )}
-        </>
+        </div>
       )}
 
       {/* ── Spending Analysis Tab ─────────────────────────────────────────────────── */}

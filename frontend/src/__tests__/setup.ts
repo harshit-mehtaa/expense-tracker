@@ -5,7 +5,7 @@ import { setAccessToken } from '@/lib/api';
 // transform time — more reliable than Object.defineProperty on import.meta.env.
 
 // ── jsdom gaps ────────────────────────────────────────────────────────────────
-// jsdom implements none of these, and they are not optional niceties: Header.tsx
+// jsdom implements none of these, and they are not optional niceties: ThemeContext
 // calls window.matchMedia(...).matches inside a useState initializer, so it runs on
 // the FIRST render of every page that mounts the shell. Without these, a page mount
 // throws TypeError before any assertion can run.
@@ -51,7 +51,7 @@ if (typeof URL !== 'undefined' && !URL.revokeObjectURL) {
   URL.revokeObjectURL = () => {};
 }
 
-// Header.tsx:17 and Login.tsx:32 read 'theme' from localStorage during render, so it has
+// ThemeContext and Login.tsx read 'theme' from localStorage during render, so it has
 // to work or those components throw on mount.
 //
 // Not a jsdom gap — pristine jsdom round-trips fine. On Node >= 25 the runtime's OWN

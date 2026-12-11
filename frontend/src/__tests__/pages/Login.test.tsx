@@ -23,7 +23,7 @@ import { ADMIN_USER } from '../support/fixtures';
 /**
  * jsdom in this project exposes `localStorage` as a bare `{}` with no Storage methods,
  * so `localStorage.getItem` throws and Login cannot mount at all. Installed here rather
- * than in the shared setup.ts (not owned by this file). Header.tsx has the same
+ * than in the shared setup.ts (not owned by this file). ThemeContext has the same
  * dependency, so this belongs in setup.ts eventually — flagged in the agent report.
  */
 if (typeof localStorage.getItem !== 'function') {

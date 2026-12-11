@@ -1,8 +1,6 @@
 # Codebase Architecture
-
 <!-- Cap: 150 lines. Evict oldest sections when at capacity. -->
 <!-- Last scanned: 2026-09-06 -->
-
 Self-hosted family finance manager for Indian households. Express + Prisma + PostgreSQL
 backend, React + Vite frontend, TypeScript throughout, run via Docker Compose.
 
@@ -117,12 +115,16 @@ images, then flips GHCR package visibility to public.
   doesn't route CASH the way `recurringService.ts` does — see vision.md tech debt.
 
 ## Navigation & URL tabs (since 2026-09-25)
-- Sidebar (`Sidebar.tsx` NAV_GROUPS): Dashboard | Money | Wealth | Protection & Debt | Planning. Settings lives in
-  the header account menu (`UserMenu.tsx`, Radix: identity, Settings, Log out); logout goes via `useLogout`.
-- URL tabs (`?tab=`, TABS/isTab pattern): Transactions (transactions/recurring/subscriptions — parent owns the
-  member selector, children take required `viewUserId`), Settings (general/categories/family — family ADMIN-only,
-  gated in Settings; no AdminRoute), Assets (assets/gold/real-estate). Redirects in App.tsx: /recurring
-  /subscriptions /family /categories /gold /real-estate. /reminders is a page (bell "View all" + Dashboard).
+- Reskin shell (2026-12): no top bar; each page renders `PageHeader` (eyebrow/title/actions; FYSelect where FY applies).
+  Sidebar NAV_GROUPS: Home | Money (Transactions, Budgets, Reminders) | Wealth (Accounts & deposits, Investments,
+  Assets) | Protection & debt (Loans & EMIs, Insurance) | Planning (Tax Centre, Reports). Foot: Import statement
+  (/transactions?tab=import), Family settings (/settings, admin only), UserBlock -> My settings (/me). Under the brand:
+  `MemberSwitch` = app-wide whose-data view (`ViewMemberContext`, read via useMemberSelector; admin listbox, member
+  label); no per-page chips. Own-data-only views (Recurring, Import, Tax) show `OwnDataNote` when Everyone.
+- URL tabs (`?tab=`, shared `PageTabs`): Transactions (transactions/recurring/subscriptions/import), Accounts
+  (accounts/deposits — FD/RD `DepositsPanel`), Investments (portfolio/sip), Settings (members[admin]/categories/data;
+  general|appearance|security -> /me), Assets (assets/gold/real-estate). Redirects: /deposits /import /recurring
+  /subscriptions /family /categories /gold /real-estate; /investments?tab=fd|rd -> /accounts?tab=deposits.
 
 ## Investments/Assets Pages (frontend/src/pages/investments/)
 - `/assets` hosts THREE URL-backed tabs (`TABS`/`TAB_META`/`isTab` in `Assets.tsx`,

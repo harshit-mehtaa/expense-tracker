@@ -12,7 +12,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import RemindersPage, { ALERT_TYPE_ROUTE } from '@/pages/Reminders';
-import { renderPage, failOnConsoleError } from '../support/renderPage';
+import { renderPage, failOnConsoleError, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { MEMBER_USER } from '../support/fixtures';
 
@@ -129,6 +129,7 @@ describe('Reminders page — smoke', () => {
     const user = userEvent.setup();
     const seenTargetUserIds: (string | null)[] = [];
     renderPage(<RemindersPage />, {
+      memberSwitch: true,
       route: '/reminders',
       handlers: [
         http.get(url('/dashboard/upcoming-alerts'), ({ request }) => {
@@ -139,16 +140,17 @@ describe('Reminders page — smoke', () => {
     });
     await screen.findByText('Home loan EMI');
 
-    await screen.findByRole('radiogroup', { name: 'View' });
-    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true'));
+    await pickMember(user, 'Ravi');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/));
 
     await waitFor(() => expect(seenTargetUserIds).toContain('u-member'));
   });
 
   it('a MEMBER sees no member selector', async () => {
-    renderPage(<RemindersPage />, { route: '/reminders', handlers: remindersHandlers(), user: MEMBER_USER });
+    renderPage(<RemindersPage />, { route: '/reminders', handlers: remindersHandlers(), user: MEMBER_USER, memberSwitch: true });
     await screen.findByText('Home loan EMI');
-    expect(screen.queryByRole('radiogroup', { name: 'View' })).toBeNull();
+    expect(await screen.findByText('Mine + shared')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Whose money to show' })).toBeNull();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 });

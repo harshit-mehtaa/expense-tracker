@@ -25,7 +25,7 @@ import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import TransactionsPage from '@/pages/Transactions';
-import { renderPage, failOnConsoleError, SearchParamsProbe } from '../support/renderPage';
+import { renderPage, failOnConsoleError, SearchParamsProbe, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { server } from '../mswServer';
 import { MONEY, MEMBER_USER, ACCOUNTS, CATEGORIES } from '../support/fixtures';
@@ -369,25 +369,35 @@ describe('Subscriptions tab', () => {
     return HttpResponse.json({ data: [SUB] });
   });
 
-  it('mounts Subscriptions under Transactions with ONE member selector, whose empty option means the whole family', async () => {
-    renderPage(<TransactionsPage />, { route: '/transactions?tab=subscriptions', handlers: [subsHandler(), ...txHandlers()] });
+  it('mounts Subscriptions under Transactions with no member selector of its own; "Everyone" in the switch means the whole family', async () => {
+    const seen: (string | null)[] = [];
+    renderPage(<TransactionsPage />, { route: '/transactions?tab=subscriptions', handlers: [subsHandler(seen), ...txHandlers()], memberSwitch: true });
 
-    expect(await screen.findByRole('heading', { level: 1, name: /subscriptions/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: /subscriptions/i })).toBeInTheDocument();
     expect(await screen.findByText('Netflix')).toBeInTheDocument();
-    expect(screen.getAllByRole('radiogroup', { name: 'View' })).toHaveLength(1);
-    expect(screen.getByRole('radio', { name: 'Whole family' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByText(/choose a member above/i)).toBeInTheDocument();
+    // The only scope control is the app-wide switch; neither page nor tab adds its own.
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Everyone/);
+    expect(await screen.findByText(/· Whole family/)).toBeInTheDocument();
+    expect(seen.every((t) => t === null)).toBe(true);
+    // Subscriptions is genuinely family-wide, so it carries no own-data note.
+    expect(screen.queryByText(/Showing your own data/)).toBeNull();
+    expect(screen.getByText(/choose a member .* to add a subscription/i)).toBeInTheDocument();
+    // The FY select, Filters/Export/Import and Add belong to the transactions list only.
+    expect(screen.queryByRole('combobox', { name: 'Financial year' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Add transaction' })).toBeNull();
   });
 
   it('scopes the list to the member chosen on Transactions, and then allows adding', async () => {
     const user = userEvent.setup();
     const seen: (string | null)[] = [];
-    renderPage(<TransactionsPage />, { route: '/transactions?tab=subscriptions', handlers: [subsHandler(seen), ...txHandlers()] });
+    renderPage(<TransactionsPage />, { route: '/transactions?tab=subscriptions', handlers: [subsHandler(seen), ...txHandlers()], memberSwitch: true });
     await screen.findByText('Netflix');
 
-    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
+    await pickMember(user, 'Ravi');
 
     await waitFor(() => expect(seen).toContain('u-member'));
+    expect(await screen.findByText(/· Ravi/)).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /add subscription/i })).toBeInTheDocument();
   });
 
@@ -424,7 +434,7 @@ describe('Subscriptions tab', () => {
     });
     await user.click(await screen.findByRole('link', { name: /manage subscription/i }));
 
-    expect(await screen.findByRole('heading', { level: 1, name: /subscriptions/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: /subscriptions/i })).toBeInTheDocument();
     expect(screen.getByTestId('search-params')).toHaveTextContent('tab=subscriptions');
   });
 });
@@ -476,7 +486,7 @@ describe('Transactions page — URL-driven tabs', () => {
     // Transactions' from the child — so findByRole({level:1}) alone would throw on
     // multiple matches. Match by name.
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Recurring Transactions' }),
+      await screen.findByRole('heading', { level: 2, name: 'Recurring Transactions' }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { level: 1, name: 'Transactions' }),
@@ -486,10 +496,10 @@ describe('Transactions page — URL-driven tabs', () => {
   it('an unknown ?tab value falls back to Transactions, never a blank page', async () => {
     renderPage(<TransactionsPage />, { route: '/transactions?tab=bogus', handlers: txHandlers() });
     expect((await screen.findAllByText('Grocery run')).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('heading', { level: 1, name: 'Recurring Transactions' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Recurring Transactions' })).not.toBeInTheDocument();
     // "Recurring" also appears as the tab-switcher button's own label, so absence of
     // that heading (not absence of the text "recurring") is the real signal here.
-    expect(screen.getByRole('button', { name: /^transactions$/i })).toHaveClass('border-primary');
+    expect(screen.getByRole('tab', { name: /^transactions$/i })).toHaveClass('border-primary');
   });
 
   it('?tab=constructor also falls back — an object-key lookup would wrongly accept it', async () => {
@@ -497,7 +507,7 @@ describe('Transactions page — URL-driven tabs', () => {
     // inherited keys (constructor, toString, __proto__, ...) are truthy lookups too.
     renderPage(<TransactionsPage />, { route: '/transactions?tab=constructor', handlers: txHandlers() });
     expect((await screen.findAllByText('Grocery run')).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('heading', { level: 1, name: 'Recurring Transactions' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Recurring Transactions' })).not.toBeInTheDocument();
   });
 
   it('?tab=bogus&add=1 still opens the Add modal, over the (fallback) Transactions tab, and the bogus tab survives in the URL', async () => {
@@ -520,16 +530,31 @@ describe('Transactions page — URL-driven tabs', () => {
     });
   });
 
-  it('?import=1 (the sidebar\'s "Import statement") opens the import dialog and is stripped from the URL', async () => {
+  it('?import=1 (the old "Import statement" link) opens the Import tab', async () => {
     renderPage(<><TransactionsPage /><SearchParamsProbe /></>, {
       route: '/transactions?import=1',
       handlers: txHandlers(),
     });
 
     expect(await screen.findByRole('heading', { name: 'Import Bank Statement' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /import/i })).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => {
-      expect(screen.getByTestId('search-params')).toHaveTextContent(/^$/);
+      expect(screen.getByTestId('search-params')).toHaveTextContent(/^tab=import$/);
     });
+  });
+
+  it('Import is a tab: the header button opens it, and closing it returns to the list', async () => {
+    const user = userEvent.setup();
+    renderPage(<><TransactionsPage /><SearchParamsProbe /></>, { route: '/transactions', handlers: txHandlers() });
+    await screen.findByRole('heading', { level: 1, name: 'Transactions' });
+    await user.click(screen.getByRole('button', { name: /^import$/i }));
+    expect(await screen.findByRole('region', { name: 'Import Bank Statement' })).toBeInTheDocument();
+    expect(screen.getByTestId('search-params')).toHaveTextContent(/^tab=import$/);
+    // The list's own controls (FY, Add) belong to the list, not the Import tab.
+    expect(screen.queryByRole('link', { name: 'Add transaction' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Close import' }));
+    expect(screen.queryByRole('region', { name: 'Import Bank Statement' })).toBeNull();
+    expect(screen.getByRole('tab', { name: /^transactions$/i })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('?add=1 opens the add modal for a MEMBER', async () => {
@@ -561,10 +586,12 @@ describe('Transactions page — URL-driven tabs', () => {
     renderPage(<TransactionsPage />, {
       route: '/transactions?add=1',
       handlers: txHandlers(),
+      memberSwitch: true,
     });
 
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
-    await screen.findByRole('radiogroup', { name: 'View' });
+    // ADMIN is known only once the switch renders as a button (a member gets a label).
+    await screen.findByRole('button', { name: 'Whose money to show' });
 
     expect(
       await screen.findByRole('heading', { level: 2, name: 'Add Transaction' }),
@@ -606,10 +633,11 @@ describe('Transactions page — import result reports merchant memory', () => {
       ],
     });
     await screen.findAllByText('Grocery run');
-    await user.click(screen.getByRole('button', { name: /import csv/i }));
+    await user.click(screen.getByRole('button', { name: /^import$/i }));
     await screen.findByRole('heading', { name: 'Import Bank Statement' });
     if (linkAccount) {
-      const link = container.querySelector('select') as HTMLSelectElement;
+      // Inside the dialog: the page's title row has its own select (Financial year).
+      const link = screen.getByRole('region', { name: 'Import Bank Statement' }).querySelector('select') as HTMLSelectElement;
       await within(link).findByRole('option', { name: /HDFC/ });
       await user.selectOptions(link, 'acc-1');
     }
@@ -727,15 +755,13 @@ describe('Transactions page — import result reports merchant memory', () => {
     expect(screen.queryByRole('button', { name: /undo import/i })).toBeNull();
   });
 
-  it('lists many PDF warnings in their own scroll box, inside a dialog that stays on screen', async () => {
+  it('lists many PDF warnings in their own scroll box, with Done still below them', async () => {
     const warnings = Array.from({ length: 40 }, (_, i) => `Page ${i + 1}: a row could not be read and was skipped.`);
     await importWith({ warnings });
     expect(screen.getByText('40 warnings')).toBeInTheDocument();
     const list = screen.getByRole('list', { name: 'Import warnings' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(40);
     expect(list).toHaveClass('max-h-32', 'overflow-y-auto');
-    // The dialog itself is capped to the viewport and scrolls, so Done is always reachable.
-    expect(screen.getByRole('dialog')).toHaveClass('max-h-[90vh]', 'overflow-y-auto');
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
   });
 
@@ -833,6 +859,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     const txRequests: (string | null)[] = [];
     const recurringRequests: (string | null)[] = [];
     renderPage(<TransactionsPage />, {
+      memberSwitch: true,
       route: '/transactions',
       handlers: [
         http.get(url('/transactions'), ({ request }) => {
@@ -856,18 +883,18 @@ describe('Transactions page — member filter persists across tabs', () => {
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
     await waitFor(() => expect(txRequests).toEqual([null]));
 
-    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
+    await pickMember(user, 'Ravi');
     await waitFor(() => expect(txRequests).toEqual([null, 'u-member']));
 
-    await user.click(screen.getByRole('button', { name: /^recurring$/i }));
-    await screen.findByRole('heading', { level: 1, name: 'Recurring Transactions' });
+    await user.click(screen.getByRole('tab', { name: /^recurring$/i }));
+    await screen.findByRole('heading', { level: 2, name: 'Recurring Transactions' });
     // The regression this guards: before the fix, RecurringRulesPage held its own
     // independent viewUserId state and this request would carry no targetUserId param
     // at all (null). Asserting the full array, not just the last entry.
     await waitFor(() => expect(recurringRequests).toEqual(['u-member']));
-    expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/);
 
-    await user.click(screen.getByRole('button', { name: /^transactions$/i }));
+    await user.click(screen.getByRole('tab', { name: /^transactions$/i }));
     expect((await screen.findAllByText('Grocery run')).length).toBeGreaterThan(0);
     // Unlike Assets.tsx's `assets` query, the transactions query has no `enabled` gate
     // on activeTab — it's always mounted with the always-visible parent, so it was
@@ -876,49 +903,66 @@ describe('Transactions page — member filter persists across tabs', () => {
     // (a waitFor here would only prove the array reaches this shape, not that it stays
     // there — it resolves on the first passing check).
     expect(txRequests).toEqual([null, 'u-member']);
-    expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/);
   });
 
   it('changing the member while on the Recurring tab immediately re-scopes it', async () => {
     const user = userEvent.setup();
     const recurringRequests: (string | null)[] = [];
     renderPage(<TransactionsPage />, {
+      memberSwitch: true,
       route: '/transactions?tab=recurring',
       handlers: txHandlers({ recurringRequests }),
     });
-    await screen.findByRole('heading', { level: 1, name: 'Recurring Transactions' });
+    await screen.findByRole('heading', { level: 2, name: 'Recurring Transactions' });
     await waitFor(() => expect(recurringRequests).toEqual([null]));
 
-    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
+    await pickMember(user, 'Ravi');
 
     await waitFor(() => expect(recurringRequests).toEqual([null, 'u-member']));
   });
 
   it('the selector is absent for a MEMBER role on both tabs', async () => {
     renderPage(<TransactionsPage />, {
-      route: '/transactions', user: MEMBER_USER, handlers: txHandlers(),
+      route: '/transactions', user: MEMBER_USER, handlers: txHandlers(), memberSwitch: true,
     });
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
-    expect(screen.queryByRole('radiogroup', { name: 'View' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Mine + shared')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Whose money to show' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /^recurring$/i }));
-    await screen.findByRole('heading', { level: 1, name: 'Recurring Transactions' });
-    expect(screen.queryByRole('radiogroup', { name: 'View' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /^recurring$/i }));
+    await screen.findByRole('heading', { level: 2, name: 'Recurring Transactions' });
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+    // A member's view is always their own, so no own-data note either.
+    expect(screen.queryByText(/Showing your own data/)).toBeNull();
   });
 
-  it('the empty option reads "My Data" on Recurring but "Whole family" on Transactions', async () => {
+  it('with nobody chosen, Recurring and Import say they show the admin\'s own data; Transactions does not; picking a member clears it', async () => {
     const user = userEvent.setup();
-    renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers() });
+    renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers(), memberSwitch: true });
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
-    expect(screen.getByRole('radiogroup', { name: 'View' })).toHaveTextContent('Whole family');
+    // Wait for ADMIN to be known before asserting a negative.
+    expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Everyone/);
+    // The transactions list really is family-wide, so no note.
+    expect(screen.queryByText(/Showing your own data/)).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: /^recurring$/i }));
-    await screen.findByRole('heading', { level: 1, name: 'Recurring Transactions' });
+    await user.click(screen.getByRole('tab', { name: /^recurring$/i }));
+    await screen.findByRole('heading', { level: 2, name: 'Recurring Transactions' });
     // Recurring can't express true family-wide scope (backend falls back to the
-    // admin's own data when unselected) — the label must say so, not lie.
-    expect(screen.getByRole('radiogroup', { name: 'View' })).toHaveTextContent('My Data');
-    expect(screen.getByRole('radiogroup', { name: 'View' })).not.toHaveTextContent('Whole family');
+    // admin's own data when unselected) — the page must say so, not lie.
+    expect(screen.getByText(/Showing your own data: recurring rules belong to one person\./)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /^import$/i }));
+    expect(await screen.findByText(/Showing your own data: a statement goes into one person’s accounts\./)).toBeInTheDocument();
+
+    await pickMember(user, 'Ravi');
+    await waitFor(() => expect(screen.queryByText(/Showing your own data/)).toBeNull());
+
+    await user.click(screen.getByRole('tab', { name: /^recurring$/i }));
+    await screen.findByRole('heading', { level: 2, name: 'Recurring Transactions' });
+    expect(screen.queryByText(/Showing your own data/)).toBeNull();
   });
 });
 
@@ -927,6 +971,7 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
     const user = userEvent.setup();
     let capturedParam: string | null = null;
     renderPage(<TransactionsPage />, {
+      memberSwitch: true,
       route: '/transactions?tab=recurring',
       handlers: [
         ...txHandlers({ rules: [RULE] }),
@@ -937,7 +982,7 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
       ],
     });
     await screen.findByText('Gym membership');
-    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
+    await pickMember(user, 'Ravi');
 
     await user.click(screen.getByRole('button', { name: /generate now/i }));
 
@@ -948,6 +993,7 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
     const user = userEvent.setup();
     let capturedParam: string | null = null;
     renderPage(<TransactionsPage />, {
+      memberSwitch: true,
       route: '/transactions?tab=recurring',
       handlers: [
         ...txHandlers({ transactions: [] }),
@@ -957,8 +1003,8 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
         }),
       ],
     });
-    await screen.findByRole('heading', { level: 1, name: 'Recurring Transactions' });
-    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
+    await screen.findByRole('heading', { level: 2, name: 'Recurring Transactions' });
+    await pickMember(user, 'Ravi');
 
     await user.click(screen.getByRole('button', { name: /add rule/i }));
     await user.type(screen.getByLabelText(/description/i), 'Netflix');
@@ -974,6 +1020,7 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
     const user = userEvent.setup();
     let capturedParam: string | null = null;
     renderPage(<TransactionsPage />, {
+      memberSwitch: true,
       route: '/transactions?tab=recurring',
       handlers: [
         ...txHandlers({ rules: [RULE] }),
@@ -986,7 +1033,7 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
     await screen.findByText('Gym membership');
     // Deliberately select a DIFFERENT member than the rule's own owner (u-member) to
     // prove apply targets rule.userId, not the shared selector's current value.
-    await user.click(screen.getByRole('radio', { name: 'Asha' }));
+    await pickMember(user, 'Asha');
 
     await user.click(screen.getByTitle(/apply now/i));
 
@@ -1038,6 +1085,7 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
     const user = userEvent.setup();
     let generateParam: string | null = null;
     renderPage(<TransactionsPage />, {
+      memberSwitch: true,
       route: '/transactions',
       handlers: [
         ...txHandlers({ rules: [RULE] }),
@@ -1048,13 +1096,13 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
       ],
     });
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
-    // Selection made on the TRANSACTIONS tab — never touching the Recurring tab's own
-    // selector at all, since it's the same shared control now.
-    await user.click(screen.getByRole('radio', { name: 'Ravi' }));
+    // Selection made on the TRANSACTIONS tab — the Recurring tab has no selector of its
+    // own; the app-wide switch scopes both.
+    await pickMember(user, 'Ravi');
 
-    await user.click(screen.getByRole('button', { name: /^recurring$/i }));
+    await user.click(screen.getByRole('tab', { name: /^recurring$/i }));
     await screen.findByText('Gym membership');
-    expect(screen.getByRole('radio', { name: 'Ravi' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/);
 
     await user.click(screen.getByRole('button', { name: /generate now/i }));
     await waitFor(() => expect(generateParam).toBe('u-member'));
@@ -1630,7 +1678,7 @@ describe('Transactions page — edit/delete/import/bulk/convert cache invalidati
     await screen.findAllByText('Grocery run');
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
-    await user.click(screen.getByRole('button', { name: /import csv/i }));
+    await user.click(screen.getByRole('button', { name: /^import$/i }));
     await screen.findByRole('heading', { name: 'Import Bank Statement' });
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
     const file = new File(['date,amount\n2025-06-01,100'], 'statement.csv', { type: 'text/csv' });
@@ -2113,7 +2161,7 @@ describe('upload size limits (checked before uploading)', () => {
     const { container } = renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers() });
     await screen.findAllByText('Grocery run');
 
-    await user.click(screen.getByRole('button', { name: /import csv/i }));
+    await user.click(screen.getByRole('button', { name: /^import$/i }));
     await screen.findByRole('heading', { name: 'Import Bank Statement' });
     const input = container.querySelector('input[type="file"][accept=".csv,.pdf"]') as HTMLInputElement;
     await user.upload(input, fileOfSize('huge.csv', 'text/csv', 15 * 1024 * 1024 + 1));
@@ -2128,7 +2176,7 @@ describe('upload size limits (checked before uploading)', () => {
     const { container } = renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers() });
     await screen.findAllByText('Grocery run');
 
-    await user.click(screen.getByRole('button', { name: /import csv/i }));
+    await user.click(screen.getByRole('button', { name: /^import$/i }));
     await screen.findByRole('heading', { name: 'Import Bank Statement' });
     const input = container.querySelector('input[type="file"][accept=".csv,.pdf"]') as HTMLInputElement;
     await user.upload(input, fileOfSize('huge.csv', 'text/csv', 15 * 1024 * 1024 + 1));

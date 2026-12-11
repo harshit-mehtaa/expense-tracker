@@ -56,11 +56,6 @@ export function getNextFY(fy: string): string {
   return `${next}-${String(next + 1).slice(-2)}`;
 }
 
-export function formatFYLabel(fy: string): string {
-  const startYear = parseInt(fy.split('-')[0]);
-  return `FY ${fy} (Apr ${startYear} – Mar ${startYear + 1})`;
-}
-
 export function listFYOptions(count: number = 5): string[] {
   const current = getCurrentFY();
   const options = [current];

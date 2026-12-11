@@ -8,6 +8,8 @@ import { ToastProvider } from '@/contexts/ToastContext';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { FYProvider } from '@/contexts/FYContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
+import { ViewMemberProvider } from '@/contexts/ViewMemberContext';
+import { MemberSwitch } from '@/components/layout/MemberSwitch';
 import { baseHandlers } from './handlers';
 import type { TestUser } from './fixtures';
 
@@ -32,9 +34,17 @@ import type { TestUser } from './fixtures';
  */
 export function renderPage(
   ui: React.ReactElement,
-  opts: { route?: string; handlers?: RequestHandler[]; user?: TestUser; gcTime?: number; staleTime?: number } = {},
+  opts: {
+    route?: string;
+    handlers?: RequestHandler[];
+    user?: TestUser;
+    gcTime?: number;
+    staleTime?: number;
+    /** Also mount the sidebar's "Showing" switch, for tests that change whose data a page shows. */
+    memberSwitch?: boolean;
+  } = {},
 ): RenderResult & { queryClient: QueryClient } {
-  const { route = '/', handlers = [], user, gcTime = 0, staleTime = 0 } = opts;
+  const { route = '/', handlers = [], user, gcTime = 0, staleTime = 0, memberSwitch = false } = opts;
 
   // Page-specific handlers first so they win over baseHandlers (MSW matches in order).
   server.use(...handlers, ...baseHandlers(user));
@@ -61,7 +71,12 @@ export function renderPage(
         <MemoryRouter initialEntries={[route]}>
           <ToastProvider>
             <AuthProvider>
-              <FYProvider>{ui}</FYProvider>
+              <ViewMemberProvider>
+                <FYProvider>
+                  {memberSwitch && <MemberSwitch />}
+                  {ui}
+                </FYProvider>
+              </ViewMemberProvider>
             </AuthProvider>
           </ToastProvider>
         </MemoryRouter>
@@ -108,4 +123,14 @@ export function failOnConsoleError() {
       throw new Error(`Expected no console.error, got ${seen.length}:\n${rendered}`);
     }
   });
+}
+
+/**
+ * Choose whose data the app shows, through the sidebar switch (render with
+ * `memberSwitch: true`). `name` is a member's full name, or "Everyone".
+ */
+export async function pickMember(user: { click: (el: Element) => Promise<void> }, name: string) {
+  const { screen } = await import('@testing-library/react');
+  await user.click(await screen.findByRole('button', { name: 'Whose money to show' }));
+  await user.click(await screen.findByRole('option', { name: new RegExp(`^${name}$`) }));
 }
