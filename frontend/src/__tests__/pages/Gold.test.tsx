@@ -300,7 +300,8 @@ describe('Gold page — recording a sale', () => {
     expect(within(table()).getByRole('button', { name: 'Delete Wedding bangles' })).toBeInTheDocument();
 
     await user.click(within(table()).getByRole('button', { name: 'Sell Wedding bangles' }));
-    expect(await screen.findByText(/record sale — wedding bangles/i)).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Record a sale' });
+    expect(within(dialog).getByLabelText(/what did you sell/i)).toHaveDisplayValue('Wedding bangles · Ravi · 20 g');
   });
 
   it('the header\'s Record a sale asks which holding, listing only unsold ones', async () => {
@@ -312,7 +313,7 @@ describe('Gold page — recording a sale', () => {
     await user.click(screen.getAllByRole('button', { name: 'Record a sale' })[0]);
     const picker = await screen.findByLabelText(/what did you sell/i);
     const options = within(picker).getAllByRole('option').map((o) => o.textContent);
-    expect(options).toEqual(['Wedding bangles', 'Gold BeES']);
+    expect(options).toEqual(['Wedding bangles · Ravi · 20 g', 'Gold BeES · Ravi · 82 units']);
   });
 
   it('sends the sale price and date, and confirms with a success toast', async () => {
@@ -332,11 +333,11 @@ describe('Gold page — recording a sale', () => {
     await screen.findByRole('table');
     await user.click(within(table()).getByRole('button', { name: 'Sell Wedding bangles' }));
 
-    const priceInput = await screen.findByLabelText(/sale price/i);
-    expect(priceInput).toHaveValue(125000); // starts at today's value
+    const priceInput = await screen.findByLabelText(/sale amount/i);
+    expect(priceInput).toHaveValue('1,25,000'); // starts at today's value
     await user.clear(priceInput);
     await user.type(priceInput, '130000');
-    await user.click(screen.getByRole('button', { name: /confirm sale/i }));
+    await user.click(screen.getByRole('button', { name: 'Record sale' }));
 
     await waitFor(() => expect(body).toBeDefined());
     expect(body).toMatchObject({ salePrice: 130000 });
@@ -361,7 +362,7 @@ describe('Gold page — recording a sale', () => {
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
     await user.click(within(table()).getByRole('button', { name: 'Sell Wedding bangles' }));
-    await user.click(await screen.findByRole('button', { name: /confirm sale/i }));
+    await user.click(await screen.findByRole('button', { name: 'Record sale' }));
 
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['assets'] });
@@ -384,7 +385,7 @@ describe('Gold page — recording a sale', () => {
     });
     await screen.findByRole('table');
     await user.click(within(table()).getByRole('button', { name: 'Sell Wedding bangles' }));
-    await user.click(await screen.findByRole('button', { name: /confirm sale/i }));
+    await user.click(await screen.findByRole('button', { name: 'Record sale' }));
 
     await waitFor(() => {
       expect(screen.getAllByText(/active loan/i).length).toBeGreaterThan(0);

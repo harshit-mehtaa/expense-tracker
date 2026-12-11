@@ -21,7 +21,7 @@ import { taxApi } from '@/api/tax';
 import type { HousePropertyDetail } from '@/types/tax';
 import { cn } from '@/lib/utils';
 import { Rupees, SectionCard, TypePill, gainTone, monthYear, signedPct } from '@/components/investments/parts';
-import { RecordSaleDialog } from '@/components/investments/RecordSaleDialog';
+import { RecordSaleDialog, propertySaleOption } from '@/components/investments/RecordSaleDialog';
 import { AddAssetDialog } from '@/components/investments/AddAssetDialog';
 import {
   LinkedRecordsCard, RentalCard, SelectedPropertyCard, propertyUse, shareOf,
@@ -243,7 +243,7 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
 
   const saleOptions = owned
     .filter((p) => saleFor === 'all' || p.id === saleFor)
-    .map((p) => ({ key: p.id, label: p.propertyName, suggestedPrice: p.currentValue }));
+    .map((p) => propertySaleOption(p, p.id));
 
   const plural = (n: number) => `${n} propert${n === 1 ? 'y' : 'ies'}`;
   const iconTone = (type: string) => PROPERTY_TYPE_COLORS[type] ?? CHIP_COLOR_FALLBACK;

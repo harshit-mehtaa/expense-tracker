@@ -25,7 +25,7 @@ import { ASSET_TYPE_COLORS, CHIP_COLOR_FALLBACK, FUEL_TYPE_COLORS, VEHICLE_TYPE_
 import { insuranceApi } from '@/api/insurance';
 import GoldPage from '@/pages/investments/Gold';
 import RealEstatePage from '@/pages/investments/RealEstate';
-import { RecordSaleDialog, type SaleOption } from '@/components/investments/RecordSaleDialog';
+import { RecordSaleDialog, goldSaleOption, propertySaleOption, type SaleOption } from '@/components/investments/RecordSaleDialog';
 import { AddAssetDialog, type AssetKind } from '@/components/investments/AddAssetDialog';
 import { Rupees, dayMonth, firstName, gainTone, monthYear } from '@/components/investments/parts';
 
@@ -331,8 +331,13 @@ export default function AssetsPage() {
   const saleOptions: SaleOption[] = activeTab === 'vehicles'
     ? heldVehicles.map((a) => ({ key: `asset:${a.id}`, label: a.name, suggestedPrice: a.value }))
     : [
-        ...heldProperties.map((p) => ({ key: `re:${p.id}`, label: p.propertyName, suggestedPrice: p.currentValue })),
-        ...heldGold.map((h) => ({ key: `gold:${h.id}`, label: h.description || GOLD_KIND_ROWS.find((k) => k.type === h.type)?.label || h.type, suggestedPrice: goldValue(h) })),
+        ...heldProperties.map((p) => propertySaleOption(p, `re:${p.id}`)),
+        ...heldGold.map((h) => goldSaleOption(h, {
+          key: `gold:${h.id}`,
+          label: h.description || GOLD_KIND_ROWS.find((k) => k.type === h.type)?.label || h.type,
+          owner: firstName(ownerName(h.userId)),
+          value: goldValue(h),
+        })),
         ...[...heldVehicles, ...heldOther].map((a) => ({ key: `asset:${a.id}`, label: a.name, suggestedPrice: a.value })),
       ];
 

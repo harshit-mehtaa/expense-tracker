@@ -210,8 +210,9 @@ describe('Real Estate page — recording a sale', () => {
 
     await user.click(screen.getByRole('button', { name: /^sell$/i }));
 
-    expect(await screen.findByText(/record sale — koramangala flat/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/sale price/i)).toHaveValue(8000000);
+    expect(await screen.findByRole('dialog', { name: 'Record a sale' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/what did you sell/i)).toHaveDisplayValue('Koramangala Flat · Bengaluru');
+    expect(screen.getByLabelText(/sale amount/i)).toHaveValue('80,00,000');
   });
 
   it('sends the sale price and date, and confirms with a success toast', async () => {
@@ -233,10 +234,10 @@ describe('Real Estate page — recording a sale', () => {
     await screen.findByText('Koramangala Flat');
     await user.click(screen.getByRole('button', { name: /^sell$/i }));
 
-    const priceInput = await screen.findByLabelText(/sale price/i);
+    const priceInput = await screen.findByLabelText(/sale amount/i);
     await user.clear(priceInput);
     await user.type(priceInput, '9500000');
-    await user.click(screen.getByRole('button', { name: /confirm sale/i }));
+    await user.click(screen.getByRole('button', { name: 'Record sale' }));
 
     await waitFor(() => expect(body).toBeDefined());
     expect(body).toMatchObject({ salePrice: 9500000 });
@@ -261,10 +262,10 @@ describe('Real Estate page — recording a sale', () => {
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
     await user.click(screen.getByRole('button', { name: /^sell$/i }));
-    const priceInput = await screen.findByLabelText(/sale price/i);
+    const priceInput = await screen.findByLabelText(/sale amount/i);
     await user.clear(priceInput);
     await user.type(priceInput, '9500000');
-    await user.click(screen.getByRole('button', { name: /confirm sale/i }));
+    await user.click(screen.getByRole('button', { name: 'Record sale' }));
 
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['assets'] });
@@ -286,7 +287,7 @@ describe('Real Estate page — recording a sale', () => {
     });
     await screen.findByText('Koramangala Flat');
     await user.click(screen.getByRole('button', { name: /^sell$/i }));
-    await user.click(screen.getByRole('button', { name: /confirm sale/i }));
+    await user.click(screen.getByRole('button', { name: 'Record sale' }));
 
     await waitFor(() => {
       expect(screen.getAllByText(/active loan/i).length).toBeGreaterThan(0);
@@ -465,9 +466,9 @@ describe('Real Estate page — reskinned layout', () => {
     await screen.findByText('Koramangala Flat');
 
     await user.click(screen.getByRole('button', { name: /record a sale/i }));
-    await user.selectOptions(screen.getByLabelText(/what did you sell/i), 'Indiranagar Flat');
-    expect(screen.getByLabelText(/sale price/i)).toHaveValue(2500000);
-    await user.click(screen.getByRole('button', { name: /confirm sale/i }));
+    await user.selectOptions(screen.getByLabelText(/what did you sell/i), 're-2');
+    expect(screen.getByLabelText(/sale amount/i)).toHaveValue('25,00,000');
+    await user.click(screen.getByRole('button', { name: 'Record sale' }));
 
     await waitFor(() => expect(soldPath).toBe('re-2'));
   });

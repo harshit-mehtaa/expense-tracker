@@ -517,10 +517,10 @@ describe('Assets page — All assets overview', () => {
     await user.click(screen.getByRole('button', { name: /record a sale/i }));
     const picker = await screen.findByLabelText(/what did you sell/i);
     const labels = Array.from(picker.querySelectorAll('option')).map((o) => o.textContent);
-    expect(labels).toEqual(['Koramangala Flat', 'Wedding bangles', 'Honda City']);
+    expect(labels).toEqual(['Koramangala Flat · Bengaluru', 'Wedding bangles · 20 g', 'Honda City']);
 
     await user.selectOptions(picker, 're:re-1');
-    await user.click(screen.getByRole('button', { name: /confirm sale/i }));
+    await user.click(screen.getByRole('button', { name: 'Record sale' }));
 
     await waitFor(() => expect(soldId).toBe('re-1'));
     expect(body).toMatchObject({ salePrice: 8000000 });
@@ -795,10 +795,10 @@ describe('Assets page — Vehicles tab', () => {
     await screen.findByText('Honda City');
     await user.click(screen.getByRole('button', { name: 'Sell Honda City' }));
 
-    const priceInput = await screen.findByLabelText(/sale price/i);
+    const priceInput = await screen.findByLabelText(/sale amount/i);
     await user.clear(priceInput);
     await user.type(priceInput, '600000');
-    await user.click(screen.getByRole('button', { name: /confirm sale/i }));
+    await user.click(screen.getByRole('button', { name: 'Record sale' }));
 
     await waitFor(() => expect(body).toBeDefined());
     expect(body).toMatchObject({ salePrice: 600000 });
@@ -825,7 +825,7 @@ describe('Assets page — Vehicles tab', () => {
     expect(screen.getByText(/secures: hdfc bank/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Sell Honda City' }));
-    await user.click(await screen.findByRole('button', { name: /confirm sale/i }));
+    await user.click(await screen.findByRole('button', { name: 'Record sale' }));
 
     await waitFor(() => {
       expect(screen.getAllByText(/active loan/i).length).toBeGreaterThan(0);

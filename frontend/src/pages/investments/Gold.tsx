@@ -20,7 +20,7 @@ import { CHIP_COLOR_FALLBACK, GOLD_TYPE_COLORS } from '@/lib/chipColors';
 import { formatDate } from '@/lib/dateFormat';
 import { cn } from '@/lib/utils';
 import { MixDonut } from '@/components/investments/MixDonut';
-import { RecordSaleDialog } from '@/components/investments/RecordSaleDialog';
+import { RecordSaleDialog, goldSaleOption, goldQuantityLabel as quantityLabel, type SaleOption } from '@/components/investments/RecordSaleDialog';
 import { AddAssetDialog } from '@/components/investments/AddAssetDialog';
 import { Rupees, SectionCard, compactRupees, TypePill, dayMonth, firstName, gainTone, monthYear, signedPct } from '@/components/investments/parts';
 import { invalidateNetWorth } from '@/lib/queryInvalidation';
@@ -64,13 +64,6 @@ type GoldForm = z.infer<typeof goldSchema>;
 
 const valueOf = (h: GoldHolding) => h.quantityGrams * h.currentPricePerGram;
 const paidOf = (h: GoldHolding) => h.quantityGrams * h.purchasePricePerGram;
-
-/** "152.8 g" for gold by weight, "82 units" for an ETF. */
-function quantityLabel(h: Pick<GoldHolding, 'type' | 'quantityGrams'>): string {
-  const n = Number(h.quantityGrams.toFixed(3));
-  if (h.type === 'GOLD_ETF') return `${n.toLocaleString('en-IN')} unit${n === 1 ? '' : 's'}`;
-  return `${n.toLocaleString('en-IN')} g`;
-}
 
 /** "240 g + 82 ETF units", leaving out whichever side is empty. */
 function quantityTotal(holdings: GoldHolding[], etfWord = 'ETF units'): string {
@@ -206,7 +199,7 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
   const ownerColor = (h: GoldHolding) => members.find((m) => m.id === ownerId(h))?.colorTag;
   const holdingName = (h: GoldHolding) => h.description || GOLD_TYPES[h.type] || h.type;
 
-  const saleOptions = held.map((h) => ({ key: h.id, label: holdingName(h), suggestedPrice: valueOf(h) }));
+  const saleOptions: SaleOption[] = held.map((h) => goldSaleOption(h, { key: h.id, label: holdingName(h), owner: firstName(ownerName(h)), value: valueOf(h) }));
 
   function submitPrice(e: FormEvent) {
     e.preventDefault();
