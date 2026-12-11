@@ -10,7 +10,7 @@ import { toDateInputValue } from '@/lib/dateFormat';
 import { formatAccountOption } from '@/lib/accountFormat';
 import { toCategoryTreeOptions, getCategoryTreeOptionLabel } from '@/lib/categoryUtils';
 import api from '@/lib/api';
-import { LoanDialog } from './LoanDialog';
+import { Dialog } from '@/components/shared/Dialog';
 import { loanName } from './loanDisplay';
 
 type Mode = 'reduce_tenure' | 'reduce_emi';
@@ -103,7 +103,7 @@ export function RecordPrepaymentDialog({ loans, initialLoanId, initialAmount, on
   });
 
   return (
-    <LoanDialog title="Record prepayment" subtitle="Money you have already paid towards a loan, over and above the EMI." onClose={onClose}>
+    <Dialog title="Record prepayment" subtitle="Money you have already paid towards a loan, over and above the EMI." onClose={onClose}>
       <div className="space-y-3">
         <div className="space-y-1">
           <Label htmlFor="prepay-loan">Loan</Label>
@@ -210,6 +210,6 @@ export function RecordPrepaymentDialog({ loans, initialLoanId, initialAmount, on
           )}
         </div>
       )}
-    </LoanDialog>
+    </Dialog>
   );
 }

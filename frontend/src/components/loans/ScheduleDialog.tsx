@@ -7,7 +7,7 @@ import { formatINRShort } from '@/lib/indianFormat';
 import { formatDate } from '@/lib/dateFormat';
 import { monthYear } from '@/lib/loanMaths';
 import { CHART_PALETTE, AXIS_STYLE, GRID_STYLE, CustomTooltip } from '@/lib/chartUtils';
-import { LoanDialog } from './LoanDialog';
+import { Dialog } from '@/components/shared/Dialog';
 import { loanTitle } from './loanDisplay';
 
 /**
@@ -44,7 +44,7 @@ export function ScheduleDialog({ loan, schedule, dates, totalInterest, onClose }
   else if (loan.isTaxDeductible) details.push(['Tax', 'Tax deductible']);
 
   return (
-    <LoanDialog
+    <Dialog
       title="Full schedule"
       subtitle={`${loanTitle(loan)} · ${loan.interestRate}% a year`}
       onClose={onClose}
@@ -149,6 +149,6 @@ export function ScheduleDialog({ loan, schedule, dates, totalInterest, onClose }
           </table>
         </div>
       </section>
-    </LoanDialog>
+    </Dialog>
   );
 }

@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner';
 // A generic modal shell despite its name: Escape, backdrop click, labelled title.
-import { LoanDialog as Dialog } from '@/components/loans/LoanDialog';
+import { Dialog } from '@/components/shared/Dialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { useViewMember } from '@/contexts/ViewMemberContext';
 import { useHideAmounts } from '@/contexts/HideAmountsContext';
@@ -424,7 +424,7 @@ function EditNomination({ line, onClose }: { line: NomineeLine; onClose: () => v
   const busy = save.isPending || clear.isPending;
   const radio = 'flex cursor-pointer items-start gap-2 rounded-xl border border-border p-3 text-sm has-[:checked]:border-primary';
   return (
-    <Dialog title={`Nominee for ${line.label}`} subtitle={[line.detail, line.holder.name].filter(Boolean).join(' · ')} onClose={onClose}>
+    <Dialog title={`Nominee for ${line.label}`} subtitle={[line.detail, line.holder.name].filter(Boolean).join(' · ')} size="md" onClose={onClose}>
       <fieldset className="space-y-2">
         <legend className="mb-1 text-sm font-semibold">Status</legend>
         <label className={radio}>
@@ -513,7 +513,7 @@ function EditWill({ will, onClose }: { will: WillEntry; onClose: () => void }) {
     onError: (err) => setError(serverMessage(err, 'Couldn’t save. Try again.')),
   });
   return (
-    <Dialog title={`Will · ${will.user.name}`} subtitle="When it was made and where the original is kept. Leave both empty if there is none." onClose={onClose}>
+    <Dialog title={`Will · ${will.user.name}`} subtitle="When it was made and where the original is kept. Leave both empty if there is none." size="md" onClose={onClose}>
       <div className="space-y-3">
         <div className="space-y-1">
           <Label htmlFor="will-date">Made on</Label>
