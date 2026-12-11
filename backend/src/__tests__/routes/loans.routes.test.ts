@@ -598,6 +598,7 @@ describe('loan rate changes and previews', () => {
 
   it.each([
     ['a rate over 50', { ...RATE, newRate: 51 }],
+    ['a rate with more than two decimals', { ...RATE, newRate: 8.555 }],
     ['an unknown reason', { ...RATE, reason: 'WHIM' }],
     ['an unknown adjust', { ...RATE, adjust: 'BOTH' }],
     ['a zero fee', { ...RATE, feeAmount: 0 }],

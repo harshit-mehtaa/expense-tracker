@@ -5,6 +5,7 @@ import { Dialog } from '@/components/shared/Dialog';
 import { Segmented } from '@/components/shared/Segmented';
 import { AmountInput, FIELD, Field } from '@/components/shared/Field';
 import { loansApi, type Loan, type RecordPrepaymentInput } from '@/api/loans';
+import { invalidateNetWorth, invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import { useToast } from '@/contexts/ToastContext';
 import { useDebounced } from '@/hooks/useDebounced';
 import { formatINRWhole } from '@/lib/indianFormat';
@@ -92,12 +93,13 @@ export function RecordPrepaymentDialog({ loans, initialLoanId, initialAmount, on
     }),
     onSuccess: () => {
       // The loan's figures, its schedule and history, and the new ledger expenses.
-      qc.invalidateQueries({ queryKey: ['loans'] });
-      qc.invalidateQueries({ queryKey: ['report-networth'] });
+      // The payment and any charge are ledger expenses: everything a transaction moves.
+      invalidateTransactionMutationCaches(qc);
+      invalidateNetWorth(qc);
       qc.invalidateQueries({ queryKey: ['loan-amort', loanId] });
       qc.invalidateQueries({ queryKey: ['loan-prepayments', loanId] });
-      qc.invalidateQueries({ queryKey: ['transactions'] });
-      qc.invalidateQueries({ queryKey: ['accounts'] });
+      // Assets show each secured loan's outstanding balance.
+      qc.invalidateQueries({ queryKey: ['assets'] });
       toast({ title: 'Prepayment recorded', variant: 'success' });
       onClose();
     },

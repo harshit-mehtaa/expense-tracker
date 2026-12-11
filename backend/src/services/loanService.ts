@@ -6,6 +6,7 @@ import {
 } from '../utils/loanMath';
 import { istDay } from '../utils/financialYear';
 import { prepareTransaction, writeTransactionTx, type NewTransactionInput } from './transactionService';
+import { ensureCashAccount, lockAccountsForBalanceWrite } from './accountService';
 import { recordAuditLog } from './auditService';
 import type { Prisma, LoanType, Loan, RateChangeAdjust, RateChangeReason } from '@prisma/client';
 
@@ -415,10 +416,18 @@ function dateOnly(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** The latest effective date among the loan's applied or pending rate changes. */
-async function latestRateChangeDate(loanId: string): Promise<string | null> {
-  const last = await prisma.loanRateChange.findFirst({
-    where: { loanId, failedReason: null },
+/**
+ * The latest effective date among the loan's rate changes: applied ones only, or pending
+ * ones too. A prepayment only needs the applied ones, since a pending change is worked
+ * out again from the balance on its day; a new rate change must follow both.
+ */
+async function latestRateChangeDate(
+  db: Prisma.TransactionClient,
+  loanId: string,
+  { includePending }: { includePending: boolean },
+): Promise<string | null> {
+  const last = await db.loanRateChange.findFirst({
+    where: { loanId, failedReason: null, ...(includePending ? {} : { appliedAt: { not: null } }) },
     orderBy: { effectiveFrom: 'desc' },
     select: { effectiveFrom: true },
   });
@@ -451,7 +460,7 @@ async function assertPrepaymentDate(loan: Loan, date: string) {
   if (day < dateOnly(loan.disbursementDate)) throw AppError.validationError('A prepayment cannot be dated before the loan was taken');
   // The savings are worked out at the loan's current rate, which is only right from the
   // latest rate change on.
-  const last = await latestRateChangeDate(loan.id);
+  const last = await latestRateChangeDate(prisma, loan.id, { includePending: false });
   if (last && day < last) throw AppError.validationError('A prepayment cannot be dated before the latest rate change');
 }
 
@@ -524,6 +533,10 @@ export async function recordLoanPrepayment(
     : null;
 
   return prisma.$transaction(async (tx) => {
+    // Accounts before the loan: the order every other loan-linked write takes its locks
+    // in (createTransaction locks the account, then updates the loan), so two of them
+    // can never wait on each other.
+    await lockAccountsForBalanceWrite(tx, [input.bankAccountId]);
     const current = await lockLoan(tx, loanId);
     const result = planPrepayment(loanState(current), input.amount, input.mode);
     if (!result.ok) throw AppError.validationError(PLAN_FAILURE_MESSAGES[result.reason]);
@@ -577,21 +590,30 @@ export interface RecordRateChangeInput {
   feeAmount?: number | null;
 }
 
+/**
+ * How a new change sits among the loan's others: at most one waits at a time, and none
+ * starts before the latest. The save runs this again under the loan's lock, so two saves
+ * at once can't both pass it.
+ */
+async function assertRateChangeOrder(db: Prisma.TransactionClient, loanId: string, day: string) {
+  const pending = await db.loanRateChange.findFirst({
+    where: { loanId, appliedAt: null, failedReason: null },
+    select: { effectiveFrom: true },
+  });
+  if (pending) {
+    throw AppError.conflict(`A rate change from ${dateOnly(pending.effectiveFrom)} is already waiting. Cancel it first.`);
+  }
+  const last = await latestRateChangeDate(db, loanId, { includePending: true });
+  if (last && day < last) throw AppError.validationError('The new rate cannot start before the latest rate change');
+}
+
 /** Checks shared by the preview and the save. Returns whether the change waits. */
 async function assertRateChange(loan: Loan, input: { newRate: number; effectiveFrom: string }) {
   if (loan.closedAt) throw AppError.badRequest('This loan is closed');
   if (!(Number(loan.outstandingBalance) > 0.5)) throw AppError.badRequest(PLAN_FAILURE_MESSAGES.NOTHING_OWED);
   const day = input.effectiveFrom.slice(0, 10);
   if (day < dateOnly(loan.disbursementDate)) throw AppError.validationError('The new rate cannot start before the loan was taken');
-  const pending = await prisma.loanRateChange.findFirst({
-    where: { loanId: loan.id, appliedAt: null, failedReason: null },
-    select: { effectiveFrom: true },
-  });
-  if (pending) {
-    throw AppError.conflict(`A rate change from ${dateOnly(pending.effectiveFrom)} is already waiting. Cancel it first.`);
-  }
-  const last = await latestRateChangeDate(loan.id);
-  if (last && day < last) throw AppError.validationError('The new rate cannot start before the latest rate change');
+  await assertRateChangeOrder(prisma, loan.id, day);
   const waits = day > todayIST();
   if (!waits && input.newRate === Number(loan.interestRate)) {
     throw AppError.validationError('The new rate is the same as the current one');
@@ -668,10 +690,12 @@ export async function recordRateChange(
   const waits = await assertRateChange(loan, input);
 
   // Posted from the account the EMIs come from, attributed to the loan's owner. Not
-  // linked to the loan: a loan-linked expense would cut the outstanding balance.
+  // linked to the loan: a loan-linked expense would cut the outstanding balance. A loan
+  // with no account pays it in cash, so the fee still leaves some balance.
   const fee = input.feeAmount
     ? await prepared(loan.userId, {
       bankAccountId: loan.bankAccountId ?? undefined,
+      paymentMode: loan.bankAccountId ? undefined : 'CASH',
       amount: input.feeAmount,
       type: 'EXPENSE',
       description: `Rate change fee — ${loan.lenderName}`,
@@ -680,13 +704,19 @@ export async function recordRateChange(
     : null;
 
   const result = await prisma.$transaction(async (tx) => {
+    // The fee's account is locked before the loan, the order createTransaction takes them in.
+    const feeAccountId = fee ? loan.bankAccountId ?? (await ensureCashAccount(tx, loan.userId)).id : null;
+    await lockAccountsForBalanceWrite(tx, [feeAccountId]);
     const current = await lockLoan(tx, loanId);
+    await assertRateChangeOrder(tx, loanId, input.effectiveFrom.slice(0, 10));
     let figures: ReturnType<typeof appliedFigures> | null = null;
     if (!waits) {
       figures = appliedFigures(current, input.newRate, input.adjust);
       if (!figures.ok) throw AppError.validationError(PLAN_FAILURE_MESSAGES[figures.reason]);
     }
-    const feeTransaction = fee ? await writeTransactionTx(tx, loan.userId, fee.data, fee.categoryId) : null;
+    const feeTransaction = fee
+      ? await writeTransactionTx(tx, loan.userId, { ...fee.data, bankAccountId: feeAccountId! }, fee.categoryId)
+      : null;
     const change = await tx.loanRateChange.create({
       data: {
         loanId,

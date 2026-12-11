@@ -38,8 +38,13 @@ vi.mock('../services/transactionService', () => ({
   writeTransactionTx: vi.fn(),
 }));
 vi.mock('../services/auditService', () => ({ recordAuditLog: vi.fn() }));
+vi.mock('../services/accountService', () => ({
+  ensureCashAccount: vi.fn(async () => ({ id: 'acc-cash' })),
+  lockAccountsForBalanceWrite: vi.fn(async () => undefined),
+}));
 
 import { prisma } from '../config/prisma';
+import { lockAccountsForBalanceWrite } from '../services/accountService';
 import { writeTransactionTx, prepareTransaction } from '../services/transactionService';
 import {
   buildAmortizationSchedule,
@@ -587,6 +592,24 @@ describe('recordLoanPrepayment', () => {
     await expect(recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 1, date: '2023-12-15', mode: 'reduce_tenure' }))
       .rejects.toThrow('before the latest rate change');
     expect(writeTxMock).not.toHaveBeenCalled();
+  });
+
+  it('only an applied rate change bounds the date: one still waiting does not block a prepayment today', async () => {
+    rateChangeMock.findFirst.mockImplementation(async (args: any) =>
+      (args.where.appliedAt ? null : { effectiveFrom: new Date('2024-01-01') }));
+    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 500_000, date: '2023-12-15', mode: 'reduce_tenure' });
+    expect(rateChangeMock.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { loanId: 'loan-1', failedReason: null, appliedAt: { not: null } },
+    }));
+    expect(writeTxMock).toHaveBeenCalled();
+  });
+
+  it('locks the paying account before the loan, the order every loan-linked write uses', async () => {
+    const order: string[] = [];
+    (lockAccountsForBalanceWrite as any).mockImplementationOnce(async (_tx: unknown, ids: unknown[]) => { order.push(`accounts:${ids.join(',')}`); });
+    loanMock.update.mockImplementationOnce(async (args: any) => { order.push('loan'); return { ...PREPAY_LOAN, ...args.data }; });
+    await recordLoanPrepayment('u1', 'MEMBER', 'loan-1', { amount: 500_000, date: '2023-12-15', mode: 'reduce_tenure', bankAccountId: 'acc-1' });
+    expect(order).toEqual(['accounts:acc-1', 'loan']);
   });
 
   it('refuses when the loan as it stands under the lock cannot be planned', async () => {

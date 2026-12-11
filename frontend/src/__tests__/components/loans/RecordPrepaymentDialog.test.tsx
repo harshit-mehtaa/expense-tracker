@@ -151,7 +151,9 @@ describe('RecordPrepaymentDialog', () => {
     });
     expect(screen.getByText('Prepayment recorded')).toBeInTheDocument();
     const keys = invalidate.mock.calls.map((c) => (c[0] as any).queryKey);
-    expect(keys).toEqual(expect.arrayContaining([['loans'], ['loan-amort', 'l-1'], ['loan-prepayments', 'l-1'], ['transactions']]));
+    expect(keys).toEqual(expect.arrayContaining([['loans'], ['loan-amort', 'l-1'], ['loan-prepayments', 'l-1'], ['transactions'],
+      // Assets show each secured loan's balance; the payment is an expense budgets count.
+      ['assets'], ['accounts'], ['budgets'], ['budgets-actuals'], ['dashboard']]));
   });
 
   it('sends no account and no charge when none was given', async () => {

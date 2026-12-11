@@ -71,7 +71,7 @@ const loanSchema = z.object({
   owners: z.array(loanOwnerSchema).min(1).optional(),
   rateType: z.enum(['FIXED', 'FLOATING', 'FIXED_THEN_FLOATING']).nullable().optional(),
   rateBenchmark: z.enum(['REPO', 'MCLR', 'TBILL', 'OTHER']).nullable().optional(),
-  rateSpread: z.number().min(0).max(20).nullable().optional(),
+  rateSpread: z.number().min(0).max(20).multipleOf(0.01).nullable().optional(),
   fixedUntil: optionalDate,
   rateResetRule: z.enum(['ON_BENCHMARK_CHANGE', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY']).nullable().optional(),
   rateChangeAdjust: z.enum(['KEEP_EMI', 'KEEP_TENURE']).nullable().optional(),
@@ -169,7 +169,8 @@ router.post('/:id/prepayments', asyncHandler(async (req, res) => {
 }));
 
 const rateChangeSchema = z.object({
-  newRate: z.number().positive().max(50),
+  // Stored as Decimal(5,2): planned at more places than that, the saved EMI would not match.
+  newRate: z.number().positive().max(50).multipleOf(0.01),
   effectiveFrom: dayString,
   reason: z.enum(['BENCHMARK_CHANGED', 'SPREAD_CHANGED', 'FIXED_PERIOD_ENDED', 'BANK_RESET', 'OTHER']),
   adjust: z.enum(['KEEP_EMI', 'KEEP_TENURE']),

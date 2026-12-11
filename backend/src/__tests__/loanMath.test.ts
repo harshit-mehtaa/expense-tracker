@@ -348,6 +348,33 @@ describe('planRateChange', () => {
   });
 });
 
+describe('a loan already past 30 years', () => {
+  // ₹12L at 12% paying ₹12,100: about 482 months left, past the schedule's cap.
+  const LONG = { ...LOAN, outstanding: 1_200_000, rate: 12, emi: 12_100 };
+
+  it('can still be prepaid, and the prepayment shortens it', () => {
+    const r = planPrepayment(LONG, 100_000, 'reduce_tenure');
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.plan.remainingBefore).toBeGreaterThan(MAX_SCHEDULE_MONTHS);
+    expect(r.plan.remainingAfter).toBeLessThan(r.plan.remainingBefore);
+    const emi = planPrepayment(LONG, 100_000, 'reduce_emi');
+    if (!emi.ok) throw new Error(emi.reason);
+    expect(emi.plan.newEmi).toBeLessThan(12_100);
+  });
+
+  it('takes a rate cut that leaves it shorter, even if still past 30 years', () => {
+    const r = planRateChange(LONG, 11.9, 'KEEP_EMI');
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.plan.remainingAfter).toBeGreaterThan(MAX_SCHEDULE_MONTHS);
+    expect(r.plan.remainingAfter).toBeLessThan(r.plan.remainingBefore);
+    expect(planRateChange(LONG, 12.5, 'KEEP_TENURE').ok).toBe(true);
+  });
+
+  it('still refuses a rise that would make it longer than it already is', () => {
+    expect(planRateChange(LONG, 12.05, 'KEEP_EMI')).toEqual({ ok: false, reason: 'TOO_LONG' });
+  });
+});
+
 describe('planPrepayment', () => {
   it('reduce_tenure: same EMI, fewer months, earlier end date, less interest', () => {
     const r = planPrepayment(LOAN, 500_000, 'reduce_tenure');

@@ -39,7 +39,7 @@ type User = ReturnType<typeof userEvent.setup>;
 function setup({ loan = null, targetUserId, derive, save }: {
   loan?: Loan | null;
   targetUserId?: string;
-  derive?: () => Response;
+  derive?: () => Response | Promise<Response>;
   save?: () => Response;
 } = {}) {
   const seen: { derives: any[]; body?: any; params?: URLSearchParams; method?: string } = { derives: [] };
@@ -309,6 +309,26 @@ describe('LoanFormDialog — adding a loan', () => {
     expect(screen.queryByLabelText(/^Asset name/)).not.toBeInTheDocument();
   });
 
+  it('Enter in the new asset’s fields does not submit the loan', async () => {
+    const user = userEvent.setup();
+    const { seen } = setup();
+    await user.click(await screen.findByRole('button', { name: '+ Add a new asset' }));
+    await user.type(screen.getByLabelText(/^Asset name/), 'Flat 9{Enter}');
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(seen.body).toBeUndefined();
+  });
+
+  it('holds Save while the EMI and end date are being worked out', async () => {
+    const user = userEvent.setup();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    setup({ derive: async () => { await gate; return HttpResponse.json({ data: DERIVED }); } });
+    await fillNewLoan(user);
+    await waitFor(() => expect(submit()).toBeDisabled());
+    release();
+    await waitFor(() => expect(submit()).toBeEnabled());
+  });
+
   it('selects an asset added from the dialog', async () => {
     const user = userEvent.setup();
     renderPage(<LoanFormDialog loan={null} ownerOptions={OWNERS} onClose={vi.fn()} />, {
@@ -429,6 +449,18 @@ describe('LoanFormDialog — editing a loan', () => {
     await user.click(submit());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(seen.body).toMatchObject({ tenureMonths: 300, endDate: '2046-12-05', emiAmount: 42850 });
+  });
+
+  it('a tenure changed and changed back saves the end date the loan already had', async () => {
+    const user = userEvent.setup();
+    const { seen, onClose } = setup({ loan: LOAN });
+    await user.selectOptions(screen.getByLabelText(/^Tenure/), '300');
+    await waitFor(() => expect(seen.derives).toHaveLength(1));
+    expect(await preview().findByText('Dec 2046')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText(/^Tenure/), '240');
+    await user.click(submit());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(seen.body).toMatchObject({ tenureMonths: 240, endDate: '2038-09-05' });
   });
 
   it('a new first EMI restarts the schedule from it', async () => {

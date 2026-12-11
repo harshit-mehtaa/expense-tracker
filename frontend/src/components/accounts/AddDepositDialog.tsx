@@ -87,7 +87,7 @@ export function AddDepositDialog({ targetUserId, ownerOptions, onClose }: {
   else if (num(rate) > 99) errors.rate = 'Enter a rate below 100%';
   if (!start) errors.start = 'Pick the start date';
   const shown = (k: string) => (submitted ? errors[k] : undefined);
-  const err = (k: string) => (shown(k) ? { 'aria-invalid': true, 'aria-describedby': `${k}-error` } : {});
+  const err = (k: string) => (shown(k) ? { 'aria-invalid': true, 'aria-describedby': `dep-${k}-error` } : {});
 
   const maturesOn = start ? addMonths(dateOf(start), months) : null;
   const quote = positive(amount) && positive(rate) && !errors.rate
@@ -158,34 +158,34 @@ export function AddDepositDialog({ targetUserId, ownerOptions, onClose }: {
       </div>
 
       <div className="grid gap-3.5 sm:grid-cols-3">
-        <Field id="bank" label="Bank" required error={shown('bank')}>
-          <input id="bank" list="bank-options" className={FIELD} placeholder="e.g. SBI" value={bank} onChange={(e) => setBank(e.target.value)} {...err('bank')} />
-          <datalist id="bank-options">{banks.map((b) => <option key={b} value={b} />)}</datalist>
+        <Field id="dep-bank" label="Bank" required error={shown('bank')}>
+          <input id="dep-bank" list="dep-bank-options" className={FIELD} placeholder="e.g. SBI" value={bank} onChange={(e) => setBank(e.target.value)} {...err('bank')} />
+          <datalist id="dep-bank-options">{banks.map((b) => <option key={b} value={b} />)}</datalist>
         </Field>
         {isAdmin && (
-          <Field id="holder" label="Holder" required>
-            <select id="holder" className={FIELD} value={holderId} onChange={(e) => { setHolder(e.target.value); if (e.target.value === nominee) setNominee(''); }}>
+          <Field id="dep-holder" label="Holder" required>
+            <select id="dep-holder" className={FIELD} value={holderId} onChange={(e) => { setHolder(e.target.value); if (e.target.value === nominee) setNominee(''); }}>
               {holders.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
           </Field>
         )}
-        <Field id="amount" label={kind === 'FD' ? 'Amount' : 'Every month'} required error={shown('amount')}>
-          <AmountInput id="amount" value={amount} onChange={(e) => setAmount(e.target.value)} invalid={!!shown('amount')} aria-describedby={shown('amount') ? 'amount-error' : undefined} />
+        <Field id="dep-amount" label={kind === 'FD' ? 'Amount' : 'Every month'} required error={shown('amount')}>
+          <AmountInput id="dep-amount" value={amount} onChange={(e) => setAmount(e.target.value)} invalid={!!shown('amount')} aria-describedby={shown('amount') ? 'dep-amount-error' : undefined} />
         </Field>
-        <Field id="rate" label="Interest rate" required error={shown('rate')}>
-          <input id="rate" inputMode="decimal" className={FIELD} placeholder="7.10" value={rate} onChange={(e) => setRate(e.target.value)} {...err('rate')} />
+        <Field id="dep-rate" label="Interest rate" required error={shown('rate')}>
+          <input id="dep-rate" inputMode="decimal" className={FIELD} placeholder="7.10" value={rate} onChange={(e) => setRate(e.target.value)} {...err('rate')} />
         </Field>
-        <Field id="tenure" label="Tenure" required>
-          <select id="tenure" className={FIELD} value={tenure} onChange={(e) => setTenure(e.target.value)}>
+        <Field id="dep-tenure" label="Tenure" required>
+          <select id="dep-tenure" className={FIELD} value={tenure} onChange={(e) => setTenure(e.target.value)}>
             {TENURES.map((m) => <option key={m} value={m}>{tenureLabel(m)}</option>)}
           </select>
         </Field>
-        <Field id="start" label="Start date" required error={shown('start')}>
-          <input id="start" type="date" className={FIELD} value={start} onChange={(e) => setStart(e.target.value)} {...err('start')} />
+        <Field id="dep-start" label="Start date" required error={shown('start')}>
+          <input id="dep-start" type="date" className={FIELD} value={start} onChange={(e) => setStart(e.target.value)} {...err('start')} />
         </Field>
         {kind === 'FD' && (
-          <Field id="payout" label="Interest paid" className="sm:col-span-2">
-            <select id="payout" className={FIELD} value={payout} onChange={(e) => setPayout(e.target.value as InterestPayout)}>
+          <Field id="dep-payout" label="Interest paid" className="sm:col-span-2">
+            <select id="dep-payout" className={FIELD} value={payout} onChange={(e) => setPayout(e.target.value as InterestPayout)}>
               {PAYOUTS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
             </select>
           </Field>
@@ -215,8 +215,8 @@ export function AddDepositDialog({ targetUserId, ownerOptions, onClose }: {
             <span>Tax-saver FD (80C)<span className="block text-xs text-muted-foreground">Locked in for five years</span></span>
           </label>
         )}
-        <Field id="nominee" label="Nominee" optional>
-          <select id="nominee" className={FIELD} value={nominee} onChange={(e) => setNominee(e.target.value)}>
+        <Field id="dep-nominee" label="Nominee" optional>
+          <select id="dep-nominee" className={FIELD} value={nominee} onChange={(e) => setNominee(e.target.value)}>
             <option value="">None</option>
             {nominees.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>

@@ -269,6 +269,14 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
     if (d.endDate) setEndDate(d.endDate.slice(0, 10));
     if (!editing && d.emiAmount != null && !dirtyFields.emiAmount) setValue('emiAmount', d.emiAmount);
   }, [derived.data, editing, dirtyFields.emiAmount, setValue]);
+  // Terms changed and then changed back: the saved end date holds again, not the one
+  // worked out for the terms in between.
+  useEffect(() => {
+    if (editing && !termsChanged) setEndDate(loan ? loan.endDate.slice(0, 10) : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, termsChanged]);
+  // A save while the EMI and end date are being worked out would send the old terms' figures.
+  const deriving = termsChanged && derived.isFetching;
 
   // A loan entered mid-life: what the schedule says is left, until the user says
   // otherwise. Overstating it would overstate the debt and the 24(b) interest.
@@ -374,7 +382,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
       footer={<>
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
         {/* The end date comes from the server: no loan is sent without one. */}
-        <Button type="submit" disabled={save.isPending || (!editing && derived.isError)}>{save.isPending ? 'Saving…' : editing ? 'Save loan' : 'Add loan'}</Button>
+        <Button type="submit" disabled={save.isPending || deriving || (!editing && derived.isError)}>{save.isPending ? 'Saving…' : editing ? 'Save loan' : 'Add loan'}</Button>
       </>}
     >
       <div className="flex flex-col gap-2">
@@ -609,6 +617,8 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
           </Field>
         </div>
         {showNewAsset && (
+          // Its own small form inside the loan's: Enter in it must not submit the loan.
+          <div onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault(); }}>
           <NewAssetForm
             loanType={v.loanType}
             targetUserId={targetUserId}
@@ -616,6 +626,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
             onCreated={(id) => { setValue('assetId', id, { shouldValidate: true }); setShowNewAsset(false); }}
             onCancel={() => setShowNewAsset(false)}
           />
+          </div>
         )}
       </div>
 

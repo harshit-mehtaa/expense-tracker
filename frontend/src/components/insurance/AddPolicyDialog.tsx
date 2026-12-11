@@ -117,7 +117,7 @@ export function AddPolicyDialog({ targetUserId, ownerOptions, onClose }: {
   const docError = doc ? fileTooLargeMessage(doc, MAX_DOCUMENT_BYTES) : null;
   if (docError) errors.doc = docError;
   const shown = (k: string) => (submitted ? errors[k] : undefined);
-  const err = (k: string) => (shown(k) ? { 'aria-invalid': true, 'aria-describedby': `${k}-error` } : {});
+  const err = (k: string) => (shown(k) ? { 'aria-invalid': true, 'aria-describedby': `pol-${k}-error` } : {});
 
   // A year's premium, for what can be claimed against the cap this year.
   const step = PREMIUM_STEP_MONTHS[frequency];
@@ -218,8 +218,8 @@ export function AddPolicyDialog({ targetUserId, ownerOptions, onClose }: {
           })}
         </div>
         {cover === 'OTHER' && (
-          <Field id="other-cover" label="Which cover?" className="sm:w-1/2">
-            <select id="other-cover" className={FIELD} value={other} onChange={(e) => setOther(e.target.value)}>
+          <Field id="pol-other-cover" label="Which cover?" className="sm:w-1/2">
+            <select id="pol-other-cover" className={FIELD} value={other} onChange={(e) => setOther(e.target.value)}>
               {OTHER_COVERS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
             </select>
           </Field>
@@ -227,21 +227,21 @@ export function AddPolicyDialog({ targetUserId, ownerOptions, onClose }: {
       </div>
 
       <div className="grid gap-3.5 sm:grid-cols-3">
-        <Field id="insurer" label="Insurer" required error={shown('insurer')}>
-          <input id="insurer" className={FIELD} placeholder="Insurer name" value={insurer} onChange={(e) => setInsurer(e.target.value)} {...err('insurer')} />
+        <Field id="pol-insurer" label="Insurer" required error={shown('insurer')}>
+          <input id="pol-insurer" className={FIELD} placeholder="Insurer name" value={insurer} onChange={(e) => setInsurer(e.target.value)} {...err('insurer')} />
         </Field>
-        <Field id="number" label="Policy number" required error={shown('number')}>
-          <input id="number" className={FIELD} placeholder="As on the policy" value={number} onChange={(e) => setNumber(e.target.value)} {...err('number')} />
+        <Field id="pol-number" label="Policy number" required error={shown('number')}>
+          <input id="pol-number" className={FIELD} placeholder="As on the policy" value={number} onChange={(e) => setNumber(e.target.value)} {...err('number')} />
         </Field>
         {isAdmin && (
-          <Field id="holder" label="Policyholder" required>
-            <select id="holder" className={FIELD} value={holderId} onChange={(e) => { setHolder(e.target.value); if (e.target.value === nominee) setNominee(''); }}>
+          <Field id="pol-holder" label="Policyholder" required>
+            <select id="pol-holder" className={FIELD} value={holderId} onChange={(e) => { setHolder(e.target.value); if (e.target.value === nominee) setNominee(''); }}>
               {holders.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
           </Field>
         )}
-        <Field id="sum" label={life ? 'Sum assured' : 'Sum insured'} required error={shown('sum')}>
-          <AmountInput id="sum" value={sum} onChange={(e) => setSum(e.target.value)} invalid={!!shown('sum')} />
+        <Field id="pol-sum" label={life ? 'Sum assured' : 'Sum insured'} required error={shown('sum')}>
+          <AmountInput id="pol-sum" value={sum} onChange={(e) => setSum(e.target.value)} invalid={!!shown('sum')} />
         </Field>
       </div>
 
@@ -274,16 +274,16 @@ export function AddPolicyDialog({ targetUserId, ownerOptions, onClose }: {
       )}
 
       <div className="grid gap-3.5 sm:grid-cols-3">
-        <Field id="premium" label="Premium" required error={shown('premium')}>
-          <AmountInput id="premium" value={premium} onChange={(e) => setPremium(e.target.value)} invalid={!!shown('premium')} />
+        <Field id="pol-premium" label="Premium" required error={shown('premium')}>
+          <AmountInput id="pol-premium" value={premium} onChange={(e) => setPremium(e.target.value)} invalid={!!shown('premium')} />
         </Field>
-        <Field id="frequency" label="Paid">
-          <select id="frequency" className={FIELD} value={frequency} onChange={(e) => setFrequency(e.target.value)}>
+        <Field id="pol-frequency" label="Paid">
+          <select id="pol-frequency" className={FIELD} value={frequency} onChange={(e) => setFrequency(e.target.value)}>
             {FREQUENCIES.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
           </select>
         </Field>
-        <Field id="nextDue" label="Next due" required error={shown('nextDue')}>
-          <input id="nextDue" type="date" min={today} className={FIELD} value={nextDue} onChange={(e) => setNextDue(e.target.value)} {...err('nextDue')} />
+        <Field id="pol-nextDue" label="Next due" required error={shown('nextDue')}>
+          <input id="pol-nextDue" type="date" min={today} className={FIELD} value={nextDue} onChange={(e) => setNextDue(e.target.value)} {...err('nextDue')} />
         </Field>
       </div>
 
@@ -303,17 +303,17 @@ export function AddPolicyDialog({ targetUserId, ownerOptions, onClose }: {
       <div className="flex flex-col gap-3.5 border-t border-border pt-[18px]">
         <p className="text-[15px] font-bold">Optional</p>
         <div className="grid gap-3.5 sm:grid-cols-2">
-          <Field id="nominee" label="Nominee" optional>
-            <select id="nominee" className={FIELD} value={nominee} onChange={(e) => setNominee(e.target.value)}>
+          <Field id="pol-nominee" label="Nominee" optional>
+            <select id="pol-nominee" className={FIELD} value={nominee} onChange={(e) => setNominee(e.target.value)}>
               <option value="">Not set</option>
               {nominees.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
           </Field>
-          <Field id="doc" label="Policy document" optional error={shown('doc')}>
+          <Field id="pol-doc" label="Policy document" optional error={shown('doc')}>
             <label className="flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-dashed border-border-strong px-3.5 text-sm text-foreground hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
               <Upload className="h-4 w-4 shrink-0" aria-hidden />
               <span className="truncate">{doc ? doc.name : 'Upload PDF'}</span>
-              <input id="doc" type="file" accept="application/pdf,image/*" className="sr-only" onChange={(e) => setDoc(e.target.files?.[0] ?? null)} {...err('doc')} />
+              <input id="pol-doc" type="file" accept="application/pdf,image/*" className="sr-only" onChange={(e) => setDoc(e.target.files?.[0] ?? null)} {...err('doc')} />
             </label>
           </Field>
         </div>

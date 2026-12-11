@@ -137,6 +137,26 @@ describe('AddTransactionModal — the form', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('starts Paid from at the account this member last paid from, and only for them', async () => {
+    const user = userEvent.setup();
+    const first = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />);
+    await fillMinimalForm(user, { account: 'acc-1' });
+    await user.click(save());
+    await waitFor(() => expect(first.seen.body).toBeDefined());
+    await screen.findByText('Transaction added');
+    first.unmount();
+
+    const again = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />);
+    await screen.findByRole('option', { name: /HDFC Bank/ });
+    await waitFor(() => expect(paidFrom()).toHaveValue('acc-1'));
+    again.unmount();
+
+    // Another member's habits are their own.
+    renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} targetUserId="u-member" />);
+    await screen.findByRole('option', { name: /HDFC Bank/ });
+    expect(paidFrom()).toHaveValue('');
+  });
+
   it('names a blank payee after its category', async () => {
     const user = userEvent.setup();
     const { seen } = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />);
@@ -391,6 +411,22 @@ describe('AddTransactionModal — more options', () => {
     expect(await screen.findByText('Transaction added')).toBeInTheDocument();
   });
 
+  it('a repeat of an entry dated months ahead starts the month after it, not after today', async () => {
+    const user = userEvent.setup();
+    const { calls, handlers } = withFollowUps();
+    renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, { id: 't' }, { handlers });
+    await fillMinimalForm(user);
+    const [y, m] = getISTDateKey(new Date()).split('-').map(Number);
+    const ahead = `${y + 1}-${String(m).padStart(2, '0')}-05`;
+    fireEvent.change(screen.getByLabelText(/^Date/), { target: { value: ahead } });
+    await user.click(screen.getByRole('checkbox', { name: /Repeat this/ }));
+    const next = `${m === 12 ? y + 2 : y + 1}-${String((m % 12) + 1).padStart(2, '0')}-05`;
+    expect(screen.getByText(`Every month from ${next.split('-').reverse().join('/')}`)).toBeInTheDocument();
+    await user.click(save());
+    await waitFor(() => expect(calls.rule).toBeDefined());
+    expect(calls.rule).toMatchObject({ nextRunDate: next });
+  });
+
   it('attaches the receipt to the new transaction', async () => {
     const user = userEvent.setup();
     const { calls, handlers } = withFollowUps();
@@ -612,6 +648,21 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
     expect(f.category).toHaveValue('');
     expect(f.tags).toHaveValue('');
     expect(screen.queryByText('Filled from your history')).toBeNull();
+  });
+
+  it('Save pressed straight after typing waits for the rule to fill Category, instead of failing', async () => {
+    const user = userEvent.setup();
+    const { seen } = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, { id: 't1' }, {
+      handlers: [...formHandlers(), suggest({ Rent: { ...NONE, categoryId: 'cat-rent', categorySource: 'rule' } })],
+    });
+    await screen.findByRole('option', { name: 'Rent' });
+    await user.type(amount(), '450');
+    await user.selectOptions(paidFrom(), 'acc-1');
+    await user.type(payee(), 'Rent');
+    await user.click(save());
+    await waitFor(() => expect(seen.body).toBeDefined());
+    expect(seen.body).toMatchObject({ categoryId: 'cat-rent', description: 'Rent' });
+    expect(screen.queryByText(/pick a category/i)).toBeNull();
   });
 
   it('labels a category that came from a rule, and asks for the member being added for', async () => {

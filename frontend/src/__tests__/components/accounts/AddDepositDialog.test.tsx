@@ -108,8 +108,8 @@ describe('AddDepositDialog', () => {
     expect(screen.queryByLabelText(/Tax-saver FD/)).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText(/^Holder/), 'u-member');
     await waitFor(() => expect(seen.accountParams).toContain('u-member'));
-    await waitFor(() => expect(document.querySelectorAll('#bank-options option')).toHaveLength(1));
-    expect(document.querySelector('#bank-options option')).toHaveAttribute('value', 'ICICI Bank');
+    await waitFor(() => expect(document.querySelectorAll('#dep-bank-options option')).toHaveLength(1));
+    expect(document.querySelector('#dep-bank-options option')).toHaveAttribute('value', 'ICICI Bank');
     await fill(user, { amount: '5000', rate: '6.5' });
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     await user.click(add());

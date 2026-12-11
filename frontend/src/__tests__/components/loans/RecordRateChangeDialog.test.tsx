@@ -199,7 +199,9 @@ describe('RecordRateChangeDialog', () => {
     });
     expect(screen.getByText('New rate saved')).toBeInTheDocument();
     const keys = invalidate.mock.calls.map((c) => (c[0] as any).queryKey);
-    expect(keys).toEqual(expect.arrayContaining([['loans'], ['loan-amort', 'l-1'], ['loan-rate-changes', 'l-1'], ['transactions']]));
+    expect(keys).toEqual(expect.arrayContaining([['loans'], ['loan-amort', 'l-1'], ['loan-rate-changes', 'l-1'], ['transactions'],
+      // The fee leaves the EMI account and counts toward budgets.
+      ['accounts'], ['budgets'], ['budgets-actuals'], ['dashboard']]));
   });
 
   it('sends no fee when none was paid', async () => {

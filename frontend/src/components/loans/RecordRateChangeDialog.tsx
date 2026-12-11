@@ -7,6 +7,7 @@ import { AmountInput, FIELD, Field } from '@/components/shared/Field';
 import {
   loansApi, type Loan, type RateChangeAdjust, type RateChangeReason,
 } from '@/api/loans';
+import { invalidateNetWorth, invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import { useToast } from '@/contexts/ToastContext';
 import { useDebounced } from '@/hooks/useDebounced';
 import { formatINRWhole } from '@/lib/indianFormat';
@@ -129,8 +130,9 @@ export function RecordRateChangeDialog({ loans, initialLoanId, onClose }: {
       qc.invalidateQueries({ queryKey: ['loans'] });
       qc.invalidateQueries({ queryKey: ['loan-amort', loanId] });
       qc.invalidateQueries({ queryKey: ['loan-rate-changes', loanId] });
-      qc.invalidateQueries({ queryKey: ['report-networth'] });
-      if (feeAmount) qc.invalidateQueries({ queryKey: ['transactions'] });
+      invalidateNetWorth(qc);
+      // A fee is a ledger expense from the EMI account (or cash).
+      if (feeAmount) invalidateTransactionMutationCaches(qc);
       toast({
         title: waits ? `New rate saved — it takes effect on ${formatDate(localDay(effectiveFrom))}` : 'New rate saved',
         variant: 'success',

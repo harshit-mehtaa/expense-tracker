@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
@@ -205,7 +205,7 @@ export function AddTransactionModal({
   const typed = useDebounced(description.trim(), 400);
   const suggestFor = isAdmin ? writeFor : targetUserId;
   const suggestible = !isTransfer && typed.length >= 2;
-  const { data: suggestion } = useQuery({
+  const { data: suggestion, isFetching: suggesting } = useQuery({
     queryKey: ['transaction-suggest', typed, selectedType, suggestFor],
     queryFn: () => fetchTransactionSuggestion(typed, selectedType as 'INCOME' | 'EXPENSE', suggestFor),
     enabled: suggestible,
@@ -245,6 +245,29 @@ export function AddTransactionModal({
     setFilled(out);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suggestion, suggestible, selectedType, categories, setValue]);
+
+  // Whether the suggestion for the description as typed has arrived and been filled in.
+  // Set after the fill effect above, in the same commit, so true means the values are in.
+  const suggestionSettled = useRef(true);
+  useEffect(() => {
+    const now = description.trim();
+    suggestionSettled.current = isTransfer || now.length < 2 || (typed === now && !suggesting);
+  });
+
+  // The account this member last paid from (or Cash in hand) starts Paid from, once per
+  // member, unless the form came with one. Kept in this browser only.
+  const owner = forUserId ?? targetUserId ?? user?.id;
+  const defaultedFor = useRef<string | undefined>(prefill?.bankAccountId ? owner : undefined);
+  useEffect(() => {
+    if (!owner || defaultedFor.current === owner || accounts.length === 0) return;
+    defaultedFor.current = owner;
+    if (watch('bankAccountId')) return;
+    const last = readLastAccount(owner);
+    if (last === CASH ? selectedType !== 'TRANSFER' : bankAccounts.some((a: any) => a.id === last)) {
+      setValue('bankAccountId', last!);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [owner, accounts]);
 
   const filledNote = (field: FillableField) => (filled[field]
     ? field === 'categoryId' && suggestion?.categorySource === 'rule' ? 'Set by your category rule' : 'Filled from your history'
@@ -306,8 +329,9 @@ export function AddTransactionModal({
             paymentMode: paymentModeSent,
             tags,
             frequency: 'MONTHLY',
-            // The first one after today: this entry is today's, the rule must not repeat it.
-            nextRunDate: nextMonthlyAfter(data.date, getISTDateKey(new Date())),
+            // The first one after both this entry and today: the rule must neither repeat
+            // this entry nor back-fill the months before it.
+            nextRunDate: firstRepeat(data.date),
           }, writeFor);
         } catch {
           ruleFailed = true;
@@ -328,6 +352,7 @@ export function AddTransactionModal({
       return { created, ruleFailed, receiptFailed };
     },
     onSuccess: ({ created, ruleFailed, receiptFailed }, submittedData) => {
+      if (owner && submittedData.bankAccountId) writeLastAccount(owner, submittedData.bankAccountId);
       // Shared with every other transaction-mutating call site — see queryInvalidation.ts.
       invalidateTransactionMutationCaches(qc);
       if (submittedData.repeat) qc.invalidateQueries({ queryKey: ['recurring'] });
@@ -374,10 +399,28 @@ export function AddTransactionModal({
     },
   });
 
-  const submit = handleSubmit((data) => {
+  const save = handleSubmit((data) => {
     if (attach && !receipt) { setReceiptError('Choose the receipt to attach, or untick Attach a receipt'); return; }
     createMutation.mutate(data);
   });
+  // "450 swiggy" then Enter: the category rule's answer may still be on its way. Wait for
+  // it (a second at most) so it fills Category before the form is checked.
+  const waiting = useRef(false);
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    // A second Enter while waiting would save it twice.
+    if (waiting.current || createMutation.isPending) return;
+    waiting.current = true;
+    try {
+      const until = Date.now() + 1000;
+      while (!suggestionSettled.current && Date.now() < until) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      await save();
+    } finally {
+      waiting.current = false;
+    }
+  };
 
   const accountLabel = (a: any) => formatAccountShort(a) || a.bankName;
   const paidLabel = selectedType === 'INCOME' ? 'Received in' : 'Paid from';
@@ -595,8 +638,24 @@ export function AddTransactionModal({
   );
 }
 
+const LAST_ACCOUNT_KEY = 'add-transaction:last-account:';
+
+function readLastAccount(owner: string): string | null {
+  try { return localStorage.getItem(LAST_ACCOUNT_KEY + owner); } catch { return null; }
+}
+
+function writeLastAccount(owner: string, accountId: string) {
+  try { localStorage.setItem(LAST_ACCOUNT_KEY + owner, accountId); } catch { /* private mode: not remembered */ }
+}
+
+/** The repeat's first date: the month after this entry, or after today if that is later. */
+function firstRepeat(date: string): string {
+  const today = getISTDateKey(new Date());
+  return nextMonthlyAfter(date, date > today ? date : today);
+}
+
 /** "05/01/2027", the repeat's first date, for the hint under Repeat this. */
 function nextLabel(date: string): string {
   if (!date) return 'next month';
-  return nextMonthlyAfter(date, getISTDateKey(new Date())).split('-').reverse().join('/');
+  return firstRepeat(date).split('-').reverse().join('/');
 }

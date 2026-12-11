@@ -22,10 +22,15 @@ vi.mock('../services/transactionService', () => ({
   writeTransactionTx: vi.fn(async () => ({ id: 'txn-fee' })),
 }));
 vi.mock('../services/auditService', () => ({ recordAuditLog: vi.fn() }));
+vi.mock('../services/accountService', () => ({
+  ensureCashAccount: vi.fn(async () => ({ id: 'acc-cash' })),
+  lockAccountsForBalanceWrite: vi.fn(async () => undefined),
+}));
 
 import { prisma } from '../config/prisma';
 import { writeTransactionTx, prepareTransaction } from '../services/transactionService';
 import { recordAuditLog } from '../services/auditService';
+import { ensureCashAccount, lockAccountsForBalanceWrite } from '../services/accountService';
 import {
   recordRateChange, previewRateChange, cancelRateChange, listRateChanges, applyDueRateChanges,
   updateLoan, createLoan, getLoans, assertRateTerms,
@@ -123,10 +128,29 @@ describe('recordRateChange — applied now', () => {
     expect(rcMock.create.mock.calls[0][0].data).toMatchObject({ feeAmount: 5_000, feeTransactionId: 'txn-fee' });
   });
 
-  it('posts a fee with no account when the loan has none', async () => {
+  it('pays the fee in cash when the loan has no account, so a balance still drops', async () => {
     loanMock.findFirst.mockResolvedValue({ ...LOAN, bankAccountId: null });
     await recordRateChange('owner-1', 'MEMBER', 'loan-1', { ...NOW, feeAmount: 5_000 });
-    expect(prepareTransaction).toHaveBeenCalledWith('owner-1', expect.objectContaining({ bankAccountId: undefined }));
+    expect(prepareTransaction).toHaveBeenCalledWith('owner-1', expect.objectContaining({ bankAccountId: undefined, paymentMode: 'CASH' }));
+    expect(ensureCashAccount).toHaveBeenCalledWith(prisma, 'owner-1');
+    expect(writeTxMock).toHaveBeenCalledWith(prisma, 'owner-1', expect.objectContaining({ bankAccountId: 'acc-cash', paymentMode: 'CASH' }), 'cat-fee');
+  });
+
+  it('locks the fee account before the loan, the order every loan-linked write uses', async () => {
+    const order: string[] = [];
+    (lockAccountsForBalanceWrite as any).mockImplementationOnce(async (_tx: unknown, ids: unknown[]) => { order.push(`accounts:${ids.join(',')}`); });
+    loanMock.update.mockImplementationOnce(async (args: any) => { order.push('loan'); return { ...LOAN, ...args.data }; });
+    await recordRateChange('owner-1', 'MEMBER', 'loan-1', { ...NOW, feeAmount: 5_000 });
+    expect(order.slice(0, 2)).toEqual(['accounts:acc-emi', 'loan']);
+  });
+
+  it('checks again under the lock that no other change is waiting, so two saves at once cannot both pass', async () => {
+    // Free when checked before the lock; taken by a concurrent save by the time the lock is held.
+    rcMock.findFirst
+      .mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ effectiveFrom: new Date('2027-01-01') });
+    await expect(recordRateChange('owner-1', 'MEMBER', 'loan-1', LATER)).rejects.toThrow('already waiting');
+    expect(rcMock.create).not.toHaveBeenCalled();
   });
 
   it('refuses a rate the EMI cannot carry, writing nothing', async () => {
