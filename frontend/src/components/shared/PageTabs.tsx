@@ -48,7 +48,7 @@ export function PageTabs<T extends string>({ tabs, value, onChange, label, panel
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className="flex gap-2 overflow-x-auto border-b border-border"
+      className="flex gap-2 overflow-x-auto shadow-[inset_0_-1px_0_hsl(var(--border))]"
     >
       {tabs.map((tab) => {
         const selected = value === tab.id;
@@ -64,7 +64,7 @@ export function PageTabs<T extends string>({ tabs, value, onChange, label, panel
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.id)}
             className={cn(
-              '-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-1 pb-3 pt-1 text-[15px] transition-colors sm:mr-5',
+              'flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-1 pb-3 pt-1 text-[15px] transition-colors sm:mr-5',
               selected
                 ? 'border-primary font-bold text-foreground'
                 : 'border-transparent font-medium text-muted-foreground hover:text-foreground',

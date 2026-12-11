@@ -27,6 +27,18 @@ function Harness() {
 }
 
 describe('PageTabs', () => {
+  // The strip scrolls sideways on narrow screens (overflow-x-auto), which in CSS also
+  // makes it scroll vertically. Tabs pulled 1px past its bottom (-mb-px, to sit the
+  // underline on a border) overflowed it by that pixel and showed a stray vertical
+  // scrollbar. The line is an inset shadow instead, which the underline paints over.
+  it('draws its bottom line without letting the tabs overflow the strip', () => {
+    render(<Harness />);
+    const list = screen.getByRole('tablist');
+    expect(list.className).not.toMatch(/(^|\s)border-b(\s|$)/);
+    expect(list.className).toMatch(/shadow-\[inset_0_-1px_0/);
+    for (const tab of screen.getAllByRole('tab')) expect(tab.className).not.toMatch(/-mb-px/);
+  });
+
   it('puts only the selected tab in the Tab order and wires it to the panel', () => {
     render(<Harness />);
     const [a, b] = screen.getAllByRole('tab');
