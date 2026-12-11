@@ -91,7 +91,8 @@ describe('undoStatementImport — who and when', () => {
 
   it("lets an admin undo a family member's import", async () => {
     db.bankStatementImport.findUnique.mockResolvedValue({ ...IMPORT, userId: 'u2' });
-    expect(await undoStatementImport('imp-1', 'admin', 'ADMIN')).toMatchObject({ removed: 1 });
+    // The owner comes back for the audit row, so the owner's Activity shows the undo too.
+    expect(await undoStatementImport('imp-1', 'admin', 'ADMIN')).toMatchObject({ removed: 1, userId: 'u2' });
   });
 
   it('claims the import first, so a second (or concurrent) undo is refused', async () => {
@@ -144,7 +145,7 @@ describe('undoStatementImport — effects', () => {
     expect(db.transaction.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { importId: 'imp-1', deletedAt: null } }));
     // +0.10 +0.20 (expenses come back) -50.00 (income goes away), exactly: no float drift.
     expect(increments()).toEqual({ 'acc-1': '-49.7' });
-    expect(out).toEqual({ removed: 3, partnersRemoved: 0, transactionIds: ['r1', 'r2', 'r3'], statementBalancesKept: [] });
+    expect(out).toEqual({ removed: 3, partnersRemoved: 0, transactionIds: ['r1', 'r2', 'r3'], userId: 'u1', statementBalancesKept: [] });
   });
 
   it('keeps a statement balance true: re-derives every touched account after the reversal, under the lock', async () => {

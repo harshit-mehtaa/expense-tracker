@@ -550,7 +550,7 @@ describe('generateDueRecurringTransactionsForAllUsers', () => {
   it('returns zeros when there are no active users', async () => {
     userMock().findMany.mockResolvedValue([]);
     const result = await generateDueRecurringTransactionsForAllUsers();
-    expect(result).toEqual({ generated: 0, usersProcessed: 0 });
+    expect(result).toEqual({ generated: 0, usersProcessed: 0, byUser: [] });
     expect(ruleMock.findMany).not.toHaveBeenCalled();
   });
 
@@ -558,7 +558,7 @@ describe('generateDueRecurringTransactionsForAllUsers', () => {
     userMock().findMany.mockResolvedValue([{ id: 'u1' }, { id: 'u2' }]);
     ruleMock.findMany.mockResolvedValue([]);
     const result = await generateDueRecurringTransactionsForAllUsers();
-    expect(result).toEqual({ generated: 0, usersProcessed: 2 });
+    expect(result).toEqual({ generated: 0, usersProcessed: 2, byUser: [] });
     expect(ruleMock.findMany).toHaveBeenCalledTimes(2);
   });
 
@@ -582,7 +582,8 @@ describe('generateDueRecurringTransactionsForAllUsers', () => {
     (prisma as any).bankAccount.update.mockResolvedValue({});
 
     const result = await generateDueRecurringTransactionsForAllUsers();
-    expect(result).toEqual({ generated: 1, usersProcessed: 2 });
+    // Only users with something generated, for the scheduler's one Activity entry each.
+    expect(result).toEqual({ generated: 1, usersProcessed: 2, byUser: [{ userId: 'u1', generated: 1 }] });
   });
 });
 

@@ -156,6 +156,14 @@ router.get(
         bankAccountId: q.bankAccountId,
       },
     );
+    // A download of financial data is never invisible: how many rows and whose, not the rows.
+    await recordAuditLog({
+      performedByUserId: req.user!.userId,
+      action: 'EXPORT',
+      entityType: 'Transaction',
+      entityId: 'export',
+      newValue: { rows: rows.length, fy, ...(effectiveUserId ? { userId: effectiveUserId } : {}) },
+    });
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="transactions-${fy}.csv"`);
     res.send(transactionService.buildCsv(rows));

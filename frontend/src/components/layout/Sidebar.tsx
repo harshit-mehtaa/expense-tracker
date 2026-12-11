@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { BUILD_INFO, builtAtLabel, versionLabel } from '@/lib/appVersion';
-import { useAuth } from '@/contexts/AuthContext';
 import { UserBlock } from './UserBlock';
 import { MemberSwitch } from './MemberSwitch';
 
@@ -93,10 +92,8 @@ export function BrandMark({ className }: { className?: string }) {
 }
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
-  const { user } = useAuth();
-  // Family settings is an admin's page; a member's foot goes straight from Import
-  // statement to their own user block, as in the reskin's member board.
-  const isAdmin = user?.role === 'ADMIN';
+  // Family settings is for everyone: the page itself hides the admin-only Members tab,
+  // and a member's Activity, Categories and Data live there.
   return (
     // The whole column scrolls, not the nav alone: a nav that scrolls inside itself hid
     // Planning below its fold with no sign it was there.
@@ -137,12 +134,10 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
           <Upload className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
           Import statement
         </Link>
-        {isAdmin && (
-          <NavLink to="/settings" onClick={onNavigate} className={navLinkClass}>
-            <SlidersHorizontal className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
-            Family settings
-          </NavLink>
-        )}
+        <NavLink to="/settings" onClick={onNavigate} className={navLinkClass}>
+          <SlidersHorizontal className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
+          Family settings
+        </NavLink>
         <UserBlock onNavigate={onNavigate} />
         <p
           className="-mt-2 px-2 text-[11px] text-muted-foreground tabular-nums"

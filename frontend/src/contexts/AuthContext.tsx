@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import api, { setAccessToken } from '@/lib/api';
 
 interface User {
@@ -27,6 +28,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const sessionRestored = useRef(false);
   const authEpoch = useRef(0);
+  // Cached queries belong to whoever was signed in when they ran, and most query keys do
+  // not name the user. Whenever the signed-in person changes, the cache goes with them,
+  // so a member signing in on a shared browser never sees an admin's cached pages.
+  const queryClient = useQueryClient();
 
   const fetchCurrentUser = useCallback(async () => {
     try {
@@ -87,10 +92,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       authEpoch.current += 1;
       setUser(null);
       setAccessToken(null);
+      queryClient.clear();
     };
     window.addEventListener('auth:logout', handleLogout);
     return () => window.removeEventListener('auth:logout', handleLogout);
-  }, []);
+  }, [queryClient]);
 
   const login = useCallback(async (email: string, password: string) => {
     authEpoch.current += 1;
@@ -99,8 +105,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password,
     });
     setAccessToken(response.data.data.accessToken);
+    queryClient.clear();
     setUser(response.data.data.user);
-  }, []);
+  }, [queryClient]);
 
   const logout = useCallback(async () => {
     authEpoch.current += 1;
@@ -109,8 +116,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setAccessToken(null);
       setUser(null);
+      queryClient.clear();
     }
-  }, []);
+  }, [queryClient]);
 
   return (
     <AuthContext.Provider

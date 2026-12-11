@@ -9,8 +9,18 @@ import {
   signRefreshToken,
   verifyRefreshToken,
 } from '../middleware/auth';
+import { recordAuditLog, isNewSignInDevice } from './auditService';
+import { UNKNOWN_ACCOUNT_ID, type AuthAction } from './activityRules';
 
 const BCRYPT_ROUNDS = 12;
+
+/**
+ * Compared against when no account has the address, so an unknown address costs the same
+ * bcrypt work as a wrong password. It must be a well-formed hash at BCRYPT_ROUNDS: bcrypt
+ * rejects a malformed one at once, which would answer "no such account" by its speed.
+ * It is the hash of random bytes nobody kept, so no password matches it.
+ */
+const DUMMY_PASSWORD_HASH = '$2a$12$m7Y75WrY10ke/Kgkj75ceOjKzYb2Mg5ZcJJlw.xzMciVFjgk68v7.';
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export interface TokenPair {
@@ -27,15 +37,19 @@ export async function login(email: string, password: string): Promise<{ tokens: 
     where: { email: email.toLowerCase().trim() },
   });
 
-  // Constant-time comparison to prevent timing attacks
-  const passwordToCompare = user?.passwordHash ?? '$2b$12$invalidhashforcomparison';
+  // Same bcrypt work whether or not the account exists (see DUMMY_PASSWORD_HASH).
+  const passwordToCompare = user?.passwordHash ?? DUMMY_PASSWORD_HASH;
   const isValid = await bcrypt.compare(password, passwordToCompare);
 
+  // Every failure writes exactly one entry, so the known and unknown paths do the same
+  // work. Nothing typed is stored: an unknown address is recorded as "unknown".
   if (!user || !isValid) {
+    await recordSecurityEvent('SIGN_IN_FAILED', user?.id ?? UNKNOWN_ACCOUNT_ID, null, { reason: user ? 'WRONG_PASSWORD' : 'UNKNOWN_ACCOUNT' });
     throw AppError.unauthorized('Invalid email or password');
   }
 
   if (!user.isActive) {
+    await recordSecurityEvent('SIGN_IN_FAILED', user.id, null, { reason: 'DEACTIVATED' });
     throw AppError.forbidden('Your account has been deactivated');
   }
 
@@ -47,6 +61,13 @@ export async function login(email: string, password: string): Promise<{ tokens: 
     where: { id: user.id },
     data: { lastLoginAt: new Date() },
   });
+
+  // Checked before this sign-in is written, or the device would always look known.
+  const newDevice = await isNewSignInDevice(user.id).catch((err: unknown) => {
+    console.error('Could not check the sign-in device:', err);
+    return false;
+  });
+  await recordSecurityEvent('SIGN_IN', user.id, user.id, { newDevice });
 
   return { tokens, user };
 }
@@ -67,7 +88,9 @@ export async function refreshTokens(oldRefreshToken: string): Promise<TokenPair>
 
   if (!stored || stored.expiresAt < new Date()) {
     // If token was already used (not found), it may be a replay attack.
-    // Invalidate ALL tokens for this user as a safety measure.
+    // Invalidate ALL tokens for this user as a safety measure. Nothing is written to the
+    // activity log: a missing token is usually a password change or a second tab, and
+    // without a record of rotated tokens a real replay cannot be told apart from those.
     if (!stored) {
       await prisma.refreshToken.deleteMany({ where: { userId: payload.userId } });
     }
@@ -97,7 +120,19 @@ export async function refreshTokens(oldRefreshToken: string): Promise<TokenPair>
  * Invalidates the refresh token (logout).
  */
 export async function logout(refreshToken: string): Promise<void> {
-  await prisma.refreshToken.deleteMany({ where: { token: refreshToken } });
+  const deleted = await prisma.refreshToken.deleteMany({ where: { token: refreshToken } });
+  // Only a sign-out that ended a live session is worth a line; a token that was already
+  // revoked (a second click, a stale tab) ended nothing.
+  if (deleted.count === 0) return;
+  // Sign-out needs no access token, so the refresh token is the only word on who it was:
+  // record it only when that token is genuinely ours.
+  let userId: string | null = null;
+  try {
+    userId = verifyRefreshToken(refreshToken).userId;
+  } catch {
+    return;
+  }
+  await recordSecurityEvent('SIGN_OUT', userId, userId);
 }
 
 /**
@@ -161,9 +196,33 @@ export async function changePassword(
 
   // Invalidate all refresh tokens (force re-login on all devices)
   await prisma.refreshToken.deleteMany({ where: { userId } });
+  await recordSecurityEvent('PASSWORD_CHANGED', userId, userId);
 }
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
+
+/**
+ * A Security entry for the Activity log. Awaited, so it is written before the response,
+ * but never allowed to fail the sign-in (or turn a 401 into a 500).
+ */
+async function recordSecurityEvent(
+  action: AuthAction,
+  aboutUserId: string,
+  performedByUserId: string | null,
+  newValue?: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await recordAuditLog({
+      action,
+      entityType: 'User',
+      entityId: aboutUserId,
+      performedByUserId,
+      ...(newValue === undefined ? {} : { newValue }),
+    });
+  } catch (err) {
+    console.error(`Could not record ${action} in the activity log:`, err);
+  }
+}
 
 async function createTokenPair(payload: AuthPayload): Promise<TokenPair> {
   const accessToken = signAccessToken(payload);

@@ -98,13 +98,14 @@ describe('Sidebar', () => {
     expect(screen.getByText('Family Finance').compareDocumentPosition(sw) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('gives a MEMBER no Family settings link and a plain "Mine + shared" label, not a switch', async () => {
+  it('gives a MEMBER the Family settings link (their Activity, Categories and Data live there) and a plain "Mine + shared" label, not a switch', async () => {
     renderPage(<Sidebar />, { user: MEMBER_USER });
     const userBlock = await screen.findByRole('link', { name: /ravi/i });
     const importLink = screen.getByRole('link', { name: /import statement/i });
-    expect(screen.queryByRole('link', { name: /^family settings$/i })).toBeNull();
-    expect(screen.queryAllByRole('link').map((l) => l.getAttribute('href'))).not.toContain('/settings');
-    expect(importLink.compareDocumentPosition(userBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const settings = screen.getByRole('link', { name: /^family settings$/i });
+    expect(settings).toHaveAttribute('href', '/settings');
+    expect(importLink.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(settings.compareDocumentPosition(userBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText('Mine + shared')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Whose money to show' })).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();

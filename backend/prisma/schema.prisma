@@ -1113,19 +1113,30 @@ model BankStatementImport {
 
 model AuditLog {
   id                String   @id @default(cuid())
-  performedByUserId String
-  action            String // "CREATE", "UPDATE", "DELETE"
+  /// Null for the scheduler's entries and for a failed sign-in to an unknown account.
+  performedByUserId String?
+  action            String // "CREATE", "UPDATE", "DELETE", "SIGN_IN", ...
   entityType        String // "User", "Transaction", "BankAccount", etc.
   entityId          String
+  /// Activity-log kind, fixed when the row is written: see services/activityRules.ts.
+  kind              String   @default("CHANGE")
+  /// Whose data or account the entry is about, so a member also sees what was done to them.
+  subjectUserId     String?
+  /// "Chrome · Windows": parsed from the request's browser string; the raw string is not kept.
+  deviceLabel       String?
+  /// Sign-in entries only: the address cut to its network ("49.36.12.•"), never in full.
+  ipPrefix          String?
   oldValueJson      Json?
   newValueJson      Json?
   createdAt         DateTime @default(now())
 
-  performedBy User @relation(fields: [performedByUserId], references: [id])
+  performedBy User? @relation(fields: [performedByUserId], references: [id], onDelete: Restrict)
 
   @@index([performedByUserId])
   @@index([entityType, entityId])
   @@index([createdAt])
+  @@index([kind, createdAt])
+  @@index([subjectUserId, createdAt])
 }
 
 // ─── ITR-2 Schedules ──────────────────────────────────────────────────────────

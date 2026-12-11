@@ -11,10 +11,16 @@ vi.mock('../services/recurringService', () => ({
   generateDueRecurringTransactionsForAllUsers: vi.fn(),
 }));
 
+vi.mock('../services/auditService', () => ({
+  recordAuditLog: vi.fn(),
+}));
+
 import { generateDueRecurringTransactionsForAllUsers } from '../services/recurringService';
 import { runRecurringCatchUp, startRecurringScheduler } from '../services/recurringScheduler';
+import { recordAuditLog } from '../services/auditService';
 
 const generateMock = generateDueRecurringTransactionsForAllUsers as ReturnType<typeof vi.fn>;
+const auditMock = recordAuditLog as ReturnType<typeof vi.fn>;
 
 let logSpy: ReturnType<typeof vi.spyOn>;
 let errorSpy: ReturnType<typeof vi.spyOn>;
@@ -23,7 +29,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-  generateMock.mockResolvedValue({ generated: 0, usersProcessed: 0 });
+  generateMock.mockResolvedValue({ generated: 0, usersProcessed: 0, byUser: [] });
+  auditMock.mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -34,13 +41,13 @@ afterEach(() => {
 
 describe('runRecurringCatchUp — logging branches', () => {
   it('logs a summary when generated > 0', async () => {
-    generateMock.mockResolvedValue({ generated: 3, usersProcessed: 2 });
+    generateMock.mockResolvedValue({ generated: 3, usersProcessed: 2, byUser: [] });
     await runRecurringCatchUp();
     expect(logSpy).toHaveBeenCalledWith('[recurring] generated 3 transaction(s) for 2 user(s)');
   });
 
   it('stays silent when generated === 0 (the common no-op tick)', async () => {
-    generateMock.mockResolvedValue({ generated: 0, usersProcessed: 5 });
+    generateMock.mockResolvedValue({ generated: 0, usersProcessed: 5, byUser: [] });
     await runRecurringCatchUp();
     expect(generateMock).toHaveBeenCalledTimes(1);
     expect(logSpy).not.toHaveBeenCalled();
@@ -61,7 +68,7 @@ describe('runRecurringCatchUp — error path', () => {
     generateMock.mockRejectedValueOnce(new Error('transient'));
     await runRecurringCatchUp();
 
-    generateMock.mockResolvedValue({ generated: 1, usersProcessed: 1 });
+    generateMock.mockResolvedValue({ generated: 1, usersProcessed: 1, byUser: [] });
     await runRecurringCatchUp();
 
     // Second call got through — the flag did not stay stuck at true.
@@ -84,7 +91,7 @@ describe('runRecurringCatchUp — reentrancy guard', () => {
     await Promise.all([first, second]);
 
     // And the guard released, so a later run works.
-    generateMock.mockResolvedValue({ generated: 0, usersProcessed: 0 });
+    generateMock.mockResolvedValue({ generated: 0, usersProcessed: 0, byUser: [] });
     await runRecurringCatchUp();
     expect(generateMock).toHaveBeenCalledTimes(2);
   });
@@ -130,5 +137,34 @@ describe('startRecurringScheduler', () => {
 
     clearTimeout(initial);
     clearInterval(recurring);
+  });
+});
+
+describe('runRecurringCatchUp — Activity log', () => {
+  it('writes one Automatic entry per user it recorded something for', async () => {
+    generateMock.mockResolvedValue({
+      generated: 3, usersProcessed: 3,
+      byUser: [{ userId: 'u1', generated: 2 }, { userId: 'u2', generated: 1 }],
+    });
+    await runRecurringCatchUp();
+    expect(auditMock).toHaveBeenCalledTimes(2);
+    expect(auditMock).toHaveBeenCalledWith({
+      performedByUserId: null,
+      action: 'GENERATE',
+      entityType: 'RecurringRule',
+      entityId: 'u1',
+      newValue: { userId: 'u1', generated: 2 },
+    });
+  });
+
+  it("keeps going when one user's entry cannot be written", async () => {
+    generateMock.mockResolvedValue({
+      generated: 2, usersProcessed: 2,
+      byUser: [{ userId: 'u1', generated: 1 }, { userId: 'u2', generated: 1 }],
+    });
+    auditMock.mockRejectedValueOnce(new Error('db down'));
+    await runRecurringCatchUp();
+    expect(auditMock).toHaveBeenCalledTimes(2);
+    expect(errorSpy).toHaveBeenCalledWith('[recurring] could not record activity for a user', expect.any(Error));
   });
 });

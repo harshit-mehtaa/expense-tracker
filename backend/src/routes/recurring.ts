@@ -102,7 +102,8 @@ router.post(
         action: 'GENERATE',
         entityType: 'RecurringRule',
         entityId: req.user!.userId,
-        newValue: result,
+        // Whose rules ran: an admin can run them for a family member.
+        newValue: { ...result, userId: ownerUserId },
       });
     }
     sendSuccess(res, result, `Generated ${result.generated} transaction(s)`);

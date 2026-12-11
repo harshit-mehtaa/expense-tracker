@@ -329,17 +329,24 @@ export async function generateDueRecurringTransactions(userId: string): Promise<
   return { generated };
 }
 
-export async function generateDueRecurringTransactionsForAllUsers(): Promise<{ generated: number; usersProcessed: number }> {
+export async function generateDueRecurringTransactionsForAllUsers(): Promise<{
+  generated: number;
+  usersProcessed: number;
+  /** Users with at least one transaction recorded, for the Activity log. */
+  byUser: { userId: string; generated: number }[];
+}> {
   const users = await prisma.user.findMany({
     where: { isActive: true, deletedAt: null },
     select: { id: true },
   });
 
   let generated = 0;
+  const byUser: { userId: string; generated: number }[] = [];
   for (const user of users) {
     const result = await generateDueRecurringTransactions(user.id);
     generated += result.generated;
+    if (result.generated > 0) byUser.push({ userId: user.id, generated: result.generated });
   }
 
-  return { generated, usersProcessed: users.length };
+  return { generated, usersProcessed: users.length, byUser };
 }

@@ -41,6 +41,11 @@ vi.mock('../middleware/auth', () => ({
   verifyRefreshToken: vi.fn().mockReturnValue({ userId: 'u1', email: 'test@x.com', role: 'MEMBER' }),
 }));
 
+vi.mock('../services/auditService', () => ({
+  recordAuditLog: vi.fn(),
+  isNewSignInDevice: vi.fn(),
+}));
+
 vi.mock('bcryptjs', () => ({
   default: {
     compare: vi.fn(),
@@ -51,6 +56,7 @@ vi.mock('bcryptjs', () => ({
 import prisma from '../config/prisma';
 import bcrypt from 'bcryptjs';
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../middleware/auth';
+import { recordAuditLog, isNewSignInDevice } from '../services/auditService';
 import {
   login,
   refreshTokens,
@@ -67,6 +73,8 @@ const bcryptHash = bcrypt.hash as ReturnType<typeof vi.fn>;
 const signAccess = signAccessToken as ReturnType<typeof vi.fn>;
 const signRefresh = signRefreshToken as ReturnType<typeof vi.fn>;
 const verifyRefresh = verifyRefreshToken as ReturnType<typeof vi.fn>;
+const audit = recordAuditLog as ReturnType<typeof vi.fn>;
+const newDevice = isNewSignInDevice as ReturnType<typeof vi.fn>;
 
 const MOCK_USER = {
   id: 'u1',
@@ -100,6 +108,8 @@ beforeEach(() => {
   signAccess.mockReturnValue('mock-access-token');
   signRefresh.mockReturnValue('mock-refresh-token');
   verifyRefresh.mockReturnValue({ userId: 'u1', email: 'test@x.com', role: 'MEMBER' });
+  audit.mockResolvedValue(null);
+  newDevice.mockResolvedValue(false);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -113,6 +123,16 @@ describe('login', () => {
     await expect(login('ghost@x.com', 'any-pass')).rejects.toThrow(/invalid/i);
     // CRITICAL: bcrypt.compare must be called with the dummy hash to prevent timing attacks
     expect(bcryptCompare).toHaveBeenCalled();
+  });
+
+  it('compares an unknown address against a well-formed cost-12 hash, so it costs as much as a real one', async () => {
+    // A malformed hash makes bcrypt bail out at once: about a millisecond against about
+    // 400 for a real account, which tells an attacker which addresses exist.
+    userMock.findUnique.mockResolvedValue(null);
+    bcryptCompare.mockResolvedValue(false);
+    await expect(login('ghost@x.com', 'any-pass')).rejects.toThrow(/invalid/i);
+    const [, hash] = bcryptCompare.mock.calls[0] as [string, string];
+    expect(hash).toMatch(/^\$2[aby]\$12\$[./A-Za-z0-9]{53}$/);
   });
 
   it('throws Unauthorized when password does not match', async () => {
@@ -283,5 +303,104 @@ describe('changePassword', () => {
   it('skips old-password check when oldPassword not provided (admin reset path)', async () => {
     await changePassword('u1', 'admin-reset-pass');
     expect(bcryptCompare).not.toHaveBeenCalled();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sign-in activity (the Activity log's Security entries)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const securityRow = (action: string, entityId: string, performedByUserId: string | null, newValue?: unknown) =>
+  ({ action, entityType: 'User', entityId, performedByUserId, ...(newValue === undefined ? {} : { newValue }) });
+
+describe('sign-in activity', () => {
+  it('records a sign-in, saying whether the device is new', async () => {
+    newDevice.mockResolvedValue(true);
+    await login('test@x.com', 'correct-pass');
+    expect(newDevice).toHaveBeenCalledWith('u1');
+    expect(audit).toHaveBeenCalledWith(securityRow('SIGN_IN', 'u1', 'u1', { newDevice: true }));
+  });
+
+  it('records a wrong password against the account, by nobody', async () => {
+    bcryptCompare.mockResolvedValue(false);
+    await expect(login('test@x.com', 'wrong')).rejects.toThrow(/invalid/i);
+    expect(audit).toHaveBeenCalledWith(securityRow('SIGN_IN_FAILED', 'u1', null, { reason: 'WRONG_PASSWORD' }));
+  });
+
+  it('records an unknown account without storing what was typed', async () => {
+    userMock.findUnique.mockResolvedValue(null);
+    bcryptCompare.mockResolvedValue(false);
+    await expect(login('ghost@x.com', 'typed-secret')).rejects.toThrow(/invalid/i);
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledWith(securityRow('SIGN_IN_FAILED', 'unknown', null, { reason: 'UNKNOWN_ACCOUNT' }));
+    expect(JSON.stringify(audit.mock.calls)).not.toMatch(/ghost|typed-secret/);
+  });
+
+  it('records a deactivated account trying to sign in', async () => {
+    userMock.findUnique.mockResolvedValue({ ...MOCK_USER, isActive: false });
+    await expect(login('test@x.com', 'correct-pass')).rejects.toThrow(/deactivated/i);
+    expect(audit).toHaveBeenCalledWith(securityRow('SIGN_IN_FAILED', 'u1', null, { reason: 'DEACTIVATED' }));
+  });
+
+  it('still signs in when the activity entry cannot be written', async () => {
+    audit.mockRejectedValue(new Error('db down'));
+    newDevice.mockRejectedValue(new Error('db down'));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(login('test@x.com', 'correct-pass')).resolves.toMatchObject({ user: MOCK_USER });
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it('still answers "invalid" (not a 500) when a failed sign-in cannot be recorded', async () => {
+    audit.mockRejectedValue(new Error('db down'));
+    bcryptCompare.mockResolvedValue(false);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(login('test@x.com', 'wrong')).rejects.toThrow(/invalid/i);
+    err.mockRestore();
+  });
+
+  it('records a sign-out when the refresh token decodes', async () => {
+    await logout('some-refresh-token');
+    expect(audit).toHaveBeenCalledWith(securityRow('SIGN_OUT', 'u1', 'u1'));
+  });
+
+  it('records nothing when the token was already revoked (a second sign-out, or a stale tab)', async () => {
+    tokenMock.deleteMany.mockResolvedValue({ count: 0 });
+    await logout('already-revoked-token');
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('signs out quietly, recording nothing, when the refresh token does not decode', async () => {
+    verifyRefresh.mockImplementation(() => { throw new Error('jwt expired'); });
+    await logout('stale-token');
+    expect(tokenMock.deleteMany).toHaveBeenCalledWith({ where: { token: 'stale-token' } });
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('records a password change', async () => {
+    await changePassword('u1', 'new-pass-123', 'old-pass');
+    expect(audit).toHaveBeenCalledWith(securityRow('PASSWORD_CHANGED', 'u1', 'u1'));
+  });
+
+  // A token missing from the store is usually innocent: a password change revoked it, or
+  // a second tab refreshed first. Without a record of rotated tokens there is no telling
+  // a real replay apart, so the log stays quiet rather than raise false alarms.
+  it('records nothing for a refresh token missing from the store', async () => {
+    tokenMock.findUnique.mockResolvedValue(null);
+    await expect(refreshTokens('old-refresh-token')).rejects.toThrow(/invalid or expired/i);
+    expect(tokenMock.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('records nothing when a refresh loses the race to a concurrent one', async () => {
+    tokenMock.deleteMany.mockResolvedValue({ count: 0 });
+    await expect(refreshTokens('old-refresh-token')).rejects.toThrow(/invalid or expired/i);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('does not call an expired (not replayed) refresh token a replay', async () => {
+    tokenMock.findUnique.mockResolvedValue({ ...MOCK_STORED_TOKEN, expiresAt: new Date(Date.now() - 1000) });
+    await expect(refreshTokens('old-refresh-token')).rejects.toThrow();
+    expect(audit).not.toHaveBeenCalled();
   });
 });

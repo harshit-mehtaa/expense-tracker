@@ -369,6 +369,26 @@ describe('GET /api/transactions/export', () => {
     );
   });
 
+  it('records the export: how many rows and whose, never the rows themselves', async () => {
+    getAllForExportMock.mockResolvedValue([MOCK_TX, MOCK_TX]);
+    buildCsvMock.mockReturnValue('csv');
+    await request(makeApp()).get(`/api/transactions/export?fy=2025-26&targetUserId=${EXPORT_TARGET_ID}`);
+    expect(recordAuditLog).toHaveBeenCalledWith({
+      performedByUserId: 'admin-id',
+      action: 'EXPORT',
+      entityType: 'Transaction',
+      entityId: 'export',
+      newValue: { rows: 2, fy: '2025-26', userId: EXPORT_TARGET_ID },
+    });
+  });
+
+  it("records an admin's whole-family export with no owner", async () => {
+    getAllForExportMock.mockResolvedValue([]);
+    buildCsvMock.mockReturnValue('');
+    await request(makeApp()).get('/api/transactions/export');
+    expect(vi.mocked(recordAuditLog).mock.calls.at(-1)![0].newValue).toEqual({ rows: 0, fy: expect.any(String) });
+  });
+
   it('an ADMIN with targetUserId exports that member\'s rows', async () => {
     getAllForExportMock.mockResolvedValue([]);
     buildCsvMock.mockReturnValue('');

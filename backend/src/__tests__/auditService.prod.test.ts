@@ -14,6 +14,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const hoisted = vi.hoisted(() => ({
   prisma: { auditLog: undefined as any },
+  context: undefined as { userAgent?: string; ip?: string } | undefined,
+}));
+
+vi.mock('../utils/requestContext', () => ({
+  getRequestContext: () => hoisted.context,
 }));
 
 vi.mock('../config/env', () => ({
@@ -28,7 +33,7 @@ vi.mock('../config/prisma', () => ({
   prisma: hoisted.prisma,
 }));
 
-const { recordAuditLog } = await import('../services/auditService');
+const { recordAuditLog, isNewSignInDevice } = await import('../services/auditService');
 
 const BASE_INPUT = {
   performedByUserId: 'u1',
@@ -43,6 +48,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   createMock = vi.fn().mockResolvedValue({ id: 'audit-1' });
   hoisted.prisma.auditLog = { create: createMock };
+  hoisted.context = undefined;
 });
 
 describe('recordAuditLog — availability guard', () => {
@@ -80,6 +86,10 @@ describe('recordAuditLog — persisted payload', () => {
         action: 'DELETE',
         entityType: 'FixedDeposit',
         entityId: 'fd-9',
+        kind: 'CHANGE',
+        subjectUserId: null,
+        deviceLabel: null,
+        ipPrefix: null,
         oldValueJson: { principalAmount: 100 },
         newValueJson: undefined,
       },
@@ -133,5 +143,81 @@ describe('recordAuditLog — toJsonValue serialization', () => {
     const { data } = createMock.mock.calls[0][0];
     expect(data.oldValueJson).toEqual([1, 2, 3]);
     expect(data.newValueJson).toBe('a string');
+  });
+});
+
+const CHROME_WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+
+describe('recordAuditLog — Activity log fields', () => {
+  it('stores the kind kindOf() gives, so the filter and the label agree', async () => {
+    await recordAuditLog({ ...BASE_INPUT, entityType: 'BankStatementImport', action: 'CREATE' });
+    expect(createMock.mock.calls[0][0].data.kind).toBe('IMPORT');
+  });
+
+  it('stores whose data it was: the owner in the snapshot', async () => {
+    await recordAuditLog({ ...BASE_INPUT, performedByUserId: 'admin-1', oldValue: { userId: 'member-2' } });
+    expect(createMock.mock.calls[0][0].data.subjectUserId).toBe('member-2');
+  });
+
+  it("files a scheduler entry with no performer as Automatic", async () => {
+    await recordAuditLog({ ...BASE_INPUT, performedByUserId: null, action: 'GENERATE', entityType: 'RecurringRun', entityId: 'u1', newValue: { userId: 'u1' } });
+    const { data } = createMock.mock.calls[0][0];
+    expect(data.performedByUserId).toBeNull();
+    expect(data.kind).toBe('AUTOMATIC');
+  });
+
+  it('labels the device from the request, never storing the raw browser string', async () => {
+    hoisted.context = { userAgent: CHROME_WINDOWS, ip: '49.36.12.201' };
+    await recordAuditLog(BASE_INPUT);
+    const { data } = createMock.mock.calls[0][0];
+    expect(data.deviceLabel).toBe('Chrome · Windows');
+    expect(JSON.stringify(data)).not.toContain('Mozilla');
+  });
+
+  it('keeps the address prefix on sign-in rows only', async () => {
+    hoisted.context = { userAgent: CHROME_WINDOWS, ip: '49.36.12.201' };
+    await recordAuditLog(BASE_INPUT);
+    await recordAuditLog({ ...BASE_INPUT, action: 'SIGN_IN', entityType: 'User', entityId: 'u1' });
+    expect(createMock.mock.calls[0][0].data.ipPrefix).toBeNull();
+    expect(createMock.mock.calls[1][0].data.ipPrefix).toBe('49.36.12.•');
+  });
+});
+
+describe('isNewSignInDevice', () => {
+  let findFirst: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    findFirst = vi.fn();
+    hoisted.prisma.auditLog = { create: createMock, findFirst };
+    hoisted.context = { userAgent: CHROME_WINDOWS };
+  });
+
+  it('is new when the user has signed in before, but never from this device', async () => {
+    findFirst.mockResolvedValueOnce({ id: 'earlier' }).mockResolvedValueOnce(null);
+    expect(await isNewSignInDevice('u1')).toBe(true);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { action: 'SIGN_IN', entityType: 'User', entityId: 'u1', deviceLabel: 'Chrome · Windows' },
+      select: { id: true },
+    });
+  });
+
+  it('is not new on a device signed in from before', async () => {
+    findFirst.mockResolvedValue({ id: 'earlier' });
+    expect(await isNewSignInDevice('u1')).toBe(false);
+  });
+
+  it('is not new on the first sign-in ever (everything would be)', async () => {
+    findFirst.mockResolvedValue(null);
+    expect(await isNewSignInDevice('u1')).toBe(false);
+  });
+
+  it('is not new when the browser cannot be told, and asks nothing', async () => {
+    hoisted.context = undefined;
+    expect(await isNewSignInDevice('u1')).toBe(false);
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+
+  it('is not new when the audit table is unavailable', async () => {
+    hoisted.prisma.auditLog = undefined;
+    expect(await isNewSignInDevice('u1')).toBe(false);
   });
 });

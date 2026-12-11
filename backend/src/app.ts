@@ -8,6 +8,7 @@ import rateLimit from 'express-rate-limit';
 import { env, isDev } from './config/env';
 import { errorHandler } from './middleware/errorHandler';
 import { rejectAmbiguousQuery, useSimpleQueryParser } from './middleware/queryContract';
+import { requestContext } from './utils/requestContext';
 
 import healthRouter from './routes/health';
 import authRouter from './routes/auth';
@@ -30,6 +31,7 @@ import assetsRouter from './routes/assets';
 import usersRouter from './routes/users';
 import subscriptionsRouter from './routes/subscriptions';
 import documentsRouter from './routes/documents';
+import activityRouter from './routes/activity';
 
 /**
  * Build the Express app.
@@ -75,6 +77,8 @@ export function createApp() {
   // ── Query contract ──────────────────────────────────────────────────────────
   // After morgan so rejected requests are still access-logged; before every route.
   app.use(rejectAmbiguousQuery);
+  // Browser and address for the Activity log, read by recordAuditLog.
+  app.use(requestContext);
 
   // ── Routes ──────────────────────────────────────────────────────────────────
   app.use('/api/health', healthRouter);
@@ -103,6 +107,7 @@ export function createApp() {
   app.use('/api/assets', assetsRouter);
   app.use('/api/subscriptions', subscriptionsRouter);
   app.use('/api/documents', documentsRouter);
+  app.use('/api/activity', activityRouter);
 
   // Must be last — Express only treats a 4-arg middleware as an error handler, and only
   // reaches it via next(err) from handlers registered above it.

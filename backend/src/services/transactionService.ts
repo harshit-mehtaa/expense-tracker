@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { PaymentMode, Prisma, TransactionType } from '@prisma/client';
 import prisma from '../config/prisma';
+import { csvCell } from '../utils/csv';
 import { AppError } from '../utils/AppError';
 import { ensureCashAccount, lockAccountsForBalanceWrite, reapplyStatementBalances, type StatementBalanceKept } from './accountService';
 import { resolveCategoryForTransaction } from './categoryRuleService';
@@ -1842,6 +1843,8 @@ export async function undoStatementImport(importId: string, requesterId: string,
       statementBalancesKept,
       /** For the audit log: exactly which rows went. */
       transactionIds: victims.map((v) => v.id),
+      /** For the audit log: whose import it was, when an admin undoes someone else's. */
+      userId: record.userId,
     };
   }, { timeout: 30_000, maxWait: 10_000 });
 }
@@ -1906,23 +1909,22 @@ export async function getAllTransactionsForExport(
 }
 
 export function buildCsv(rows: Awaited<ReturnType<typeof getAllTransactionsForExport>>): string {
-  const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
   const headers = ['Date', 'Description', 'Remark', 'Type', 'Amount', 'Category', 'SIP', 'Policy', 'RefundFor', 'Account', 'PaymentMode', 'Tags'];
   const lines: string[] = [headers.join(',')];
   for (const r of rows) {
     lines.push([
       r.date.toISOString().slice(0, 10),
-      escape(r.description),
-      escape(r.remark ?? ''),
+      csvCell(r.description),
+      csvCell(r.remark ?? ''),
       r.type,
       Number(r.amount).toFixed(2),
-      escape(r.category?.name ?? ''),
-      escape(r.sip?.fundName ?? ''),
-      escape(r.insurancePolicy ? `${r.insurancePolicy.providerName} · ${r.insurancePolicy.policyName}` : ''),
-      escape(r.refundFor ? `${r.refundFor.description} (${r.refundFor.date.toISOString().slice(0, 10)}, ₹${Number(r.refundFor.amount).toFixed(2)})` : ''),
-      escape(r.bankAccount ? `${r.bankAccount.bankName} ····${r.bankAccount.accountNumberLast4 ?? ''}` : ''),
-      escape(r.paymentMode ?? ''),
-      escape(r.tags.join(';')),
+      csvCell(r.category?.name ?? ''),
+      csvCell(r.sip?.fundName ?? ''),
+      csvCell(r.insurancePolicy ? `${r.insurancePolicy.providerName} · ${r.insurancePolicy.policyName}` : ''),
+      csvCell(r.refundFor ? `${r.refundFor.description} (${r.refundFor.date.toISOString().slice(0, 10)}, ₹${Number(r.refundFor.amount).toFixed(2)})` : ''),
+      csvCell(r.bankAccount ? `${r.bankAccount.bankName} ····${r.bankAccount.accountNumberLast4 ?? ''}` : ''),
+      csvCell(r.paymentMode ?? ''),
+      csvCell(r.tags.join(';')),
     ].join(','));
   }
   return lines.join('\r\n');

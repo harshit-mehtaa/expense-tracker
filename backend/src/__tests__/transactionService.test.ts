@@ -3008,6 +3008,13 @@ describe('buildCsv', () => {
     expect(lines[0]).toBe('Date,Description,Remark,Type,Amount,Category,SIP,Policy,RefundFor,Account,PaymentMode,Tags');
   });
 
+  it('defuses text that would run as a spreadsheet formula', () => {
+    const csv = buildCsv([makeRow({ description: '=HYPERLINK("http://x","Refund")', remark: '@SUM(A1)' }) as any]);
+    const row = csv.split('\r\n')[1];
+    expect(row).toContain(`"'=HYPERLINK(""http://x"",""Refund"")"`);
+    expect(row).toContain(`"'@SUM(A1)"`);
+  });
+
   it('uses CRLF line endings', () => {
     const csv = buildCsv([makeRow(), makeRow()]);
     expect(csv).toContain('\r\n');

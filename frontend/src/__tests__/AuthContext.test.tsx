@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 
 // ─── Mock @/lib/api ───────────────────────────────────────────────────────────
@@ -39,8 +40,26 @@ const MOCK_USER = {
   mustChangePassword: false,
 };
 
+// One client per test, so a test can seed it with another account's data and check that
+// signing in or out drops it.
+let queryClient: QueryClient;
+
 function wrapper({ children }: { children: React.ReactNode }) {
-  return <AuthProvider>{children}</AuthProvider>;
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>{children}</AuthProvider>
+    </QueryClientProvider>
+  );
+}
+
+/** Puts a cached query in the client, as a page would have left it. */
+function seedCache() {
+  queryClient.setQueryData(['activity', 'all', 'all', 1], { rows: ['admin-only'] });
+  expect(queryClient.getQueryData(['activity', 'all', 'all', 1])).toBeDefined();
+}
+
+function cacheIsEmpty() {
+  return queryClient.getQueryCache().getAll().length === 0;
 }
 
 /** Renders useAuth inside AuthProvider and waits for loading to settle. */
@@ -52,6 +71,7 @@ async function renderAuth() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  queryClient = new QueryClient();
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -163,6 +183,21 @@ describe('useAuth — login()', () => {
       }),
     ).rejects.toThrow('Wrong password');
   });
+
+  it('drops the previous account\'s cached data when someone signs in', async () => {
+    mockPost.mockRejectedValueOnce(new Error('no session'));
+    const { result } = await renderAuth();
+    seedCache();
+
+    mockPost.mockResolvedValueOnce({
+      data: { data: { user: MOCK_USER, accessToken: 'new-tok' } },
+    });
+    await act(async () => {
+      await result.current.login('alice@example.com', 'pass');
+    });
+
+    expect(cacheIsEmpty()).toBe(true);
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -204,6 +239,18 @@ describe('useAuth — logout()', () => {
     expect(result.current.user).toBeNull();
     expect(result.current.isAuthenticated).toBe(false);
   });
+
+  it('drops cached data on sign-out, even when the server call fails', async () => {
+    const { result } = await renderLoggedIn();
+    seedCache();
+    mockPost.mockRejectedValueOnce(new Error('500 Server Error'));
+
+    await act(async () => {
+      await result.current.logout().catch(() => {});
+    });
+
+    expect(cacheIsEmpty()).toBe(true);
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -224,6 +271,19 @@ describe('AuthProvider — auth:logout event', () => {
     expect(result.current.user).toBeNull();
     expect(result.current.isAuthenticated).toBe(false);
     expect(mockSetAccessToken).toHaveBeenCalledWith(null);
+  });
+
+  it('drops cached data when the session is ended for them', async () => {
+    mockPost.mockResolvedValueOnce({ data: { data: { accessToken: 'tok' } } });
+    mockGet.mockResolvedValueOnce({ data: { data: MOCK_USER } });
+    await renderAuth();
+    seedCache();
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('auth:logout'));
+    });
+
+    expect(cacheIsEmpty()).toBe(true);
   });
 });
 

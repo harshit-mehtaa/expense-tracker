@@ -30,7 +30,10 @@ vi.mock('../../services/recurringService', () => ({
   generateDueRecurringTransactions: vi.fn(),
 }));
 
+vi.mock('../../services/auditService', () => ({ recordAuditLog: vi.fn() }));
+
 import recurringRouter from '../../routes/recurring';
+import { recordAuditLog } from '../../services/auditService';
 import * as svc from '../../services/recurringService';
 import { prisma } from '../../config/prisma';
 import { makeApp } from '../helpers/makeApp';
@@ -203,5 +206,14 @@ describe('POST /api/recurring/generate', () => {
   it('calls generateDueRecurringTransactions with userId', async () => {
     await request(app).post('/api/recurring/generate');
     expect(generateMock).toHaveBeenCalledWith('u1');
+  });
+
+  it("names the owner in the audit row, so a member sees an admin's run for them", async () => {
+    await request(adminApp).post(`/api/recurring/generate?targetUserId=${VALID_TARGET_ID}`);
+    expect(recordAuditLog).toHaveBeenCalledWith(expect.objectContaining({
+      performedByUserId: 'admin-id',
+      action: 'GENERATE',
+      newValue: expect.objectContaining({ userId: VALID_TARGET_ID, generated: 2 }),
+    }));
   });
 });
