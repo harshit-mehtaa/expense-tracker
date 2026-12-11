@@ -180,6 +180,8 @@ const sipSchema = z.object({
   endDate: z.string().transform((s) => new Date(s)).optional(),
   status: z.enum(['ACTIVE', 'PAUSED', 'STOPPED']).default('ACTIVE'),
   bankAccountId: z.string().optional(),
+  // Only for the holding a new SIP creates when it names none; never stored on the SIP.
+  investmentType: z.enum(['STOCKS_INDIA', 'STOCKS_FOREIGN', 'MUTUAL_FUND', 'ELSS', 'PPF', 'NPS', 'EPF', 'SGB', 'GOLD_ETF', 'BONDS', 'CRYPTO', 'OTHER']).optional(),
 });
 
 router.get('/sip', asyncHandler(async (req, res) => {
@@ -205,7 +207,7 @@ router.post('/sip', asyncHandler(async (req, res) => {
 }));
 
 router.put('/sip/:id', asyncHandler(async (req, res) => {
-  const data = sipSchema.partial().parse(req.body);
+  const data = sipSchema.omit({ investmentType: true }).partial().parse(req.body);
   const oldSip = await svc.getSIPForAudit(req.user!.userId, req.params.id, req.user!.role);
   const sip = await svc.updateSIP(req.user!.userId, req.params.id, data as any, req.user!.role);
   await recordAuditLog({ performedByUserId: req.user!.userId, action: 'UPDATE', entityType: 'SIP', entityId: sip.id, oldValue: oldSip, newValue: sip });

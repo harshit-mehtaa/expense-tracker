@@ -319,11 +319,12 @@ describe('Investments page — holdings table', () => {
     expect(screen.getByText(/pick a member under Showing/i)).toBeInTheDocument();
   });
 
-  it('a member gets Add investment, which opens the form', async () => {
+  it('a member gets Add investment, which opens the dialog', async () => {
     const user = userEvent.setup();
     renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers(), user: MEMBER_USER });
     await user.click(await screen.findByRole('button', { name: /add investment/i }));
-    expect(await screen.findByRole('heading', { name: 'Add Investment' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Add investment' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'What kind?' })).toBeInTheDocument();
   });
 
   it('draws the mix by type with each share', async () => {

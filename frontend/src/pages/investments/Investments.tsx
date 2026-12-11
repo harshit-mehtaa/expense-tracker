@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils';
 import { CHIP_COLOR_FALLBACK, INVESTMENT_TYPE_COLORS } from '@/lib/chipColors';
 import { Rupees, SectionCard, compactRupees, TypePill, dayMonth, firstName, gainTone, signedPct } from '@/components/investments/parts';
 import { MixDonut, type MixSegment } from '@/components/investments/MixDonut';
+import { AddInvestmentDialog } from '@/components/investments/AddInvestmentDialog';
 
 /** Form labels (the add/edit dialog's Type select). */
 const INV_TYPES: Record<string, string> = {
@@ -191,7 +192,9 @@ export default function InvestmentsPage() {
   }, { replace: true });
   const { isAdmin, viewUserId, members } = useMemberSelector();
   const isViewingFamilyWide = isAdmin && !viewUserId;
+  // The edit form; adding goes through AddInvestmentDialog.
   const [showInvForm, setShowInvForm] = useState(false);
+  const [addingInvestment, setAddingInvestment] = useState(false);
   const [editingInvestment, setEditingInvestment] = useState<Investment | null>(null);
   const [editingInvId, setEditingInvId] = useState<string | null>(null);
   const [editInvValue, setEditInvValue] = useState('');
@@ -256,11 +259,6 @@ export default function InvestmentsPage() {
   const deleteSIPMutation = useMutation({
     mutationFn: (id: string) => investmentsApi.deleteSIP(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['sips'] }),
-  });
-
-  const createInvMutation = useMutation({
-    mutationFn: (data: InvForm) => investmentsApi.create(buildInvestmentPayload(data), viewUserId ? { targetUserId: viewUserId } : undefined),
-    onSuccess: () => { invalidateInvestments(); closeInvestmentForm(); },
   });
 
   const updateInvMutation = useMutation({
@@ -330,9 +328,7 @@ export default function InvestmentsPage() {
   }
 
   function openAddInvestment() {
-    setEditingInvestment(null);
-    invForm.reset(DEFAULT_INV_FORM);
-    setShowInvForm(true);
+    setAddingInvestment(true);
   }
 
   function openEditInvestment(inv: Investment) {
@@ -862,15 +858,22 @@ export default function InvestmentsPage() {
         </div>
       )}
 
-      {/* Add Investment Form */}
-      {showInvForm && (
+      {addingInvestment && (
+        <AddInvestmentDialog
+          targetUserId={viewUserId}
+          ownerOptions={members.map((m) => ({ id: m.id, name: m.name }))}
+          onClose={() => setAddingInvestment(false)}
+        />
+      )}
+
+      {/* Edit investment form */}
+      {showInvForm && editingInvestment && (
         <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
           <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
-            <h2 className="text-xl font-semibold mb-4">{editingInvestment ? 'Edit Investment' : 'Add Investment'}</h2>
+            <h2 className="text-xl font-semibold mb-4">Edit Investment</h2>
             <form
               onSubmit={invForm.handleSubmit((data) => {
-                if (editingInvestment) updateInvMutation.mutate({ id: editingInvestment.id, data });
-                else createInvMutation.mutate(data);
+                updateInvMutation.mutate({ id: editingInvestment.id, data });
               })}
               className="space-y-4"
             >
@@ -938,10 +941,8 @@ export default function InvestmentsPage() {
               )}
               <div className="flex justify-end gap-3">
                 <Button type="button" variant="outline" onClick={closeInvestmentForm}>Cancel</Button>
-                <Button type="submit" disabled={createInvMutation.isPending || updateInvMutation.isPending}>
-                  {createInvMutation.isPending || updateInvMutation.isPending
-                    ? 'Saving…'
-                    : editingInvestment ? 'Save Investment' : 'Add Investment'}
+                <Button type="submit" disabled={updateInvMutation.isPending}>
+                  {updateInvMutation.isPending ? 'Saving…' : 'Save Investment'}
                 </Button>
               </div>
             </form>

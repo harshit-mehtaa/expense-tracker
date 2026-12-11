@@ -466,10 +466,12 @@ export async function getSIPsUpcoming(userId: string, days: number) {
 
 type CreateSIPInput = Omit<Prisma.SIPUncheckedCreateInput, 'id' | 'userId' | 'investmentId'> & {
   investmentId?: string;
+  /** What the holding is, when one is created for the SIP: a mutual fund unless said. */
+  investmentType?: InvestmentType;
 };
 
 export async function createSIP(userId: string, data: CreateSIPInput) {
-  const { investmentId, ...rest } = data;
+  const { investmentId, investmentType = 'MUTUAL_FUND', ...rest } = data;
   let resolvedInvestmentId = investmentId;
 
   if (resolvedInvestmentId) {
@@ -482,7 +484,7 @@ export async function createSIP(userId: string, data: CreateSIPInput) {
     const investment = await prisma.investment.create({
       data: {
         userId,
-        type: 'MUTUAL_FUND',
+        type: investmentType,
         name: rest.fundName,
         currency: 'INR',
         unitsOrQuantity: 0,
@@ -490,6 +492,7 @@ export async function createSIP(userId: string, data: CreateSIPInput) {
         currentPricePerUnit: 0,
         purchaseDate: rest.startDate instanceof Date ? rest.startDate : new Date(),
         folioNumber: rest.folioNumber,
+        isTaxSaving: investmentType === 'ELSS',
         notes: 'Auto-created from SIP setup',
       },
     });

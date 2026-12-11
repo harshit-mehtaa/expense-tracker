@@ -1145,6 +1145,21 @@ describe('createSIP', () => {
     expect(result).toBe(sipResult);
   });
 
+  it('auto-creates the holding as the kind asked for, tax-saving for ELSS, and keeps the kind off the SIP', async () => {
+    invMock.create.mockResolvedValue({ id: 'inv-auto' });
+    sipMock.create.mockResolvedValue({ id: 'sip-auto' });
+
+    await createSIP('u1', {
+      fundName: 'Mirae Tax Saver', sipDate: 5, monthlyAmount: 2000, startDate: new Date('2025-01-01'),
+      status: 'ACTIVE', investmentType: 'ELSS',
+    } as any);
+
+    expect(invMock.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ type: 'ELSS', isTaxSaving: true, name: 'Mirae Tax Saver' }),
+    });
+    expect(sipMock.create.mock.calls[0][0].data).not.toHaveProperty('investmentType');
+  });
+
   it('throws when the linked investment does not belong to the user', async () => {
     invMock.findFirst.mockResolvedValue(null);
 
