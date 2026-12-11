@@ -129,6 +129,9 @@ const loanInclude = {
   user: { select: { name: true } },
   owners: { include: { user: { select: { name: true } } } },
   asset: true,
+  // Changes not yet in effect: a pending one (the card's "New rate … from …" chip) or
+  // one that could not be applied (its notice, until dismissed).
+  rateChanges: { where: { appliedAt: null }, orderBy: { effectiveFrom: 'asc' } },
 } as const;
 
 // ─── CRUD ─────────────────────────────────────────────────────────────────────
@@ -713,7 +716,10 @@ export async function recordRateChange(
   return result;
 }
 
-/** Cancels a rate change that has not started yet. A fee already posted stays. */
+/**
+ * Cancels a rate change that has not started yet, or dismisses one that could not be
+ * applied. A fee already posted stays.
+ */
 export async function cancelRateChange(
   requesterId: string,
   requesterRole: string,
@@ -722,12 +728,12 @@ export async function cancelRateChange(
 ) {
   const loan = await prisma.loan.findFirst({ where: userLoanWriteWhere(loanId, requesterId, requesterRole) });
   if (!loan) throw AppError.notFound('Loan');
-  // Only a still-pending change: deleteMany with the pending condition, so a change the
-  // scheduler applied a moment ago is never deleted out from under the loan.
+  // Never an applied change: deleteMany with that condition, so a change the scheduler
+  // applied a moment ago is never deleted out from under the loan.
   const change = await prisma.loanRateChange.findFirst({ where: { id: changeId, loanId } });
   if (!change) throw AppError.notFound('Rate change');
   const removed = await prisma.loanRateChange.deleteMany({
-    where: { id: changeId, loanId, appliedAt: null, failedReason: null },
+    where: { id: changeId, loanId, appliedAt: null },
   });
   if (removed.count === 0) throw AppError.conflict('This rate change has already taken effect');
   await recordAuditLog({

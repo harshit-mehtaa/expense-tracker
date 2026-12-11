@@ -13,6 +13,58 @@ export interface LoanAsset {
   value: number;
 }
 
+export type LoanRateType = 'FIXED' | 'FLOATING' | 'FIXED_THEN_FLOATING';
+export type RateBenchmark = 'REPO' | 'MCLR' | 'TBILL' | 'OTHER';
+export type RateResetRule = 'ON_BENCHMARK_CHANGE' | 'QUARTERLY' | 'HALF_YEARLY' | 'YEARLY';
+export type RateChangeAdjust = 'KEEP_EMI' | 'KEEP_TENURE';
+export type RateChangeReason = 'BENCHMARK_CHANGED' | 'SPREAD_CHANGED' | 'FIXED_PERIOD_ENDED' | 'BANK_RESET' | 'OTHER';
+
+/** A change to a loan's rate: applied (appliedAt set), pending, or one that could not
+ *  be applied (failedReason set). */
+export interface LoanRateChange {
+  id: string;
+  loanId: string;
+  effectiveFrom: string;
+  reason: RateChangeReason;
+  adjust: RateChangeAdjust;
+  newRate: number;
+  oldRate: number | null;
+  oldEmi: number | null;
+  newEmi: number | null;
+  oldTenureMonths: number | null;
+  newTenureMonths: number | null;
+  oldEndDate: string | null;
+  newEndDate: string | null;
+  feeAmount: number | null;
+  appliedAt: string | null;
+  failedReason: string | null;
+  createdAt: string;
+}
+
+/** What a rate change or a prepayment would do, worked out by the server exactly as
+ *  saving it would. */
+export interface LoanPlan {
+  newEmi: number;
+  newTenureMonths: number;
+  newEndDate: string;
+  remainingBefore: number;
+  remainingAfter: number;
+  interestBefore: number;
+  interestAfter: number;
+}
+
+export type RateChangePreview =
+  | ({ ok: true; waits: boolean; currentEndDate: string } & LoanPlan)
+  | { ok: false; waits: boolean; reason: string; message: string };
+
+export interface RecordRateChangeInput {
+  newRate: number;
+  effectiveFrom: string;
+  reason: RateChangeReason;
+  adjust: RateChangeAdjust;
+  feeAmount?: number | null;
+}
+
 export interface Loan {
   id: string;
   /** The loan's primary owner. A prepayment is always attributed to this user's ledger
@@ -43,6 +95,18 @@ export interface Loan {
   prepaymentChargesAmount: number;
   assetId?: string | null;
   asset?: LoanAsset | null;
+  /** The account the EMIs are paid from. */
+  bankAccountId?: string | null;
+  rateType?: LoanRateType | null;
+  rateBenchmark?: RateBenchmark | null;
+  /** The bank's margin over the benchmark, in percentage points. */
+  rateSpread?: number | null;
+  fixedUntil?: string | null;
+  rateResetRule?: RateResetRule | null;
+  /** What a rate change does by default: keep the EMI, or keep the end date. */
+  rateChangeAdjust?: RateChangeAdjust | null;
+  /** Changes not yet in effect: pending, or ones that could not be applied. */
+  rateChanges?: LoanRateChange[];
   owners?: LoanOwner[];
   /** The requesting user's share, and their proportion of the money figures. */
   sharePercent?: number;
@@ -98,12 +162,27 @@ export interface RecordPrepaymentInput {
   notes?: string;
   bankAccountId?: string | null;
   categoryId?: string | null;
+  /** The bank's charge for prepaying, posted as its own expense. */
+  chargeAmount?: number | null;
 }
+
+export type PrepaymentPreview = LoanPlan & { closes: boolean };
 
 const unwrap = <T>(res: { data: { data: T } }): T => res.data.data;
 
 /** Coerce a Decimal-or-null field without turning null into 0. */
 const numOrNull = (v: unknown): number | null => (v == null ? null : Number(v));
+
+export function normalizeRateChange(c: LoanRateChange): LoanRateChange {
+  return {
+    ...c,
+    newRate: Number(c.newRate),
+    oldRate: numOrNull(c.oldRate),
+    oldEmi: numOrNull(c.oldEmi),
+    newEmi: numOrNull(c.newEmi),
+    feeAmount: numOrNull(c.feeAmount),
+  };
+}
 
 // Prisma Decimal fields serialize as strings in JSON; coerce to number at the API boundary.
 export function normalizeLoan(l: Loan): Loan {
@@ -120,6 +199,8 @@ export function normalizeLoan(l: Loan): Loan {
     emiAmountShare: numOrNull(l.emiAmountShare) ?? undefined,
     owners: l.owners?.map((o) => ({ ...o, sharePercent: Number(o.sharePercent) })),
     asset: l.asset ? { ...l.asset, value: Number(l.asset.value) } : l.asset,
+    rateSpread: numOrNull(l.rateSpread),
+    rateChanges: l.rateChanges?.map(normalizeRateChange),
   };
 }
 
@@ -138,6 +219,17 @@ export const loansApi = {
     api.post<{ data: { transaction: unknown; prepayment: LoanPrepayment; loan: Loan } }>(
       `/loans/${id}/prepayments`, data,
     ).then(unwrap).then((r) => ({ ...r, loan: normalizeLoan(r.loan) })),
+  /** What a prepayment would do, worked out as recording it would. */
+  previewPrepayment: (id: string, data: { amount: number; mode: RecordPrepaymentInput['mode'] }) =>
+    api.post<{ data: PrepaymentPreview }>(`/loans/${id}/prepayments/preview`, data).then(unwrap),
+  previewRateChange: (id: string, data: Pick<RecordRateChangeInput, 'newRate' | 'effectiveFrom' | 'adjust'>) =>
+    api.post<{ data: RateChangePreview }>(`/loans/${id}/rate-changes/preview`, data).then(unwrap),
+  recordRateChange: (id: string, data: RecordRateChangeInput) =>
+    api.post<{ data: { change: LoanRateChange; loan: Loan } }>(`/loans/${id}/rate-changes`, data)
+      .then(unwrap).then((r) => ({ change: normalizeRateChange(r.change), loan: normalizeLoan(r.loan) })),
+  getRateChanges: (id: string) =>
+    api.get<{ data: LoanRateChange[] }>(`/loans/${id}/rate-changes`).then(unwrap).then((rows) => rows.map(normalizeRateChange)),
+  cancelRateChange: (id: string, changeId: string) => api.delete(`/loans/${id}/rate-changes/${changeId}`),
   getPrepayments: (id: string) =>
     api.get<{ data: LoanPrepayment[] }>(`/loans/${id}/prepayments`).then(unwrap)
       .then((rows) => rows.map((r) => ({

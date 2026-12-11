@@ -81,6 +81,7 @@ const LOAN_INCLUDE = {
   user: { select: { name: true } },
   owners: { include: { user: { select: { name: true } } } },
   asset: true,
+  rateChanges: { where: { appliedAt: null }, orderBy: { effectiveFrom: 'asc' } },
 };
 
 /** A loan is visible to its primary owner OR anyone holding a share of it. */

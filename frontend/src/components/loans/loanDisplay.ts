@@ -1,7 +1,10 @@
 import {
   Briefcase, Building2, Car, Gem, GraduationCap, Home, Landmark, Wallet, type LucideIcon,
 } from 'lucide-react';
-import type { Loan } from '@/api/loans';
+import type {
+  Loan, LoanRateType, RateBenchmark, RateChangeAdjust, RateChangeReason, RateResetRule,
+} from '@/api/loans';
+import { monthYear } from '@/lib/loanMaths';
 
 /** Full names, for the form's type picker and the detail card's title. */
 export const LOAN_TYPES: Record<string, string> = {
@@ -92,3 +95,69 @@ export function localDay(value: string): Date {
   const d = new Date(value);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
+
+export const RATE_TYPE_LABELS: Record<LoanRateType, string> = {
+  FIXED: 'Fixed',
+  FLOATING: 'Floating',
+  FIXED_THEN_FLOATING: 'Fixed, then floating',
+};
+
+/** REPO is the external benchmark (EBLR) most floating home loans follow. */
+export const BENCHMARK_LABELS: Record<RateBenchmark, string> = {
+  REPO: 'Repo rate (EBLR)',
+  MCLR: 'Bank’s MCLR',
+  TBILL: 'T-bill rate',
+  OTHER: 'Something else',
+};
+
+/** The benchmark's short name, for "Repo + 2.75%". */
+const BENCHMARK_SHORT: Record<RateBenchmark, string> = {
+  REPO: 'Repo', MCLR: 'MCLR', TBILL: 'T-bill', OTHER: 'Benchmark',
+};
+
+export const RESET_LABELS: Record<RateResetRule, string> = {
+  ON_BENCHMARK_CHANGE: 'When the benchmark changes',
+  QUARTERLY: 'Every 3 months',
+  HALF_YEARLY: 'Every 6 months',
+  YEARLY: 'Every year',
+};
+
+export const ADJUST_LABELS: Record<RateChangeAdjust, string> = {
+  KEEP_EMI: 'Keep EMI, change end date',
+  KEEP_TENURE: 'Keep end date, change EMI',
+};
+
+export const RATE_CHANGE_REASONS: Record<RateChangeReason, string> = {
+  BENCHMARK_CHANGED: 'Benchmark (repo) rate changed',
+  SPREAD_CHANGED: 'Bank changed its margin',
+  FIXED_PERIOD_ENDED: 'Fixed period ended',
+  BANK_RESET: 'Bank reset the rate',
+  OTHER: 'Something else',
+};
+
+/** "Floating · repo-linked", "Fixed till Dec 2029": the rate's terms in a chip. Null when
+ *  the loan predates rate types (it was never asked). */
+export function rateTypeChip(loan: Pick<Loan, 'rateType' | 'rateBenchmark' | 'fixedUntil'>): string | null {
+  if (!loan.rateType) return null;
+  if (loan.rateType === 'FIXED') return 'Fixed';
+  if (loan.rateType === 'FIXED_THEN_FLOATING') {
+    return loan.fixedUntil ? `Fixed till ${monthYear(localDay(loan.fixedUntil))}` : 'Fixed, then floating';
+  }
+  return loan.rateBenchmark && loan.rateBenchmark !== 'OTHER'
+    ? `Floating · ${BENCHMARK_SHORT[loan.rateBenchmark].toLowerCase()}-linked`
+    : 'Floating';
+}
+
+/** "Repo + 2.75%", when the loan names both its benchmark and the bank's margin. */
+export function spreadChip(loan: Pick<Loan, 'rateBenchmark' | 'rateSpread'>): string | null {
+  if (!loan.rateBenchmark || loan.rateSpread == null) return null;
+  return `${BENCHMARK_SHORT[loan.rateBenchmark]} + ${Number(loan.rateSpread).toFixed(2)}%`;
+}
+
+/** The change waiting to take effect, if any (at most one per loan). */
+export const pendingRateChange = (loan: Pick<Loan, 'rateChanges'>) =>
+  loan.rateChanges?.find((c) => !c.appliedAt && !c.failedReason);
+
+/** Changes that could not be applied, until dismissed. */
+export const failedRateChanges = (loan: Pick<Loan, 'rateChanges'>) =>
+  (loan.rateChanges ?? []).filter((c) => !c.appliedAt && c.failedReason);

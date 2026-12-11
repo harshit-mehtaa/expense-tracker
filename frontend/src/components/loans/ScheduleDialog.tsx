@@ -8,7 +8,7 @@ import { formatDate } from '@/lib/dateFormat';
 import { monthYear } from '@/lib/loanMaths';
 import { CHART_PALETTE, AXIS_STYLE, GRID_STYLE, CustomTooltip } from '@/lib/chartUtils';
 import { Dialog } from '@/components/shared/Dialog';
-import { loanTitle } from './loanDisplay';
+import { RATE_CHANGE_REASONS, loanTitle, localDay } from './loanDisplay';
 
 /**
  * Every remaining EMI, plus what the page itself has no room for: the loan's account,
@@ -26,6 +26,10 @@ export function ScheduleDialog({ loan, schedule, dates, totalInterest, onClose }
   const { data: prepayments = [] } = useQuery({
     queryKey: ['loan-prepayments', loan.id],
     queryFn: () => loansApi.getPrepayments(loan.id),
+  });
+  const { data: rateChanges = [] } = useQuery({
+    queryKey: ['loan-rate-changes', loan.id],
+    queryFn: () => loansApi.getRateChanges(loan.id),
   });
   const chart = schedule.map((row, i) => ({ label: dates[i] ? monthYear(dates[i]) : '', balance: Number(row.closingBalance) }));
   const totalEmi = schedule.reduce((s, r) => s + Number(r.emi), 0);
@@ -93,6 +97,39 @@ export function ScheduleDialog({ loan, schedule, dates, totalInterest, onClose }
                       : p.tenureReduced != null
                         ? `${p.tenureReduced} month${p.tenureReduced === 1 ? '' : 's'} saved`
                         : null}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* Every change to the rate: applied, waiting, or one that could not be applied. */}
+      {rateChanges.length > 0 && (
+        <section aria-label="Rate history">
+          <h3 className="eyebrow mb-2">Rate history ({rateChanges.length})</h3>
+          <ul className="divide-y divide-border rounded-2xl border border-border">
+            {rateChanges.map((c) => (
+              <li key={c.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                <div>
+                  <p className="font-medium">From {formatDate(c.effectiveFrom)}</p>
+                  <p className="text-xs text-muted-foreground">{RATE_CHANGE_REASONS[c.reason]}</p>
+                </div>
+                <div className="text-right">
+                  <p className="font-semibold tabular-nums">
+                    {c.oldRate != null ? `${c.oldRate.toFixed(2)}% → ` : ''}{c.newRate.toFixed(2)}%
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {c.failedReason
+                      ? 'Could not be applied'
+                      : !c.appliedAt
+                        ? 'Waiting to take effect'
+                        : c.newEmi != null && c.oldEmi != null && c.newEmi !== c.oldEmi
+                          ? <>EMI now <INRDisplay amount={c.newEmi} /></>
+                          : c.newEndDate
+                            ? `Now ends ${monthYear(localDay(c.newEndDate))}`
+                            : null}
                   </p>
                 </div>
               </li>

@@ -71,7 +71,7 @@ export interface Asset {
   loans?: AssetLoanRef[];
   /** Set once, by recording a sale. Null means still owned. For a property/gold-linked
    *  asset, the primary sale record is the RealEstate/GoldHolding row, but this field is
-   *  mirrored at sale time too — the "Secured Against" picker filters on THIS field, not
+   *  mirrored at sale time too — the loan form's "For" picker filters on THIS field, not
    *  a join through the link, so a sold property/holding's asset stops looking
    *  available for a new loan. */
   soldAt?: string | null;

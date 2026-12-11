@@ -240,9 +240,18 @@ describe('cancelRateChange', () => {
     rcMock.findFirst.mockResolvedValue(PENDING);
     rcMock.deleteMany.mockResolvedValue({ count: 1 });
     await cancelRateChange('owner-1', 'MEMBER', 'loan-1', 'rc-9');
-    expect(rcMock.deleteMany).toHaveBeenCalledWith({ where: { id: 'rc-9', loanId: 'loan-1', appliedAt: null, failedReason: null } });
+    expect(rcMock.deleteMany).toHaveBeenCalledWith({ where: { id: 'rc-9', loanId: 'loan-1', appliedAt: null } });
     expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
       action: 'DELETE', entityId: 'rc-9', oldValue: expect.objectContaining({ userId: 'owner-1', status: 'CANCELLED' }),
+    }));
+  });
+
+  it('dismisses one that could not be applied, so its notice goes away', async () => {
+    rcMock.findFirst.mockResolvedValue({ ...PENDING, failedReason: 'The EMI no longer covers the interest' });
+    rcMock.deleteMany.mockResolvedValue({ count: 1 });
+    await cancelRateChange('owner-1', 'MEMBER', 'loan-1', 'rc-9');
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
+      oldValue: expect.objectContaining({ status: 'CANCELLED' }),
     }));
   });
 
