@@ -281,7 +281,7 @@ describe('Family settings — Members tab (reskin)', () => {
     const invite = screen.getAllByRole('button', { name: 'Add member' });
     expect(invite).toHaveLength(1);
     await user.click(invite[0]);
-    expect(await screen.findByRole('heading', { name: /add a family member/i })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Add a family member' })).toBeInTheDocument();
   });
 
   it('shows who can do what as a table, matching the server guards', async () => {

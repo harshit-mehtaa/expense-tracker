@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { SectionCard } from '@/components/investments/parts';
+import { AddMemberDialog } from '@/components/settings/AddMemberDialog';
 
 function useUsers() {
   return useQuery({
@@ -19,15 +20,6 @@ function useUsers() {
     queryFn: () => api.get<{ data: any[] }>('/admin/users').then((r) => r.data.data),
   });
 }
-
-const userSchema = z.object({
-  name: z.string().min(1, 'Required'),
-  email: z.string().email(),
-  password: z.string().min(8, 'Minimum 8 characters'),
-  role: z.enum(['ADMIN', 'MEMBER']).default('MEMBER'),
-  colorTag: z.string().optional(),
-  panNumberMasked: z.string().optional(),
-});
 
 const editUserSchema = z.object({
   name: z.string().min(1, 'Required'),
@@ -37,7 +29,6 @@ const editUserSchema = z.object({
   panNumberMasked: z.string().optional(),
 });
 
-type UserForm = z.infer<typeof userSchema>;
 type EditUserForm = z.infer<typeof editUserSchema>;
 
 const MEMBER_COLORS = ['#FF9933', '#138808', '#000080', '#9B2335', '#2E86C1', '#8E44AD', '#117A65', '#784212'];
@@ -86,13 +77,6 @@ export default function FamilyMembersPage({ addOpen, onAddOpenChange }: {
     return () => document.removeEventListener('keydown', handleKey);
   }, [activeMenu]);
 
-  // ── Create form ────────────────────────────────────────────────────────────
-  const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm<UserForm>({
-    resolver: zodResolver(userSchema),
-    defaultValues: { role: 'MEMBER', colorTag: MEMBER_COLORS[0] },
-  });
-  const selectedColor = watch('colorTag');
-
   // ── Edit form ──────────────────────────────────────────────────────────────
   const {
     register: editRegister,
@@ -105,11 +89,6 @@ export default function FamilyMembersPage({ addOpen, onAddOpenChange }: {
   const editSelectedColor = editWatch('colorTag');
 
   // ── Mutations ──────────────────────────────────────────────────────────────
-  const createMutation = useMutation({
-    mutationFn: (data: UserForm) => api.post('/admin/users', data),
-    onSuccess: () => { invalidateMembers(); setShowForm(false); reset(); },
-  });
-
   const toggleActiveMutation = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => api.put(`/admin/users/${id}`, { isActive }),
     onSuccess: () => invalidateMembers(),
@@ -265,62 +244,8 @@ export default function FamilyMembersPage({ addOpen, onAddOpenChange }: {
         <div className="fixed inset-0 z-[5]" onClick={() => setActiveMenu(null)} aria-hidden="true" />
       )}
 
-      {/* ── Add Member Modal ──────────────────────────────────────────────── */}
       {showForm && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
-            <h2 className="text-xl font-semibold mb-1">Add a family member</h2>
-            <p className="mb-4 text-sm text-muted-foreground">They sign in with this email and the temporary password, then choose their own.</p>
-            <form onSubmit={handleSubmit((data) => createMutation.mutate(data))} className="space-y-4">
-              <div className="space-y-1"><Label required>Name</Label><Input {...register('name')} /></div>
-              <div className="space-y-1">
-                <Label required>Email</Label>
-                <Input {...register('email')} type="email" />
-                {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
-              </div>
-              <div className="space-y-1">
-                <Label required>Temporary Password</Label>
-                <Input {...register('password')} type="password" />
-                {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
-                <p className="text-xs text-muted-foreground">User will be prompted to change on first login</p>
-              </div>
-              <div className="space-y-1">
-                <Label required>Role</Label>
-                <select {...register('role')} className="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring">
-                  <option value="MEMBER">Member</option>
-                  <option value="ADMIN">Admin</option>
-                </select>
-              </div>
-              <div className="space-y-2">
-                <Label>Color Tag (optional)</Label>
-                <div className="flex gap-2 flex-wrap">
-                  {MEMBER_COLORS.map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      aria-label={`Colour ${color}`}
-                      aria-pressed={selectedColor === color}
-                      onClick={() => setValue('colorTag', color)}
-                      className={cn(
-                        'w-7 h-7 rounded-full border-2 transition-all',
-                        selectedColor === color ? 'border-foreground scale-110' : 'border-transparent',
-                      )}
-                      style={{ backgroundColor: color }}
-                    />
-                  ))}
-                </div>
-              </div>
-              <div className="space-y-1">
-                <Label>PAN (masked, optional)</Label>
-                <Input {...register('panNumberMasked')} placeholder="ABCDE1234F" />
-              </div>
-              <div className="flex justify-end gap-3 pt-2">
-                <Button type="button" variant="outline" onClick={() => { setShowForm(false); reset(); }}>Cancel</Button>
-                <Button type="submit" disabled={createMutation.isPending}>Add Member</Button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <AddMemberDialog colours={MEMBER_COLORS} takenColours={users.map((u: any) => u.colorTag)} onClose={() => setShowForm(false)} />
       )}
 
       {/* ── Edit Member Modal ─────────────────────────────────────────────── */}

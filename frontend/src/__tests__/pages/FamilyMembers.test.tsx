@@ -94,7 +94,7 @@ describe('Family Members page — smoke', () => {
     // on CI's slower runner).
     await user.click(await screen.findByRole('button', { name: 'Add member' }));
 
-    expect(await screen.findByRole('heading', { name: /add a family member/i })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Add a family member' })).toBeInTheDocument();
   });
 
   it('surfaces an error toast when the members request fails', async () => {
@@ -155,45 +155,44 @@ async function openMenuFor(user: ReturnType<typeof userEvent.setup>, name: strin
 }
 
 describe('Family Members page — add member', () => {
-  it('creates a member with the entered details and closes the form', async () => {
+  const dialog = () => within(screen.getByRole('dialog', { name: 'Add a family member' }));
+
+  it('creates a member with the entered details, in the first colour no one has, and closes', async () => {
     const { user, calls } = await renderRoster();
     await user.click(await screen.findByRole('button', { name: 'Add member' }));
-    const dialog = (await screen.findByRole('heading', { name: /add a family member/i })).parentElement!;
+    const d = dialog();
+    await user.type(d.getByLabelText(/^Name/), 'Meera');
+    await user.type(d.getByLabelText(/^Email/), 'meera@example.com');
+    await user.type(d.getByLabelText(/^Temporary password/), 'TempPass#1');
+    await user.click(d.getByRole('button', { name: 'Add member' }));
 
-    const inputs = within(dialog).getAllByRole('textbox');
-    await user.type(inputs[0], 'Meera');
-    await user.type(inputs[1], 'meera@example.com');
-    await user.type(dialog.querySelector('input[type="password"]')!, 'TempPass#1');
-    await user.click(within(dialog).getByRole('button', { name: 'Add Member' }));
-
-    await waitFor(() => expect(screen.queryByRole('heading', { name: /add a family member/i })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a family member' })).toBeNull());
     expect(calls).toEqual([{
       method: 'POST',
       path: '/admin/users',
-      body: expect.objectContaining({ name: 'Meera', email: 'meera@example.com', password: 'TempPass#1', role: 'MEMBER' }),
+      body: { name: 'Meera', email: 'meera@example.com', password: 'TempPass#1', role: 'MEMBER', colorTag: expect.any(String) },
     }]);
+    expect(await screen.findByText('Meera added')).toBeInTheDocument();
   });
 
   it('blocks a password shorter than 8 characters without sending anything', async () => {
     const { user, calls } = await renderRoster();
     await user.click(await screen.findByRole('button', { name: 'Add member' }));
-    const dialog = (await screen.findByRole('heading', { name: /add a family member/i })).parentElement!;
+    const d = dialog();
+    await user.type(d.getByLabelText(/^Name/), 'Meera');
+    await user.type(d.getByLabelText(/^Email/), 'meera@example.com');
+    await user.type(d.getByLabelText(/^Temporary password/), 'short');
+    await user.click(d.getByRole('button', { name: 'Add member' }));
 
-    const inputs = within(dialog).getAllByRole('textbox');
-    await user.type(inputs[0], 'Meera');
-    await user.type(inputs[1], 'meera@example.com');
-    await user.type(dialog.querySelector('input[type="password"]')!, 'short');
-    await user.click(within(dialog).getByRole('button', { name: 'Add Member' }));
-
-    expect(await within(dialog).findByText('Minimum 8 characters')).toBeInTheDocument();
+    expect(d.getByLabelText(/^Temporary password/)).toHaveAccessibleDescription('At least 8 characters');
     expect(calls).toEqual([]);
   });
 
   it('cancel closes the form', async () => {
     const { user } = await renderRoster();
     await user.click(await screen.findByRole('button', { name: 'Add member' }));
-    await user.click(screen.getByRole('button', { name: /cancel/i }));
-    expect(screen.queryByRole('heading', { name: /add a family member/i })).toBeNull();
+    await user.click(dialog().getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Add a family member' })).toBeNull();
   });
 });
 
@@ -332,9 +331,10 @@ describe('Family Members page — reskin card', () => {
     const onAddOpenChange = vi.fn();
     renderPage(<FamilyMembersPage addOpen onAddOpenChange={onAddOpenChange} />, { route: '/family', handlers: memberHandlers() });
     await screen.findByText('ravi@example.com');
-    expect(screen.queryByRole('button', { name: 'Add member' })).toBeNull();
-    expect(screen.getByRole('heading', { name: /add a family member/i })).toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole('button', { name: /cancel/i }));
+    // The open dialog's own submit says "Add member"; the card itself has no such button.
+    expect(screen.getAllByRole('button', { name: 'Add member' }).filter((b) => !b.closest('[role="dialog"]'))).toHaveLength(0);
+    expect(screen.getByRole('dialog', { name: 'Add a family member' })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onAddOpenChange).toHaveBeenCalledWith(false);
   });
 });
