@@ -40,7 +40,7 @@ describe('Sidebar', () => {
     }
   });
 
-  it('is the reskin\'s grouped nav: Home, then Money, Wealth, Protection & debt, Planning', async () => {
+  it('is the reskin\'s grouped nav: Home, then Money, Wealth, Protection & debt, Planning (Reminders moved to the header bell)', async () => {
     for (const user of [ADMIN_USER, MEMBER_USER]) {
       const { unmount } = renderPage(<Sidebar />, { user });
       await screen.findByRole('link', { name: /^home$/i });
@@ -48,16 +48,16 @@ describe('Sidebar', () => {
       const nav = screen.getByRole('navigation', { name: 'Main' });
       const links = within(nav).getAllByRole('link');
       expect(links.map((l) => l.textContent)).toEqual([
-        'Home', 'Transactions', 'Budgets', 'Reminders', 'Accounts & deposits', 'Investments',
+        'Home', 'Transactions', 'Budgets', 'Accounts & deposits', 'Investments',
         'Assets', 'Loans & EMIs', 'Insurance', 'Tax Centre', 'Reports',
       ]);
       expect(links.map((l) => l.getAttribute('href'))).toEqual([
-        '/', '/transactions', '/budgets', '/reminders', '/accounts', '/investments',
+        '/', '/transactions', '/budgets', '/accounts', '/investments',
         '/assets', '/loans', '/insurance', '/tax', '/reports',
       ]);
       // Each group's list is named by its heading.
       const groups = [
-        ['Money', ['Transactions', 'Budgets', 'Reminders']],
+        ['Money', ['Transactions', 'Budgets']],
         ['Wealth', ['Accounts & deposits', 'Investments', 'Assets']],
         ['Protection & debt', ['Loans & EMIs', 'Insurance']],
         ['Planning', ['Tax Centre', 'Reports']],

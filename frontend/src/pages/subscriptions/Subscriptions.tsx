@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { CalendarClock, Trash2, X, ExternalLink, TrendingUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { formatINRWhole } from '@/lib/indianFormat';
 import { Label } from '@/components/ui/label';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { StatTile } from '@/components/shared/StatTile';
@@ -97,7 +98,7 @@ function yearlyCost(s: Subscription): number {
   return freq ? price * PER_YEAR[freq] : 0;
 }
 
-const rupees = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+const rupees = (n: number) => `₹${formatINRWhole(n)}`;
 
 /** "Up from ₹499 in Jul" when the latest recorded price differs from the one before. */
 function priceMove(s: Subscription): { up: boolean; text: string } | null {

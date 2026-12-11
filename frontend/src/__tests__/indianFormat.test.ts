@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest';
-import { formatINR, formatINRShort, formatINRWhole, formatINRHeadline, parseINR, roundINR } from '../lib/indianFormat';
+import { describe, it, expect, afterEach } from 'vitest';
+import {
+  formatINR, formatINRShort, formatINRWhole, formatINRHeadline, parseINR, roundINR,
+  setAmountsHidden, amountsHidden, unmasked, HIDDEN_AMOUNT,
+} from '../lib/indianFormat';
 
 describe('formatINR', () => {
   it('formats thousands correctly', () => {
@@ -125,5 +128,38 @@ describe('roundINR', () => {
     expect(roundINR(-10.001)).toBe(-10);
     expect(roundINR(-10.006)).toBe(-10.01);
     expect(roundINR(-10.999)).toBe(-11);
+  });
+});
+
+// Hide amounts (the page header's eye): every displayed figure masks, nothing else changes.
+describe('hidden amounts', () => {
+  afterEach(() => setAmountsHidden(false));
+
+  it('masks every display formatter while hidden, and only then', () => {
+    expect(amountsHidden()).toBe(false);
+    setAmountsHidden(true);
+    expect(amountsHidden()).toBe(true);
+    expect(formatINR(1234.5)).toBe('₹ ••••');
+    expect(formatINRShort(2500000)).toBe('₹ ••••');
+    expect(formatINRHeadline(41360)).toBe('₹ ••••');
+    expect(HIDDEN_AMOUNT).toBe('••••');
+    // Whole has no ₹: callers set the glyph themselves, so it masks the digits only.
+    expect(formatINRWhole(124385)).toBe('••••');
+    setAmountsHidden(false);
+    expect(formatINR(1234.5)).toBe('₹1,234.50');
+  });
+
+  it('keeps an unmasked path for files that leave the screen (calendar, CSV)', () => {
+    setAmountsHidden(true);
+    expect(unmasked.formatINR(1234.5)).toBe('₹1,234.50');
+    expect(unmasked.formatINRWhole(124385)).toBe('1,24,385');
+    expect(unmasked.formatINRShort(2500000)).toBe('₹25.00L');
+    expect(unmasked.formatINRHeadline(41360)).toBe('₹41,360');
+  });
+
+  it('never masks parsing or rounding, which feed form inputs and maths', () => {
+    setAmountsHidden(true);
+    expect(parseINR('₹1,234.50')).toBe(1234.5);
+    expect(roundINR(10.006)).toBe(10.01);
   });
 });

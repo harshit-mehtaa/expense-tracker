@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { formatINR, formatINRWhole } from '@/lib/indianFormat';
+import { formatINR, formatINRWhole, amountsHidden, HIDDEN_AMOUNT } from '@/lib/indianFormat';
 import { cn } from '@/lib/utils';
 
 /**
@@ -22,6 +22,8 @@ export function Rupees({ amount, signed, className }: { amount: number; signed?:
 export function compactRupees(amount: number): string {
   const abs = Math.abs(amount);
   const sign = amount < 0 ? '−' : '';
+  // The shorthand is built here, not by a formatter, so it must honour the eye itself.
+  if (amountsHidden()) return `${sign}₹${HIDDEN_AMOUNT}`;
   if (abs >= 10_000_000) return `${sign}₹${(abs / 10_000_000).toFixed(2)} Cr`;
   if (abs >= 100_000) return `${sign}₹${(abs / 100_000).toFixed(1)}L`;
   return `${sign}₹${formatINRWhole(abs)}`;

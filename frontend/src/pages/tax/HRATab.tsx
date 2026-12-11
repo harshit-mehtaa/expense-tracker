@@ -7,13 +7,14 @@ import { MemberScopeSelect, TaxFrame, useTaxTabs } from '@/components/tax/parts'
 import { num, profileKey, summaryKey, useTaxPeople, type TaxSummary } from '@/components/tax/useTaxPeople';
 import { taxApi } from '@/api/tax';
 import { useFY } from '@/contexts/FYContext';
-import { formatINRWhole } from '@/lib/indianFormat';
+import { unmasked } from '@/lib/indianFormat';
 import { deductionSaving, hraExemption } from '@/lib/taxPlanning';
 import { cn } from '@/lib/utils';
 
 const SLIDER = 'h-7 w-full cursor-pointer accent-primary';
 const FIGURE = 'font-display text-[22px] font-semibold tabular-nums';
-const rupees = (n: number) => `₹${formatINRWhole(n)}`;
+/** What the user is dialling in, so the hide-amounts eye leaves it alone; the results stay masked. */
+const entered = (n: number) => `₹${unmasked.formatINRWhole(n)}`;
 
 type Inputs = { basic: number; hra: number; rent: number; metro: boolean };
 
@@ -90,7 +91,7 @@ export default function HRATab() {
             <label key={s.key} className="flex flex-col gap-2">
               <span className="flex items-baseline justify-between gap-3">
                 <span className="text-[13px] font-semibold text-subtle">{s.label}</span>
-                <span className={FIGURE} aria-hidden="true">{rupees(v[s.key])}</span>
+                <span className={FIGURE} aria-hidden="true">{entered(v[s.key])}</span>
               </span>
               <input
                 type="range"
@@ -99,7 +100,7 @@ export default function HRATab() {
                 max={Math.max(s.max, v[s.key])}
                 step={s.step}
                 value={v[s.key]}
-                aria-valuetext={rupees(v[s.key])}
+                aria-valuetext={entered(v[s.key])}
                 onChange={(e) => set({ [s.key]: Number(e.target.value) })}
                 className={SLIDER}
               />

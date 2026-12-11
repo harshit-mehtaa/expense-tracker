@@ -25,6 +25,7 @@ import {
 import api from '@/lib/api';
 import { toDateInputValue } from '@/lib/dateFormat';
 import { cn } from '@/lib/utils';
+import { formatINRWhole } from '@/lib/indianFormat';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import { toCategoryTreeOptions, getCategoryTreeOptionLabel } from '@/lib/categoryUtils';
 import { paymentModeLabel } from '@/lib/paymentModes';
@@ -446,8 +447,8 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile label="Coming in each month" dot="bg-success" value={`₹${incoming.total.toLocaleString('en-IN')}`} note={monthlyNote(incoming)} />
-        <StatTile label="Going out each month" dot="bg-warning" value={`₹${outgoing.total.toLocaleString('en-IN')}`} note={monthlyNote(outgoing)} />
+        <StatTile label="Coming in each month" dot="bg-success" value={`₹${formatINRWhole(incoming.total)}`} note={monthlyNote(incoming)} />
+        <StatTile label="Going out each month" dot="bg-warning" value={`₹${formatINRWhole(outgoing.total)}`} note={monthlyNote(outgoing)} />
         <StatTile
           label="Next run"
           dot="bg-primary"

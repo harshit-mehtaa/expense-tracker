@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { Heart, ShieldPlus, Car, Home, Plane, Shield, Activity } from 'lucide-react';
-import { formatINRWhole } from '@/lib/indianFormat';
+import { formatINRWhole, amountsHidden, HIDDEN_AMOUNT } from '@/lib/indianFormat';
 import { premiumDueDates, settledDue, type PremiumPolicyLike } from '@/lib/premiumSchedule';
 
 /**
@@ -59,6 +59,8 @@ export function typeIcon(type: string): LucideIcon {
 /** "₹3 Cr", "₹1.5 Cr", "₹25 lakh", "₹6.4 lakh"; compact gives "₹15L" for the tile splits. */
 export function coverAmount(amount: number, compact = false): string {
   const trim = (n: number) => String(Math.round(n * 10) / 10);
+  // The shorthand is built here, not by a formatter, so it must honour the eye itself.
+  if (amountsHidden()) return `₹${HIDDEN_AMOUNT}`;
   if (amount >= 10_000_000) return `₹${trim(amount / 10_000_000)} Cr`;
   if (amount >= 100_000) return compact ? `₹${trim(amount / 100_000)}L` : `₹${trim(amount / 100_000)} lakh`;
   return `₹${formatINRWhole(amount)}`;

@@ -10,6 +10,7 @@ import { http, HttpResponse } from 'msw';
 import { Meter, MemberScopeSelect, TaxDialog, useTaxTabs } from '@/components/tax/parts';
 import { num, useAdvanceDueDates, useTaxPeople } from '@/components/tax/useTaxPeople';
 import { TaxProfileForm } from '@/components/tax/TaxProfileForm';
+import { setAmountsHidden } from '@/lib/indianFormat';
 import { compactRupees, dayMonth, firstName, gainTone, monthYear } from '@/components/investments/parts';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { renderPage, failOnConsoleError } from '../../support/renderPage';
@@ -167,6 +168,11 @@ describe('TaxProfileForm — less travelled paths', () => {
 });
 
 describe('investments/parts helpers the Tax Centre uses', () => {
+  it('compactRupees masks crore, lakh and whole rupees alike while amounts are hidden', () => {
+    setAmountsHidden(true);
+    expect([compactRupees(13041906), compactRupees(-3740000), compactRupees(82000)]).toEqual(['₹••••', '−₹••••', '₹••••']);
+  });
+
   it('compactRupees picks crore, lakh or whole rupees, and keeps the sign', () => {
     expect(compactRupees(13041906)).toBe('₹1.30 Cr');
     expect(compactRupees(-3740000)).toBe('−₹37.4L');

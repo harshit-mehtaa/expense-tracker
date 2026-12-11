@@ -25,6 +25,7 @@ import { PageTabs, tabPanelProps, usePanelId, type PageTab } from '@/components/
 import { DepositsPanel, DepositCard, heldFD, useDeposits } from './Deposits';
 import { AccountDialog, BANK_TYPES, CARD_TYPES } from './AccountDialog';
 import { MASKED, dayMonth, ordinal, rupees } from './display';
+import { useHideAmounts } from '@/contexts/HideAmountsContext';
 import { AccountCardShell } from './AccountCardShell';
 import { invalidateNetWorth } from '@/lib/queryInvalidation';
 
@@ -80,6 +81,7 @@ export default function AccountsPage() {
   const [dialogAccount, setDialogAccount] = useState<any | null | undefined>(undefined);
   const [addingDeposit, setAddingDeposit] = useState(false);
   const [maskedBalances, setMaskedBalances] = useState(true);
+  const { hidden: amountsHiddenEverywhere } = useHideAmounts();
   const [visibleAccountNumbers, setVisibleAccountNumbers] = useState<Set<string>>(() => new Set());
   const [visibleIfscCodes, setVisibleIfscCodes] = useState<Set<string>>(() => new Set());
   const [reconciling, setReconciling] = useState<any>(null);
@@ -378,7 +380,9 @@ export default function AccountsPage() {
         eyebrow={tab === 'deposits' ? depositsEyebrow : accountsEyebrow}
         title="Accounts & deposits"
         actions={tab === 'accounts' ? <>
-          <button
+          {/* The page's own eye, for balances only. While the header's eye hides every
+              amount it has nothing to show, so it steps aside: one eye, not two. */}
+          {!amountsHiddenEverywhere && <button
             type="button"
             onClick={() => setMaskedBalances(!maskedBalances)}
             aria-label={maskedBalances ? 'Show balances' : 'Hide balances'}
@@ -388,7 +392,7 @@ export default function AccountsPage() {
             {maskedBalances
               ? <Eye className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
               : <EyeOff className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />}
-          </button>
+          </button>}
           {/* Anyone can add: an admin viewing the whole family picks whose it is in the form. */}
           <Button className="h-11 px-[18px]" onClick={() => setDialogAccount(null)}>
             <Plus className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" /> Add account

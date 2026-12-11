@@ -18,6 +18,7 @@ import AccountsPage from '@/pages/accounts/Accounts';
 import { renderPage, failOnConsoleError } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { ACCOUNTS, MEMBER_USER } from '../support/fixtures';
+import { HIDE_AMOUNTS_KEY } from '@/contexts/HideAmountsContext';
 
 failOnConsoleError();
 
@@ -93,6 +94,14 @@ describe('Accounts page — smoke', () => {
 
     expect(screen.getAllByText(MONEY_WHOLE).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Hide balances' })).toBeInTheDocument();
+  });
+
+  it('drops its own balance eye while every amount is hidden, so the header has one eye', async () => {
+    localStorage.setItem(HIDE_AMOUNTS_KEY, '1');
+    renderPage(<AccountsPage />, { route: '/accounts', handlers: accountHandlers() });
+    await screen.findByText(/HDFC Bank/);
+    expect(screen.queryByRole('button', { name: /balances$/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(MONEY_WHOLE)).toBeNull();
   });
 
   it('renders the empty state when there are no accounts', async () => {

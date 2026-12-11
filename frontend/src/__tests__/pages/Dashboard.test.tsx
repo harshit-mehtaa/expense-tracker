@@ -22,6 +22,7 @@ import DashboardPage, { handleCashflowClick } from '@/pages/Dashboard';
 import { renderPage, failOnConsoleError, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { listFYOptions } from '@/lib/financialYear';
+import { HIDE_AMOUNTS_KEY } from '@/contexts/HideAmountsContext';
 import { MONEY, MONEY_FORMATTED, BUDGETS_VS_ACTUALS, MEMBER_USER } from '../support/fixtures';
 
 failOnConsoleError();
@@ -554,6 +555,27 @@ describe('Dashboard page — smoke', () => {
     await waitFor(() => {
       expect(screen.getByText(/Server exploded/i)).toBeInTheDocument();
     });
+  });
+
+  it('with amounts hidden, says so and masks every figure while percentages still show', async () => {
+    localStorage.setItem(HIDE_AMOUNTS_KEY, '1');
+    renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
+    await screen.findByText('56%');
+    await settled();
+    const note = screen.getByRole('status', { name: /^Amounts are hidden/ });
+    expect(note).toHaveTextContent('Percentages and names still show');
+    const hero = await card('Family net worth');
+    expect(within(hero).getAllByText('••••').length).toBeGreaterThan(0);
+    // No digit of the real figure survives anywhere on the page, nor in a tooltip.
+    const digits = MONEY_FORMATTED.replace('₹', '').replace('.00', ''); // 1,25,000
+    expect(document.body.textContent).not.toContain(digits);
+    expect(document.body.innerHTML).not.toContain(MONEY_FORMATTED);
+  });
+
+  it('shows no hidden-amounts note while amounts show', async () => {
+    renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
+    await screen.findByText('56%');
+    expect(screen.queryByRole('status', { name: /^Amounts are hidden/ })).not.toBeInTheDocument();
   });
 
   it('renders money in Indian format', async () => {

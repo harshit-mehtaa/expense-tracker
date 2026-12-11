@@ -5,6 +5,7 @@
  * draws what these return.
  */
 import { CHART_PALETTE } from '@/lib/chartUtils';
+import { amountsHidden, HIDDEN_AMOUNT } from '@/lib/indianFormat';
 
 /** One row of GET /reports/spending-by-month: twelve FY months, April first. */
 export interface MonthlySpendRow {
@@ -180,8 +181,9 @@ export function spendingByMember(rows: MonthlySpendRow[]): Array<{ userId: strin
     .sort((a, b) => b.total - a.total);
 }
 
-/** "26.0k": a heatmap cell, in thousands of rupees. */
+/** "26.0k": a heatmap cell, in thousands of rupees. Built here, so it honours the eye itself. */
 export function thousands(amount: number): string {
+  if (amountsHidden()) return HIDDEN_AMOUNT;
   return `${(amount / 1000).toFixed(1)}k`;
 }
 

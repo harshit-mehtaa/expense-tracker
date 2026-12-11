@@ -37,18 +37,21 @@ export default function TaxCalendarTab() {
     const a = advanceFor({ fy, today, dueDates, summary, profile, itr2: itr2[i]?.data });
     return a ? [{ name: person.firstName, personId: person.id, isSelf: person.isSelf, plan: a.plan }] : [];
   });
-  const deadlines = buildTaxCalendar({
+  const calendarArgs = {
     fy,
     today,
     advance,
     oldRegimeNames: earners.filter((e) => e.summary.electedRegime === 'OLD').map((e) => (e.person.isSelf ? 'you' : e.person.firstName)),
-  });
+  };
+  const deadlines = buildTaxCalendar(calendarArgs);
   const groups = groupByMonth(deadlines);
   // Only what is still ahead and still needs doing goes into someone's calendar.
-  const ahead = deadlines.filter((d) => d.daysLeft >= 0 && d.status !== 'done' && d.status !== 'not-needed');
+  const stillAhead = (d: TaxDeadline) => d.daysLeft >= 0 && d.status !== 'done' && d.status !== 'not-needed';
+  const ahead = deadlines.filter(stillAhead);
 
   const download = () => {
-    const ics = buildIcs(ahead, fy);
+    // Rebuilt for the file, so Hide amounts on screen never writes dots into a calendar.
+    const ics = buildIcs(buildTaxCalendar({ ...calendarArgs, forFile: true }).filter(stillAhead), fy);
     saveBlob(new Blob([ics], { type: 'text/calendar;charset=utf-8' }), `tax-calendar-${fy}.ics`);
   };
 

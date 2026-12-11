@@ -10,7 +10,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { CHART_PALETTE } from '@/lib/chartUtils';
 import { formatDate } from '@/lib/dateFormat';
-import { formatINRWhole } from '@/lib/indianFormat';
+import { formatINRWhole, amountsHidden, HIDDEN_AMOUNT } from '@/lib/indianFormat';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -504,7 +504,7 @@ export default function InvestmentsPage() {
         <Button
           variant="ghost" size="icon" className="h-8 w-8"
           aria-label={`Update price of ${inv.name}`}
-          title={`Update price (${inv.currency}/unit, now ${Number(inv.currentPricePerUnit).toLocaleString('en-IN', { maximumFractionDigits: 4 })})`}
+          title={`Update price (${inv.currency}/unit, now ${amountsHidden() ? HIDDEN_AMOUNT : Number(inv.currentPricePerUnit).toLocaleString('en-IN', { maximumFractionDigits: 4 })})`}
           onClick={() => { setEditingInvId(inv.id); setEditInvValue(String(inv.currentPricePerUnit)); }}
         >
           <Pencil className="h-3.5 w-3.5" aria-hidden="true" />

@@ -8,7 +8,7 @@
  * was done: the app cannot see a filed return or a downloaded Form 16.
  */
 import { type AdvanceTaxPlan, daysBetween, fyStartYear } from './taxPlanning';
-import { formatINRWhole } from './indianFormat';
+import { formatINRWhole, unmasked } from './indianFormat';
 
 export type DeadlineStatus = 'done' | 'due' | 'overdue' | 'not-needed' | 'upcoming' | 'past';
 
@@ -24,7 +24,9 @@ export interface TaxDeadline {
 /** A row turns "Due in N days" (and is highlighted) this close to its date. */
 export const DUE_SOON_DAYS = 30;
 
-const rupees = (n: number) => `₹${formatINRWhole(n)}`;
+/** On screen these follow Hide amounts; in a calendar file they never do. */
+const rupeesOnScreen = (n: number) => `₹${formatINRWhole(n)}`;
+const rupeesInFile = (n: number) => `₹${unmasked.formatINRWhole(n)}`;
 
 function byDate(date: Date, today: Date): { status: DeadlineStatus; daysLeft: number } {
   const daysLeft = daysBetween(today, date);
@@ -49,8 +51,11 @@ export function buildTaxCalendar(opts: {
   advance: { name: string; personId: string; isSelf?: boolean; plan: AdvanceTaxPlan }[];
   /** Earners whose profile elects the old regime this year ("you" for the reader). */
   oldRegimeNames: string[];
+  /** Building the .ics download: amounts stay real even while Hide amounts is on. */
+  forFile?: boolean;
 }): TaxDeadline[] {
   const { fy, today, advance, oldRegimeNames } = opts;
+  const rupees = opts.forFile ? rupeesInFile : rupeesOnScreen;
   const start = fyStartYear(fy);
   const end = start + 1;
   const rows: TaxDeadline[] = [];

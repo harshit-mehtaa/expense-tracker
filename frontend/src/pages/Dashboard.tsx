@@ -12,11 +12,12 @@ import {
 } from 'recharts';
 import { CHART_PALETTE, useChartGradients, CustomTooltip, AXIS_STYLE, reportCategoryName } from '@/lib/chartUtils';
 import { toDateInputValue } from '@/lib/dateFormat';
-import { ArrowUpRight, ArrowDownRight, Plus } from 'lucide-react';
+import { ArrowUpRight, ArrowDownRight, Plus, EyeOff } from 'lucide-react';
 import { useFY } from '@/contexts/FYContext';
 import { getCurrentFY } from '@/lib/financialYear';
 import { fetchDashboardSummary, fetchCashflow, fetchUpcomingAlerts, fetchSpendingByCategory, fetchNetWorthStatement, type CashflowMonth, type UpcomingAlert } from '@/api/dashboard';
 import { useAuth } from '@/contexts/AuthContext';
+import { useHideAmounts } from '@/contexts/HideAmountsContext';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
 import { formatINR, formatINRShort, formatINRWhole, formatINRHeadline } from '@/lib/indianFormat';
@@ -261,6 +262,8 @@ function AdminHome() {
         </>}
       >
       </PageHeader>
+
+      <HiddenAmountsNote />
 
       {/* Net worth + this month. While a newly picked FY loads, the last FY's figures stay
           (so the page doesn't blank) but are dimmed and marked busy, not passed off as the new year's. */}
@@ -727,6 +730,22 @@ function RecentActivity({ rows, isError, showMember, now }: {
           </ul>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** While amounts are hidden, Home says so — otherwise "₹ ••••" everywhere reads like a fault. */
+function HiddenAmountsNote() {
+  const { hidden } = useHideAmounts();
+  if (!hidden) return null;
+  return (
+    <div role="status" aria-labelledby="hidden-amounts-note" className="flex items-start gap-3 rounded-2xl bg-info/10 px-[18px] py-4 text-sm text-foreground">
+      <EyeOff className="mt-px h-5 w-5 flex-none text-info-ink" aria-hidden="true" />
+      <p>
+        <strong id="hidden-amounts-note" className="font-semibold">Amounts are hidden.</strong>{' '}
+        Percentages and names still show, so you can share your screen or hand the phone over.
+        A form you open still shows the real figures. Tap the eye at the top of the page to bring them back.
+      </p>
     </div>
   );
 }

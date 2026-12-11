@@ -6,7 +6,6 @@ import {
   Landmark,
   TrendingUp,
   Gem,
-  Bell,
   Percent,
   Shield,
   ReceiptText,
@@ -26,7 +25,8 @@ interface NavEntry { to: string; icon: ElementType; label: string; exact?: boole
 interface NavGroup { label?: string; items: NavEntry[] }
 
 // The reskin's grouped nav, in its order. Home stands alone; the rest sit under a small
-// heading. Family settings and My settings live at the foot, not here.
+// heading. Family settings and My settings live at the foot, not here. Reminders is the
+// page header's bell on a desktop and a tab on a phone, so it has no entry here.
 export const NAV_GROUPS: NavGroup[] = [
   { items: [{ to: '/', icon: Home, label: 'Home', exact: true }] },
   {
@@ -34,7 +34,6 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/transactions', icon: ArrowDownUp, label: 'Transactions' },
       { to: '/budgets', icon: PieChart, label: 'Budgets' },
-      { to: '/reminders', icon: Bell, label: 'Reminders' },
     ],
   },
   {

@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { quoteMaturity, type DepositKind } from '@/lib/depositMaths';
-import { rupees } from './display';
+import { unmasked } from '@/lib/indianFormat';
+
+/** The calculator quotes a what-if, not the user's money, so the hide-amounts eye leaves it alone. */
+const rupees = (n: number) => `₹${unmasked.formatINRWhole(n)}`;
 
 // The maturity calculator under Your deposits: what a deposit you might open would come
 // to. Frontend-only; the arithmetic is lib/depositMaths.

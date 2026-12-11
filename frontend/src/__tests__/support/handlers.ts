@@ -43,6 +43,8 @@ export function baseHandlers(user: TestUser = ADMIN_USER) {
     })),
     // RecentImports in Settings' Data & backup card — no imports by default.
     http.get(url('/transactions/import/history'), () => HttpResponse.json({ data: [] })),
+    // Every page header carries the reminders bell — nothing due by default.
+    http.get(url('/dashboard/upcoming-alerts'), () => HttpResponse.json({ data: [] })),
   ];
 }
 

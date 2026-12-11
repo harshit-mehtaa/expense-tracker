@@ -9,6 +9,7 @@ import { AuthProvider } from '@/contexts/AuthContext';
 import { FYProvider } from '@/contexts/FYContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { ViewMemberProvider } from '@/contexts/ViewMemberContext';
+import { HideAmountsProvider } from '@/contexts/HideAmountsContext';
 import { MemberSwitch } from '@/components/layout/MemberSwitch';
 import { baseHandlers } from './handlers';
 import type { TestUser } from './fixtures';
@@ -67,20 +68,22 @@ export function renderPage(
 
   const result = render(
     <ThemeProvider>
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={[route]}>
-          <ToastProvider>
-            <AuthProvider>
-              <ViewMemberProvider>
-                <FYProvider>
-                  {memberSwitch && <MemberSwitch />}
-                  {ui}
-                </FYProvider>
-              </ViewMemberProvider>
-            </AuthProvider>
-          </ToastProvider>
-        </MemoryRouter>
-      </QueryClientProvider>
+      <HideAmountsProvider>
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={[route]}>
+            <ToastProvider>
+              <AuthProvider>
+                <ViewMemberProvider>
+                  <FYProvider>
+                    {memberSwitch && <MemberSwitch />}
+                    {ui}
+                  </FYProvider>
+                </ViewMemberProvider>
+              </AuthProvider>
+            </ToastProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </HideAmountsProvider>
     </ThemeProvider>,
   );
 

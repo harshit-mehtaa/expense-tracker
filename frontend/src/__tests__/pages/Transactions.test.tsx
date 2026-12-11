@@ -31,6 +31,7 @@ import { server } from '../mswServer';
 import { MONEY, MEMBER_USER, ACCOUNTS, CATEGORIES } from '../support/fixtures';
 import { getCurrentFY, getISTMonthKey, getPreviousFY } from '@/lib/financialYear';
 import { softAvatarStyle } from '@/lib/memberAvatar';
+import { HIDE_AMOUNTS_KEY } from '@/contexts/HideAmountsContext';
 
 failOnConsoleError();
 
@@ -578,6 +579,15 @@ describe('Recurring tab — summary, filters and rows', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'New recurring rule' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('heading', { level: 2, name: 'New recurring rule' })).not.toBeInTheDocument();
+  });
+
+  it('masks the monthly in and out totals while amounts are hidden', async () => {
+    localStorage.setItem(HIDE_AMOUNTS_KEY, '1');
+    renderRules();
+    await screen.findByRole('button', { name: 'Salary' });
+    expect(tile('Coming in each month')).toHaveTextContent('₹••••');
+    expect(tile('Coming in each month')).not.toHaveTextContent('3,18,000');
+    expect(tile('Going out each month')).toHaveTextContent('₹••••');
   });
 
   it('totals the active monthly money in and out, and names what sits outside the totals', async () => {
@@ -1371,7 +1381,7 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
 
     await user.click(screen.getByRole('button', { name: /new recurring rule/i }));
     await user.type(screen.getByLabelText(/description/i), 'Netflix');
-    await user.type(screen.getByLabelText(/amount/i), '499');
+    await user.type(screen.getByLabelText(/^amount/i), '499');
     // nextRunDate already has a valid default (toDateInputValue(new Date())) — typing
     // into it would append onto the prefilled value instead of replacing it.
     await user.click(screen.getByRole('button', { name: /create rule/i }));

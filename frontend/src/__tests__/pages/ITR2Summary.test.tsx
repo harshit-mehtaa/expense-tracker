@@ -10,6 +10,7 @@ import TaxCentrePage from '@/pages/tax/TaxCentre';
 import { renderPage, failOnConsoleError } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { MEMBER_USER } from '../support/fixtures';
+import { HIDE_AMOUNTS_KEY } from '@/contexts/HideAmountsContext';
 
 failOnConsoleError();
 
@@ -62,6 +63,21 @@ const mount = (extra?: RequestHandler[]) =>
   renderPage(<TaxCentrePage />, { route: '/tax?tab=itr2', user: MEMBER_USER, handlers: handlers(extra) });
 
 describe('ITR2Summary', () => {
+  it('will not print a page of dots for the CA while amounts are hidden, and says why', async () => {
+    localStorage.setItem(HIDE_AMOUNTS_KEY, '1');
+    mount();
+    const print = await screen.findByRole('button', { name: /print for ca/i });
+    expect(print).toBeDisabled();
+    expect(print).toHaveAccessibleDescription('Amounts are hidden. Show them to print.');
+    expect(screen.getByText('Amounts are hidden. Show them to print.')).toBeInTheDocument();
+  });
+
+  it('prints for the CA while amounts show', async () => {
+    mount();
+    expect(await screen.findByRole('button', { name: /print for ca/i })).toBeEnabled();
+    expect(screen.queryByText('Amounts are hidden. Show them to print.')).not.toBeInTheDocument();
+  });
+
   it('sums the year into four tiles, the tax labelled as tax on salary', async () => {
     mount();
     // Salary 12,00,000 + OS 42,000 + gains 30,000.

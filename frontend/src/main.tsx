@@ -9,24 +9,27 @@ import { FYProvider } from './contexts/FYContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ViewMemberProvider } from './contexts/ViewMemberContext';
+import { HideAmountsProvider } from './contexts/HideAmountsContext';
 import './index.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ThemeProvider>
-      <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <ToastProvider>
-            <AuthProvider>
-              <ViewMemberProvider>
-                <FYProvider>
-                  <App />
-                </FYProvider>
-              </ViewMemberProvider>
-            </AuthProvider>
-          </ToastProvider>
-        </BrowserRouter>
-      </QueryClientProvider>
+      <HideAmountsProvider>
+        <QueryClientProvider client={queryClient}>
+          <BrowserRouter>
+            <ToastProvider>
+              <AuthProvider>
+                <ViewMemberProvider>
+                  <FYProvider>
+                    <App />
+                  </FYProvider>
+                </ViewMemberProvider>
+              </AuthProvider>
+            </ToastProvider>
+          </BrowserRouter>
+        </QueryClientProvider>
+      </HideAmountsProvider>
     </ThemeProvider>
   </React.StrictMode>,
 );

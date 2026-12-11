@@ -4,6 +4,7 @@ import {
   spendingByMember, thousands, tint, peakMonth, categoryMonthCsv, UNCATEGORISED,
   type MonthlySpendRow, type ReportCategory,
 } from '@/lib/reportMaths';
+import { setAmountsHidden } from '@/lib/indianFormat';
 
 const m = (...values: number[]) => [...values, ...new Array(12 - values.length).fill(0)];
 
@@ -117,6 +118,11 @@ describe('spendingByMember', () => {
 });
 
 describe('formatting helpers', () => {
+  it('thousands masks the figure while amounts are hidden', () => {
+    setAmountsHidden(true);
+    expect(thousands(26040)).toBe('••••');
+  });
+
   it('thousands', () => {
     expect(thousands(26040)).toBe('26.0k');
     expect(thousands(640)).toBe('0.6k');

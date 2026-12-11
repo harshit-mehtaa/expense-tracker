@@ -7,7 +7,7 @@ import { formatDate } from '@/lib/dateFormat';
 import { useDebounced } from '@/hooks/useDebounced';
 import { INRDisplay } from './INRDisplay';
 import { parseQuickAdd, quickAddHref } from '@/lib/quickAdd';
-import { formatINR } from '@/lib/indianFormat';
+import { unmasked } from '@/lib/indianFormat';
 
 interface Props {
   open: boolean;
@@ -108,7 +108,7 @@ export function CommandPalette({ open, onClose }: Props) {
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-semibold truncate">
-                Add {draft.type === 'INCOME' ? 'income' : 'expense'} · {formatINR(Number(draft.amount))}
+                Add {draft.type === 'INCOME' ? 'income' : 'expense'} · {unmasked.formatINR(Number(draft.amount))}
               </span>
               <span className="block text-xs text-muted-foreground truncate">{draft.description}, choose the account and category next</span>
             </span>

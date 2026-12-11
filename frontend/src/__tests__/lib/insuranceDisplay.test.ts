@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { setAmountsHidden } from '@/lib/indianFormat';
 import {
   coverAmount, annualPremium, yearlyPremiums, coverGroup, policyStatus, taxChips, typeNoun, dayMonth,
 } from '@/components/insurance/insuranceDisplay';
@@ -14,6 +15,12 @@ const base = {
 const NOW = new Date('2026-12-05T06:00:00Z');
 
 describe('coverAmount', () => {
+  it('masks every size of cover while amounts are hidden, crore and lakh shorthand included', () => {
+    setAmountsHidden(true);
+    expect([coverAmount(30_000_000), coverAmount(640_000), coverAmount(640_000, true), coverAmount(82_000)])
+      .toEqual(['₹••••', '₹••••', '₹••••', '₹••••']);
+  });
+
   it('reads crores and lakhs the way people say them', () => {
     expect(coverAmount(30_000_000)).toBe('₹3 Cr');
     expect(coverAmount(15_000_000)).toBe('₹1.5 Cr');

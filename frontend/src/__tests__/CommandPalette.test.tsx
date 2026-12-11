@@ -15,6 +15,7 @@ import { http, HttpResponse, delay } from 'msw';
 import React from 'react';
 import { server } from './mswServer';
 import { CommandPalette } from '@/components/shared/CommandPalette';
+import { setAmountsHidden } from '@/lib/indianFormat';
 
 const API = 'http://localhost:3000';
 
@@ -306,6 +307,15 @@ describe('CommandPalette — quick add', () => {
     await user.keyboard('{Enter}');
     expect(navigate).toHaveBeenCalledWith('/transactions?add=1&amount=450&description=swiggy+dinner&type=EXPENSE');
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('shows the amount you typed even while amounts are hidden', async () => {
+    server.use(searchHandler([]));
+    setAmountsHidden(true);
+    const user = userEvent.setup();
+    renderPalette();
+    await user.type(box(), '450 swiggy dinner');
+    expect(screen.getByRole('button', { name: /add expense · ₹450\.00/i })).toBeInTheDocument();
   });
 
   it('clicking the row does the same, and "+" makes it income', async () => {

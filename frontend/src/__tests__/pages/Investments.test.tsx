@@ -18,6 +18,7 @@ import InvestmentsPage from '@/pages/investments/Investments';
 import { renderPage, failOnConsoleError, SearchParamsProbe } from '../support/renderPage';
 import { MEMBER_USER } from '../support/fixtures';
 import { url } from '../support/handlers';
+import { HIDE_AMOUNTS_KEY } from '@/contexts/HideAmountsContext';
 
 failOnConsoleError();
 
@@ -267,6 +268,15 @@ describe('Investments page — holdings table', () => {
       route: '/investments', handlers: investmentHandlers({ investments: [INVESTMENT, ELSS, STOCK] }),
     });
     expect(await screen.findByText(/3 kinds of investment · prices updated 1 Dec/)).toBeInTheDocument();
+  });
+
+  it('keeps the unit price out of the edit tooltip while amounts are hidden (units x price would give the value away)', async () => {
+    localStorage.setItem(HIDE_AMOUNTS_KEY, '1');
+    renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers() });
+    await screen.findByText('Axis Bluechip Fund');
+    const edit = screen.getByRole('button', { name: 'Update price of Axis Bluechip Fund' });
+    expect(edit.getAttribute('title')).toContain('••••');
+    expect(edit.getAttribute('title')).not.toMatch(/\b75\b/);
   });
 
   it('updates a price inline with a PUT of the new per-unit price', async () => {

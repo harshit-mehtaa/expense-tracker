@@ -105,7 +105,7 @@ describe('Budgets page — smoke', () => {
     await user.click(screen.getByRole('button', { name: /add budget/i }));
 
     expect(await screen.findByRole('dialog', { name: 'Add budget' })).toBeInTheDocument();
-    expect(screen.getByLabelText(/Amount/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Amount/i)).toBeInTheDocument();
   });
 
   it('an ADMIN viewing family-wide gets no create button', async () => {

@@ -12,6 +12,7 @@ import { TaxProfileForm } from '@/components/tax/TaxProfileForm';
 import { num, profileKey, summaryKey, useTaxPeople, type TaxSummary } from '@/components/tax/useTaxPeople';
 import { taxApi } from '@/api/tax';
 import { useFY } from '@/contexts/FYContext';
+import { useHideAmounts } from '@/contexts/HideAmountsContext';
 import { formatINRWhole } from '@/lib/indianFormat';
 import type { ITR2Summary as ITR2Data, OtherSourceType } from '@/types/tax';
 import ScheduleCG from './ScheduleCG';
@@ -44,6 +45,7 @@ const rupees = (n: number) => `₹${formatINRWhole(n)}`;
  * (ScheduleCG/OS/HP/FA) in a dialog; those used to be four tabs of their own.
  */
 export default function ITR2Summary() {
+  const { hidden: amountsHidden } = useHideAmounts();
   const { selectedFY: fy } = useFY();
   const { schedule } = useTaxTabs();
   const { scoped, familyWide } = useTaxPeople();
@@ -94,7 +96,17 @@ export default function ITR2Summary() {
       title="Tax Centre"
       actions={<>
         <MemberScopeSelect allowEveryone={false} />
-        <Button className="h-11" onClick={() => window.print()}>
+        {/* The printout is what the screen shows, so with amounts hidden the CA would get a
+            page of dots. Say so rather than print it; showing the amounts is the user's call. */}
+        {amountsHidden && (
+          <span id="print-needs-amounts" className="text-sm text-muted-foreground">Amounts are hidden. Show them to print.</span>
+        )}
+        <Button
+          className="h-11"
+          onClick={() => window.print()}
+          disabled={amountsHidden}
+          aria-describedby={amountsHidden ? 'print-needs-amounts' : undefined}
+        >
           <Printer className="h-4 w-4" aria-hidden="true" /> Print for CA
         </Button>
       </>}

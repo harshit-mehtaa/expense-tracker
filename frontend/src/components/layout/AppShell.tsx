@@ -5,6 +5,7 @@ import { PhoneTabBar } from './PhoneTabBar';
 import { CommandPalette } from '@/components/shared/CommandPalette';
 import { ErrorBoundary } from '@/components/shared/ErrorBoundary';
 import { CommandPaletteContext } from '@/contexts/CommandPaletteContext';
+import { useHideAmounts } from '@/contexts/HideAmountsContext';
 
 /**
  * The app frame, as the reskin draws it: a sidebar and the page — no app-wide top bar.
@@ -17,6 +18,7 @@ export function AppShell() {
   const [showPalette, setShowPalette] = useState(false);
   const [showNav, setShowNav] = useState(false);
   const location = useLocation();
+  const { hidden } = useHideAmounts();
 
   useEffect(() => {
     function handler(e: KeyboardEvent) {
@@ -65,9 +67,18 @@ export function AppShell() {
               Keyed on pathname so navigating away from a crashed page resets the boundary.
               Without the key, once a page throws, every subsequent route renders the
               fallback until a full reload.
+
+              The Outlet is keyed on the hide-amounts switch: the formatters read a module
+              switch, and React skips the routed page on a context change, so flipping the
+              eye remounts the page to redraw every figure. Queries are cached, so the data
+              is instant, but everything the page holds in component state starts over:
+              unsaved form text, open dialogs, row selection, and filters not kept in the URL
+              (Transactions' search and page, Reminders' filters). The eye is a deliberate
+              switch, not something pressed mid-edit, so that trade is accepted; state worth
+              keeping across it belongs in the URL.
             */}
             <ErrorBoundary key={location.pathname}>
-              <Outlet />
+              <Outlet key={hidden ? 'amounts-hidden' : 'amounts-shown'} />
             </ErrorBoundary>
           </div>
         </main>

@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
+import { setAmountsHidden } from '@/lib/indianFormat';
 import { buildIcs, buildTaxCalendar, groupByMonth, icsEscape, icsFold, listNames } from '@/lib/taxCalendar';
 import { advanceTaxPlan } from '@/lib/taxPlanning';
 
@@ -6,6 +7,16 @@ const today = new Date(2026, 11, 5);
 const plan = (advancePaid: number, tax = 200000) => advanceTaxPlan({ fy: '2026-27', tax, tds: 40000, advancePaid, today });
 
 describe('buildTaxCalendar', () => {
+  afterEach(() => setAmountsHidden(false));
+
+  it('masks amounts on screen while hidden, but never in a calendar file', () => {
+    setAmountsHidden(true);
+    const args = { fy: '2026-27', today, advance: [{ name: 'Asha', personId: 'u-asha', plan: plan(72000) }], oldRegimeNames: [] };
+    expect(buildTaxCalendar(args).find((r) => r.id.startsWith('advance') && r.status === 'due')!.note).toBe('₹•••• · in 10 days');
+    expect(buildTaxCalendar({ ...args, forFile: true }).find((r) => r.id.startsWith('advance') && r.status === 'due')!.note)
+      .toBe('₹48,000 · in 10 days');
+  });
+
   it('derives advance-tax rows from what is paid, and highlights the next one as due', () => {
     const rows = buildTaxCalendar({ fy: '2026-27', today, advance: [{ name: 'Asha', personId: 'u-asha', plan: plan(72000) }], oldRegimeNames: [] });
     const adv = rows.filter((r) => r.id.startsWith('advance'));

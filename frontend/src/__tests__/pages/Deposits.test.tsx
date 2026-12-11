@@ -13,6 +13,8 @@ import AccountsPage from '@/pages/accounts/Accounts';
 import { DepositsPanel, heldFD, heldRD } from '@/pages/accounts/Deposits';
 import { fdInterestBetween, fdValueOn, fyStart, quoteMaturity, rdInterestBetween } from '@/lib/depositMaths';
 import { rupees } from '@/pages/accounts/display';
+import { unmasked } from '@/lib/indianFormat';
+import { HIDE_AMOUNTS_KEY } from '@/contexts/HideAmountsContext';
 import { renderPage, failOnConsoleError, SearchParamsProbe } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { MEMBER_USER } from '../support/fixtures';
@@ -165,6 +167,14 @@ describe('Deposits panel — maturity calculator', () => {
     const youGet = screen.getByRole('region', { name: 'You’ll get' });
     expect(youGet).toHaveTextContent(`You put in${rupees(quote.invested)}`);
     expect(youGet).toHaveTextContent(`Interest earned${rupees(quote.interest)}`);
+  });
+
+  it('keeps showing its figures while amounts are hidden: they are a what-if, not your money', async () => {
+    localStorage.setItem(HIDE_AMOUNTS_KEY, '1');
+    renderPage(panel(), { handlers: depositHandlers() });
+    const result = await screen.findByTestId('calculator-maturity');
+    expect(result).toHaveTextContent(unmasked.formatINRWhole(quoteMaturity('FD', 500000, 7.1, 24).maturity));
+    expect(screen.getByRole('slider', { name: 'Deposit amount' })).toHaveAttribute('aria-valuetext', '₹5,00,000');
   });
 });
 

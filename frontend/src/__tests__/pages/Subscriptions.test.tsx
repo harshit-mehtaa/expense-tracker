@@ -25,6 +25,7 @@ import TransactionsPage from '@/pages/Transactions';
 import { renderPage, failOnConsoleError, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { MEMBER_USER, ADMIN_USER } from '../support/fixtures';
+import { HIDE_AMOUNTS_KEY } from '@/contexts/HideAmountsContext';
 
 failOnConsoleError();
 
@@ -162,6 +163,14 @@ describe('Subscriptions page — smoke', () => {
     expect(tile('Per year')).toHaveTextContent('₹7,788');
     expect(tile('Per month')).toHaveTextContent('₹649');
     expect(tile('Per month')).toHaveTextContent('1 active');
+  });
+
+  it('masks the totals while amounts are hidden', async () => {
+    localStorage.setItem(HIDE_AMOUNTS_KEY, '1');
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
+    await screen.findByRole('button', { name: 'Netflix' });
+    expect(tile('Per month')).toHaveTextContent('₹••••');
+    expect(tile('Per year')).not.toHaveTextContent('7,788');
   });
 
   it('renders list dates as "D Mon", not dd/mm/yyyy', async () => {
@@ -633,7 +642,7 @@ describe('Subscriptions page — payment method', () => {
     await openForm(user);
 
     await user.type(screen.getByLabelText(/^name$/i), 'Spotify');
-    await user.type(screen.getByLabelText(/amount/i), '199');
+    await user.type(screen.getByLabelText(/^amount/i), '199');
     await user.selectOptions(screen.getByLabelText(/payment type/i), 'NETBANKING');
     await user.selectOptions(await screen.findByLabelText(/paid from/i), 'acct-1');
     await user.selectOptions(await screen.findByLabelText(/^category$/i), 'cat-1');
@@ -761,7 +770,7 @@ describe('Subscriptions page — editing the start date', () => {
 
     await openEdit(user);
 
-    expect(await screen.findByLabelText(/amount/i)).toBeDisabled();
+    expect(await screen.findByLabelText(/^amount/i)).toBeDisabled();
     // The old copy said BOTH were fixed — now only amount should read that way.
     expect(screen.getByText(/amount is fixed here on purpose/i)).toBeInTheDocument();
     expect(screen.queryByText(/amount and start date are fixed/i)).not.toBeInTheDocument();

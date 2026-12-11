@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom';
 import { server, waitForNetworkIdle, clearInFlight } from './mswServer';
 import { setAccessToken } from '@/lib/api';
+import { setAmountsHidden } from '@/lib/indianFormat';
 // VITE_API_URL is set via vite.config.ts test.env so it's available at module
 // transform time — more reliable than Object.defineProperty on import.meta.env.
 
@@ -100,5 +101,7 @@ afterEach(async () => {
   // lib/api.ts keeps the access token in module-level state; without this it leaks
   // into the next test file and a later test can pass for the wrong reason.
   setAccessToken(null);
+  // The hide-amounts switch is module state too: a test that hid amounts must not mask the next one's.
+  setAmountsHidden(false);
 });
 afterAll(() => server.close());

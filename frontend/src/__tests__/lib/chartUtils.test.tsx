@@ -17,6 +17,7 @@ import {
   AXIS_STYLE,
   GRID_STYLE,
 } from '@/lib/chartUtils';
+import { setAmountsHidden } from '@/lib/indianFormat';
 
 // ─── Palette ──────────────────────────────────────────────────────────────────
 
@@ -116,6 +117,13 @@ describe('ChartGradDefs', () => {
 
 describe('CustomTooltip', () => {
   const entry = { color: '#6366f1', name: 'Income', value: 125000, dataKey: 'income' };
+
+  it('masks the value with its default formatter while amounts are hidden', () => {
+    setAmountsHidden(true);
+    render(<CustomTooltip active payload={[entry]} label="Apr" />);
+    expect(screen.getByText('••••')).toBeInTheDocument();
+    expect(screen.queryByText(/1,25,000/)).not.toBeInTheDocument();
+  });
 
   it('renders nothing when inactive', () => {
     const { container } = render(<CustomTooltip active={false} payload={[entry]} />);

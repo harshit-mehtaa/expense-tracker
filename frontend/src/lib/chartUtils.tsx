@@ -1,5 +1,6 @@
 import React, { useId, useMemo } from 'react';
 import type { TooltipProps } from 'recharts';
+import { amountsHidden, HIDDEN_AMOUNT } from '@/lib/indianFormat';
 
 // ── Color palette ─────────────────────────────────────────────────────────────
 
@@ -87,7 +88,7 @@ interface CustomTooltipProps extends TooltipProps<number, string> {
 export function CustomTooltip({ active, payload, label, formatter }: CustomTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
 
-  const fmt = formatter ?? ((v: number) => v.toLocaleString('en-IN'));
+  const fmt = formatter ?? ((v: number) => (amountsHidden() ? HIDDEN_AMOUNT : v.toLocaleString('en-IN')));
 
   return (
     <div className="bg-card text-card-foreground border border-border rounded-xl shadow-xl px-3.5 py-2.5 text-sm min-w-[160px]">

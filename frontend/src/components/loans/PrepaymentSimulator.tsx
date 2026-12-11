@@ -1,10 +1,12 @@
 import { useId, useMemo, useState } from 'react';
 import type { Loan } from '@/api/loans';
-import { formatINRWhole } from '@/lib/indianFormat';
+import { formatINRWhole, unmasked } from '@/lib/indianFormat';
 import { addCalendarMonths, monthYear, nextEmiDate, simulatePrepayment } from '@/lib/loanMaths';
 import { cn } from '@/lib/utils';
 
 const rupees = (n: number) => `₹${formatINRWhole(n)}`;
+/** What the user is dialling in, so the hide-amounts eye leaves it alone; the results stay masked. */
+const entered = (n: number) => `₹${unmasked.formatINRWhole(n)}`;
 const QUICK = [
   { label: '₹2L', value: 200_000 },
   { label: '₹5L', value: 500_000 },
@@ -53,7 +55,7 @@ export function PrepaymentSimulator({ loan, now = new Date() }: { loan: Loan; no
           <div className="flex flex-col gap-2.5">
             <label htmlFor={inputId} className="flex items-baseline justify-between gap-2.5">
               <span className="text-muted-foreground">One-time prepayment</span>
-              <span className="figure text-[28px] tracking-[-0.03em]">{rupees(amount)}</span>
+              <span className="figure text-[28px] tracking-[-0.03em]">{entered(amount)}</span>
             </label>
             <input
               id={inputId}
@@ -62,7 +64,7 @@ export function PrepaymentSimulator({ loan, now = new Date() }: { loan: Loan; no
               max={max}
               step={step}
               value={Math.min(amount, max)}
-              aria-valuetext={rupees(amount)}
+              aria-valuetext={entered(amount)}
               onChange={(e) => setAmount(Number(e.target.value))}
               className="h-7 w-full accent-[hsl(var(--primary))]"
             />
