@@ -1,18 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import { ArrowLeftRight, CalendarRange, PlusCircle, Trash2, UserRound } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeftRight, CalendarRange, PlusCircle, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { useFY } from '@/contexts/FYContext';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import api from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { getCategoryPath, toCategoryTreeOptions, getCategoryTreeOptionLabel } from '@/lib/categoryUtils';
+import { getCategoryPath } from '@/lib/categoryUtils';
 import { CHART_PALETTE } from '@/lib/chartUtils';
 import { formatINRWhole } from '@/lib/indianFormat';
 import {
@@ -20,6 +15,7 @@ import {
   previousMonth, getPreviousFY,
 } from '@/lib/financialYear';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { SetBudgetsDialog } from '@/components/budgets/SetBudgetsDialog';
 
 type Period = 'MONTHLY' | 'QUARTERLY' | 'YEARLY' | 'FY';
 
@@ -56,15 +52,6 @@ function useCategories() {
     queryFn: () => api.get<{ data: any[] }>('/categories').then((r) => r.data.data),
   });
 }
-
-const budgetSchema = z.object({
-  categoryId: z.string().min(1, 'Select a category'),
-  amount: z.coerce.number().positive(),
-  period: z.enum(['MONTHLY', 'QUARTERLY', 'YEARLY', 'FY']),
-  fyYear: z.string().optional(),
-});
-
-type BudgetForm = z.infer<typeof budgetSchema>;
 
 type ShowFilter = 'MONTHLY' | 'QUARTERLY' | 'YEARLY' | 'ALL';
 
@@ -114,9 +101,7 @@ function monthStatus(month: string, now: Date): { isCurrent: boolean; daysLeft: 
 
 export default function BudgetsPage() {
   const { selectedFY } = useFY();
-  const qc = useQueryClient();
-  const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [setting, setSetting] = useState(false);
   const [monthChoice, setMonthChoice] = useState<string | null>(null);
   const [group, setGroup] = useState('all');
   const [showChoice, setShowChoice] = useState<ShowFilter | null>(null);
@@ -128,7 +113,7 @@ export default function BudgetsPage() {
     setGroup('all');
     setOverOnly(false);
     setShowChoice(null);
-    setEditing(false);
+    setSetting(false);
   }, [viewUserId]);
 
   // The picker offers the selected FY and the one before it, so last month is always one
@@ -145,30 +130,6 @@ export default function BudgetsPage() {
   const { data: lastMonthBudgets } = useBudgets(lastMonth, viewUserId, hasMonthly);
   const { data: categories = [] } = useCategories();
   const isViewingFamilyWide = isAdmin && !viewUserId;
-  const expenseCategories = categories.filter((c: any) => c.type === 'EXPENSE');
-
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<BudgetForm>({
-    resolver: zodResolver(budgetSchema),
-    defaultValues: { period: 'MONTHLY', fyYear: selectedFY },
-  });
-
-  // The page and the Dashboard read budgets under two different keys (see queryInvalidation.ts).
-  const invalidate = () => {
-    qc.invalidateQueries({ queryKey: ['budgets-actuals'] });
-    qc.invalidateQueries({ queryKey: ['budgets'] });
-  };
-
-  const createMutation = useMutation({
-    mutationFn: (data: BudgetForm) => api.post('/budgets', data, {
-      params: viewUserId ? { targetUserId: viewUserId } : {},
-    }),
-    onSuccess: () => { invalidate(); setShowForm(false); reset(); },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/budgets/${id}`),
-    onSuccess: invalidate,
-  });
 
   const nameOf = (b: BudgetRow) => (b.category ? getCategoryPath(b.category, categories) : 'Unknown');
   // Where the money went first: the biggest spend leads, ties by name, then whose.
@@ -229,14 +190,12 @@ export default function BudgetsPage() {
               {monthOptions.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
             </select>
           </label>
-          {!isViewingFamilyWide && (budgets.length === 0 || editing
-            ? <>
-                <Button variant={budgets.length === 0 ? 'default' : 'outline'} className="h-11" onClick={() => setShowForm(true)}>
-                  <PlusCircle className="mr-2 h-4 w-4" /> Add budget
-                </Button>
-                {editing && budgets.length > 0 && <Button className="h-11" onClick={() => setEditing(false)}>Done</Button>}
-              </>
-            : <Button className="h-11" onClick={() => setEditing(true)}>Edit budgets</Button>)}
+          {!isViewingFamilyWide && (
+            // Not before they load: the dialog starts from the budgets already set.
+            <Button className="h-11" disabled={isLoading} onClick={() => setSetting(true)}>
+              <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Set budgets
+            </Button>
+          )}
         </>}
       />
 
@@ -344,17 +303,6 @@ export default function BudgetsPage() {
                           <span className={cn('text-sm font-bold tabular-nums', isOver ? 'text-danger-ink' : 'text-foreground')}>
                             {pct.toFixed(0)}%
                           </span>
-                          {editing && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label={`Delete ${name} budget`}
-                              className="-mr-2 -mt-2 h-8 w-8 text-muted-foreground hover:text-destructive"
-                              onClick={() => deleteMutation.mutate(budget.id)}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          )}
                         </div>
                         <div className="mt-4 h-2 overflow-hidden rounded-full bg-track">
                           <div
@@ -462,41 +410,8 @@ export default function BudgetsPage() {
         </>
       )}
 
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
-          <div role="dialog" aria-modal="true" aria-labelledby="add-budget-title" className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-popover">
-            <h2 id="add-budget-title" className="mb-4 text-xl font-semibold">Add budget</h2>
-            <form onSubmit={handleSubmit((data) => createMutation.mutate({ ...data, fyYear: fy }))} className="space-y-4">
-              <div className="space-y-1">
-                <Label required htmlFor="budget-category">Category</Label>
-                <select id="budget-category" {...register('categoryId')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                  <option value="">— Select category —</option>
-                  {toCategoryTreeOptions(expenseCategories).map(({ category: c, depth }) => (
-                    <option key={c.id} value={c.id}>{getCategoryTreeOptionLabel(c, depth)}</option>
-                  ))}
-                </select>
-                {errors.categoryId && <p className="text-xs text-destructive">{errors.categoryId.message}</p>}
-              </div>
-              <div className="space-y-1">
-                <Label required htmlFor="budget-amount">Amount (₹)</Label>
-                <Input id="budget-amount" {...register('amount')} type="number" placeholder="Budget amount" />
-              </div>
-              <div className="space-y-1">
-                <Label required htmlFor="budget-period">Period</Label>
-                <select id="budget-period" {...register('period')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                  <option value="MONTHLY">Monthly</option>
-                  <option value="QUARTERLY">Quarterly</option>
-                  <option value="YEARLY">Yearly</option>
-                  <option value="FY">Financial year</option>
-                </select>
-              </div>
-              <div className="flex justify-end gap-3 pt-2">
-                <Button type="button" variant="outline" onClick={() => { setShowForm(false); reset(); }}>Cancel</Button>
-                <Button type="submit" disabled={createMutation.isPending}>Add budget</Button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {setting && (
+        <SetBudgetsDialog budgets={budgets} categories={categories} viewUserId={viewUserId} fy={fy} onClose={() => setSetting(false)} />
       )}
     </div>
   );

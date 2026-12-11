@@ -64,19 +64,6 @@ describe('Budgets page — smoke', () => {
     expect(screen.getByRole('region', { name: 'Budget summary' })).toHaveTextContent('₹15,000 over');
   });
 
-  it('names the budget on its delete button, shown only while editing', async () => {
-    const user = userEvent.setup();
-    renderPage(<BudgetsPage />, { route: '/budgets', handlers: budgetHandlers(), user: MEMBER_USER });
-    await screen.findByText('Food', { selector: 'p' });
-    expect(screen.queryByRole('button', { name: 'Delete Food budget' })).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'Edit budgets' }));
-    expect(screen.getByRole('button', { name: 'Delete Food budget' })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.queryByRole('button', { name: 'Delete Food budget' })).toBeNull();
-  });
-
   it('renders the page heading', async () => {
     renderPage(<BudgetsPage />, { route: '/budgets', handlers: budgetHandlers() });
     expect(
@@ -84,28 +71,24 @@ describe('Budgets page — smoke', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders the empty state when there are no budgets, with Add budget offered directly', async () => {
+  it('renders the empty state when there are no budgets, with Set budgets offered', async () => {
     renderPage(<BudgetsPage />, { route: '/budgets', handlers: budgetHandlers([]), user: MEMBER_USER });
     expect(await screen.findByText(/No budgets set up yet/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /add budget/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Edit budgets' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Set budgets' })).toBeEnabled();
   });
 
-  it('a MEMBER can open the add-budget form', async () => {
-    // MEMBER, not ADMIN: the create button is gated on !isViewingFamilyWide
-    // (Budgets.tsx:116) and an ADMIN with no selected member IS viewing family-wide,
-    // so the button is correctly absent for them.
+  it('a MEMBER opens Set budgets on the budgets they have', async () => {
+    // MEMBER, not ADMIN: the button is gated on !isViewingFamilyWide, and an ADMIN with
+    // no selected member IS viewing family-wide, so it is correctly absent for them.
     const user = userEvent.setup();
     renderPage(<BudgetsPage />, {
       route: '/budgets', handlers: budgetHandlers(), user: MEMBER_USER,
     });
     await screen.findByText('Food', { selector: 'p' });
 
-    await user.click(await screen.findByRole('button', { name: 'Edit budgets' }));
-    await user.click(screen.getByRole('button', { name: /add budget/i }));
-
-    expect(await screen.findByRole('dialog', { name: 'Add budget' })).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Amount/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Set budgets' }));
+    expect(await screen.findByRole('dialog', { name: 'Set budgets' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Food budget')).toHaveValue('125000');
   });
 
   it('an ADMIN viewing family-wide gets no create button', async () => {
@@ -115,8 +98,7 @@ describe('Budgets page — smoke', () => {
     // button only once auth resolves as ADMIN (a member gets a plain label). Without it this
     // races the session restore and passes for the wrong reason.
     expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Everyone/);
-    expect(screen.queryByRole('button', { name: /add budget/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit budgets' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set budgets' })).toBeNull();
   });
 
   it('surfaces an error toast when the budgets request fails', async () => {
