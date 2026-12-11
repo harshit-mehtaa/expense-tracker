@@ -3,6 +3,8 @@ import api from '@/lib/api';
 
 export interface BudgetActualItem {
   id: string;
+  /** Whose budget: a whole-family list holds every member's. */
+  userId: string;
   categoryId: string;
   amount: number;
   period: string;
@@ -13,6 +15,9 @@ export interface BudgetActualItem {
     color: string | null;
     icon: string | null;
   };
+  /** The IST range `actual` covers: the budget's month, quarter or year (see the backend). */
+  periodStart?: string;
+  periodEnd?: string;
   actual: number;
   remaining: number;
   pctUsed: number;

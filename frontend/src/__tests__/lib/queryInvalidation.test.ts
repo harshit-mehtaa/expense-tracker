@@ -15,7 +15,7 @@ describe('invalidateTransactionMutationCaches', () => {
     expect(keysInvalidated()).toEqual(expect.arrayContaining([
       ['transactions'], ['budgets'], ['budgets-actuals'], ['dashboard'],
       ['learned-categories'], ['transaction-suggest'], ['transaction-link-suggestion'], IMPORT_HISTORY_KEY,
-      ['profit-and-loss'], ['report-spending'], ['accounts'], ['loans'],
+      ['profit-and-loss'], ['report-spending'], ['accounts'], ['loans'], ['report-networth'],
     ]));
   });
 
@@ -23,6 +23,7 @@ describe('invalidateTransactionMutationCaches', () => {
     const keys = keysInvalidated({ includeAccountsAndLoans: false });
     expect(keys).not.toContainEqual(['accounts']);
     expect(keys).not.toContainEqual(['loans']);
+    expect(keys).not.toContainEqual(['report-networth']);
     expect(keys).toContainEqual(['learned-categories']);
   });
 });

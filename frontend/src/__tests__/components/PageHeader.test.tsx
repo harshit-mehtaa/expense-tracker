@@ -31,6 +31,12 @@ function FYProbe() {
 }
 
 describe('PageHeader', () => {
+  it('names the heading with titleLabel when the visible title is cut short, and links a phone to My settings', async () => {
+    renderPage(<PageHeader title={<>Good morning<span className="hidden sm:inline">, Asha</span>.</>} titleLabel="Good morning, Asha." />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Good morning, Asha.' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'My settings' })).toHaveAttribute('href', '/me');
+  });
+
   it('is not a <header> (print hides those) and hides only its controls when printing', async () => {
     const { container } = renderPage(<PageHeader eyebrow="Summary" title="Tax Centre" actions={<button type="button">Act</button>} />);
     const row = await findRow();

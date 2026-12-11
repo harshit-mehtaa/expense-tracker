@@ -13,6 +13,10 @@ import {
   getMonthStart,
   getISTDateBoundary,
   startOfPreviousISTDay,
+  getISTMonthRange,
+  isMonthInFY,
+  defaultMonthInFY,
+  getBudgetPeriodRange,
 } from '../utils/financialYear';
 
 describe('getCurrentFY', () => {
@@ -255,5 +259,88 @@ describe('startOfPreviousISTDay', () => {
   it('uses the IST day, not the UTC day, near midnight', () => {
     // 20:00 UTC on 1 Apr is already 2 Apr 01:30 IST, so the day before is 1 Apr.
     expect(startOfPreviousISTDay(new Date('2026-04-01T20:00:00.000Z'))).toEqual(new Date('2026-03-31T18:30:00.000Z'));
+  });
+});
+
+describe('getISTMonthRange', () => {
+  it('is the IST month as a half-open UTC range', () => {
+    expect(getISTMonthRange('2027-03')).toEqual({
+      start: new Date('2027-02-28T18:30:00.000Z'),
+      end: new Date('2027-03-31T18:30:00.000Z'),
+    });
+  });
+  it.each([undefined, 42, '2026-1', '2026-00', '2026-13', '2026-12-01'])('is null for %s', (v) => {
+    expect(getISTMonthRange(v)).toBeNull();
+  });
+});
+
+describe('isMonthInFY', () => {
+  it.each([['2026-04', true], ['2027-03', true], ['2026-03', false], ['2027-04', false], ['2026-4', false], [7, false]])(
+    '%s in 2026-27 is %s', (m, want) => {
+      expect(isMonthInFY(m, '2026-27')).toBe(want);
+    },
+  );
+});
+
+describe('defaultMonthInFY', () => {
+  const now = new Date('2026-12-11T06:00:00.000Z');
+  it('is this IST month inside the current FY', () => {
+    expect(defaultMonthInFY('2026-27', now)).toBe('2026-12');
+  });
+  it('uses the IST month, not the UTC one, at a month boundary', () => {
+    // 31 Dec 20:00 UTC is already 1 Jan in IST.
+    expect(defaultMonthInFY('2026-27', new Date('2026-12-31T20:00:00.000Z'))).toBe('2027-01');
+  });
+  it('is the last month of a past FY and the first of a future one', () => {
+    expect(defaultMonthInFY('2025-26', now)).toBe('2026-03');
+    expect(defaultMonthInFY('2027-28', now)).toBe('2027-04');
+  });
+});
+
+describe('getBudgetPeriodRange', () => {
+  const ist = (d: string) => new Date(`${d}T00:00:00+05:30`);
+  it('a monthly budget covers the month', () => {
+    expect(getBudgetPeriodRange('MONTHLY', '2026-12', '2026-27')).toEqual({ start: ist('2026-12-01'), end: ist('2027-01-01') });
+  });
+  it.each([
+    ['2026-04', '2026-04-01', '2026-07-01'],
+    ['2026-06', '2026-04-01', '2026-07-01'],
+    ['2026-12', '2026-10-01', '2027-01-01'],
+    ['2027-02', '2027-01-01', '2027-04-01'],
+  ])('a quarterly budget in %s covers its FY quarter', (month, from, to) => {
+    expect(getBudgetPeriodRange('QUARTERLY', month, '2026-27')).toEqual({ start: ist(from), end: ist(to) });
+  });
+  it.each(['YEARLY', 'FY'] as const)('a %s budget covers the whole FY, last instant included', (period) => {
+    expect(getBudgetPeriodRange(period, '2026-12', '2026-27')).toEqual({ start: ist('2026-04-01'), end: ist('2027-04-01') });
+  });
+});
+
+// The container runs in UTC, but a laptop or a TZ setting may not. dayjs's month
+// arithmetic on a tz() date drifts by an hour across the host's daylight-saving change,
+// so every boundary must be built from the date itself.
+describe('getBudgetPeriodRange — a period it does not know', () => {
+  it('throws rather than guess a range (a new enum value must be handled)', () => {
+    expect(() => getBudgetPeriodRange('WEEKLY' as never, '2026-12', '2026-27')).toThrow('Unhandled budget period: WEEKLY');
+  });
+});
+
+describe('month and budget ranges on a host with daylight saving', () => {
+  const original = process.env.TZ;
+  afterEach(() => { process.env.TZ = original; });
+
+  it.each(['America/Los_Angeles', 'Europe/London'])('are IST midnights in %s', (tz) => {
+    process.env.TZ = tz;
+    expect(getISTMonthRange('2027-03')).toEqual({
+      start: new Date('2027-02-28T18:30:00.000Z'), end: new Date('2027-03-31T18:30:00.000Z'),
+    });
+    expect(getBudgetPeriodRange('YEARLY', '2026-12', '2026-27')).toEqual({
+      start: new Date('2026-03-31T18:30:00.000Z'), end: new Date('2027-03-31T18:30:00.000Z'),
+    });
+    expect(getBudgetPeriodRange('QUARTERLY', '2027-02', '2026-27')).toEqual({
+      start: new Date('2026-12-31T18:30:00.000Z'), end: new Date('2027-03-31T18:30:00.000Z'),
+    });
+    expect(getBudgetPeriodRange('MONTHLY', '2026-12', '2026-27')).toEqual({
+      start: new Date('2026-11-30T18:30:00.000Z'), end: new Date('2026-12-31T18:30:00.000Z'),
+    });
   });
 });

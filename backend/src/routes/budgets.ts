@@ -5,7 +5,7 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { sendSuccess, sendCreated, sendNoContent } from '../utils/response';
 import { prisma } from '../config/prisma';
 import { AppError } from '../utils/AppError';
-import { getFYRange, getCurrentFY } from '../utils/financialYear';
+import { getCurrentFY, isMonthInFY, defaultMonthInFY, getBudgetPeriodRange } from '../utils/financialYear';
 import { recordAuditLog } from '../services/auditService';
 import { ownerScopedWhere, resolveTargetUserId, resolveWriteUserId } from '../utils/resolveTargetUserId';
 import { getNetExpenseByUserCategory } from '../utils/refundReporting';
@@ -55,7 +55,13 @@ const CUID_RE = /^[a-z0-9]{20,30}$/i;
 router.get('/vs-actuals', asyncHandler(async (req, res) => {
   const fyRaw = req.query.fy;
   const fy = (typeof fyRaw === 'string' && /^\d{4}-\d{2}$/.test(fyRaw)) ? fyRaw : getCurrentFY();
-  const { start, end } = getFYRange(fy);
+  // Each budget is measured over its own period around this month: a monthly budget
+  // over the month, a quarterly one over its FY quarter, a yearly/FY one over the year.
+  const monthRaw = req.query.month;
+  if (monthRaw !== undefined && !isMonthInFY(monthRaw, fy)) {
+    throw AppError.badRequest('month must be YYYY-MM within the financial year');
+  }
+  const month = monthRaw !== undefined ? (monthRaw as string) : defaultMonthInFY(fy);
 
   let effectiveUserId: string | undefined;
   if (req.user!.role === 'ADMIN') {
@@ -76,18 +82,28 @@ router.get('/vs-actuals', asyncHandler(async (req, res) => {
     include: { category: { include: { parent: true } }, user: { select: { name: true } } },
   });
 
-  const actualsMap = await getNetExpenseByUserCategory(
-    effectiveUserId ? { userId: effectiveUserId } : {},
-    { gte: start, lt: end },
-    budgets.map((b) => b.categoryId),
-  );
+  // One aggregate per period in use (at most four), each over that period's range.
+  const userFilter = effectiveUserId ? { userId: effectiveUserId } : {};
+  const periods = [...new Set(budgets.map((b) => b.period))];
+  const byPeriod = new Map(await Promise.all(periods.map(async (period) => {
+    const range = getBudgetPeriodRange(period, month, fy);
+    const actuals = await getNetExpenseByUserCategory(
+      userFilter,
+      { gte: range.start, lt: range.end },
+      budgets.filter((b) => b.period === period).map((b) => b.categoryId),
+    );
+    return [period, { range, actuals }] as const;
+  })));
 
   const result = budgets
     .map(({ user, ...b }) => {
-      const actual = actualsMap.get(`${b.userId}:${b.categoryId}`) ?? 0;
+      const { range, actuals } = byPeriod.get(b.period)!;
+      const actual = actuals.get(`${b.userId}:${b.categoryId}`) ?? 0;
       return {
         ...b,
         userName: user?.name ?? '',
+        periodStart: range.start,
+        periodEnd: range.end,
         actual,
         remaining: Math.max(Number(b.amount) - actual, 0),
         pctUsed: Number(b.amount) > 0 ? (actual / Number(b.amount)) * 100 : 0,

@@ -11,8 +11,7 @@ import {
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
 import { useFY } from '@/contexts/FYContext';
-import { fetchProfitAndLoss, fetchTrialBalance, fetchSpendingByCategory } from '@/api/dashboard';
-import api from '@/lib/api';
+import { fetchProfitAndLoss, fetchTrialBalance, fetchSpendingByCategory, fetchNetWorthStatement } from '@/api/dashboard';
 import { formatINRShort } from '@/lib/indianFormat';
 import { cn } from '@/lib/utils';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
@@ -33,9 +32,8 @@ import { FYSelect } from '@/components/shared/FYSelect';
 
 type TabId = 'pl' | 'spending' | 'networth' | 'trialbalance';
 
-/** Single source of truth for the "spending" tab id — used by the `tabs` array below,
- *  the deep-link mount effect's `tab === ...` check, and Dashboard.tsx's URL
- *  construction (`handleFamilyMemberClick`), so the two files can't silently drift. */
+/** Single source of truth for the "spending" tab id — used by the `tabs` array below
+ *  and the deep-link mount effect's `tab === ...` check (`/reports?tab=spending`). */
 export const SPENDING_TAB_ID: TabId = 'spending';
 
 const LOAN_TYPE_LABELS: Record<string, string> = {
@@ -145,12 +143,7 @@ export default function ReportsPage() {
   // ── Net-worth query (all users, scoped to effectiveUserId) ────────────────────
   const { data: netWorth } = useQuery({
     queryKey: ['report-networth', viewUserId],
-    queryFn: () => {
-      const params = new URLSearchParams();
-      if (isAdmin && viewUserId) params.set('targetUserId', viewUserId);
-      const qs = params.toString();
-      return api.get<{ data: any }>(`/reports/net-worth-statement${qs ? `?${qs}` : ''}`).then((r) => r.data.data);
-    },
+    queryFn: () => fetchNetWorthStatement(isAdmin ? viewUserId : undefined),
   });
 
   // ── Trial Balance query — lazy: only fetches when tab is active ───────────────

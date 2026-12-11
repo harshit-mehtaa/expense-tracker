@@ -1,6 +1,7 @@
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import timezone from 'dayjs/plugin/timezone';
+import type { BudgetPeriod } from '@prisma/client';
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -70,6 +71,75 @@ export function getISTDateBoundary(date: string, boundary: 'start' | 'end'): Dat
     return dayjs.tz(`${date} ${time}`, IST).toDate();
   }
   return new Date(date);
+}
+
+/**
+ * Midnight IST on the first of month `month1` (1-12, may run past 12 or below 1) of
+ * `year`. Built from the date itself rather than with dayjs month arithmetic on a tz()
+ * date, which drifts by an hour when the host's own timezone changes for daylight saving.
+ */
+function istMonthStart(year: number, month1: number): Date {
+  const index = year * 12 + (month1 - 1);
+  const y = Math.floor(index / 12);
+  const m = index - y * 12 + 1;
+  return dayjs.tz(`${y}-${String(m).padStart(2, '0')}-01 00:00:00`, IST).toDate();
+}
+
+/**
+ * The IST calendar month `YYYY-MM` as a half-open UTC range [start, end), or null when
+ * the value is not a real month. Used to narrow an FY report to one month.
+ */
+export function getISTMonthRange(month: unknown): { start: Date; end: Date } | null {
+  if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return null;
+  const [y, m] = month.split('-').map(Number);
+  return { start: istMonthStart(y, m), end: istMonthStart(y, m + 1) };
+}
+
+/** Whether `month` ("YYYY-MM") falls in financial year `fy` ("2026-27"). */
+export function isMonthInFY(month: unknown, fy: string): boolean {
+  if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return false;
+  const startYear = parseInt(fy, 10);
+  const [y, m] = month.split('-').map(Number);
+  return (y === startYear && m >= 4) || (y === startYear + 1 && m <= 3);
+}
+
+/**
+ * The month a view of `fy` opens on: this IST month when it is inside the FY, otherwise
+ * the FY's last month (a past year) or its first (a future one).
+ */
+export function defaultMonthInFY(fy: string, now: Date = new Date()): string {
+  const thisMonth = dayjs(now).tz(IST).format('YYYY-MM');
+  if (isMonthInFY(thisMonth, fy)) return thisMonth;
+  const startYear = parseInt(fy, 10);
+  return thisMonth < `${startYear}-04` ? `${startYear}-04` : `${startYear + 1}-03`;
+}
+
+/**
+ * The half-open IST range a budget of `period` is measured over, around `month` (inside
+ * `fy`): the month itself, the FY quarter holding it (Apr–Jun, Jul–Sep, Oct–Dec, Jan–Mar),
+ * or the whole financial year. Comparing a monthly budget with a year of spending made
+ * every monthly budget read as many times over.
+ */
+export function getBudgetPeriodRange(period: BudgetPeriod, month: string, fy: string): { start: Date; end: Date } {
+  const fyStartYear = parseInt(fy, 10);
+  const [y, m] = month.split('-').map(Number);
+  switch (period) {
+    case 'YEARLY':
+    case 'FY':
+      return { start: istMonthStart(fyStartYear, 4), end: istMonthStart(fyStartYear + 1, 4) };
+    case 'MONTHLY':
+      return { start: istMonthStart(y, m), end: istMonthStart(y, m + 1) };
+    case 'QUARTERLY': {
+      // Months since April of the FY, rounded down to the quarter's first.
+      const offset = (y - fyStartYear) * 12 + (m - 4);
+      const first = 4 + offset - (offset % 3);
+      return { start: istMonthStart(fyStartYear, first), end: istMonthStart(fyStartYear, first + 3) };
+    }
+    default: {
+      const unhandled: never = period;
+      throw new Error(`Unhandled budget period: ${String(unhandled)}`);
+    }
+  }
 }
 
 /**

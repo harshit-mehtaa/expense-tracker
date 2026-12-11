@@ -66,3 +66,47 @@ export function listFYOptions(count: number = 5): string[] {
   }
   return options;
 }
+
+// ── Months, as "YYYY-MM" keys (the budgets page's unit) ───────────────────────
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+  'August', 'September', 'October', 'November', 'December'];
+
+/** The FY a "YYYY-MM" month belongs to: April starts a new one. */
+export function fyOfMonth(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  const start = m >= 4 ? y : y - 1;
+  return `${start}-${String(start + 1).slice(-2)}`;
+}
+
+/** The twelve months of `fy`, April first. */
+export function monthsInFY(fy: string): string[] {
+  const start = parseInt(fy.split('-')[0], 10);
+  return Array.from({ length: 12 }, (_, i) => {
+    const m = ((i + 3) % 12) + 1;
+    return `${i < 9 ? start : start + 1}-${String(m).padStart(2, '0')}`;
+  });
+}
+
+/**
+ * The month a view of `fy` opens on: this IST month when it is inside the FY, otherwise
+ * the FY's last month (a past year) or its first (a future one). Mirrors the backend's
+ * defaultMonthInFY, which picks the same month when none is sent.
+ */
+export function defaultMonthInFY(fy: string, now: Date = new Date()): string {
+  const months = monthsInFY(fy);
+  const thisMonth = getISTMonthKey(now);
+  if (months.includes(thisMonth)) return thisMonth;
+  return thisMonth < months[0] ? months[0] : months[11];
+}
+
+export function previousMonth(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
+/** "December 2026", or just "December" with `short`. */
+export function monthLabel(month: string, form: 'long' | 'short' = 'long'): string {
+  const [y, m] = month.split('-').map(Number);
+  return form === 'short' ? MONTH_NAMES[m - 1] : `${MONTH_NAMES[m - 1]} ${y}`;
+}

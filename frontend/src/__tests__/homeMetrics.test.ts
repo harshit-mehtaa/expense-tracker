@@ -9,7 +9,8 @@ import {
   fyTaxDates,
   monthlyBudgetTotal,
   monthPacing,
-  allocationSlices,
+  assetClassSlices,
+  monthPaceNote,
   istDayKey,
   dayGroupLabel,
   dateTile,
@@ -87,11 +88,11 @@ describe('monthlyBudgetTotal', () => {
 });
 
 describe('monthPacing', () => {
-  it('spreads what is left over the remaining days, today included', () => {
+  it('spreads what is left over the days after today, as the Budgets page counts them', () => {
     const p = monthPacing(41360, 110000, ist('2026-12-05T10:00:00'));
-    expect(p.daysLeft).toBe(27);
+    expect(p.daysLeft).toBe(26);
     expect(p.left).toBe(68640);
-    expect(p.perDay).toBeCloseTo(68640 / 27);
+    expect(p.perDay).toBeCloseTo(68640 / 26);
     expect(p.pct).toBeCloseTo(37.6, 1);
   });
 
@@ -102,23 +103,34 @@ describe('monthPacing', () => {
   });
 });
 
-describe('allocationSlices', () => {
-  it('buckets investment types, drops empties, and sorts by value', () => {
-    const slices = allocationSlices({
-      MUTUAL_FUND: { current: 300 },
-      ELSS: { current: 100 },
-      PPF: { current: 200 },
-      STOCKS_INDIA: { current: 0 },
-      CRYPTO: { current: 100 },
-      BONDS: { current: Number.NaN },
+describe('assetClassSlices', () => {
+  it('groups the net-worth assets into classes, drops empties, and sorts by value', () => {
+    const slices = assetClassSlices({
+      realEstate: 500, investments: 300, gold: 0, bankBalances: 60, fixedDeposits: 30,
+      recurringDeposits: 10, otherAssets: Number.NaN,
     });
-    expect(slices.map((s) => [s.key, s.value])).toEqual([['mf', 400], ['retirement', 200], ['other', 100]]);
-    expect(slices[0].pct).toBeCloseTo(400 / 7, 5);
+    expect(slices.map((s) => [s.label, s.value])).toEqual([['Real estate', 500], ['Investments', 300], ['Bank & deposits', 100]]);
+    expect(slices[0].pct).toBeCloseTo(500 / 9, 5);
+  });
+
+  it('ignores a negative balance rather than shrinking the bar', () => {
+    expect(assetClassSlices({ bankBalances: -50, investments: 10 }).map((s) => s.key)).toEqual(['investments']);
   });
 
   it('returns nothing without data', () => {
-    expect(allocationSlices(undefined)).toEqual([]);
-    expect(allocationSlices({})).toEqual([]);
+    expect(assetClassSlices(undefined)).toEqual([]);
+    expect(assetClassSlices({})).toEqual([]);
+  });
+});
+
+describe('monthPaceNote', () => {
+  it('projects this month at its daily rate against last month', () => {
+    // 10 of 31 December days: 30,000 projects to 93,000.
+    expect(monthPaceNote(30_000, 100_000, 11, ist('2026-12-10T10:00:00'))).toBe('Spending is pacing under November.');
+    expect(monthPaceNote(30_000, 90_000, 11, ist('2026-12-10T10:00:00'))).toBe('Spending is pacing over November.');
+  });
+  it('says nothing without a last month to compare with', () => {
+    expect(monthPaceNote(30_000, 0, 11, ist('2026-12-10T10:00:00'))).toBeNull();
   });
 });
 

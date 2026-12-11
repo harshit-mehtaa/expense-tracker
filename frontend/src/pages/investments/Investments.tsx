@@ -175,6 +175,8 @@ export default function InvestmentsPage() {
     qc.invalidateQueries({ queryKey: ['investments'] });
     qc.invalidateQueries({ queryKey: ['investments-all'] });
     qc.invalidateQueries({ queryKey: ['portfolio'] });
+    // Home's net-worth bar and Reports split net worth by class, investments included.
+    qc.invalidateQueries({ queryKey: ['report-networth'] });
   }, [qc]);
 
   const createSIPMutation = useMutation({

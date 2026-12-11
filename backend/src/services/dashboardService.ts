@@ -1,6 +1,6 @@
 import { Prisma, LoanType, TransactionType } from '@prisma/client';
 import prisma from '../config/prisma';
-import { getFYRange, getCurrentFY, getPreviousFY, getMonthStart } from '../utils/financialYear';
+import { getFYRange, getCurrentFY, getPreviousFY, getMonthStart, defaultMonthInFY, getBudgetPeriodRange } from '../utils/financialYear';
 import { generateDueRecurringTransactions } from './recurringService';
 import { computeMonthlyPreEmi } from '../utils/loanMath';
 import { priceAsOf } from '../utils/subscriptionPricing';
@@ -402,59 +402,30 @@ export async function getUpcomingAlerts(userId: string, requesterRole: string, t
     });
 
     if (budgets.length > 0) {
-      // Compute date ranges per period type and group budgets by range bucket
-      const fyRange = getFYRange(getCurrentFY());
-      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-      const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-      // Current quarter within FY (Apr–Jun, Jul–Sep, Oct–Dec, Jan–Mar)
-      const fyStartYear = parseInt(getCurrentFY().split('-')[0]);
-      const currentMonth0 = now.getMonth(); // 0-indexed
-      let qStart: Date, qEnd: Date;
-      if (currentMonth0 >= 3 && currentMonth0 <= 5) {
-        qStart = new Date(fyStartYear, 3, 1); qEnd = new Date(fyStartYear, 5, 30, 23, 59, 59, 999);
-      } else if (currentMonth0 >= 6 && currentMonth0 <= 8) {
-        qStart = new Date(fyStartYear, 6, 1); qEnd = new Date(fyStartYear, 8, 30, 23, 59, 59, 999);
-      } else if (currentMonth0 >= 9 && currentMonth0 <= 11) {
-        qStart = new Date(fyStartYear, 9, 1); qEnd = new Date(fyStartYear, 11, 31, 23, 59, 59, 999);
-      } else {
-        // Jan–Mar: last quarter of the current FY (fyStartYear+1)
-        qStart = new Date(fyStartYear + 1, 0, 1); qEnd = new Date(fyStartYear + 1, 2, 31, 23, 59, 59, 999);
-      }
+      // The same period ranges as /budgets/vs-actuals, so Reminders and the Budgets page
+      // agree; and each period's spend kept apart, so a monthly and a yearly budget on one
+      // category are not measured against their combined spend.
+      const fy = getCurrentFY();
+      const month = defaultMonthInFY(fy, now);
+      const tracked = budgets.filter((b) => b.categoryId);
+      const periods = [...new Set(tracked.map((b) => b.period))];
+      const spendByPeriod = new Map(await Promise.all(periods.map(async (period) => {
+        const range = getBudgetPeriodRange(period, month, fy);
+        const rows = await getNetExpenseByUserCategory(
+          { userId },
+          { gte: range.start, lt: range.end },
+          tracked.filter((b) => b.period === period).map((b) => b.categoryId!),
+        );
+        const byCategory = new Map<string, number>();
+        rows.forEach((total, key) => {
+          const [, categoryId] = key.split(':');
+          if (categoryId) byCategory.set(categoryId, total);
+        });
+        return [period, byCategory] as const;
+      })));
 
-      const rangeFor = (period: string): { start: Date; end: Date } => {
-        if (period === 'MONTHLY') return { start: monthStart, end: monthEnd };
-        if (period === 'QUARTERLY') return { start: qStart, end: qEnd };
-        if (period === 'FY' || period === 'YEARLY') return { start: fyRange.start, end: fyRange.end };
-        throw new Error(`Unhandled BudgetPeriod in rangeFor: ${period}`);
-      };
-
-      // Group budget category IDs by period bucket, run one aggregate per bucket
-      const buckets: Record<string, { start: Date; end: Date; categoryIds: string[] }> = {};
-      for (const b of budgets) {
-        if (!b.categoryId) continue;
-        const key = b.period;
-        if (!buckets[key]) buckets[key] = { ...rangeFor(b.period), categoryIds: [] };
-        buckets[key].categoryIds.push(b.categoryId);
-      }
-
-      const actualsMap: Record<string, number> = {};
-      await Promise.all(
-        Object.values(buckets).map(async (bucket) => {
-          const rows = await getNetExpenseByUserCategory(
-            { userId },
-            { gte: bucket.start, lte: bucket.end },
-            bucket.categoryIds,
-          );
-          rows.forEach((total, key) => {
-            const [, categoryId] = key.split(':');
-            if (categoryId) actualsMap[categoryId] = (actualsMap[categoryId] ?? 0) + total;
-          });
-        }),
-      );
-
-      for (const budget of budgets) {
-        if (!budget.categoryId) continue;
-        const actual = actualsMap[budget.categoryId] ?? 0;
+      for (const budget of tracked) {
+        const actual = spendByPeriod.get(budget.period)!.get(budget.categoryId!) ?? 0;
         const limit = Number(budget.amount);
         if (limit <= 0) continue;
         const pctUsed = (actual / limit) * 100;

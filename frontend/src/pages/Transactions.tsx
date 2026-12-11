@@ -1,28 +1,20 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { useQuery, useInfiniteQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient, useIsMutating, keepPreviousData } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useFY } from '@/contexts/FYContext';
-import { UndoImportButton } from '@/components/imports/UndoImportButton';
-import { ImportDateRangeNote } from '@/components/imports/ImportDateRangeNote';
-import { BalanceFromStatement } from '@/components/accounts/BalanceFromStatement';
-import type { UndoImportResult } from '@/api/imports';
 import { Link, useSearchParams } from 'react-router-dom';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
-import { BankLogo } from '@/components/shared/BankLogo';
-import { CalendarClock, Receipt, Upload, X, CheckCircle, AlertCircle, Download, Pencil, Trash2, SlidersHorizontal, ChevronDown, Repeat, Paperclip, TrendingUp, Shield, Undo2, CreditCard, MoreHorizontal, Plus } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { Search, Receipt, Landmark, Upload, X, Download, Trash2, SlidersHorizontal, ChevronDown, Repeat, TrendingUp, Shield, Undo2, CreditCard, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import api from '@/lib/api';
-import { destructiveMenuItemClass, menuContentClass, menuItemClass } from '@/components/ui/menuItemClasses';
 import { useOutsideDismiss } from '@/hooks/useOutsideDismiss';
-import { MAX_DOCUMENT_BYTES, MAX_STATEMENT_BYTES, fileTooLargeMessage } from '@/lib/uploadLimits';
+import { MAX_DOCUMENT_BYTES, fileTooLargeMessage } from '@/lib/uploadLimits';
 import { formatDate, formatNextOccurrence } from '@/lib/dateFormat';
 import { useDebounced } from '@/hooks/useDebounced';
 import { investmentsApi } from '@/api/investments';
@@ -39,15 +31,14 @@ import { OwnDataNote } from '@/components/shared/OwnDataNote';
 import { PageTabs, tabPanelProps, usePanelId } from '@/components/shared/PageTabs';
 import RecurringRulesPage from '@/pages/transactions/RecurringRules';
 import SubscriptionsPage from '@/pages/subscriptions/Subscriptions';
-import { formatINR } from '@/lib/indianFormat';
-import { avatarInitial, buildMemberColorMap, resolveAvatarColor } from '@/lib/memberAvatar';
+import { formatINR, formatINRWhole } from '@/lib/indianFormat';
+import { buildMemberColorMap } from '@/lib/memberAvatar';
 import { PAYMENT_MODES, PAYMENT_MODE_LABELS } from '@/lib/paymentModes';
 import { formatAccountOption } from '@/lib/accountFormat';
-import { getISTDateKey } from '@/lib/financialYear';
+import { fyOfMonth, getCurrentFY, getISTDateKey, getISTMonthKey } from '@/lib/financialYear';
 import { invalidateFinancialReports, invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import { useCategories, useAccounts } from '@/hooks/useTransactionFormOptions';
 import { AddTransactionModal } from '@/components/transactions/AddTransactionModal';
-import { CategoryRulesManager, useCategoryRules } from '@/components/categories/CategoryRulesManager';
 import { TransactionStats } from '@/components/transactions/TransactionStats';
 import {
   ASSIGN_ACCOUNT_LIMIT, assignAccount, describeAssignResult, downloadTransactionsCsv, fetchLinkSuggestion, type SuggestedLink,
@@ -55,7 +46,14 @@ import {
 import { draftFromParams, type QuickAddDraft } from '@/lib/quickAdd';
 import { formatTagInput, parseTagInput } from '@/lib/tags';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { FYSelect } from '@/components/shared/FYSelect';
+import { MerchantTile } from '@/components/transactions/MerchantTile';
+import { TxAmount } from '@/components/transactions/TxAmount';
+import { groupByDay } from '@/lib/txDays';
+import { ImportPanel, STATEMENT_IMPORT_KEY } from '@/components/transactions/ImportPanel';
+import { TransactionDetailPane, type MarkAsAction } from '@/components/transactions/TransactionDetailPane';
+import { MemberAvatar } from '@/components/shared/MemberAvatar';
+import { fyMonths } from '@/lib/homeMetrics';
+import { softAvatarStyle, firstName as memberFirstName } from '@/lib/memberAvatar';
 
 interface Transaction {
   id: string;
@@ -98,9 +96,14 @@ interface Transaction {
   isCashWithdrawal?: boolean;
   memberName?: string;
   memberColor?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  importHash?: string | null;
 }
 
-interface RawTransaction extends Omit<Transaction, 'categoryName' | 'bankAccountName'> {
+interface RawTransaction extends Omit<Transaction, 'categoryName' | 'bankAccountName' | 'amount'> {
+  /** A Decimal: the API sends it as a string. */
+  amount: string | number;
   category?: (CategoryLike & { color?: string | null }) | null;
   bankAccount?: { bankName: string; accountNumberLast4?: string | null; accountType?: string | null } | null;
   creditCardAccount?: { bankName: string; accountNumberLast4?: string | null; accountType?: string | null } | null;
@@ -142,6 +145,8 @@ interface TxFilters {
   paymentModes: string[];
   startDate: string;
   endDate: string;
+  /** One account, from the list's account picker. */
+  bankAccountId: string;
   /** Only rows still waiting for a category (set from the "Needs a category" tile). */
   uncategorized: boolean;
 }
@@ -181,58 +186,38 @@ function isCashWithdrawalOf(tx: RawTransaction): boolean | undefined {
   return tx.type === 'EXPENSE' ? counterpartyIsCash : ownIsCash;
 }
 
-const BANK_CHIP_STYLES = [
-  { match: /\bhdfc\b/i, bg: '#EAF3FF', fg: '#004C8F', border: '#9CC4EA' },
-  { match: /\bicici\b/i, bg: '#FFF1E6', fg: '#9A3F10', border: '#FDBA74' },
-  { match: /\b(state bank of india|sbi)\b/i, bg: '#E6F7FC', fg: '#006B95', border: '#7DD3FC' },
-  { match: /\baxis\b/i, bg: '#FCE7F3', fg: '#97144D', border: '#F9A8D4' },
-  { match: /\bkotak\b/i, bg: '#EAF1FF', fg: '#003974', border: '#93C5FD' },
-  { match: /\byes\b/i, bg: '#EEF2FF', fg: '#1D4ED8', border: '#A5B4FC' },
-  { match: /\bidfc\b/i, bg: '#FEE2E2', fg: '#9D1D27', border: '#FCA5A5' },
-  { match: /\bindusind\b/i, bg: '#FFE4E6', fg: '#8A1538', border: '#FDA4AF' },
-];
-
-const FALLBACK_BANK_CHIP_STYLES = [
-  { bg: '#EFF6FF', fg: '#1D4ED8', border: '#BFDBFE' },
-  { bg: '#ECFDF5', fg: '#047857', border: '#A7F3D0' },
-  { bg: '#F5F3FF', fg: '#6D28D9', border: '#DDD6FE' },
-  { bg: '#FFFBEB', fg: '#B45309', border: '#FDE68A' },
-  { bg: '#F0FDFA', fg: '#0F766E', border: '#99F6E4' },
-  { bg: '#FFF1F2', fg: '#BE123C', border: '#FECDD3' },
-];
-
 function finiteNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function getBankChipStyle(accountName: string) {
-  const known = BANK_CHIP_STYLES.find((style) => style.match.test(accountName));
-  if (known) return known;
-  let hash = 0;
-  for (let i = 0; i < accountName.length; i += 1) hash = (hash * 31 + accountName.charCodeAt(i)) >>> 0;
-  return FALLBACK_BANK_CHIP_STYLES[hash % FALLBACK_BANK_CHIP_STYLES.length];
-}
-
-function parseAccountChipText(accountName: string) {
-  const last4Match = accountName.match(/(?:\*{2,}|•{2,}|\.{2,}|····)\s*(\d{4})\b/);
-  const last4 = last4Match?.[1] ?? null;
-  const bankName = accountName
-    .replace(/(?:\*{2,}|•{2,}|\.{2,}|····)\s*\d{4}\b/g, '')
-    .trim();
-  return {
-    bankName: bankName || accountName,
-    // Bare last-4: the adjacent BankLogo already identifies the bank, and the masking
-    // bullets cost more column width than they convey. The full account name stays
-    // available via the chip's title attribute.
-    visibleText: last4 ?? 'Account',
-  };
-}
-
 const EMPTY_FILTERS: TxFilters = {
-  search: '', types: [], categoryIds: [], paymentModes: [], startDate: '', endDate: '', uncategorized: false,
+  search: '', types: [], categoryIds: [], paymentModes: [], startDate: '', endDate: '', bankAccountId: '', uncategorized: false,
 };
+
+/** The first and last day of a "YYYY-MM" month, as the date filters hold them. */
+function monthDates(month: string): { startDate: string; endDate: string } {
+  const [y, m] = month.split('-').map(Number);
+  return { startDate: `${month}-01`, endDate: `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}` };
+}
+
+/**
+ * Whether the date filters cover exactly one calendar month: the period the list opens on,
+ * picked from the Period select. That is where you are looking, not a narrowing filter, so
+ * it does not count as one and "Clear" keeps it.
+ */
+function isWholeMonth(f: { startDate: string; endDate: string }): boolean {
+  return /^\d{4}-\d{2}-01$/.test(f.startDate) && monthDates(f.startDate.slice(0, 7)).endDate === f.endDate;
+}
+
+/** How many transactions the whole financial year holds, whatever is on screen. */
+async function fetchFYCount(fy: string, targetUserId?: string): Promise<number> {
+  const res = await api.get<{ pagination: { total: number } }>('/transactions', {
+    params: { fy, limit: 1, targetUserId: targetUserId || undefined },
+  });
+  return res.data.pagination?.total ?? 0;
+}
 
 async function fetchTransactions(fy: string, filters: TxFilters, cursor?: string, targetUserId?: string): Promise<TransactionsResponse> {
   const res = await api.get<{ data: RawTransaction[]; pagination: TransactionsResponse['pagination'] }>('/transactions', {
@@ -248,51 +233,14 @@ async function fetchTransactions(fy: string, filters: TxFilters, cursor?: string
       paymentMode: filters.paymentModes.length ? filters.paymentModes.join(',') : undefined,
       startDate: filters.startDate || undefined,
       endDate: filters.endDate || undefined,
+      bankAccountId: filters.bankAccountId || undefined,
       uncategorized: filters.uncategorized ? 'true' : undefined,
       targetUserId: targetUserId || undefined,
     },
   });
-  const data: Transaction[] = (res.data.data ?? []).map((tx) => ({
-    ...tx,
-    categoryId: tx.categoryId ?? tx.category?.id,
-    categoryName: tx.category ? getCategoryPath(tx.category) : undefined,
-    categoryIcon: tx.category?.icon,
-    bankAccountName: formatTransactionAccount(tx.bankAccount),
-    sipName: tx.sip?.fundName ?? tx.sipTransaction?.investment?.name ?? (tx.sipTransaction ? 'SIP allocation' : undefined),
-    sipUnits: finiteNumber(tx.sipTransaction?.units),
-    sipNav: finiteNumber(tx.sipTransaction?.nav),
-    sipAmount: finiteNumber(tx.sipTransaction?.amount),
-    sipTxnType: tx.sipTransaction?.type ?? null,
-    sipMonthlyAmount: finiteNumber(tx.sip?.monthlyAmount),
-    sipDate: tx.sip?.sipDate ?? null,
-    insurancePolicyName: tx.insurancePolicy?.policyName,
-    insuranceProviderName: tx.insurancePolicy?.providerName,
-    refundForTransactionId: tx.refundForTransactionId ?? tx.refundFor?.id,
-    refundForDescription: tx.refundFor?.description,
-    refundForAmount: tx.refundFor ? Number(tx.refundFor.amount) : null,
-    refundForDate: tx.refundFor?.date ?? null,
-    refundedAmount: tx.refunds?.reduce((sum, refund) => sum + Number(refund.amount), 0) ?? 0,
-    creditCardAccountName: formatTransactionAccount(tx.creditCardAccount),
-    transferCounterpartyAccountName: formatTransactionAccount(tx.transferCounterpartyAccount),
-    isCashLeg: isCashLegOf(tx),
-    isCashWithdrawal: isCashWithdrawalOf(tx),
-    memberName: tx.user?.name,
-    memberColor: tx.user?.colorTag,
-  }));
+  const data = (res.data.data ?? []).map(mapRawTransaction);
   return { data, pagination: res.data.pagination };
 }
-
-const PAYMENT_MODE_COLORS: Record<string, string> = {
-  UPI: 'bg-info/[0.12] text-info-ink',
-  NEFT: 'bg-caution/[0.12] text-caution-ink',
-  RTGS: 'bg-caution/[0.12] text-caution-ink',
-  IMPS: 'bg-caution/[0.12] text-caution-ink',
-  CASH: 'bg-success/[0.12] text-success-ink',
-  CHEQUE: 'bg-muted text-subtle',
-  CARD: 'bg-danger/[0.12] text-danger-ink',
-  EMI: 'bg-warning/[0.12] text-warning-ink',
-  AUTO_DEBIT: 'bg-violet/[0.12] text-violet-ink',
-};
 
 const PAYMENT_MODE_ICONS: Record<string, string> = {
   UPI: '📱',
@@ -305,305 +253,6 @@ const PAYMENT_MODE_ICONS: Record<string, string> = {
   EMI: '📅',
   AUTO_DEBIT: '🔄',
 };
-
-/**
- * `compact` renders the avatar alone — used in the desktop table where the column header
- * already supplies the context. The name stays available on hover and to screen readers.
- * The mobile card view uses the full pill, since its badges have no column header.
- */
-function MemberBadge({ name, color, fallbackColor, compact = false }: { name?: string; color?: string | null; fallbackColor?: string; compact?: boolean }) {
-  const trimmed = name?.trim();
-  if (!trimmed) return <span className="text-xs text-muted-foreground">—</span>;
-  const initial = avatarInitial(trimmed);
-  const background = resolveAvatarColor(color, fallbackColor);
-
-  if (compact) {
-    // role="img" + aria-label gives one accessible name. Using sr-only text alongside a
-    // title would make some screen readers announce the member twice.
-    return (
-      <span
-        className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold text-white"
-        style={{ backgroundColor: background }}
-        role="img"
-        aria-label={trimmed}
-        title={trimmed}
-      >
-        {initial}
-      </span>
-    );
-  }
-
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground">
-      <span
-        className="flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-semibold text-white"
-        style={{ backgroundColor: background }}
-        aria-hidden="true"
-      >
-        {initial}
-      </span>
-      <span className="max-w-[110px] truncate">{trimmed}</span>
-    </span>
-  );
-}
-
-function BankAccountBadge({ accountName, compact = false }: { accountName?: string; compact?: boolean }) {
-  if (!accountName) return <span className="text-xs text-muted-foreground">—</span>;
-  const { bankName, visibleText } = parseAccountChipText(accountName);
-  const style = getBankChipStyle(bankName);
-  return (
-    <span
-      className={cn(
-        'inline-flex max-w-full items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] font-semibold shadow-sm tabular-nums',
-        compact ? 'basis-full' : '',
-      )}
-      style={{ backgroundColor: style.bg, borderColor: style.border, color: style.fg }}
-      title={accountName}
-    >
-      <BankLogo bankName={bankName} size="sm" className="h-4 w-4 rounded text-[7px] shadow-none ring-0" />
-      <span className="truncate">{visibleText}</span>
-    </span>
-  );
-}
-
-function BankAccountLine({ label, accountName }: { label: string; accountName?: string }) {
-  return (
-    <div className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
-      <span className="shrink-0">{label}:</span>
-      <BankAccountBadge accountName={accountName} />
-    </div>
-  );
-}
-
-function TransferCategoryInfo({ tx, compact = false }: { tx: Transaction; compact?: boolean }) {
-  const isDebitLeg = tx.type === 'EXPENSE';
-  const primaryLabel = isDebitLeg ? 'From' : 'To';
-  const primaryAccount = tx.bankAccountName;
-  const counterpartyLabel = isDebitLeg ? 'To' : 'From';
-  const counterpartyAccount = isDebitLeg
-    ? (tx.isCreditCardBillPayment ? tx.creditCardAccountName : tx.transferCounterpartyAccountName)
-    : tx.transferCounterpartyAccountName;
-  const Icon = tx.isCreditCardBillPayment ? CreditCard : Repeat;
-  const label = tx.isCreditCardBillPayment
-    ? `CC Bill Payment ${isDebitLeg ? 'Debit' : 'Credit'}`
-    : tx.isCashLeg
-    ? (tx.isCashWithdrawal ? 'Cash Withdrawal' : 'Cash Deposit')
-    : `Transfer ${isDebitLeg ? 'Debit' : 'Credit'}`;
-
-  return (
-    <div className={cn('space-y-1 min-w-0', compact ? 'basis-full max-w-full' : 'max-w-[280px]')}>
-      <span
-        className={cn(
-          'inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium',
-          tx.isCreditCardBillPayment
-            ? 'bg-info/[0.12] text-info-ink'
-            : tx.isCashLeg
-            ? 'bg-success/[0.12] text-success-ink'
-            : 'bg-info/[0.12] text-info-ink',
-        )}
-      >
-        <Icon className="h-2.5 w-2.5 shrink-0" />
-        <span className="truncate">{label}</span>
-      </span>
-      {(primaryAccount || counterpartyAccount) && (
-        <BankAccountLine label={primaryLabel} accountName={primaryAccount} />
-      )}
-      {(primaryAccount || counterpartyAccount) && (
-        <BankAccountLine label={counterpartyLabel} accountName={counterpartyAccount} />
-      )}
-    </div>
-  );
-}
-
-function formatSipQuantity(value?: number | null): string | null {
-  if (value === null || value === undefined || !Number.isFinite(value)) return null;
-  return value.toLocaleString('en-IN', { maximumFractionDigits: 4 });
-}
-
-function SIPCategoryInfo({ tx, compact = false }: { tx: Transaction; compact?: boolean }) {
-  const units = formatSipQuantity(tx.sipUnits);
-  const nav = tx.sipNav !== null && tx.sipNav !== undefined && Number.isFinite(tx.sipNav)
-    ? formatINR(tx.sipNav)
-    : null;
-  const allocation = units && nav
-    ? `${units} units @ ${nav}`
-    : units
-    ? `${units} units`
-    : nav
-    ? `NAV ${nav}`
-    : tx.sipAmount !== null && tx.sipAmount !== undefined && Number.isFinite(tx.sipAmount)
-    ? `Allocated ${formatINR(tx.sipAmount)}`
-    : null;
-  const mandateParts = [
-    tx.sipMonthlyAmount !== null && tx.sipMonthlyAmount !== undefined && Number.isFinite(tx.sipMonthlyAmount)
-      ? `Monthly ${formatINR(tx.sipMonthlyAmount)}`
-      : null,
-    tx.sipDate ? `SIP next ${formatNextOccurrence(tx.sipDate)}` : null,
-  ].filter(Boolean);
-  const mandate = mandateParts.length > 0 ? mandateParts.join(' · ') : null;
-
-  return (
-    <div className={cn('space-y-1 min-w-0', compact ? 'basis-full max-w-full' : 'max-w-[280px]')}>
-      <span
-        className="inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium bg-success/[0.12] text-success-ink"
-        title={tx.sipName ? `SIP: ${tx.sipName}` : 'SIP'}
-      >
-        <TrendingUp className="h-2.5 w-2.5 shrink-0" />
-        <span className="truncate">SIP{tx.sipName ? ` · ${tx.sipName}` : ''}</span>
-      </span>
-      {allocation && (
-        <div className="text-[11px] text-muted-foreground truncate">
-          Allocation: {allocation}
-        </div>
-      )}
-      {mandate && (
-        <div className="text-[11px] text-muted-foreground truncate">
-          Mandate: {mandate}
-        </div>
-      )}
-      {tx.categoryName && (
-        <div className="text-[11px] text-muted-foreground truncate">
-          {tx.categoryName && (
-            <CategoryIcon name={tx.categoryName} icon={tx.categoryIcon} size={12} className="mr-1 inline-block align-text-bottom" />
-          )}
-          {tx.categoryName}
-        </div>
-      )}
-    </div>
-  );
-}
-
-interface TransactionActionMenuProps {
-  tx: Transaction;
-  compact?: boolean;
-  canControl: boolean;
-  canConvertToTransfer: boolean;
-  canConvertToSIP: boolean;
-  canManageSIPLink: boolean;
-  canManagePolicyLink: boolean;
-  canManageRefundLink: boolean;
-  onDocuments: () => void;
-  onTransfer: () => void;
-  onSIP: () => void;
-  onPolicy: () => void;
-  onRefund: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
-}
-
-function TransactionActionMenu({
-  tx,
-  compact = false,
-  canControl,
-  canConvertToTransfer,
-  canConvertToSIP,
-  canManageSIPLink,
-  canManagePolicyLink,
-  canManageRefundLink,
-  onDocuments,
-  onTransfer,
-  onSIP,
-  onPolicy,
-  onRefund,
-  onEdit,
-  onDelete,
-}: TransactionActionMenuProps) {
-  if (!canControl) return null;
-
-  const canEditTransaction = !tx.transferPairId && !tx.sipId && !tx.sipTransactionId;
-  // Transfer pairs cannot be edited in place (would desync the paired leg — the backend
-  // rejects it with "delete and re-create them"), but CAN be deleted: softDeleteTransaction
-  // already cascades to the paired leg atomically, reversing both balances correctly.
-  // Without this, an import-created cash-withdrawal pair (or any manual transfer) that was
-  // wrongly recorded would be permanently stuck with no in-app recovery. Note the recovery
-  // is "delete, then re-enter manually" — NOT "delete, then re-import the same statement":
-  // import dedup matches on importHash regardless of deletedAt, so a re-import of the same
-  // file still treats the deleted row as already-imported and skips it.
-  const canDeleteTransaction = true;
-  const actions = [
-    {
-      key: 'documents',
-      label: 'Documents',
-      icon: <Paperclip className="h-4 w-4" />,
-      onSelect: onDocuments,
-    },
-    canConvertToTransfer && {
-      key: 'transfer',
-      label: tx.type === 'INCOME' ? 'Mark as card payment' : 'Mark as transfer',
-      icon: <Repeat className="h-4 w-4" />,
-      onSelect: onTransfer,
-    },
-    canConvertToSIP && {
-      key: 'sip',
-      label: 'Mark as SIP',
-      icon: <TrendingUp className="h-4 w-4" />,
-      onSelect: onSIP,
-    },
-    canManageSIPLink && {
-      key: 'sip-link',
-      label: 'Change SIP link',
-      icon: <TrendingUp className="h-4 w-4" />,
-      onSelect: onSIP,
-    },
-    canManagePolicyLink && {
-      key: 'policy',
-      label: tx.insurancePolicyId ? 'Change policy link' : 'Link policy',
-      icon: <Shield className="h-4 w-4" />,
-      onSelect: onPolicy,
-    },
-    canManageRefundLink && {
-      key: 'refund',
-      label: tx.type === 'EXPENSE' ? 'Link refund credit' : tx.refundForTransactionId ? 'Change refund link' : 'Mark as refund',
-      icon: <Undo2 className="h-4 w-4" />,
-      onSelect: onRefund,
-    },
-    canEditTransaction && {
-      key: 'edit',
-      label: 'Edit transaction',
-      icon: <Pencil className="h-4 w-4" />,
-      onSelect: onEdit,
-    },
-  ].filter(Boolean) as Array<{ key: string; label: string; icon: JSX.Element; onSelect: () => void }>;
-
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <Button
-          variant={compact ? 'outline' : 'ghost'}
-          size={compact ? 'sm' : 'icon'}
-          className={cn(compact ? 'h-8 gap-1.5 px-2 text-xs' : 'h-7 w-7')}
-          title="Transaction actions"
-        >
-          <MoreHorizontal className={compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
-          {compact && <span>Actions</span>}
-        </Button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          align="end"
-          sideOffset={6}
-          className={cn(menuContentClass, 'min-w-52')}
-        >
-          {actions.map((action) => (
-            <DropdownMenu.Item key={action.key} className={menuItemClass} onSelect={action.onSelect}>
-              {action.icon}
-              <span>{action.label}</span>
-            </DropdownMenu.Item>
-          ))}
-          {canDeleteTransaction && (
-            <>
-              <DropdownMenu.Separator className="my-1 h-px bg-border" />
-              <DropdownMenu.Item className={destructiveMenuItemClass} onSelect={onDelete}>
-                <Trash2 className="h-4 w-4" />
-                <span>Delete transaction</span>
-              </DropdownMenu.Item>
-            </>
-          )}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  );
-}
 
 // Edit schema: TRANSFER type not allowed, bankAccountId excluded, paymentMode empty→undefined
 const editTxSchema = z.object({
@@ -636,6 +285,9 @@ function useInsurancePolicies(targetUserId?: string) {
 function mapRawTransaction(tx: RawTransaction): Transaction {
   return {
     ...tx,
+    // Read once here, so sums over rows (day totals, selections) add numbers, not strings.
+    amount: Number(tx.amount),
+    categoryId: tx.categoryId ?? tx.category?.id,
     categoryName: tx.category ? getCategoryPath(tx.category) : undefined,
     categoryIcon: tx.category?.icon,
     bankAccountName: formatTransactionAccount(tx.bankAccount),
@@ -646,6 +298,8 @@ function mapRawTransaction(tx: RawTransaction): Transaction {
     sipTxnType: tx.sipTransaction?.type ?? null,
     sipMonthlyAmount: finiteNumber(tx.sip?.monthlyAmount),
     sipDate: tx.sip?.sipDate ?? null,
+    insurancePolicyName: tx.insurancePolicy?.policyName,
+    insuranceProviderName: tx.insurancePolicy?.providerName,
     refundForTransactionId: tx.refundForTransactionId ?? tx.refundFor?.id,
     refundForDescription: tx.refundFor?.description,
     refundForAmount: tx.refundFor ? Number(tx.refundFor.amount) : null,
@@ -702,19 +356,6 @@ function useIncomingRefundCandidates(targetUserId?: string, enabled = true) {
     },
     enabled,
   });
-}
-
-function TagChips({ tags, className = '' }: { tags?: string[]; className?: string }) {
-  if (!tags?.length) return null;
-  return (
-    <div className={`mt-1 flex flex-wrap gap-1 ${className}`} aria-label="Tags">
-      {tags.map((tag) => (
-        <span key={tag} className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-normal text-muted-foreground">
-          #{tag}
-        </span>
-      ))}
-    </div>
-  );
 }
 
 function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
@@ -867,379 +508,6 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
   );
 }
 
-// ─── Import auto-detect helpers ───────────────────────────────────────────────
-
-const AUTO_DETECT = '__auto__';
-
-interface AutoDetectResult { account: any | null; ambiguous: boolean }
-
-const BANK_FILENAME_KEYWORDS: Record<string, string> = {
-  hdfc: 'HDFC', sbi: 'SBI', icici: 'ICICI', axis: 'AXIS', kotak: 'KOTAK',
-};
-
-// Account bankName search patterns per bank key.
-// Handles full official names (e.g. "State Bank of India" doesn't contain "sbi").
-const BANK_ACCOUNT_PATTERNS: Record<string, string[]> = {
-  HDFC: ['hdfc'],
-  SBI: ['sbi', 'state bank'],
-  ICICI: ['icici'],
-  AXIS: ['axis'],
-  KOTAK: ['kotak'],
-};
-
-function detectBankFromFilename(filename: string): string | null {
-  const lower = filename.toLowerCase();
-  for (const [kw, bank] of Object.entries(BANK_FILENAME_KEYWORDS)) {
-    if (lower.includes(kw)) return bank;
-  }
-  return null;
-}
-
-function resolveAccountForBank(bankKey: string | null, accounts: any[]): AutoDetectResult {
-  if (!bankKey || accounts.length === 0) return { account: null, ambiguous: false };
-  const patterns = BANK_ACCOUNT_PATTERNS[bankKey.toUpperCase()] ?? [bankKey.toLowerCase()];
-  const matches = accounts.filter((a: any) => {
-    const name = a.bankName?.toLowerCase() ?? '';
-    return patterns.some((p) => name.includes(p));
-  });
-  if (matches.length === 0) return { account: null, ambiguous: false };
-  if (matches.length === 1) return { account: matches[0], ambiguous: false };
-  return { account: null, ambiguous: true };
-}
-
-// Reverse-maps an account's bankName to the canonical bank hint key used by the backend parser.
-// Uses the same BANK_ACCOUNT_PATTERNS as resolveAccountForBank so matching is symmetric.
-// Returns null for unrecognized bank names (backend will auto-detect from file content).
-function deriveBankHintFromBankName(bankName: string | null | undefined): string | null {
-  if (!bankName) return null;
-  const lower = bankName.toLowerCase();
-  for (const [key, patterns] of Object.entries(BANK_ACCOUNT_PATTERNS)) {
-    if (patterns.some((p) => lower.includes(p))) return key;
-  }
-  return null;
-}
-
-// The Import tab's body. It used to be a modal over the list; the reskin makes Import a
-// tab of Transactions, so it renders in the page and "close" means back to the list.
-function ImportPanel({ onClose, targetUserId }: { onClose: () => void; targetUserId?: string }) {
-  const qc = useQueryClient();
-  const { data: accounts = [] } = useAccounts(targetUserId);
-  const { data: categories = [] } = useCategories();
-  const { data: rules = [] } = useCategoryRules(targetUserId);
-  const [file, setFile] = useState<File | null>(null);
-  const [fileError, setFileError] = useState<string | null>(null);
-  const [bankAccountId, setBankAccountId] = useState(AUTO_DETECT);
-  const [autoDetectResult, setAutoDetectResult] = useState<AutoDetectResult>({ account: null, ambiguous: false });
-  const [manualBankHint, setManualBankHint] = useState('');
-  const [pdfPassword, setPdfPassword] = useState('');
-  const [result, setResult] = useState<any>(null);
-  const [undone, setUndone] = useState<UndoImportResult | null>(null);
-  const [showRules, setShowRules] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  const isPDF = file?.name.toLowerCase().endsWith('.pdf') ?? false;
-
-  // Derived: resolves AUTO_DETECT sentinel to a real account ID (or '') before any API call.
-  // Computed at render time so the closure in mutationFn always captures the correct value.
-  const resolvedAccountId = bankAccountId === AUTO_DETECT
-    ? (autoDetectResult.ambiguous ? '' : autoDetectResult.account?.id ?? '')
-    : bankAccountId;
-  const linkedAccount = resolvedAccountId ? accounts.find((a: any) => a.id === resolvedAccountId) : undefined;
-
-  // Pure filename-based bank detection — stabilised with useMemo so it's safe in effect deps.
-  const filenameBankHint = useMemo(
-    () => (file ? detectBankFromFilename(file.name) : null),
-    [file],
-  );
-
-  // Bank hint sent to backend parser. Priority:
-  //   1. Specific account selected → derive from account's bankName
-  //   2. Filename detection hit → use filenameBankHint
-  //   3. "Don't link" + no filename match → manualBankHint (user-selected fallback)
-  //   4. AUTO_DETECT → null (backend auto-detects from file content)
-  let resolvedBankHint: string | null = null;
-  if (bankAccountId !== AUTO_DETECT && bankAccountId !== '') {
-    const acc = accounts.find((a: any) => a.id === bankAccountId);
-    resolvedBankHint = deriveBankHintFromBankName(acc?.bankName);
-  } else if (filenameBankHint) {
-    resolvedBankHint = filenameBankHint;
-  } else if (bankAccountId === '') {
-    resolvedBankHint = manualBankHint || null;
-  }
-
-  // Re-run auto-detection when account mode, accounts list, or filename bank hint changes.
-  // file changes are handled eagerly by handleFileSelected — file itself is intentionally omitted.
-  useEffect(() => {
-    if (bankAccountId === AUTO_DETECT && file) {
-      setAutoDetectResult(resolveAccountForBank(filenameBankHint, accounts));
-    }
-  }, [bankAccountId, accounts, filenameBankHint]); // eslint-disable-line react-hooks/exhaustive-deps -- file intentionally omitted (handled eagerly in handleFileSelected)
-
-  // Shared handler for file selection (click + drag-drop).
-  function handleFileSelected(f: File | null | undefined) {
-    const tooLarge = f ? fileTooLargeMessage(f, MAX_STATEMENT_BYTES) : null;
-    setFileError(tooLarge);
-    // Clear the input so it doesn't show a file that won't upload, and so re-picking
-    // the same file (e.g. after compressing it) fires onChange again.
-    if (tooLarge && fileRef.current) fileRef.current.value = '';
-    const selected = tooLarge ? null : f ?? null;
-    setFile(selected);
-    setPdfPassword('');
-    if (selected && bankAccountId === AUTO_DETECT) {
-      const hint = detectBankFromFilename(selected.name);
-      setAutoDetectResult(resolveAccountForBank(hint, accounts));
-    }
-  }
-
-  const importMutation = useMutation({
-    mutationFn: async () => {
-      if (!file) throw new Error('No file selected');
-      const formData = new FormData();
-      formData.append('file', file);
-      // resolvedAccountId is derived at render time — never sends the '__auto__' sentinel to the API
-      if (resolvedAccountId) formData.append('bankAccountId', resolvedAccountId);
-      if (resolvedBankHint) formData.append('bank', resolvedBankHint);
-      if (isPDF && pdfPassword) formData.append('pdfPassword', pdfPassword);
-      return api.post<{ data: any }>('/transactions/import', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        params: targetUserId ? { targetUserId } : {},
-      });
-    },
-    onSuccess: (res) => {
-      setResult(res.data.data);
-      invalidateTransactionMutationCaches(qc);
-    },
-  });
-
-  return (
-    <section aria-labelledby="import-heading" className="w-full max-w-xl rounded-3xl border border-border bg-card p-6 shadow-card">
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 id="import-heading" className="text-xl font-semibold">Import Bank Statement</h2>
-          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close import"><X className="h-4 w-4" /></Button>
-        </div>
-
-        {!result ? (
-          <>
-            <div className="space-y-1">
-              <Label>Link to Account (optional)</Label>
-              <select
-                value={bankAccountId}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setBankAccountId(val);
-                  // Clear auto-detect result when user manually picks an account or "Don't link"
-                  if (val !== AUTO_DETECT) setAutoDetectResult({ account: null, ambiguous: false });
-                  // Clear manual bank hint when switching away from "Don't link"
-                  if (val !== '') setManualBankHint('');
-                }}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-              >
-                <option value={AUTO_DETECT}>Auto-detect (match by bank name)</option>
-                <option value="">— Don't link to account —</option>
-                {accounts.map((a: any) => (
-                  <option key={a.id} value={a.id}>{a.bankName} ····{a.accountNumberLast4 ?? ''}</option>
-                ))}
-              </select>
-              {/* Auto-detect preview — shown only when a file is selected and auto-detect is active */}
-              {bankAccountId === AUTO_DETECT && file && (
-                <p className="text-xs mt-1">
-                  {autoDetectResult.ambiguous
-                    ? <span className="text-caution-ink">Multiple {filenameBankHint} accounts found — please select one manually</span>
-                    : autoDetectResult.account
-                      ? <span className="text-muted-foreground">→ will link to {autoDetectResult.account.bankName} ····{autoDetectResult.account.accountNumberLast4 ?? ''}</span>
-                      : filenameBankHint
-                        ? <span className="text-muted-foreground">No {filenameBankHint} account found — will import unlinked</span>
-                        : <span className="text-muted-foreground">Could not detect bank from filename — will import unlinked</span>
-                  }
-                </p>
-              )}
-              {/* Bank format fallback — shown only when "Don't link" is selected and filename detection fails */}
-              {bankAccountId === '' && !filenameBankHint && (
-                <div className="space-y-1 mt-2">
-                  <Label className="text-xs text-muted-foreground">Bank format (optional)</Label>
-                  <select
-                    value={manualBankHint}
-                    onChange={(e) => setManualBankHint(e.target.value)}
-                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="">Auto-detect from file</option>
-                    <option value="HDFC">HDFC Bank</option>
-                    <option value="SBI">SBI</option>
-                    <option value="ICICI">ICICI Bank</option>
-                    <option value="AXIS">Axis Bank</option>
-                    <option value="KOTAK">Kotak Bank</option>
-                  </select>
-                </div>
-              )}
-            </div>
-            <div
-              className={cn(
-                'border-2 border-dashed rounded-lg p-6 text-center cursor-pointer hover:bg-muted/50 transition-colors',
-                file && 'border-success bg-success/[0.08]',
-                isDragging && !file && 'border-primary bg-primary/5',
-              )}
-              onClick={() => fileRef.current?.click()}
-              onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-              onDragEnter={(e) => { e.preventDefault(); setIsDragging(true); }}
-              onDragLeave={(e) => {
-                // Only clear the drag state when leaving the drop zone itself, not a child element
-                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                  setIsDragging(false);
-                }
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                setIsDragging(false);
-                handleFileSelected(e.dataTransfer.files[0]);
-              }}
-            >
-              <Upload className="h-8 w-8 mx-auto text-muted-foreground mb-2" />
-              {file ? (
-                <p className="text-sm font-medium text-success-ink">{file.name}</p>
-              ) : (
-                <>
-                  <p className="text-sm font-medium">Drop CSV or PDF here, or click to browse</p>
-                  <p className="text-xs text-muted-foreground mt-1">Supports HDFC, SBI, ICICI, Axis, Kotak exports (CSV or PDF)</p>
-                  <p className="text-xs text-muted-foreground">PDF must be a digital statement — scanned images are not supported</p>
-                </>
-              )}
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".csv,.pdf"
-                className="hidden"
-                onChange={(e) => handleFileSelected(e.target.files?.[0])}
-              />
-            </div>
-            {fileError && <p role="alert" className="text-sm text-destructive">{fileError}</p>}
-            {isPDF && (
-              <div className="space-y-1">
-                <Label>PDF Password (if protected)</Label>
-                <Input
-                  type="password"
-                  placeholder="Leave blank if not password-protected"
-                  value={pdfPassword}
-                  onChange={(e) => setPdfPassword(e.target.value)}
-                  autoComplete="off"
-                />
-              </div>
-            )}
-            {importMutation.error && (
-              <p className="text-sm text-destructive">{(importMutation.error as any)?.response?.data?.message ?? 'Import failed'}</p>
-            )}
-            {/* Categorization rules */}
-            <div className="border rounded-lg overflow-hidden">
-              <button
-                type="button"
-                className="w-full flex items-center justify-between px-3 py-2 text-sm font-medium bg-muted/50 hover:bg-muted/80 transition-colors"
-                onClick={() => setShowRules((v) => !v)}
-              >
-                <span>Auto-categorization rules {rules.length > 0 && `(${rules.length})`}</span>
-                <span className="text-muted-foreground">{showRules ? '▲' : '▼'}</span>
-              </button>
-              {showRules && (
-                <div className="p-3">
-                  <CategoryRulesManager categories={categories} targetUserId={targetUserId} />
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end gap-3">
-              <Button variant="outline" onClick={onClose}>Cancel</Button>
-              <Button onClick={() => importMutation.mutate()} disabled={!file || importMutation.isPending}>
-                {importMutation.isPending
-                  ? (isPDF ? 'Parsing PDF…' : 'Importing…')
-                  : 'Import'}
-              </Button>
-            </div>
-          </>
-        ) : (
-          <div className="space-y-4">
-            <div className="rounded-lg bg-success/[0.08] p-4 space-y-2">
-              <div className="flex items-center gap-2 text-success-ink">
-                <CheckCircle className="h-5 w-5" />
-                <span className="font-semibold">Import Complete</span>
-              </div>
-              <div className="text-sm space-y-1">
-                <p>Bank detected: <span className="font-medium">{result.bank}</span></p>
-                <p>Rows parsed: <span className="font-medium">{result.total}</span></p>
-                <p>Imported: <span className="font-medium text-success-ink">{result.imported}</span></p>
-                <p>Duplicates skipped: <span className="font-medium text-muted-foreground">{result.duplicatesSkipped}</span></p>
-                <p>Categorized by rules: <span className="font-medium">{result.categorized ?? 0}</span></p>
-                {/* Older servers omit the field; it is only shown once there is something to say. */}
-                {(result.rememberedCategories ?? 0) > 0 && (
-                  <p>Sorted using your past categories: <span className="font-medium">{result.rememberedCategories}</span></p>
-                )}
-                {(result.rememberedTags ?? 0) > 0 && (
-                  <p>Tagged from your past habits: <span className="font-medium">{result.rememberedTags}</span></p>
-                )}
-                {(result.categorized ?? 0) === 0 && (result.rememberedCategories ?? 0) === 0 && (
-                  <p className="text-xs text-muted-foreground">No saved category rules matched this import.</p>
-                )}
-                <p className="text-xs text-muted-foreground">
-                  Merchants you have categorized before are sorted the same way next time.{' '}
-                  <Link to="/settings?tab=categories#learned" className="text-primary-text underline-offset-4 hover:underline">
-                    See what has been learned
-                  </Link>
-                </p>
-                {result.errors?.length > 0 && <p className="text-warning-ink">Errors: {result.errors.length}</p>}
-              </div>
-              {result.warnings?.length > 0 && (
-                // A PDF can produce many warnings: list them one per line in their own
-                // scroll box, so the counts above and the buttons below stay in view.
-                <div className="mt-2 text-warning-ink text-xs">
-                  <p className="flex items-center gap-2 font-medium">
-                    <AlertCircle className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
-                    {result.warnings.length === 1 ? '1 warning' : `${result.warnings.length} warnings`}
-                  </p>
-                  <ul
-                    aria-label="Import warnings"
-                    tabIndex={0}
-                    className="mt-1 max-h-32 overflow-y-auto space-y-1 break-words pl-6 list-disc"
-                  >
-                    {result.warnings.map((w: string, i: number) => <li key={i}>{w}</li>)}
-                  </ul>
-                </div>
-              )}
-            </div>
-            <ImportDateRangeNote range={result.dateRange} onViewYear={onClose} />
-            {/* Undo right here, while a wrong file or account is fresh in mind. Older servers
-                send no importId; nothing to undo then, and nothing imported means the same. */}
-            {undone ? (
-              <p role="status" className="text-sm">
-                Import undone: {undone.removed} transaction{undone.removed === 1 ? '' : 's'} removed
-                {undone.partnersRemoved > 0 ? `, plus ${undone.partnersRemoved} linked transfer leg${undone.partnersRemoved === 1 ? '' : 's'}` : ''}.
-              </p>
-            ) : (
-              result.importId && result.imported > 0 && (
-                // linkedCount includes the synthetic cash legs undo also removes.
-                <UndoImportButton
-                  importId={result.importId}
-                  rowCount={result.linkedCount ?? result.imported}
-                  onUndone={setUndone}
-                />
-              )
-            )}
-            {/* Statement balance — only when an account was actually linked (resolvedAccountId is a real ID).
-                Records an opening balance rather than overwriting the figure, so the next row
-                doesn't drift it away from the bank's. */}
-            {resolvedAccountId && !undone && linkedAccount && (
-              <BalanceFromStatement
-                account={linkedAccount}
-                defaultAsOf={result.statementEnd ? getISTDateKey(result.statementEnd) : undefined}
-              />
-            )}
-            <div className="flex gap-3">
-              <Button className="w-full" onClick={onClose}>Done</Button>
-            </div>
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
 
 function DeleteConfirmModal({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
   const qc = useQueryClient();
@@ -2297,11 +1565,11 @@ function TransactionDocumentsModal({ tx, onClose }: { tx: Transaction; onClose: 
 const TABS = ['transactions', 'recurring', 'subscriptions', 'import'] as const;
 type TxTab = (typeof TABS)[number];
 const DEFAULT_TAB: TxTab = 'transactions';
-const TAB_META: Record<TxTab, { label: string; icon: LucideIcon }> = {
-  transactions: { label: 'Transactions', icon: Receipt },
-  recurring: { label: 'Recurring', icon: Repeat },
-  subscriptions: { label: 'Subscriptions', icon: CalendarClock },
-  import: { label: 'Import', icon: Upload },
+const TAB_LABELS: Record<TxTab, string> = {
+  transactions: 'Transactions',
+  recurring: 'Recurring',
+  subscriptions: 'Subscriptions',
+  import: 'Import',
 };
 // Tabs where the sidebar's "Everyone" cannot mean the whole family. Recurring can't
 // express family-wide scope (recurring.ts's `targetUserId ?? userId` fallback means "no
@@ -2315,7 +1583,7 @@ const OWN_DATA_WHEN_EVERYONE: Record<TxTab, boolean> = {
   subscriptions: false,
   import: true,
 };
-// Array membership, NOT an object-key lookup (`TAB_META[raw]`): a plain object's
+// Array membership, NOT an object-key lookup (`TAB_LABELS[raw]`): a plain object's
 // inherited keys ('constructor', 'toString', '__proto__', ...) are truthy lookups too,
 // which would wrongly accept `?tab=constructor` as a valid tab. `TABS.includes` has no
 // prototype chain to fall into.
@@ -2323,8 +1591,48 @@ function isTab(v: string): v is TxTab {
   return (TABS as readonly string[]).includes(v);
 }
 
+/** What a transfer leg is: a card bill, cash in or out, or a plain transfer. */
+function transferLabel(tx: Transaction): string {
+  const debit = tx.type === 'EXPENSE';
+  if (tx.isCreditCardBillPayment) return `CC Bill Payment ${debit ? 'Debit' : 'Credit'}`;
+  if (tx.isCashLeg) return tx.isCashWithdrawal ? 'Cash Withdrawal' : 'Cash Deposit';
+  return `Transfer ${debit ? 'Debit' : 'Credit'}`;
+}
+
+/** "From HDFC ****4021 · To SBI ****1188", from this leg's point of view. */
+function transferRoute(tx: Transaction): string | null {
+  const debit = tx.type === 'EXPENSE';
+  const other = debit && tx.isCreditCardBillPayment ? tx.creditCardAccountName : tx.transferCounterpartyAccountName;
+  if (!tx.bankAccountName && !other) return null;
+  return debit
+    ? `From ${tx.bankAccountName ?? '—'} · To ${other ?? '—'}`
+    : `From ${other ?? '—'} · To ${tx.bankAccountName ?? '—'}`;
+}
+
+/** The SIP leg's allocation and mandate, as the old category cell showed them. */
+function sipLines(tx: Transaction): string[] {
+  const fin = (v?: number | null) => v !== null && v !== undefined && Number.isFinite(v);
+  const units = fin(tx.sipUnits) ? Number(tx.sipUnits).toLocaleString('en-IN', { maximumFractionDigits: 4 }) : null;
+  const nav = fin(tx.sipNav) ? formatINR(tx.sipNav as number) : null;
+  const allocation = units && nav ? `${units} units @ ${nav}` : units ? `${units} units` : nav ? `NAV ${nav}` : fin(tx.sipAmount) ? `Allocated ${formatINR(tx.sipAmount as number)}` : null;
+  const mandate = [
+    fin(tx.sipMonthlyAmount) ? `Monthly ${formatINR(tx.sipMonthlyAmount as number)}` : null,
+    tx.sipDate ? `SIP next ${formatNextOccurrence(tx.sipDate)}` : null,
+  ].filter(Boolean).join(' · ');
+  return [allocation && `Allocation: ${allocation}`, mandate && `Mandate: ${mandate}`].filter(Boolean) as string[];
+}
+
+/** Lines under the amount in the detail pane: what the row is linked to. */
+function linkedLines(tx: Transaction): string[] {
+  if (tx.transferPairId) return [transferRoute(tx)].filter(Boolean) as string[];
+  if (tx.sipId || tx.sipTransactionId) return [tx.sipName ? `SIP: ${tx.sipName}` : 'SIP', ...sipLines(tx)];
+  if (tx.insurancePolicyId) return [[tx.insurancePolicyName, tx.insuranceProviderName].filter(Boolean).join(' · ') || 'Insurance policy'];
+  if (tx.refundForTransactionId) return [`Refund for: ${tx.refundForDescription ?? 'Original expense'}`];
+  return [];
+}
+
 export default function TransactionsPage() {
-  const { selectedFY } = useFY();
+  const { selectedFY, setSelectedFY, fyOptions } = useFY();
   const { user } = useAuth();
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -2332,7 +1640,7 @@ export default function TransactionsPage() {
   const isViewingFamilyWide = isAdmin && !viewUserId;
   // Bulk "Set account" targets: the viewed member's (or, family-wide, everyone's) live,
   // non-cash accounts. The cash account is reached through the payment mode instead.
-  const { data: pickerAccounts = [] } = useAccounts(viewUserId);
+  const { data: pickerAccounts = [], isSuccess: accountsLoaded } = useAccounts(viewUserId);
   const assignableAccounts = pickerAccounts.filter((a: any) => a.isActive !== false && !a.isCashAccount);
   const canCreateForView = !isViewingFamilyWide;
   const [showAdd, setShowAdd] = useState(false);
@@ -2346,6 +1654,16 @@ export default function TransactionsPage() {
   const [linkingPolicyTx, setLinkingPolicyTx] = useState<Transaction | null>(null);
   const [linkingRefundTx, setLinkingRefundTx] = useState<Transaction | null>(null);
   const [documentsTx, setDocumentsTx] = useState<Transaction | null>(null);
+  // The row opened in the detail pane, and a row being copied into a new one.
+  const [detailId, setDetailId] = useState<string | null>(null);
+  // The Recurring tab's create form, opened by this header's "New recurring rule".
+  const [creatingRule, setCreatingRule] = useState(false);
+  const importing = useIsMutating({ mutationKey: STATEMENT_IMPORT_KEY }) > 0;
+  // Likewise the Subscriptions tab's add form, opened by "Add subscription".
+  const [creatingSubscription, setCreatingSubscription] = useState(false);
+  const [duplicateTx, setDuplicateTx] = useState<Transaction | null>(null);
+  // Which loaded page of 50 the list shows (Previous / Next).
+  const [pageIndex, setPageIndex] = useState(0);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkConfirmDelete, setBulkConfirmDelete] = useState(false);
   const [bulkCategoryId, setBulkCategoryId] = useState('');
@@ -2372,11 +1690,25 @@ export default function TransactionsPage() {
     }, { replace: true });
   }
   const [showFilters, setShowFilters] = useState(false);
-  const [filters, setFilters] = useState<TxFilters>({
-    ...EMPTY_FILTERS,
-    startDate: searchParams.get('startDate') ?? '',
-    endDate: searchParams.get('endDate') ?? '',
+  // Opens on this month, as the tiles above it do; a deep link's dates, or another
+  // financial year, open on exactly that instead.
+  const [filters, setFilters] = useState<TxFilters>(() => {
+    const startDate = searchParams.get('startDate') ?? '';
+    const endDate = searchParams.get('endDate') ?? '';
+    if (startDate || endDate || selectedFY !== getCurrentFY()) return { ...EMPTY_FILTERS, startDate, endDate };
+    return { ...EMPTY_FILTERS, ...monthDates(getISTMonthKey(new Date())) };
   });
+  /** Clears what narrows the list, keeping the month being looked at. */
+  const clearFilters = () => {
+    setFilters((f) => (isWholeMonth(f) ? { ...EMPTY_FILTERS, startDate: f.startDate, endDate: f.endDate } : EMPTY_FILTERS));
+    setShowCategoryDropdown(false);
+  };
+  // Another financial year chosen elsewhere: a month of the old one would match nothing.
+  useEffect(() => {
+    setFilters((f) => (isWholeMonth(f) && fyOfMonth(f.startDate.slice(0, 7)) !== selectedFY
+      ? { ...f, startDate: '', endDate: '' }
+      : f));
+  }, [selectedFY]);
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const categoryDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -2385,13 +1717,15 @@ export default function TransactionsPage() {
     filters.types.length +
     (filters.uncategorized ? 0 : filters.categoryIds.length) +
     filters.paymentModes.length +
-    (filters.startDate || filters.endDate ? 1 : 0) +
+    ((filters.startDate || filters.endDate) && !isWholeMonth(filters) ? 1 : 0) +
+    (filters.bankAccountId ? 1 : 0) +
     (filters.uncategorized ? 1 : 0);
 
   // Clear selection whenever the visible dataset changes
   useEffect(() => {
     setSelectedIds(new Set());
     setBulkConfirmDelete(false);
+    setPageIndex(0);
   }, [filters, selectedFY, viewUserId]);
 
   // Auto-open add modal or filters from URL params
@@ -2625,14 +1959,120 @@ export default function TransactionsPage() {
   // they don't show had loaded.
   const transactions = data?.pages.flatMap((p) => p.data) ?? [];
   const total = data?.pages[0]?.pagination.total ?? 0;
+  const { data: fyCount } = useQuery({
+    queryKey: ['transactions', selectedFY, 'fy-count', viewUserId],
+    queryFn: () => fetchFYCount(selectedFY, viewUserId),
+  });
   const showMemberIndicator = isAdmin && !viewUserId;
   const selectedMemberName = viewUserId
     ? members.find((m) => m.id === viewUserId)?.name ?? (viewUserId === user?.id ? user.name : undefined)
     : undefined;
 
-  const allSelectableIds = transactions
+  // Previous / Next walk the pages already loaded, fetching the next one on demand.
+  const pages = data?.pages ?? [];
+  const page = Math.min(pageIndex, Math.max(0, pages.length - 1));
+  const pageRows = pages[page]?.data ?? [];
+  const pageStart = pages.slice(0, page).reduce((n, p) => n + p.data.length, 0);
+  const canGoNext = page < pages.length - 1 || !!hasNextPage;
+  async function goNext() {
+    if (page >= pages.length - 1) await fetchNextPage();
+    setPageIndex(page + 1);
+  }
+  const detailTx = detailId ? transactions.find((t) => t.id === detailId) ?? null : null;
+
+  // Closing the pane hands focus back to the row that opened it (the first one on
+  // screen: the table, compact list and day cards each carry one).
+  const lastDetailId = useRef<string | null>(null);
+  useEffect(() => {
+    if (detailId) { lastDetailId.current = detailId; return; }
+    const id = lastDetailId.current;
+    lastDetailId.current = null;
+    if (!id) return;
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-open-tx]')].filter((el) => el.dataset.openTx === id);
+    const row = rows.find((el) => el.getClientRects().length > 0) ?? rows[0];
+    row?.focus();
+  }, [detailId]);
+
+  // The period picker: the whole FY, one of its months so far, or another FY.
+  const periodMonths = fyMonths(selectedFY, new Date()).filter((m) => m.state !== 'future').reverse();
+  const monthRange = (year: number, monthIndex: number) => monthDates(`${year}-${String(monthIndex).padStart(2, '0')}`);
+  const pickedMonth = periodMonths.find((m) => {
+    const r = monthRange(m.year, m.monthIndex);
+    return r.startDate === filters.startDate && r.endDate === filters.endDate;
+  });
+  const periodValue = !filters.startDate && !filters.endDate ? 'fy' : pickedMonth ? `m:${pickedMonth.year}-${pickedMonth.monthIndex}` : 'custom';
+  const monthLong = (year: number, monthIndex: number) => new Date(year, monthIndex - 1, 1).toLocaleString('en-IN', { month: 'long' });
+  const fyLabel = (fy: string) => `FY ${fy.replace('-', '–')}`;
+  const periodName = pickedMonth ? monthLong(pickedMonth.year, pickedMonth.monthIndex) : periodValue === 'fy' ? fyLabel(selectedFY) : 'these dates';
+  function onPeriodChange(value: string) {
+    if (value === 'fy') setFilters((f) => ({ ...f, startDate: '', endDate: '' }));
+    else if (value.startsWith('m:')) {
+      const [y, m] = value.slice(2).split('-').map(Number);
+      setFilters((f) => ({ ...f, ...monthRange(y, m) }));
+    } else if (value.startsWith('fy:')) {
+      setSelectedFY(value.slice(3));
+      setFilters((f) => ({ ...f, startDate: '', endDate: '' }));
+    }
+  }
+
+  const accountLabel = (name?: string) => name?.replace(' ****', ' ··');
+  const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+
+  function categoryPill(tx: Transaction) {
+    const pill = 'inline-flex max-w-full items-center gap-1.5 truncate rounded-full px-2.5 py-1 text-xs font-semibold';
+    if (tx.transferPairId) {
+      const Icon = tx.isCreditCardBillPayment ? CreditCard : Repeat;
+      return (
+        <span className={cn(pill, tx.isCashLeg ? 'bg-success/[0.12] text-success-ink' : 'bg-muted text-muted-foreground')} title={transferRoute(tx) ?? undefined}>
+          <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="truncate">{transferLabel(tx)}</span>
+        </span>
+      );
+    }
+    if (tx.refundForTransactionId) return <span className={cn(pill, 'bg-caution/[0.12] text-caution-ink')} title={tx.refundForDescription ? `For ${tx.refundForDescription}` : undefined}><Undo2 className="h-3 w-3" aria-hidden="true" />Refund</span>;
+    if (tx.sipId || tx.sipTransactionId) return <span className={cn(pill, 'bg-success/[0.12] text-success-ink')} title={tx.sipName}><TrendingUp className="h-3 w-3" aria-hidden="true" />SIP{tx.sipName ? ` · ${tx.sipName}` : ''}</span>;
+    if (tx.insurancePolicyId) return <span className={cn(pill, 'bg-cyan/[0.12] text-cyan-ink')} title={tx.insurancePolicyName}><Shield className="h-3 w-3" aria-hidden="true" />Policy{tx.insurancePolicyName ? ` · ${tx.insurancePolicyName}` : ''}</span>;
+    if (!tx.categoryName) return <span className="text-sm text-faint">—</span>;
+    const soft = softAvatarStyle(tx.categoryId ? categoryColorById.get(tx.categoryId) : null);
+    return (
+      <span
+        className={cn(pill, soft ? 'bg-[var(--avatar-bg)] text-[color:var(--avatar-ink)] dark:bg-[var(--avatar-bg-dark)] dark:text-[color:var(--avatar-ink-dark)]' : 'bg-muted text-muted-foreground')}
+        style={(soft ?? undefined) as React.CSSProperties | undefined}
+        title={tx.categoryName}
+      >
+        <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+        <span className="truncate">{tx.categoryName}</span>
+      </span>
+    );
+  }
+
+  function markAsFor(tx: Transaction): MarkAsAction[] {
+    const out: MarkAsAction[] = [];
+    if (canConvertToTransfer(tx)) {
+      out.push({ key: 'transfer', title: 'Transfer between my accounts', hint: 'Not spending; hidden from budgets', icon: <Repeat className="h-4 w-4" />, tone: 'bg-primary/[0.08] text-primary-text', onSelect: () => setConvertingTx(tx) });
+      out.push({ key: 'card', title: 'Credit card payment', hint: 'Settles a card bill', icon: <CreditCard className="h-4 w-4" />, tone: 'bg-violet/[0.12] text-violet-ink', onSelect: () => setConvertingTx(tx) });
+    }
+    if (canConvertToSIP(tx)) out.push({ key: 'sip', title: 'SIP investment', hint: 'Links to a fund; updates units', icon: <TrendingUp className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setConvertingSIPTx(tx) });
+    if (canManageSIPLink(tx)) out.push({ key: 'sip', title: 'Change SIP link', hint: 'Move it to another SIP', icon: <TrendingUp className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setConvertingSIPTx(tx) });
+    if (canManagePolicyLink(tx)) out.push({ key: 'policy', title: tx.insurancePolicyId ? 'Change policy link' : 'Insurance premium', hint: 'Links to a policy and 80C/80D', icon: <Shield className="h-4 w-4" />, tone: 'bg-danger/[0.10] text-danger-ink', onSelect: () => setLinkingPolicyTx(tx) });
+    if (canManageRefundLink(tx)) {
+      out.push(tx.type === 'EXPENSE'
+        ? { key: 'refund', title: 'Link refund credit', hint: 'Ties a credit back to this spend', icon: <Undo2 className="h-4 w-4" />, tone: 'bg-caution/[0.12] text-caution-ink', onSelect: () => setLinkingRefundTx(tx) }
+        : { key: 'refund', title: tx.refundForTransactionId ? 'Change refund link' : 'Mark as refund', hint: 'Offsets an earlier expense', icon: <Undo2 className="h-4 w-4" />, tone: 'bg-caution/[0.12] text-caution-ink', onSelect: () => setLinkingRefundTx(tx) });
+    }
+    return out;
+  }
+
+  const allSelectableIds = pageRows
     .filter((tx) => !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && canEdit(tx))
     .map((tx) => tx.id);
+  const toggleUncategorized = () => {
+    // The category dropdown is paused while this is on: close it rather than leave it
+    // open-but-hidden, to reappear on its own when this turns off.
+    setShowCategoryDropdown(false);
+    setFilters((f) => ({ ...f, uncategorized: !f.uncategorized }));
+  };
+
   const allSelected = allSelectableIds.length > 0 && allSelectableIds.every((id) => selectedIds.has(id));
 
   function toggleSelectAll() {
@@ -2642,39 +2082,42 @@ export default function TransactionsPage() {
   return (
     <div className="min-w-0 space-y-4">
       <PageHeader
-        eyebrow={activeTab === 'transactions' ? (
+        eyebrow={activeTab === 'import' ? 'Transactions › Import'
+          : activeTab === 'recurring' ? 'Entries added for you on a schedule'
+          : activeTab === 'subscriptions' ? 'Things you pay for again and again' : activeTab === 'transactions' ? (
           <>
             {/* Not "0" while the first page is still loading. */}
-            FY {selectedFY} · {isLoading ? '…' : total} transactions
-            {isAdmin && viewUserId
-              ? ` · ${members.find((m) => m.id === viewUserId)?.name ?? 'Member'}`
-              : isAdmin ? ' · Whole family' : ''}
+            {activeFilterCount > 0
+              ? <>{isLoading ? '…' : total.toLocaleString('en-IN')} transactions match</>
+              : <>{fyCount === undefined ? '…' : fyCount.toLocaleString('en-IN')} transactions{' '}
+                  {selectedFY === getCurrentFY() ? 'this financial year' : `in ${fyLabel(selectedFY)}`}</>}
           </>
         ) : undefined}
-        title="Transactions"
-        actions={activeTab === 'transactions' && <>
-          <FYSelect />
-          <Button variant="outline" onClick={() => setShowFilters((v) => !v)} className="relative h-11">
-            <SlidersHorizontal className="h-4 w-4 sm:mr-2" />
-            <span className="hidden sm:inline">Filters</span>
-            {activeFilterCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[10px] text-primary-foreground font-bold">
-                {activeFilterCount}
-              </span>
-            )}
+        title={activeTab === 'import' ? 'Import a bank statement' : 'Transactions'}
+        actions={activeTab === 'import' ? (
+          <Button variant="outline" className="h-11" onClick={() => setActiveTab('transactions')} disabled={importing}>Cancel</Button>
+        ) : activeTab === 'recurring' ? (
+          <Button className="h-11 px-[18px]" onClick={() => setCreatingRule(true)}>
+            <Plus className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" />
+            New recurring rule
           </Button>
-          <Button variant="outline" className="h-11" onClick={handleExport} disabled={exporting}>
-            <Download className="h-4 w-4 sm:mr-2" />
-            <span className="hidden sm:inline">{exporting ? 'Exporting…' : 'Export CSV'}</span>
+        ) : activeTab === 'subscriptions' ? (
+          // A new subscription needs one owner, so the family-wide view has no Add (the
+          // tab says why).
+          !(isAdmin && !viewUserId) && (
+            <Button className="h-11 px-[18px]" onClick={() => setCreatingSubscription(true)}>
+              <Plus className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" />
+              Add subscription
+            </Button>
+          )
+        ) : activeTab === 'transactions' && <>
+          {/* On a phone, Add is the tab bar's + and Import is a tab of its own. */}
+          <Button variant="outline" className="hidden h-11 md:inline-flex" onClick={() => setActiveTab('import')}>
+            <Upload className="mr-2 h-4 w-4" />
+            Import
           </Button>
-          <Button variant="outline" className="h-11" onClick={() => setActiveTab('import')}>
-            <Upload className="h-4 w-4 sm:mr-2" />
-            <span className="hidden sm:inline">Import</span>
-          </Button>
-          {/* Add moved here from the old app-wide top bar (same ?add=1 deep link). The
-              FY select and these controls belong to the transactions list only; the
-              Recurring and Subscriptions tabs carry their own actions. */}
-          <Button asChild className="h-11 px-[18px]">
+          {/* Same ?add=1 deep link as the Home page's Add. */}
+          <Button asChild className="hidden h-11 px-[18px] md:inline-flex">
             <Link to="/transactions?add=1" aria-label="Add transaction">
               <Plus className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" />
               Add
@@ -2691,7 +2134,7 @@ export default function TransactionsPage() {
 
       <PageTabs
         label="Transactions sections"
-        tabs={TABS.map((id) => ({ id, label: TAB_META[id].label, icon: TAB_META[id].icon }))}
+        tabs={TABS.map((id) => ({ id, label: TAB_LABELS[id] }))}
         value={activeTab}
         onChange={setActiveTab}
         panelId={panelId}
@@ -2700,97 +2143,100 @@ export default function TransactionsPage() {
       <div {...tabPanelProps(panelId, activeTab)} className="space-y-4">
 
       {activeTab === 'transactions' && (
+        <div className="hidden md:block">
         <TransactionStats
           fy={selectedFY}
           viewUserId={viewUserId}
           uncategorizedActive={filters.uncategorized}
-          onToggleUncategorized={() => {
-            // The category dropdown is paused while this is on: close it rather than
-            // leave it open-but-hidden, to reappear on its own when this turns off.
-            setShowCategoryDropdown(false);
-            setFilters((f) => ({ ...f, uncategorized: !f.uncategorized }));
-          }}
+          onToggleUncategorized={toggleUncategorized}
         />
+        </div>
       )}
 
-      {activeTab === 'recurring' && <RecurringRulesPage viewUserId={viewUserId} />}
-      {activeTab === 'subscriptions' && <SubscriptionsPage viewUserId={viewUserId} />}
+      {activeTab === 'recurring' && (
+        <RecurringRulesPage viewUserId={viewUserId} creating={creatingRule} onCreatingChange={setCreatingRule} />
+      )}
+      {activeTab === 'subscriptions' && (
+        <SubscriptionsPage viewUserId={viewUserId} creating={creatingSubscription} onCreatingChange={setCreatingSubscription} />
+      )}
       {/* Keyed by whose import it is: switching member mid-import must not keep the
           previous member's chosen account, file or result. */}
       {activeTab === 'import' && (
         <ImportPanel key={viewUserId ?? user?.id} onClose={() => setActiveTab('transactions')} targetUserId={viewUserId ?? user?.id} />
       )}
 
-      {/* Filter bar */}
-      {activeTab === 'transactions' && showFilters && (
-        <div className="rounded-xl border border-border bg-card p-4 space-y-4">
-          {/* Row 1: Search */}
-          <div className="relative">
-            <Input
-              placeholder="Search description or remark…"
-              value={filters.search}
-              onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
-            />
-            {/* The list below is still showing the PREVIOUS term's results while this one
-                settles — keepPreviousData is what keeps the input mounted, and that is
-                the trade it makes. Say so, rather than let stale rows look current. */}
-            {isSearchPending && (
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-                Searching…
-              </span>
-            )}
-          </div>
-
-          {/* Row 2: Type chips */}
-          <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground font-medium">Type</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {TRANSACTION_TYPES.map(({ value, label }) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => toggleFilter('types', value)}
-                  className={cn(
-                    'px-3 py-1 rounded-full text-xs font-medium transition-colors border',
-                    filters.types.includes(value)
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'border-input bg-background hover:bg-muted text-foreground',
+      {activeTab === 'transactions' && (
+        <div className={cn('grid gap-5', detailTx && 'xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]')}>
+          <section aria-label="Transactions list" data-card="" className={cn('min-w-0 md:rounded-3xl md:border md:border-border md:bg-card md:p-7', detailTx && 'hidden xl:block')}>
+            {detailTx ? (
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="eyebrow">{periodName}</h2>
+                <p className="text-sm text-muted-foreground">Showing {pageRows.length} of {total.toLocaleString('en-IN')}</p>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-start gap-2.5">
+                <div className="relative w-full md:w-auto md:min-w-[220px] md:flex-1">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  <Input
+                    aria-label="Search transactions"
+                    placeholder="Search merchant, note or amount"
+                    value={filters.search}
+                    onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
+                    className="h-11 rounded-xl border-border bg-card pl-10 md:border-transparent md:bg-muted"
+                  />
+                  {/* The list is still showing the PREVIOUS term's rows while this one
+                      settles (keepPreviousData keeps the input mounted): say so. */}
+                  {isSearchPending && (
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">Searching…</span>
                   )}
+                </div>
+                {/* A phone gets these as one row of chips that scrolls sideways; from md
+                    up the wrapper drops out and they sit in the toolbar's own wrap. */}
+                <div className="-mx-4 flex w-[calc(100%+2rem)] gap-2 overflow-x-auto px-4 pb-1 md:contents">
+                <select
+                  aria-label="Period"
+                  value={periodValue}
+                  onChange={(e) => onPeriodChange(e.target.value)}
+                  className="h-11 rounded-xl border border-border bg-card px-3.5 text-sm font-semibold max-md:h-10 max-md:shrink-0 max-md:rounded-full"
                 >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Row 3: Payment mode chips */}
-          <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground font-medium">Payment mode</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {PAYMENT_MODES.map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => toggleFilter('paymentModes', mode)}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-colors border',
-                    filters.paymentModes.includes(mode)
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'border-input bg-background hover:bg-muted text-foreground',
-                  )}
+                  <optgroup label={fyLabel(selectedFY)}>
+                    <option value="fy">All of {fyLabel(selectedFY)}</option>
+                    {periodMonths.map((m) => (
+                      <option key={`${m.year}-${m.monthIndex}`} value={`m:${m.year}-${m.monthIndex}`}>{monthLong(m.year, m.monthIndex)} {m.year}</option>
+                    ))}
+                    {periodValue === 'custom' && <option value="custom">Custom dates</option>}
+                  </optgroup>
+                  <optgroup label="Another year">
+                    {fyOptions.filter((fy) => fy !== selectedFY).map((fy) => (
+                      <option key={fy} value={`fy:${fy}`}>{fyLabel(fy)}</option>
+                    ))}
+                  </optgroup>
+                </select>
+                <select
+                  aria-label="Account"
+                  value={filters.bankAccountId}
+                  onChange={(e) => setFilters((f) => ({ ...f, bankAccountId: e.target.value }))}
+                  className="h-11 max-w-[220px] rounded-xl border border-border bg-card px-3.5 text-sm font-semibold max-md:h-10 max-md:shrink-0 max-md:rounded-full"
                 >
-                  <span className="mr-1.5">{PAYMENT_MODE_ICONS[mode]}</span>
-                  {PAYMENT_MODE_LABELS[mode]}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Row 4: Category dropdown + date range */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <option value="">All accounts</option>
+                  {pickerAccounts.map((a: any) => (
+                    <option key={a.id} value={a.id}>{formatAccountOption(a, { showOwner: isViewingFamilyWide })}</option>
+                  ))}
+                </select>
+            {/* The stat tile that does this is not on a phone, so it is a chip there. */}
+            <button
+              type="button"
+              aria-pressed={filters.uncategorized}
+              onClick={toggleUncategorized}
+              className={cn(
+                'h-10 shrink-0 rounded-full border px-4 text-sm font-semibold md:hidden',
+                filters.uncategorized ? 'border-foreground bg-foreground text-background' : 'border-border bg-card',
+              )}
+            >
+              Needs a category
+            </button>
             {/* Category multi-select dropdown */}
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground font-medium">Category</Label>
+            <div className="shrink-0 md:min-w-[170px]">
               <div ref={categoryDropdownRef} className="relative">
                 <button
                   type="button"
@@ -2798,9 +2244,10 @@ export default function TransactionsPage() {
                   // Kept, not cleared: the picks come back when the toggle is turned off.
                   disabled={filters.uncategorized}
                   aria-describedby={filters.uncategorized ? 'category-filter-paused' : undefined}
-                  className="w-full flex items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm hover:bg-muted transition-colors disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-background"
+                  aria-label="Categories"
+                  className="flex h-11 w-full items-center justify-between gap-2 rounded-xl border border-border bg-card px-3.5 text-sm font-semibold hover:bg-muted transition-colors max-md:h-10 max-md:shrink-0 max-md:rounded-full disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-card"
                 >
-                  <span className={filters.categoryIds.length === 0 || filters.uncategorized ? 'text-muted-foreground' : ''}>
+                  <span>
                     {filters.uncategorized
                       ? 'Any category'
                       : filters.categoryIds.length === 0
@@ -2815,7 +2262,9 @@ export default function TransactionsPage() {
                   </p>
                 )}
                 {showCategoryDropdown && (
-                  <div className="absolute top-full left-0 right-0 mt-1 z-20 rounded-md border border-border bg-popover shadow-md max-h-52 overflow-y-auto">
+                  // The chip row scrolls and would clip it, so on a phone it is pinned
+                  // to the screen's width instead, under the chips.
+                  <div className="absolute top-full right-0 mt-1 z-20 w-64 rounded-md border border-border bg-popover shadow-md max-h-52 overflow-y-auto max-md:fixed max-md:inset-x-4 max-md:top-auto max-md:w-auto">
                     {categories.length === 0 ? (
                       <p className="px-3 py-2 text-sm text-muted-foreground">No categories</p>
                     ) : (
@@ -2843,384 +2292,383 @@ export default function TransactionsPage() {
               </div>
             </div>
 
-            {/* From date */}
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground font-medium">From date</Label>
-              <Input
-                type="date"
-                value={filters.startDate}
-                onChange={(e) => setFilters((f) => ({ ...f, startDate: e.target.value }))}
-                className="text-sm"
-              />
-            </div>
-
-            {/* To date */}
-            <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground font-medium">To date</Label>
-              <Input
-                type="date"
-                value={filters.endDate}
-                onChange={(e) => setFilters((f) => ({ ...f, endDate: e.target.value }))}
-                className="text-sm"
-              />
-            </div>
-          </div>
-
-          {activeFilterCount > 0 && (
-            <div className="flex">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => { setFilters(EMPTY_FILTERS); setShowCategoryDropdown(false); }}
-              >
-                <X className="h-3.5 w-3.5 mr-1" /> Clear all
-              </Button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Bulk action bar */}
-      {activeTab === 'transactions' && selectedIds.size > 0 && (
-        <div className="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 flex items-center gap-3 flex-wrap">
-          <span className="text-sm font-medium text-primary">{selectedIds.size} selected</span>
-          <div className="flex items-center gap-2 ml-auto flex-wrap">
-            <select
-              value={bulkCategoryId}
-              onChange={(e) => setBulkCategoryId(e.target.value)}
-              className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
-            >
-              <option value="">Assign category…</option>
-              {toCategoryTreeOptions(categories.filter((c: any) => c.type === 'INCOME' || c.type === 'EXPENSE')).map(({ category: c, depth }) => (
-                  <option key={c.id} value={c.id}>{getCategoryTreeOptionLabel(c, depth)}</option>
-                ))}
-            </select>
-            <Button size="sm" variant="outline" onClick={handleBulkCategorize} disabled={!bulkCategoryId || isBulkCategorizing}>
-              {isBulkCategorizing ? 'Applying…' : 'Apply'}
-            </Button>
-            {/* For rows imported without an account: until they have one they can't be
-                marked as transfers, and their account balance doesn't include them. */}
-            <select
-              aria-label="Set account"
-              value={bulkAccountId}
-              onChange={(e) => setBulkAccountId(e.target.value)}
-              className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
-            >
-              <option value="">Set account…</option>
-              {assignableAccounts.map((a: any) => (
-                <option key={a.id} value={a.id}>{formatAccountOption(a, { showOwner: isViewingFamilyWide })}</option>
-              ))}
-            </select>
-            <Button size="sm" variant="outline" onClick={handleBulkAssignAccount} disabled={!bulkAccountId || isBulkAssigning}>
-              {isBulkAssigning ? 'Setting…' : 'Set'}
-            </Button>
-            {bulkConfirmDelete ? (
-              <>
-                <span className="text-sm text-destructive font-medium">Delete {selectedIds.size}?</span>
-                <Button size="sm" variant="destructive" onClick={handleBulkDelete} disabled={isBulkDeleting}>
-                  {isBulkDeleting ? 'Deleting…' : 'Confirm'}
+                <Button
+                  variant="outline"
+                  className="relative h-11 w-11 shrink-0 rounded-xl p-0 max-md:h-10 max-md:w-10 max-md:rounded-full"
+                  onClick={() => setShowFilters((v) => !v)}
+                  aria-expanded={showFilters}
+                  aria-label="More filters"
+                  title="Type, payment mode and dates"
+                >
+                  <SlidersHorizontal className="h-4 w-4" />
+                  {activeFilterCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[10px] text-primary-foreground font-bold">
+                      {activeFilterCount}
+                    </span>
+                  )}
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => setBulkConfirmDelete(false)}>Cancel</Button>
-              </>
-            ) : (
-              <Button size="sm" variant="outline" className="text-destructive hover:text-destructive border-destructive/30" onClick={() => setBulkConfirmDelete(true)}>
-                <Trash2 className="h-3.5 w-3.5 mr-1" />Delete
-              </Button>
-            )}
-            <Button size="sm" variant="ghost" onClick={() => { setSelectedIds(new Set()); setBulkConfirmDelete(false); }}>
-              <X className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'transactions' && isLoading && <PageLoader />}
-      {activeTab === 'transactions' && !isLoading && (transactions.length === 0 ? (
-        <EmptyState
-          icon={Receipt}
-          title="No transactions yet"
-          description="Add your first transaction or import a bank statement to start tracking."
-          actionLabel="Import Bank Statement"
-          onAction={() => setActiveTab('import')}
-        />
-      ) : (<>
-        <div className="hidden xl:block rounded-2xl border border-border bg-card overflow-hidden">
-          <table className="w-full table-fixed text-xs">
-            <colgroup>
-              <col className="w-8" />
-              <col className="w-[8%]" />
-              {showMemberIndicator && <col className="w-16" />}
-              <col className={showMemberIndicator ? 'w-[20%]' : 'w-[16%]'} />
-              <col className="w-[15%]" />
-              <col className="w-[9%]" />
-              <col className={showMemberIndicator ? 'w-[18%]' : 'w-[20%]'} />
-              <col className="w-[8%]" />
-              <col className="w-[10%]" />
-              <col className="w-[10%]" />
-            </colgroup>
-            <thead>
-              <tr className="border-b border-border">
-                <th className="px-2 py-3">
-                  <input
-                    type="checkbox"
-                    checked={allSelected}
-                    onChange={toggleSelectAll}
-                    className="rounded"
-                    title="Select all"
-                  />
-                </th>
-                <th className="px-2 py-3 text-left font-medium text-muted-foreground">Date</th>
-                {showMemberIndicator && (
-                  <th className="px-2 py-3 text-center font-medium text-muted-foreground">Member</th>
-                )}
-                <th className="px-2 py-3 text-left font-medium text-muted-foreground">Description</th>
-                <th className="px-2 py-3 text-left font-medium text-muted-foreground">Remark</th>
-                <th className="px-2 py-3 text-left font-medium text-muted-foreground">Account</th>
-                <th className="px-2 py-3 text-left font-medium text-muted-foreground">Category</th>
-                <th className="px-2 py-3 text-left font-medium text-muted-foreground">Mode</th>
-                <th className="px-2 py-3 text-right font-medium text-muted-foreground">Amount</th>
-                <th className="px-2 py-3"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {transactions.map((tx) => (
-                <tr key={tx.id} className={cn('border-b border-border last:border-0 hover:bg-muted/30 transition-colors', selectedIds.has(tx.id) && 'bg-primary/5')}>
-                  <td className="px-2 py-3 align-middle">
-                    {!tx.transferPairId && !tx.sipId && !tx.sipTransactionId && canEdit(tx) && (
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(tx.id)}
-                        onChange={() => toggleSelect(tx.id)}
-                        className="rounded"
-                      />
-                    )}
-                  </td>
-                  <td className="px-2 py-3 align-middle text-muted-foreground whitespace-nowrap">
-                    {formatDate(tx.date)}
-                  </td>
-                  {showMemberIndicator && (
-                    <td className="px-2 py-3 align-middle text-center">
-                      <MemberBadge name={tx.memberName} color={tx.memberColor} fallbackColor={memberFallbackColors.get(tx.userId)} compact />
-                    </td>
-                  )}
-                  <td className="px-2 py-3 align-middle font-medium" title={tx.description}>
-                    <div className="truncate">{tx.description}</div>
-                    <TagChips tags={tx.tags} />
-                  </td>
-                  <td className="px-2 py-3 align-middle text-muted-foreground truncate" title={tx.remark || undefined}>{tx.remark || '—'}</td>
-                  <td className="px-2 py-3 align-middle">
-                    <BankAccountBadge accountName={tx.bankAccountName} />
-                  </td>
-                  <td className="px-2 py-3 align-middle text-muted-foreground">
-                    {tx.transferPairId ? (
-                      <TransferCategoryInfo tx={tx} />
-                    ) : tx.refundForTransactionId ? (
-                      <div className="space-y-1">
-                        <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-caution/[0.12] text-caution-ink">
-                          <Undo2 className="h-3 w-3" />
-                          Refund
-                        </span>
-                        <div className="text-xs text-muted-foreground truncate">
-                          For: {tx.refundForDescription ?? 'Original expense'}
-                        </div>
-                      </div>
-                    ) : (tx.sipId || tx.sipTransactionId) ? (
-                      <SIPCategoryInfo tx={tx} />
-                    ) : tx.insurancePolicyId ? (
-                      <div className="space-y-1">
-                        <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-cyan/[0.12] text-cyan-ink">
-                          <Shield className="h-3 w-3" />
-                          Policy{tx.insurancePolicyName ? ` · ${tx.insurancePolicyName}` : ''}
-                        </span>
-                        {tx.categoryName && (
-                          <div className="text-xs text-muted-foreground">
-                            {tx.categoryName && (
-                              <CategoryIcon name={tx.categoryName} icon={tx.categoryIcon} size={12} className="mr-1 inline-block align-text-bottom" />
-                            )}
-                            {tx.categoryName}
-                          </div>
-                        )}
-                      </div>
-                    ) : tx.transferPairId ? (
-                      <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-info/[0.12] text-info-ink">
-                        Transfer
-                      </span>
-                    ) : (
-                      <div className="space-y-1">
-                        {tx.categoryName && (
-                          <CategoryIcon name={tx.categoryName} icon={tx.categoryIcon} size={12} className="mr-1 inline-block align-text-bottom" />
-                        )}
-                        {tx.categoryName ?? '—'}
-                        {(tx.refundedAmount ?? 0) > 0 && (
-                          <div>
-                            <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-caution/[0.08] text-caution-ink">
-                              Refunded <INRDisplay amount={tx.refundedAmount} />
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-2 py-3 align-middle">
-                    {tx.paymentMode && (
-                      <span className={cn('inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium', PAYMENT_MODE_COLORS[tx.paymentMode] ?? 'bg-muted text-subtle')}>
-                        {PAYMENT_MODE_ICONS[tx.paymentMode]}
-                        <span className="truncate">{tx.paymentMode}</span>
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-2 py-3 align-middle text-right text-sm font-semibold tabular-nums">
-                    {/* Money in is the exception worth colouring; red on every expense is noise. */}
-                    <INRDisplay
-                      amount={tx.type === 'EXPENSE' ? -tx.amount : tx.amount}
-                      positive={tx.type === 'INCOME'}
-                      className="whitespace-nowrap"
-                    />
-                  </td>
-                  <td className="px-2 py-3 align-middle text-right">
-                    <TransactionActionMenu
-                      tx={tx}
-                      canControl={canEdit(tx)}
-                      canConvertToTransfer={canConvertToTransfer(tx)}
-                      canConvertToSIP={canConvertToSIP(tx)}
-                      canManageSIPLink={canManageSIPLink(tx)}
-                      canManagePolicyLink={canManagePolicyLink(tx)}
-                      canManageRefundLink={canManageRefundLink(tx)}
-                      onDocuments={() => setDocumentsTx(tx)}
-                      onTransfer={() => setConvertingTx(tx)}
-                      onSIP={() => setConvertingSIPTx(tx)}
-                      onPolicy={() => setLinkingPolicyTx(tx)}
-                      onRefund={() => setLinkingRefundTx(tx)}
-                      onEdit={() => setEditingTx(tx)}
-                      onDelete={() => setDeletingTx(tx)}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Compact card list — shown until the table has enough room. */}
-        <div className="xl:hidden rounded-xl border border-border bg-card divide-y divide-border">
-          {transactions.map((tx) => {
-            const isTransfer = !!tx.transferPairId;
-            const isSIP = !!(tx.sipId || tx.sipTransactionId);
-            const isPolicy = !!tx.insurancePolicyId;
-            const isRefund = !!tx.refundForTransactionId;
-            const mobileCategoryHex = tx.categoryId ? categoryColorById.get(tx.categoryId) : null;
-            return (
-              <div key={tx.id} className={cn('p-3 space-y-1.5', selectedIds.has(tx.id) && 'bg-primary/5')}>
-                {/* Row 1: description + date */}
-                <div className="flex items-start justify-between gap-2">
-                  {!isTransfer && !isSIP && canEdit(tx) && (
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.has(tx.id)}
-                      onChange={() => toggleSelect(tx.id)}
-                      className="rounded mt-0.5 shrink-0"
-                    />
-                  )}
-                  <span className="font-medium text-sm truncate">{tx.description}</span>
-                  <span className="text-xs text-muted-foreground whitespace-nowrap shrink-0">
-                    {formatDate(tx.date)}
-                  </span>
-                </div>
-                {tx.remark && (
-                  <p className="text-xs text-muted-foreground truncate pl-6">{tx.remark}</p>
-                )}
-                <TagChips tags={tx.tags} className="pl-6" />
-                {/* Row 2: badges */}
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {showMemberIndicator && (
-                    <MemberBadge name={tx.memberName} color={tx.memberColor} fallbackColor={memberFallbackColors.get(tx.userId)} />
-                  )}
-                  {!isTransfer && (
-                    <BankAccountBadge accountName={tx.bankAccountName} compact />
-                  )}
-                  {isTransfer && <TransferCategoryInfo tx={tx} compact />}
-                  {isSIP && <SIPCategoryInfo tx={tx} compact />}
-                  {isPolicy && (
-                    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-cyan/[0.12] text-cyan-ink">
-                      <Shield className="h-3 w-3" />
-                      Policy{tx.insurancePolicyName ? ` · ${tx.insurancePolicyName}` : ''}
-                    </span>
-                  )}
-                  {isRefund && (
-                    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-caution/[0.12] text-caution-ink">
-                      <Undo2 className="h-3 w-3" />
-                      Refund{tx.refundForDescription ? ` · ${tx.refundForDescription}` : ''}
-                    </span>
-                  )}
-                  {!isRefund && (tx.refundedAmount ?? 0) > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-caution/[0.08] text-caution-ink">
-                      Refunded <INRDisplay amount={tx.refundedAmount} />
-                    </span>
-                  )}
-                  {tx.categoryName && !isSIP ? (
-                    <span
-                      className={cn(
-                        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
-                        mobileCategoryHex ? 'text-foreground' : 'bg-muted text-muted-foreground',
-                      )}
-                      style={mobileCategoryHex ? { backgroundColor: `${mobileCategoryHex}22` } : undefined}
-                    >
-                      {tx.categoryName && (
-                        <CategoryIcon name={tx.categoryName} icon={tx.categoryIcon} size={12} />
-                      )}
-                      {tx.categoryName}
-                    </span>
-                  ) : !isTransfer && !isSIP && (
-                    <span className="text-xs text-muted-foreground">—</span>
-                  )}
-                  {tx.paymentMode && (
-                    <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium', PAYMENT_MODE_COLORS[tx.paymentMode] ?? 'bg-muted text-subtle')}>
-                      {PAYMENT_MODE_ICONS[tx.paymentMode]}
-                      {tx.paymentMode}
-                    </span>
-                  )}
-                </div>
-                {/* Row 3: amount + actions */}
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <TransactionActionMenu
-                      tx={tx}
-                      compact
-                      canControl={canEdit(tx)}
-                      canConvertToTransfer={canConvertToTransfer(tx)}
-                      canConvertToSIP={canConvertToSIP(tx)}
-                      canManageSIPLink={canManageSIPLink(tx)}
-                      canManagePolicyLink={canManagePolicyLink(tx)}
-                      canManageRefundLink={canManageRefundLink(tx)}
-                      onDocuments={() => setDocumentsTx(tx)}
-                      onTransfer={() => setConvertingTx(tx)}
-                      onSIP={() => setConvertingSIPTx(tx)}
-                      onPolicy={() => setLinkingPolicyTx(tx)}
-                      onRefund={() => setLinkingRefundTx(tx)}
-                      onEdit={() => setEditingTx(tx)}
-                      onDelete={() => setDeletingTx(tx)}
-                    />
-                  </div>
-                  <INRDisplay amount={tx.type === 'EXPENSE' ? -tx.amount : tx.amount} colorCode />
                 </div>
               </div>
-            );
-          })}
-        </div>
-      </>))}
+            )}
 
-      {activeTab === 'transactions' && hasNextPage && (
-        <div className="flex justify-center pt-2">
-          {/* Disabled while a new search is settling: hasNextPage/total here still
-              describe the PREVIOUS term (keepPreviousData), so paging further would
-              append results that do not belong to what is about to be shown. */}
-          <Button
-            variant="outline"
-            onClick={() => fetchNextPage()}
-            disabled={isFetchingNextPage || isSearchPending}
-          >
-            {isFetchingNextPage ? 'Loading…' : `Load more (${transactions.length} of ${total} shown)`}
-          </Button>
+            {!detailTx && showFilters && (
+              <div className="mt-4 space-y-4 rounded-2xl bg-muted/60 p-4">
+                {/* Row 2: Type chips */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground font-medium">Type</Label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {TRANSACTION_TYPES.map(({ value, label }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => toggleFilter('types', value)}
+                        className={cn(
+                          'px-3 py-1 rounded-full text-xs font-medium transition-colors border',
+                          filters.types.includes(value)
+                            ? 'bg-primary text-primary-foreground border-primary'
+                            : 'border-input bg-background hover:bg-muted text-foreground',
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Row 3: Payment mode chips */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground font-medium">Payment mode</Label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PAYMENT_MODES.map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => toggleFilter('paymentModes', mode)}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-colors border',
+                          filters.paymentModes.includes(mode)
+                            ? 'bg-primary text-primary-foreground border-primary'
+                            : 'border-input bg-background hover:bg-muted text-foreground',
+                        )}
+                      >
+                        <span className="mr-1.5">{PAYMENT_MODE_ICONS[mode]}</span>
+                        {PAYMENT_MODE_LABELS[mode]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {/* From date */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-muted-foreground font-medium">From date</Label>
+                    <Input
+                      type="date"
+                      value={filters.startDate}
+                      onChange={(e) => setFilters((f) => ({ ...f, startDate: e.target.value }))}
+                      className="text-sm"
+                    />
+                  </div>
+
+                  {/* To date */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-muted-foreground font-medium">To date</Label>
+                    <Input
+                      type="date"
+                      value={filters.endDate}
+                      onChange={(e) => setFilters((f) => ({ ...f, endDate: e.target.value }))}
+                      className="text-sm"
+                    />
+                  </div>
+                </div>
+                {activeFilterCount > 0 && (
+                  <Button variant="ghost" size="sm" onClick={clearFilters}>
+                    <X className="h-3.5 w-3.5 mr-1" /> Clear all
+                  </Button>
+                )}
+              </div>
+            )}
+
+            {/* Bulk action bar */}
+            {!detailTx && selectedIds.size > 0 && (
+                <div className="mt-4 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3 flex items-center gap-3 flex-wrap">
+                  <span className="text-sm font-medium text-primary">{selectedIds.size} selected</span>
+                  <div className="flex items-center gap-2 ml-auto flex-wrap">
+                    <select
+                      value={bulkCategoryId}
+                      onChange={(e) => setBulkCategoryId(e.target.value)}
+                      className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+                    >
+                      <option value="">Assign category…</option>
+                      {toCategoryTreeOptions(categories.filter((c: any) => c.type === 'INCOME' || c.type === 'EXPENSE')).map(({ category: c, depth }) => (
+                          <option key={c.id} value={c.id}>{getCategoryTreeOptionLabel(c, depth)}</option>
+                        ))}
+                    </select>
+                    <Button size="sm" variant="outline" onClick={handleBulkCategorize} disabled={!bulkCategoryId || isBulkCategorizing}>
+                      {isBulkCategorizing ? 'Applying…' : 'Apply'}
+                    </Button>
+                    {/* For rows imported without an account: until they have one they can't be
+                        marked as transfers, and their account balance doesn't include them. */}
+                    <select
+                      aria-label="Set account"
+                      value={bulkAccountId}
+                      onChange={(e) => setBulkAccountId(e.target.value)}
+                      className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+                    >
+                      <option value="">Set account…</option>
+                      {assignableAccounts.map((a: any) => (
+                        <option key={a.id} value={a.id}>{formatAccountOption(a, { showOwner: isViewingFamilyWide })}</option>
+                      ))}
+                    </select>
+                    <Button size="sm" variant="outline" onClick={handleBulkAssignAccount} disabled={!bulkAccountId || isBulkAssigning}>
+                      {isBulkAssigning ? 'Setting…' : 'Set'}
+                    </Button>
+                    {bulkConfirmDelete ? (
+                      <>
+                        <span className="text-sm text-destructive font-medium">Delete {selectedIds.size}?</span>
+                        <Button size="sm" variant="destructive" onClick={handleBulkDelete} disabled={isBulkDeleting}>
+                          {isBulkDeleting ? 'Deleting…' : 'Confirm'}
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setBulkConfirmDelete(false)}>Cancel</Button>
+                      </>
+                    ) : (
+                      <Button size="sm" variant="outline" className="text-destructive hover:text-destructive border-destructive/30" onClick={() => setBulkConfirmDelete(true)}>
+                        <Trash2 className="h-3.5 w-3.5 mr-1" />Delete
+                      </Button>
+                    )}
+                    <Button size="sm" variant="ghost" onClick={() => { setSelectedIds(new Set()); setBulkConfirmDelete(false); }}>
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+            {isLoading ? <PageLoader /> : pageRows.length === 0 ? (
+              activeFilterCount > 0 ? (
+                <div className="py-12 text-center">
+                  <p className="text-sm text-muted-foreground">No transactions match these filters.</p>
+                  <Button variant="outline" className="mt-3" onClick={clearFilters}>Clear filters</Button>
+                </div>
+                // Until the year's count is known (or if it failed), an empty month only
+                // says the month is empty: "No transactions yet" needs the count to be 0.
+              ) : isWholeMonth(filters) && fyCount !== 0 ? (
+                <div className="py-12 text-center">
+                  <p className="text-sm text-muted-foreground">Nothing in {periodName} yet.</p>
+                  <Button variant="outline" className="mt-3" onClick={() => setFilters((f) => ({ ...f, startDate: '', endDate: '' }))}>
+                    Show the whole year
+                  </Button>
+                </div>
+              ) : (
+                accountsLoaded && pickerAccounts.length === 0 ? (
+                  // Nothing can be added or imported without an account, so that comes first.
+                  <EmptyState
+                    icon={Landmark}
+                    title="No transactions yet"
+                    description="Transactions need a bank account to sit in. Add one, then import a statement or add entries by hand."
+                  >
+                    <Button asChild className="h-11 px-[18px]"><Link to="/accounts">Add account</Link></Button>
+                    <Button variant="outline" className="h-11" onClick={() => setActiveTab('import')}>Import statement</Button>
+                  </EmptyState>
+                ) : (
+                  <EmptyState
+                    icon={Receipt}
+                    title="No transactions yet"
+                    description="Add your first transaction or import a bank statement to start tracking."
+                    actionLabel="Import a bank statement"
+                    onAction={() => setActiveTab('import')}
+                  />
+                )
+              )
+            ) : detailTx ? (
+              <table className="mt-4 w-full table-fixed text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-xs font-semibold text-muted-foreground">
+                    <th className="py-2.5 pl-3">Payee</th>
+                    <th className="w-24 py-2.5">Date</th>
+                    <th className="w-28 py-2.5 pr-3 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageRows.map((tx) => {
+                    const selected = tx.id === detailTx.id;
+                    return (
+                      <tr key={tx.id} className={cn('border-b border-border last:border-0', selected && 'bg-primary/[0.06]')}>
+                        <td className="py-3 pl-3">
+                          <button type="button" onClick={() => setDetailId(tx.id)} data-open-tx={tx.id} aria-current={selected || undefined} className="flex w-full min-w-0 items-center gap-3 text-left">
+                            <MerchantTile name={tx.description} type={tx.type} size="sm" />
+                            <span className="min-w-0">
+                              <span className="block truncate font-semibold">{tx.description}</span>
+                              <span className="block truncate text-xs text-muted-foreground">
+                                {selected && <span className="font-bold uppercase text-primary-text">Selected · </span>}
+                                {tx.transferPairId ? transferLabel(tx) : tx.categoryName ?? 'Needs a category'}
+                              </span>
+                            </span>
+                          </button>
+                        </td>
+                        <td className="py-3">{shortDate(tx.date)}</td>
+                        <td className="py-3 pr-3 text-right font-bold"><TxAmount amount={tx.amount} type={tx.type} /></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            ) : (<>
+              <div className="mt-4 hidden xl:block">
+                <table className="w-full table-fixed text-sm">
+                  <colgroup>
+                    <col className="w-9" />
+                    <col className="w-[9%]" />
+                    <col className={showMemberIndicator ? 'w-[27%]' : 'w-[34%]'} />
+                    <col className="w-[19%]" />
+                    <col className="w-[17%]" />
+                    {showMemberIndicator && <col className="w-[13%]" />}
+                    <col className="w-[13%]" />
+                  </colgroup>
+                  <thead>
+                    <tr className="border-b border-border text-left text-xs font-semibold text-muted-foreground">
+                      <th className="py-2.5">
+                        <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} className="rounded" aria-label="Select all on this page" />
+                      </th>
+                      <th className="py-2.5">Date</th>
+                      <th className="py-2.5">Description</th>
+                      <th className="py-2.5">Category</th>
+                      <th className="py-2.5">Account</th>
+                      {showMemberIndicator && <th className="py-2.5">Who</th>}
+                      <th className="py-2.5 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pageRows.map((tx) => (
+                      <tr key={tx.id} className={cn('border-b border-border last:border-0', selectedIds.has(tx.id) && 'bg-primary/5')}>
+                        <td className="py-3 align-middle">
+                          {!tx.transferPairId && !tx.sipId && !tx.sipTransactionId && canEdit(tx) && (
+                            <input type="checkbox" checked={selectedIds.has(tx.id)} onChange={() => toggleSelect(tx.id)} className="rounded" aria-label={`Select ${tx.description}`} />
+                          )}
+                        </td>
+                        <td className="py-3 align-middle whitespace-nowrap text-muted-foreground">{shortDate(tx.date)}</td>
+                        <td className="py-3 pr-3 align-middle">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <MerchantTile name={tx.description} type={tx.type} />
+                            <button
+                              type="button"
+                              onClick={() => setDetailId(tx.id)} data-open-tx={tx.id}
+                              title={tx.description}
+                              className="min-w-0 truncate text-left font-semibold underline decoration-border-strong underline-offset-4 hover:decoration-foreground"
+                            >
+                              {tx.description}
+                            </button>
+                          </div>
+                        </td>
+                        <td className="py-3 pr-3 align-middle">{categoryPill(tx)}</td>
+                        <td className="py-3 pr-3 align-middle truncate text-muted-foreground" title={tx.bankAccountName}>{accountLabel(tx.bankAccountName) ?? '—'}</td>
+                        {showMemberIndicator && (
+                          <td className="py-3 pr-3 align-middle">
+                            {tx.memberName ? (
+                              <span className="flex min-w-0 items-center gap-2">
+                                <MemberAvatar name={tx.memberName} color={tx.memberColor ?? memberFallbackColors.get(tx.userId)} className="h-6 w-6 text-[10px]" />
+                                <span className="truncate">{memberFirstName(tx.memberName)}</span>
+                              </span>
+                            ) : '—'}
+                          </td>
+                        )}
+                        <td className="py-3 align-middle text-right font-bold"><TxAmount amount={tx.amount} type={tx.type} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Until the table has room: a card per day, newest first, with the day's
+                  money in and out. */}
+              <div className="mt-4 space-y-4 xl:hidden">
+                {groupByDay(pageRows).map((day) => (
+                  <section key={day.key} aria-label={day.label}>
+                    <div className="mb-2 flex items-baseline justify-between px-1 text-xs font-semibold text-muted-foreground">
+                      <h3>{day.label}</h3>
+                      {day.hasTotal && (
+                        <span className="tabular-nums">
+                          {day.total < 0 ? '−' : day.total > 0 ? '+' : ''}₹{formatINRWhole(Math.abs(day.total))}
+                        </span>
+                      )}
+                    </div>
+                    <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+                      {day.rows.map((tx) => (
+                        <li key={tx.id} className={cn('relative flex items-center gap-3 px-4 py-3', selectedIds.has(tx.id) && 'bg-primary/5')}>
+                          {/* Picking rows is a bigger-screen job. */}
+                          {!tx.transferPairId && !tx.sipId && !tx.sipTransactionId && canEdit(tx) && (
+                            <input type="checkbox" checked={selectedIds.has(tx.id)} onChange={() => toggleSelect(tx.id)} className="relative z-10 hidden shrink-0 rounded md:block" aria-label={`Select ${tx.description}`} />
+                          )}
+                          <MerchantTile name={tx.description} type={tx.type} />
+                          <div className="min-w-0 flex-1">
+                            {/* The whole row opens the details. */}
+                            <button type="button" onClick={() => setDetailId(tx.id)} data-open-tx={tx.id} className="block w-full truncate text-left text-sm font-semibold after:absolute after:inset-0">
+                              {tx.description}
+                            </button>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {[tx.transferPairId ? transferLabel(tx) : tx.categoryName ?? 'Needs a category', accountLabel(tx.bankAccountName), showMemberIndicator && tx.memberName ? memberFirstName(tx.memberName) : null].filter(Boolean).join(' · ')}
+                            </p>
+                          </div>
+                          <TxAmount amount={tx.amount} type={tx.type} className="text-sm font-bold" />
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            </>)}
+
+            {!isLoading && pageRows.length > 0 && (
+              <div className="mt-5 flex flex-wrap items-center gap-3">
+                <p className="text-sm text-muted-foreground">
+                  Showing {pageStart + 1}–{pageStart + pageRows.length} of {total.toLocaleString('en-IN')}
+                  {pickedMonth ? ` in ${periodName}` : ''}
+                  {!detailTx && ' · click a payee to open its details or attach a receipt'}
+                </p>
+                <div className="ml-auto flex flex-wrap gap-2">
+                  {!detailTx && (
+                    <Button variant="ghost" className="h-11" onClick={handleExport} disabled={exporting}>
+                      <Download className="h-4 w-4 mr-2" aria-hidden="true" />
+                      {exporting ? 'Exporting…' : 'Export CSV'}
+                    </Button>
+                  )}
+                  <Button variant="outline" className="h-11" onClick={() => setPageIndex(page - 1)} disabled={page === 0}>Previous</Button>
+                  {/* Not while a new search settles: the next page would belong to the old term. */}
+                  <Button variant="outline" className="h-11" onClick={goNext} disabled={!canGoNext || isFetchingNextPage || isSearchPending}>
+                    {isFetchingNextPage ? 'Loading…' : 'Next'}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {detailTx && (
+            <TransactionDetailPane
+              tx={{ ...detailTx, bankAccountName: accountLabel(detailTx.bankAccountName) }}
+              categories={categories}
+              canEdit={canEdit(detailTx)}
+              canEditFields={!detailTx.transferPairId && !detailTx.sipId && !detailTx.sipTransactionId}
+              markAs={markAsFor(detailTx)}
+              linked={linkedLines(detailTx)}
+              chips={<>
+                {(detailTx.transferPairId || detailTx.refundForTransactionId || detailTx.sipId || detailTx.sipTransactionId || detailTx.insurancePolicyId) && categoryPill(detailTx)}
+                {(detailTx.refundedAmount ?? 0) > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-caution/[0.08] px-2.5 py-1 text-xs font-semibold text-caution-ink">
+                    Refunded <INRDisplay amount={detailTx.refundedAmount} />
+                  </span>
+                )}
+              </>}
+              subline={[
+                new Date(detailTx.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }),
+                accountLabel(detailTx.bankAccountName),
+              ].filter(Boolean).join(' · ')}
+              onClose={() => setDetailId(null)}
+              onEdit={!detailTx.transferPairId && !detailTx.sipId && !detailTx.sipTransactionId ? () => setEditingTx(detailTx) : undefined}
+              onDelete={() => setDeletingTx(detailTx)}
+              onDuplicate={detailTx.type !== 'TRANSFER' && !detailTx.sipId && !detailTx.sipTransactionId ? () => setDuplicateTx(detailTx) : undefined}
+              onDocuments={() => setDocumentsTx(detailTx)}
+            />
+          )}
         </div>
       )}
 
@@ -3237,6 +2685,16 @@ export default function TransactionsPage() {
           targetUserId={viewUserId}
           showAccountOwner={isAdmin}
           fallbackAccountOwnerName={selectedMemberName}
+        />
+      )}
+      {duplicateTx && duplicateTx.type !== 'TRANSFER' && (
+        <AddTransactionModal
+          key={`duplicate-${duplicateTx.id}`}
+          onClose={() => setDuplicateTx(null)}
+          budgetActuals={budgetActuals}
+          prefill={{ description: duplicateTx.description, amount: String(duplicateTx.amount), type: duplicateTx.type }}
+          targetUserId={isAdmin ? duplicateTx.userId : undefined}
+          showAccountOwner={isAdmin}
         />
       )}
       {documentsTx && <TransactionDocumentsModal tx={documentsTx} onClose={() => setDocumentsTx(null)} />}

@@ -50,5 +50,7 @@ export function invalidateTransactionMutationCaches(
   if (includeAccountsAndLoans) {
     qc.invalidateQueries({ queryKey: ['accounts'] });
     qc.invalidateQueries({ queryKey: ['loans'] });
+    // Balances and loans are what the net-worth statement (Home's bar, Reports) is made of.
+    qc.invalidateQueries({ queryKey: ['report-networth'] });
   }
 }

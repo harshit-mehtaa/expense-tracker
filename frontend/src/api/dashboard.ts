@@ -168,10 +168,33 @@ export interface SpendingByCategoryRow {
  *  (['report-spending', selectedFY, viewUserId]), so this function must be
  *  their only queryFn: identical fetch behavior by construction, not by
  *  convention. */
-export async function fetchSpendingByCategory(fy?: string, targetUserId?: string): Promise<SpendingByCategoryRow[]> {
+/** `month` ("YYYY-MM", inside `fy`) narrows the FY to one month. */
+export async function fetchSpendingByCategory(fy?: string, targetUserId?: string, month?: string): Promise<SpendingByCategoryRow[]> {
   const params: Record<string, string> = {};
   if (fy) params.fy = fy;
   if (targetUserId) params.targetUserId = targetUserId;
+  if (month) params.month = month;
   const res = await api.get<{ data: SpendingByCategoryRow[] }>('/reports/spending-by-category', { params });
+  return res.data.data;
+}
+
+/**
+ * The net-worth statement: assets by class and item, liabilities, totals. Reports' Net
+ * worth tab and Home's net-worth bar share it under ['report-networth', viewUserId].
+ */
+export interface NetWorthStatement {
+  // The backend always sends every class (0 when empty).
+  assets: Required<import('@/lib/homeMetrics').AssetClassTotals>;
+  totalAssets: number;
+  totalLiabilities: number;
+  netWorth: number;
+  // The item lists and per-loan-type liabilities Reports renders.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  [key: string]: any;
+}
+
+export async function fetchNetWorthStatement(targetUserId?: string): Promise<NetWorthStatement> {
+  const params = targetUserId ? { targetUserId } : {};
+  const res = await api.get<{ data: NetWorthStatement }>('/reports/net-worth-statement', { params });
   return res.data.data;
 }

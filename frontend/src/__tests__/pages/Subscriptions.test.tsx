@@ -1,17 +1,28 @@
 /**
- * Subscriptions page.
+ * Subscriptions page (the Subscriptions tab of Transactions).
  *
  * Includes POST/PUT handlers that capture the request body. The loans feature shipped a
  * pair of HTTP 500s precisely because no frontend test ever completed a submit — 100%
  * backend coverage and 694 green frontend tests could not see that the form sent `""`
  * for cleared fields. These tests exist so that cannot happen twice.
+ *
+ * The page's "Add subscription" button lives in the Transactions page header, which owns
+ * the `creating` state. Most tests here mount the page through `Harness`, which holds
+ * that state for real and supplies a button to open the add form. Anything about WHEN
+ * the header offers that button is the parent's rule, so those tests render the real
+ * TransactionsPage instead.
+ *
+ * Row actions (price change, cancel/resume, delete, cancellation link) live in the edit
+ * dialog, opened by clicking the subscription's name.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { useState } from 'react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import SubscriptionsPage from '@/pages/subscriptions/Subscriptions';
-import { renderPage, failOnConsoleError } from '../support/renderPage';
+import TransactionsPage from '@/pages/Transactions';
+import { renderPage, failOnConsoleError, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { MEMBER_USER, ADMIN_USER } from '../support/fixtures';
 
@@ -25,17 +36,17 @@ const NETFLIX = {
   status: 'ACTIVE',
   cancellationUrl: 'https://netflix.com/cancelplan',
   startDate: '2025-01-01T00:00:00.000Z',
-  trialEndDate: null,
-  cancelledAt: null,
+  trialEndDate: null as string | null,
+  cancelledAt: null as string | null,
   cancelReason: null,
-  notes: null,
+  notes: null as string | null,
   prices: [
     { id: 'p-2', amount: 649, effectiveFrom: '2026-07-01T00:00:00.000Z', note: null },
     { id: 'p-1', amount: 499, effectiveFrom: '2025-01-01T00:00:00.000Z', note: null },
   ],
-  currentPrice: 649,
-  annualisedCost: 7788,
-  nextRenewalDate: '2026-09-01T00:00:00.000Z',
+  currentPrice: 649 as number | null,
+  annualisedCost: 7788 as number | null,
+  nextRenewalDate: '2026-09-01T00:00:00.000Z' as string | null,
   recurringRule: {
     id: 'rule-1', frequency: 'MONTHLY', nextRunDate: '2026-09-01T00:00:00.000Z', isActive: true,
     paymentMode: 'UPI',
@@ -50,7 +61,7 @@ const NETFLIX = {
     chargeCount: 3, totalPaid: 1947, averageCharge: 649,
     firstChargeDate: '2026-05-01T00:00:00.000Z',
     lastChargeDate: '2026-08-01T00:00:00.000Z',
-    priceMismatch: null,
+    priceMismatch: null as null | { date: string; charged: number; expected: number },
   },
 };
 
@@ -71,43 +82,105 @@ const handlers = (subscriptions: unknown[] = [NETFLIX]) => [
   http.get(url('/categories'), () => HttpResponse.json({ data: CATEGORIES })),
 ];
 
+/** What the Transactions page asks for besides the subscriptions themselves. */
+const transactionsPageHandlers = () => [
+  http.get(url('/transactions'), () =>
+    HttpResponse.json({ data: [], pagination: { total: 0, hasMore: false, nextCursor: null } })),
+  http.get(url('/budgets/vs-actuals'), () => HttpResponse.json({ data: [] })),
+  http.get(url('/dashboard/cashflow'), () => HttpResponse.json({ data: [] })),
+  http.get(url('/recurring'), () => HttpResponse.json({ data: [] })),
+];
+
+/**
+ * Stands in for the Transactions page header: owns `creating` (a real state setter, so
+ * stable, as the page expects) and offers a button to open the add form. Whether the
+ * real header shows that button is tested against TransactionsPage, not here.
+ */
+function Harness({ viewUserId }: { viewUserId: string | undefined }) {
+  const [creating, setCreating] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setCreating(true)}>Open add form</button>
+      <SubscriptionsPage viewUserId={viewUserId} creating={creating} onCreatingChange={setCreating} />
+    </>
+  );
+}
+
+type User = ReturnType<typeof userEvent.setup>;
+
+async function openAddForm(user: User) {
+  await user.click(screen.getByRole('button', { name: 'Open add form' }));
+  await screen.findByRole('heading', { name: 'Add subscription' });
+}
+
+/** Click a subscription's name, which opens its edit dialog. */
+async function openEdit(user: User, name = 'Netflix') {
+  await user.click(await screen.findByRole('button', { name }));
+  await screen.findByRole('heading', { name: 'Edit subscription' });
+}
+
+/** The table row for a subscription. */
+const rowFor = (name: string) => screen.getByRole('row', { name: new RegExp(name) });
+
+/** One cell of that row, by its column heading. */
+function cellFor(name: string, column: 'Subscription' | 'Price' | 'Monthly cost' | 'Next charge' | 'Paid from' | 'Status') {
+  const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
+  return within(rowFor(name)).getAllByRole('cell')[headers.indexOf(column)];
+}
+
+/** A summary tile, by its label. */
+function tile(label: string) {
+  const card = screen.getByText(label, { selector: 'p' }).closest('[data-card]');
+  if (!card) throw new Error(`No tile labelled ${label}`);
+  return card as HTMLElement;
+}
+
 describe('Subscriptions page — smoke', () => {
   it('shows loading, then the subscription', async () => {
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
 
     expect(screen.getByText(/Loading subscriptions/i)).toBeInTheDocument();
-    expect(await screen.findByText('Netflix')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Netflix' })).toBeInTheDocument();
     expect(screen.queryByText(/Loading subscriptions/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Subscriptions' })).toBeInTheDocument();
   });
 
   it('shows a distinct empty state, not a loading state', async () => {
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers([]) });
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers([]) });
 
     expect(await screen.findByText(/No subscriptions yet/i)).toBeInTheDocument();
   });
 
-  it('surfaces price, annual cost and next renewal', async () => {
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
-    await screen.findByText('Netflix');
+  it('surfaces price, monthly and yearly cost, and next charge', async () => {
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
+    await screen.findByRole('button', { name: 'Netflix' });
 
-    // Annualised: 649 x 12 = 7,788 — the number that decides whether it is worth
-    // keeping. Appears twice with a single subscription: the page total and the card.
-    expect(screen.getAllByText(/7,788/)).toHaveLength(2);
-    expect(screen.getByText(/1 active/i)).toBeInTheDocument();
-    expect(screen.getByText('01/09/2026')).toBeInTheDocument();
+    expect(cellFor('Netflix', 'Price')).toHaveTextContent('₹649 / month');
+    expect(cellFor('Netflix', 'Monthly cost')).toHaveTextContent('₹649');
+    expect(cellFor('Netflix', 'Next charge')).toHaveTextContent('1 Sep');
+    // Annualised: 649 x 12 = 7,788 — the number that decides whether it is worth keeping.
+    expect(tile('Per year')).toHaveTextContent('₹7,788');
+    expect(tile('Per month')).toHaveTextContent('₹649');
+    expect(tile('Per month')).toHaveTextContent('1 active');
   });
 
-  it('renders dates as dd/mm/yyyy', async () => {
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
-    await screen.findByText('Netflix');
+  it('renders list dates as "D Mon", not dd/mm/yyyy', async () => {
+    // Replaces the old "dates as dd/mm/yyyy" check: the table now uses the short form.
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
+    await screen.findByRole('button', { name: 'Netflix' });
 
-    expect(screen.getByText('01/09/2026')).toBeInTheDocument();
+    expect(screen.getByText('1 Sep')).toBeInTheDocument();
+    expect(screen.queryByText('01/09/2026')).not.toBeInTheDocument();
   });
 
-  it('links to the cancellation page', async () => {
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
-    await screen.findByText('Netflix');
+  it('links to the cancellation page from the edit dialog', async () => {
+    const user = userEvent.setup();
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', user: MEMBER_USER, handlers: handlers() });
+    await screen.findByRole('button', { name: 'Netflix' });
+    // Not in the list any more.
+    expect(screen.queryByRole('link', { name: /how to cancel/i })).not.toBeInTheDocument();
 
+    await openEdit(user);
     const link = screen.getByRole('link', { name: /how to cancel/i });
     expect(link).toHaveAttribute('href', 'https://netflix.com/cancelplan');
     // Opening a third-party page from an app must not hand it window.opener.
@@ -115,23 +188,25 @@ describe('Subscriptions page — smoke', () => {
   });
 
   it('shows the trial end date instead of a renewal while trialing', async () => {
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions',
       handlers: handlers([{
         ...NETFLIX,
         status: 'TRIALING',
-        trialEndDate: '2026-09-15T00:00:00.000Z',
+        trialEndDate: '2030-09-15T00:00:00.000Z',
       }]),
     });
-    await screen.findByText('Netflix');
+    await screen.findByRole('button', { name: 'Netflix' });
 
-    expect(screen.getByText(/Trial ends/i)).toBeInTheDocument();
-    expect(screen.getByText('15/09/2026')).toBeInTheDocument();
+    expect(cellFor('Netflix', 'Next charge')).toHaveTextContent('15 Sep');
+    expect(cellFor('Netflix', 'Status')).toHaveTextContent(/Trial ends in \d+ days/);
   });
 
-  it('warns when a real charge exceeds the recorded price', async () => {
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+  it('warns when a real charge exceeds the recorded price, and the warning opens the price dialog', async () => {
+    const user = userEvent.setup();
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions',
+      user: MEMBER_USER,
       handlers: handlers([{
         ...NETFLIX,
         usage: {
@@ -140,20 +215,42 @@ describe('Subscriptions page — smoke', () => {
         },
       }]),
     });
-    await screen.findByText('Netflix');
+    await screen.findByRole('button', { name: 'Netflix' });
 
-    expect(screen.getByText(/Charged more than expected/i)).toBeInTheDocument();
+    // The accessible name inserts a space after each amount's <span>; the visible text
+    // does not, so check both.
+    const warning = within(cellFor('Netflix', 'Status'))
+      .getByRole('button', { name: /charged ₹799(\.00)?\s*, not ₹649(\.00)?\s*· record the new price/i });
+    expect(warning).toHaveTextContent(/^Charged ₹799(\.00)?, not ₹649(\.00)? · record the new price$/);
+    await user.click(warning);
+
+    expect(await screen.findByRole('heading', { name: 'Price change — Netflix' })).toBeInTheDocument();
+    // Pre-filled with the price on record, ready to be overwritten with what was charged.
+    expect(screen.getByLabelText(/New amount/i)).toHaveValue(649);
+    // Straight to the price dialog, not through the edit form.
+    expect(screen.queryByRole('heading', { name: 'Edit subscription' })).not.toBeInTheDocument();
   });
 
   it('offers Resume rather than Cancel once cancelled', async () => {
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    const user = userEvent.setup();
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions',
+      user: MEMBER_USER,
       handlers: handlers([{ ...NETFLIX, status: 'CANCELLED' }]),
     });
-    await screen.findByText('Netflix');
+    await openEdit(user);
 
     expect(screen.getByRole('button', { name: /^resume$/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^cancel$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /cancel subscription/i })).not.toBeInTheDocument();
+  });
+
+  it('offers Cancel subscription, not Resume, while active', async () => {
+    const user = userEvent.setup();
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', user: MEMBER_USER, handlers: handlers() });
+    await openEdit(user);
+
+    expect(screen.getByRole('button', { name: /cancel subscription/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^resume$/i })).not.toBeInTheDocument();
   });
 });
 
@@ -163,7 +260,7 @@ describe('Subscriptions page — submitted payload', () => {
     const user = userEvent.setup();
     let body: any = null;
 
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions',
       user: MEMBER_USER,
       handlers: [
@@ -176,8 +273,7 @@ describe('Subscriptions page — submitted payload', () => {
     });
 
     await screen.findByText(/No subscriptions yet/i);
-    await user.click(screen.getByRole('button', { name: /add subscription/i }));
-    await screen.findByRole('heading', { name: /add subscription/i });
+    await openAddForm(user);
 
     await user.type(screen.getByLabelText(/^Name/i), 'Spotify');
     await user.type(screen.getByLabelText(/^Amount/i), '119');
@@ -190,6 +286,8 @@ describe('Subscriptions page — submitted payload', () => {
     expect(body.trialEndDate).toBeNull();
     expect(body.cancellationUrl).toBeNull();
     expect(body.vendor).toBeNull();
+    // Success closes the form (and hands `creating` back to the header).
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Add subscription' })).not.toBeInTheDocument());
   });
 
   it('records a price change against the dedicated endpoint, not the update route', async () => {
@@ -199,7 +297,7 @@ describe('Subscriptions page — submitted payload', () => {
     let priceBody: any = null;
     let putCalled = false;
 
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions',
       user: MEMBER_USER,
       handlers: [
@@ -215,7 +313,7 @@ describe('Subscriptions page — submitted payload', () => {
       ],
     });
 
-    await screen.findByText('Netflix');
+    await openEdit(user);
     await user.click(screen.getByRole('button', { name: /price change/i }));
     await screen.findByRole('heading', { name: /price change/i });
 
@@ -235,7 +333,7 @@ describe('Subscriptions page — submitted payload', () => {
     const user = userEvent.setup();
     let body: any = null;
 
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions',
       user: MEMBER_USER,
       handlers: [
@@ -247,9 +345,7 @@ describe('Subscriptions page — submitted payload', () => {
       ],
     });
 
-    await screen.findByText('Netflix');
-    await user.click(screen.getByRole('button', { name: /edit subscription/i }));
-    await screen.findByRole('heading', { name: /edit subscription/i });
+    await openEdit(user);
 
     expect(screen.getByLabelText(/^Amount/i)).toHaveValue(649);
 
@@ -260,11 +356,11 @@ describe('Subscriptions page — submitted payload', () => {
     expect(body.trialEndDate).toBeNull();
   });
 
-  it('cancels through the cancel endpoint', async () => {
+  it('cancels through the cancel endpoint, then closes the dialog', async () => {
     const user = userEvent.setup();
     let cancelled = false;
 
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions',
       user: MEMBER_USER,
       handlers: [
@@ -276,10 +372,28 @@ describe('Subscriptions page — submitted payload', () => {
       ],
     });
 
-    await screen.findByText('Netflix');
-    await user.click(screen.getByRole('button', { name: /^cancel$/i }));
+    await openEdit(user);
+    await user.click(screen.getByRole('button', { name: /cancel subscription/i }));
 
     await waitFor(() => expect(cancelled).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit subscription' })).not.toBeInTheDocument());
+  });
+
+  it('a cancellation also refreshes the dashboard caches, so its renewal leaves Reminders', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderPage(<Harness viewUserId={undefined} />, {
+      route: '/subscriptions',
+      user: MEMBER_USER,
+      handlers: [
+        ...handlers(),
+        http.post(url('/subscriptions/sub-1/cancel'), () => HttpResponse.json({ data: { ...NETFLIX, status: 'CANCELLED' } })),
+      ],
+    });
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+
+    await openEdit(user);
+    await user.click(screen.getByRole('button', { name: /cancel subscription/i }));
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['dashboard'] }));
   });
 });
 
@@ -290,7 +404,7 @@ describe('Subscriptions page — destructive and misleading actions', () => {
     const user = userEvent.setup();
     let deleted = false;
 
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions',
       user: MEMBER_USER,
       handlers: [
@@ -299,14 +413,37 @@ describe('Subscriptions page — destructive and misleading actions', () => {
       ],
     });
 
-    await screen.findByText('Netflix');
+    await openEdit(user);
     await user.click(screen.getByRole('button', { name: /delete subscription/i }));
 
     expect(deleted).toBe(false);
-    expect(screen.getByRole('button', { name: /confirm/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /confirm delete/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /confirm/i }));
+    await user.click(screen.getByRole('button', { name: /confirm delete/i }));
     await waitFor(() => expect(deleted).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit subscription' })).not.toBeInTheDocument());
+  });
+
+  it('"Keep" backs out of a delete without deleting', async () => {
+    const user = userEvent.setup();
+    let deleted = false;
+
+    renderPage(<Harness viewUserId={undefined} />, {
+      route: '/subscriptions',
+      user: MEMBER_USER,
+      handlers: [
+        http.delete(url('/subscriptions/sub-1'), () => { deleted = true; return new HttpResponse(null, { status: 204 }); }),
+        ...handlers(),
+      ],
+    });
+
+    await openEdit(user);
+    await user.click(screen.getByRole('button', { name: /delete subscription/i }));
+    await user.click(screen.getByRole('button', { name: /^keep$/i }));
+
+    expect(screen.queryByRole('button', { name: /confirm delete/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /delete subscription/i })).toBeInTheDocument();
+    expect(deleted).toBe(false);
   });
 
   it('does not let the edit form pretend the amount is editable', async () => {
@@ -315,13 +452,11 @@ describe('Subscriptions page — destructive and misleading actions', () => {
     // case — it is metadata, now genuinely editable; see "editing the start date" below.
     const user = userEvent.setup();
 
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions', user: MEMBER_USER, handlers: handlers(),
     });
 
-    await screen.findByText('Netflix');
-    await user.click(screen.getByRole('button', { name: /edit subscription/i }));
-    await screen.findByRole('heading', { name: /edit subscription/i });
+    await openEdit(user);
 
     expect(screen.getByLabelText(/^Amount/i)).toBeDisabled();
   });
@@ -332,7 +467,7 @@ describe('Subscriptions page — destructive and misleading actions', () => {
     const user = userEvent.setup();
     let body: any = null;
 
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions',
       user: MEMBER_USER,
       handlers: [
@@ -344,7 +479,7 @@ describe('Subscriptions page — destructive and misleading actions', () => {
       ],
     });
 
-    await screen.findByText('Netflix');
+    await openEdit(user);
     await user.click(screen.getByRole('button', { name: /^resume$/i }));
     await waitFor(() => expect(body).not.toBeNull());
 
@@ -353,13 +488,14 @@ describe('Subscriptions page — destructive and misleading actions', () => {
     expect(body.nextRunDate).not.toBe(
       `${todayLocal.getFullYear()}-${String(todayLocal.getMonth() + 1).padStart(2, '0')}-${String(todayLocal.getDate()).padStart(2, '0')}`,
     );
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit subscription' })).not.toBeInTheDocument());
   });
 
   it('surfaces a backend error instead of failing silently', async () => {
     // The service writes user-facing 409s that nothing was showing.
     const user = userEvent.setup();
 
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions',
       user: MEMBER_USER,
       handlers: [
@@ -372,12 +508,14 @@ describe('Subscriptions page — destructive and misleading actions', () => {
       ],
     });
 
-    await screen.findByText('Netflix');
-    await user.click(screen.getByRole('button', { name: /^cancel$/i }));
+    await openEdit(user);
+    await user.click(screen.getByRole('button', { name: /cancel subscription/i }));
 
     // Rendered in the toast and mirrored into the aria-live region, so more than one
     // node matches — what matters is that the backend's own wording reaches the user.
     await waitFor(() => expect(screen.getAllByText(/already cancelled/i).length).toBeGreaterThan(0));
+    // A failure leaves the dialog open, so the user can try something else.
+    expect(screen.getByRole('heading', { name: 'Edit subscription' })).toBeInTheDocument();
   });
 });
 
@@ -389,45 +527,50 @@ describe('Subscriptions page — destructive and misleading actions', () => {
  * from Loans but not the member selector that makes it escapable, so an admin saw no Add
  * button and had no way to get one. Every test here rendered as a MEMBER, which is how
  * that shipped.
+ *
+ * The Add button now sits in the Transactions page header, so these render that page.
  */
 describe('Subscriptions page — as an ADMIN', () => {
-  // The member selector itself now lives on the Transactions page (this page is its
-  // Subscriptions tab) — see Transactions.test.tsx. Here: what the page does with the
-  // scope it's given.
+  const renderTab = (user: typeof ADMIN_USER, memberSwitch = false) => renderPage(<TransactionsPage />, {
+    route: '/transactions?tab=subscriptions',
+    user,
+    memberSwitch,
+    handlers: [...handlers(), ...transactionsPageHandlers()],
+  });
+
   it('explains why there is no Add button while viewing the whole family', async () => {
     // Silently omitting the button left the page with no way to act and no reason given.
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
-      route: '/subscriptions', user: ADMIN_USER, handlers: handlers(),
-    });
+    renderTab(ADMIN_USER);
 
-    await screen.findByText('Netflix');
+    await screen.findByRole('button', { name: 'Netflix' });
     expect(screen.getByText(/choose a member in the sidebar/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add subscription/i })).not.toBeInTheDocument();
   });
 
   it('shows the Add button when scoped to one member', async () => {
-    renderPage(<SubscriptionsPage viewUserId="u-member" />, {
-      route: '/subscriptions', user: ADMIN_USER, handlers: handlers(),
-    });
+    const user = userEvent.setup();
+    renderTab(ADMIN_USER, true);
+    await screen.findByRole('button', { name: 'Netflix' });
 
-    await screen.findByText('Netflix');
+    await pickMember(user, 'Ravi');
+
     expect(await screen.findByRole('button', { name: /add subscription/i })).toBeInTheDocument();
+    expect(screen.queryByText(/choose a member in the sidebar/i)).not.toBeInTheDocument();
   });
 
   it('a MEMBER gets the Add button immediately', async () => {
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
-      route: '/subscriptions', user: MEMBER_USER, handlers: handlers(),
-    });
+    renderTab(MEMBER_USER);
 
-    await screen.findByText('Netflix');
-    expect(screen.getByRole('button', { name: /add subscription/i })).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Netflix' });
+    expect(await screen.findByRole('button', { name: /add subscription/i })).toBeInTheDocument();
+    expect(screen.queryByText(/choose a member in the sidebar/i)).not.toBeInTheDocument();
   });
 
   it('has no member selector of its own (the parent page owns it)', async () => {
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions', user: ADMIN_USER, handlers: handlers(),
     });
-    await screen.findByText('Netflix');
+    await screen.findByRole('button', { name: 'Netflix' });
     expect(screen.queryByRole('radiogroup', { name: 'View' })).not.toBeInTheDocument();
   });
 });
@@ -441,14 +584,14 @@ describe('Subscriptions page — as an ADMIN', () => {
  * — invisible to every budget.
  */
 describe('Subscriptions page — payment method', () => {
-  const openForm = async (user: ReturnType<typeof userEvent.setup>) => {
-    await screen.findByText('Netflix');
-    await user.click(screen.getByRole('button', { name: /add subscription/i }));
+  const openForm = async (user: User) => {
+    await screen.findByRole('button', { name: 'Netflix' });
+    await openAddForm(user);
   };
 
   it('offers a payment type, including netbanking', async () => {
     const user = userEvent.setup();
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions', user: MEMBER_USER, handlers: handlers(),
     });
     await openForm(user);
@@ -462,7 +605,7 @@ describe('Subscriptions page — payment method', () => {
 
   it('offers the accounts to pay from, named as they are elsewhere', async () => {
     const user = userEvent.setup();
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions', user: MEMBER_USER, handlers: handlers(),
     });
     await openForm(user);
@@ -476,7 +619,7 @@ describe('Subscriptions page — payment method', () => {
   it('sends the payment method when creating', async () => {
     const user = userEvent.setup();
     let body: any;
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions',
       user: MEMBER_USER,
       handlers: [
@@ -503,16 +646,27 @@ describe('Subscriptions page — payment method', () => {
   });
 
   it('shows how an existing subscription is paid', async () => {
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions', user: MEMBER_USER, handlers: handlers(),
     });
 
-    await screen.findByText('Netflix');
-    expect(screen.getByText(/UPI · HDFC Bank ····4821 · Streaming/)).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Netflix' });
+    expect(cellFor('Netflix', 'Paid from')).toHaveTextContent('HDFC Bank ··4821 · UPI');
+  });
+
+  it('names the category under a subscription that has no vendor or notes', async () => {
+    // The category used to be part of the "paid by" line; it now stands in for the
+    // vendor line when there is nothing else to say about the subscription.
+    renderPage(<Harness viewUserId={undefined} />, {
+      route: '/subscriptions', user: MEMBER_USER, handlers: handlers([{ ...NETFLIX, vendor: null }]),
+    });
+
+    await screen.findByRole('button', { name: 'Netflix' });
+    expect(cellFor('Netflix', 'Subscription')).toHaveTextContent('Streaming');
   });
 
   it('says so plainly when the payment method is not set', async () => {
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions',
       user: MEMBER_USER,
       handlers: handlers([{
@@ -524,20 +678,19 @@ describe('Subscriptions page — payment method', () => {
       }]),
     });
 
-    await screen.findByText('Netflix');
-    expect(screen.getByText('Not set')).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Netflix' });
+    expect(cellFor('Netflix', 'Paid from')).toHaveTextContent('Not set');
   });
 
   it('prefills the payment method when editing, rather than silently clearing it', async () => {
     // The three fields live on the rule, not the subscription. Reading them from the
     // wrong place would blank the card on every unrelated edit.
     const user = userEvent.setup();
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions', user: MEMBER_USER, handlers: handlers(),
     });
 
-    await screen.findByText('Netflix');
-    await user.click(screen.getByRole('button', { name: /edit/i }));
+    await openEdit(user);
 
     expect(await screen.findByLabelText(/payment type/i)).toHaveValue('UPI');
     expect(await screen.findByLabelText(/paid from/i)).toHaveValue('acct-1');
@@ -546,11 +699,10 @@ describe('Subscriptions page — payment method', () => {
 
   it('only offers expense categories — a subscription only ever generates expenses', async () => {
     const user = userEvent.setup();
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions', user: MEMBER_USER, handlers: handlers(),
     });
-    await screen.findByText('Netflix');
-    await user.click(screen.getByRole('button', { name: /edit/i }));
+    await openEdit(user);
 
     const select = await screen.findByLabelText(/^category$/i);
     await within(select).findByRole('option', { name: 'Utilities' });
@@ -568,11 +720,10 @@ describe('Subscriptions page — payment method', () => {
         category: { id: 'cat-sal', name: 'Salary', icon: null, color: null },
       },
     };
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions', user: MEMBER_USER, handlers: handlers([legacy]),
     });
-    await screen.findByText('Netflix');
-    await user.click(screen.getByRole('button', { name: /edit/i }));
+    await openEdit(user);
 
     const select = await screen.findByLabelText(/^category$/i);
     expect(select).toHaveValue('cat-sal');
@@ -591,12 +742,11 @@ describe('Subscriptions page — payment method', () => {
 describe('Subscriptions page — editing the start date', () => {
   it('is editable when editing an existing subscription', async () => {
     const user = userEvent.setup();
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions', user: MEMBER_USER, handlers: handlers(),
     });
 
-    await screen.findByText('Netflix');
-    await user.click(screen.getByRole('button', { name: /edit/i }));
+    await openEdit(user);
 
     const startDate = await screen.findByLabelText(/start date/i);
     expect(startDate).not.toBeDisabled();
@@ -605,12 +755,11 @@ describe('Subscriptions page — editing the start date', () => {
 
   it('amount stays locked, unlike start date', async () => {
     const user = userEvent.setup();
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions', user: MEMBER_USER, handlers: handlers(),
     });
 
-    await screen.findByText('Netflix');
-    await user.click(screen.getByRole('button', { name: /edit/i }));
+    await openEdit(user);
 
     expect(await screen.findByLabelText(/amount/i)).toBeDisabled();
     // The old copy said BOTH were fixed — now only amount should read that way.
@@ -621,7 +770,7 @@ describe('Subscriptions page — editing the start date', () => {
   it('sends the edited start date on save', async () => {
     const user = userEvent.setup();
     let body: any;
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions',
       user: MEMBER_USER,
       handlers: [
@@ -633,8 +782,7 @@ describe('Subscriptions page — editing the start date', () => {
       ],
     });
 
-    await screen.findByText('Netflix');
-    await user.click(screen.getByRole('button', { name: /edit/i }));
+    await openEdit(user);
 
     const startDate = await screen.findByLabelText(/start date/i);
     await user.clear(startDate);
@@ -647,7 +795,7 @@ describe('Subscriptions page — editing the start date', () => {
 
   it('surfaces the backend\'s "before the next price change" rejection as a toast', async () => {
     const user = userEvent.setup();
-    renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    renderPage(<Harness viewUserId={undefined} />, {
       route: '/subscriptions',
       user: MEMBER_USER,
       handlers: [
@@ -659,8 +807,7 @@ describe('Subscriptions page — editing the start date', () => {
       ],
     });
 
-    await screen.findByText('Netflix');
-    await user.click(screen.getByRole('button', { name: /edit/i }));
+    await openEdit(user);
     const startDate = await screen.findByLabelText(/start date/i);
     await user.clear(startDate);
     await user.type(startDate, '2026-08-01');
@@ -675,17 +822,195 @@ describe('Subscriptions page — editing the start date', () => {
 describe('Subscriptions page — keeps the Recurring tab in sync', () => {
   it('a change to a subscription also refreshes recurring rules (a subscription owns its rule)', async () => {
     const user = userEvent.setup();
-    const { queryClient } = renderPage(<SubscriptionsPage viewUserId={undefined} />, {
+    const { queryClient } = renderPage(<Harness viewUserId={undefined} />, {
       route: '/transactions?tab=subscriptions', user: MEMBER_USER,
       handlers: [...handlers(), http.delete(url('/subscriptions/sub-1'), () => new HttpResponse(null, { status: 204 }))],
     });
-    await screen.findByText('Netflix');
+    await openEdit(user);
     const spy = vi.spyOn(queryClient, 'invalidateQueries');
 
-    await user.click(screen.getByRole('button', { name: /delete/i }));
-    await user.click(await screen.findByRole('button', { name: /^(delete|confirm)/i }));
+    await user.click(screen.getByRole('button', { name: /delete subscription/i }));
+    await user.click(await screen.findByRole('button', { name: /confirm delete/i }));
 
     await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['recurring-rules'] }));
     expect(spy).toHaveBeenCalledWith({ queryKey: ['subscriptions'] });
+  });
+});
+
+// ─── Summary tiles, footer and status ────────────────────────────────────────
+
+/**
+ * "Today" is pinned (only Date is faked, so timers, MSW and user-event run normally) so
+ * that trial countdowns and "cancelled this financial year" have fixed answers.
+ * 15 Jun 2026 sits in FY 2026-27, which began 1 Apr 2026.
+ */
+describe('Subscriptions page — summary tiles, footer and status', () => {
+  const TODAY = new Date('2026-06-15T12:00:00+05:30');
+  const pinToday = () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(TODAY);
+  };
+  afterEach(() => { vi.useRealTimers(); });
+
+  const rule = (frequency: string) => ({ ...NETFLIX.recurringRule, frequency });
+  const single = (amount: number) => [{ id: `p-${amount}`, amount, effectiveFrom: '2026-01-01T00:00:00.000Z', note: null }];
+
+  // Two paying (₹7,788 + ₹1,499 a year), two on trial, one cancelled this FY and one
+  // cancelled in the last FY (which must not count).
+  const SPOTIFY_YEARLY = {
+    ...NETFLIX, id: 'sub-2', name: 'Spotify', vendor: null, cancellationUrl: null,
+    prices: single(1499), currentPrice: 1499, annualisedCost: 1499,
+    nextRenewalDate: '2030-01-04T00:00:00.000Z', recurringRule: rule('YEARLY'),
+  };
+  const HOTSTAR_TRIAL = {
+    ...NETFLIX, id: 'sub-3', name: 'Hotstar', vendor: null, status: 'TRIALING',
+    trialEndDate: '2026-06-25T00:00:00.000Z', prices: single(199), currentPrice: 199, annualisedCost: 2388,
+  };
+  const ICLOUD_TRIAL = {
+    ...NETFLIX, id: 'sub-4', name: 'iCloud', vendor: null, status: 'TRIALING',
+    trialEndDate: '2026-07-10T00:00:00.000Z', prices: single(99), currentPrice: 99, annualisedCost: 1188,
+  };
+  const PRIME_CANCELLED = {
+    ...NETFLIX, id: 'sub-5', name: 'Prime', vendor: null, status: 'CANCELLED',
+    cancelledAt: '2026-05-10T06:00:00.000Z', prices: single(300), currentPrice: 300,
+    annualisedCost: null, nextRenewalDate: null,
+  };
+  const ZEE_CANCELLED_LAST_FY = {
+    ...PRIME_CANCELLED, id: 'sub-6', name: 'Zee5', cancelledAt: '2026-02-01T06:00:00.000Z',
+    prices: single(1000), currentPrice: 1000,
+  };
+  const ALL = [NETFLIX, SPOTIFY_YEARLY, HOTSTAR_TRIAL, ICLOUD_TRIAL, PRIME_CANCELLED, ZEE_CANCELLED_LAST_FY];
+
+  it('totals only what is being paid for, and names the soonest trial and this year\'s cancellation', async () => {
+    pinToday();
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers(ALL) });
+    await screen.findByRole('button', { name: 'Netflix' });
+
+    // Paying only: (7,788 + 1,499) / 12 = 773.9 → ₹774. Trials and cancellations excluded.
+    expect(tile('Per month')).toHaveTextContent('₹774');
+    expect(tile('Per month')).toHaveTextContent('2 active');
+    expect(tile('Per year')).toHaveTextContent('₹9,287');
+    expect(tile('Per year')).toHaveTextContent('If nothing changes');
+    // Hotstar's trial ends before iCloud's.
+    expect(tile('Trial ending')).toHaveTextContent('Hotstar');
+    expect(tile('Trial ending')).toHaveTextContent('Turns paid on 25 Jun');
+    // Prime (₹300 a month → ₹3,600 a year) was cancelled this FY; Zee5 last FY.
+    expect(tile('Cancelled this year')).toHaveTextContent('₹3,600 saved');
+    expect(tile('Cancelled this year')).toHaveTextContent('Prime');
+    expect(tile('Cancelled this year')).not.toHaveTextContent('Zee5');
+  });
+
+  it('works out a cancelled subscription\'s saving from its newest price, whatever order the prices come in', async () => {
+    pinToday();
+    // The API sends prices newest first; the old ₹300 must not be taken as the last price.
+    const raised = {
+      ...PRIME_CANCELLED, currentPrice: null,
+      prices: [
+        { id: 'p-new', amount: 500, effectiveFrom: '2026-04-01T00:00:00.000Z', note: null },
+        { id: 'p-old', amount: 300, effectiveFrom: '2025-01-01T00:00:00.000Z', note: null },
+      ],
+    };
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers([raised]) });
+    await screen.findByRole('button', { name: 'Prime' });
+    expect(tile('Cancelled this year')).toHaveTextContent('₹6,000 saved');
+  });
+
+  it('counts several cancellations this year instead of naming one', async () => {
+    pinToday();
+    const second = { ...PRIME_CANCELLED, id: 'sub-7', name: 'SonyLIV', cancelledAt: '2026-04-02T06:00:00.000Z', prices: single(100), currentPrice: 100 };
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers([PRIME_CANCELLED, second]) });
+    await screen.findByRole('button', { name: 'Prime' });
+
+    expect(tile('Cancelled this year')).toHaveTextContent('₹4,800 saved');
+    expect(tile('Cancelled this year')).toHaveTextContent('2 subscriptions');
+  });
+
+  it('says plainly when there are no trials and nothing cancelled', async () => {
+    pinToday();
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
+    await screen.findByRole('button', { name: 'Netflix' });
+
+    expect(tile('Trial ending')).toHaveTextContent('No trials running');
+    expect(tile('Cancelled this year')).toHaveTextContent('Nothing cancelled since 1 April');
+  });
+
+  it('footer counts active and trial subscriptions, and its monthly total includes trials', async () => {
+    pinToday();
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers(ALL) });
+    await screen.findByRole('button', { name: 'Netflix' });
+
+    const footer = screen.getAllByRole('rowgroup').at(-1)!;
+    // ₹774 paying + (2,388 + 1,188) / 12 = ₹298 of trials.
+    expect(footer).toHaveTextContent('2 active + 2 trials');
+    expect(footer).toHaveTextContent('₹1,072');
+  });
+
+  it('footer says "trial" for a single one', async () => {
+    renderPage(<Harness viewUserId={undefined} />, {
+      route: '/subscriptions',
+      handlers: handlers([NETFLIX, { ...HOTSTAR_TRIAL, trialEndDate: '2030-06-25T00:00:00.000Z' }]),
+    });
+    await screen.findByRole('button', { name: 'Netflix' });
+
+    expect(screen.getAllByRole('rowgroup').at(-1)).toHaveTextContent(/1 active \+ 1 trial(?!s)/);
+  });
+
+  it('counts down to the end of a trial', async () => {
+    pinToday();
+    const trial = (id: string, name: string, end: string) => ({ ...HOTSTAR_TRIAL, id, name, trialEndDate: end });
+    renderPage(<Harness viewUserId={undefined} />, {
+      route: '/subscriptions',
+      handlers: handlers([
+        trial('t-1', 'Alpha', '2026-06-25T00:00:00.000Z'),
+        trial('t-2', 'Bravo', '2026-06-16T00:00:00.000Z'),
+        trial('t-3', 'Charlie', '2026-06-15T00:00:00.000Z'),
+        trial('t-4', 'Delta', '2026-06-01T00:00:00.000Z'),
+      ]),
+    });
+    await screen.findByRole('button', { name: 'Alpha' });
+
+    expect(cellFor('Alpha', 'Status')).toHaveTextContent('Trial ends in 10 days');
+    expect(cellFor('Bravo', 'Status')).toHaveTextContent('Trial ends tomorrow');
+    expect(cellFor('Charlie', 'Status')).toHaveTextContent('Trial ends today');
+    expect(cellFor('Delta', 'Status')).toHaveTextContent('Trial ended');
+    // Next charge is the day the trial turns paid.
+    expect(cellFor('Alpha', 'Next charge')).toHaveTextContent('25 Jun');
+  });
+
+  it('a cancelled row says when, and shows no monthly cost, next charge or account', async () => {
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers([PRIME_CANCELLED]) });
+    await screen.findByRole('button', { name: 'Prime' });
+
+    expect(cellFor('Prime', 'Status')).toHaveTextContent('Cancelled 10 May');
+    expect(cellFor('Prime', 'Monthly cost')).toHaveTextContent('—');
+    expect(cellFor('Prime', 'Next charge')).toHaveTextContent('—');
+    expect(cellFor('Prime', 'Paid from')).toHaveTextContent('—');
+    // The price it had stays on show.
+    expect(cellFor('Prime', 'Price')).toHaveTextContent('₹300 / month');
+  });
+
+  it('an active row reads "Active"', async () => {
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
+    await screen.findByRole('button', { name: 'Netflix' });
+
+    expect(cellFor('Netflix', 'Status')).toHaveTextContent(/^Active/);
+  });
+
+  it('notes a price rise, from what and since when', async () => {
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
+    await screen.findByRole('button', { name: 'Netflix' });
+
+    // 499 → 649 from July 2026 (the prices arrive newest first; order must not matter).
+    expect(cellFor('Netflix', 'Status')).toHaveTextContent('Up from ₹499 in Jul');
+  });
+
+  it('says nothing about a price move with a single price on record, or once cancelled', async () => {
+    renderPage(<Harness viewUserId={undefined} />, {
+      route: '/subscriptions',
+      handlers: handlers([SPOTIFY_YEARLY, { ...NETFLIX, id: 'sub-x', name: 'Old Netflix', status: 'CANCELLED', cancelledAt: '2026-05-10T06:00:00.000Z', annualisedCost: null }]),
+    });
+    await screen.findByRole('button', { name: 'Spotify' });
+
+    expect(screen.queryByText(/Up from/)).not.toBeInTheDocument();
   });
 });

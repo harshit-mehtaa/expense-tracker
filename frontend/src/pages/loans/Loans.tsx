@@ -373,6 +373,7 @@ function LoanCard({ loan, onEdit, onDelete, readOnly = false }: { loan: Loan; on
       // schedule and prepayment history are now stale, and a real expense landed in the
       // ledger — each has its own cache key, so each needs its own invalidation.
       qc.invalidateQueries({ queryKey: ['loans'] });
+      qc.invalidateQueries({ queryKey: ['report-networth'] });
       qc.invalidateQueries({ queryKey: ['loan-amort', loan.id] });
       qc.invalidateQueries({ queryKey: ['loan-prepayments', loan.id] });
       qc.invalidateQueries({ queryKey: ['transactions'] });
@@ -736,6 +737,7 @@ export default function LoansPage() {
     }, viewUserId ? { targetUserId: viewUserId } : undefined),
     onSuccess: (created) => {
       qc.invalidateQueries({ queryKey: ['assets'] });
+      qc.invalidateQueries({ queryKey: ['report-networth'] });
       // A create here can change what a linked policy's "Covers:" list shows
       // on the Insurance page.
       qc.invalidateQueries({ queryKey: ['insurance'] });
@@ -881,17 +883,20 @@ export default function LoansPage() {
 
   const createMutation = useMutation({
     mutationFn: (data: LoanForm) => loansApi.create(stripBlanks(data), viewUserId ? { targetUserId: viewUserId } : undefined),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['loans'] }); setShowForm(false); reset(); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['loans'] }); qc.invalidateQueries({ queryKey: ['report-networth'] }); setShowForm(false); reset(); },
   });
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: LoanForm }) => loansApi.update(id, stripBlanks(data)),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['loans'] }); setEditing(null); setShowForm(false); reset(); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['loans'] }); qc.invalidateQueries({ queryKey: ['report-networth'] }); setEditing(null); setShowForm(false); reset(); },
   });
 
   const deleteMutation = useMutation({
     mutationFn: loansApi.delete,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['loans'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['loans'] });
+      qc.invalidateQueries({ queryKey: ['report-networth'] });
+    },
   });
 
   function startEdit(loan: Loan) {

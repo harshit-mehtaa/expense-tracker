@@ -40,7 +40,7 @@ describe('EmptyState', () => {
 
   it('omits the icon wrapper when no icon is supplied', () => {
     const { container } = render(<EmptyState title="Empty" />);
-    expect(container.querySelector('.bg-muted')).toBeNull();
+    expect(container.querySelector('[data-empty-icon]')).toBeNull();
   });
 
   it('renders the action button when BOTH label and handler are supplied', () => {
@@ -66,6 +66,27 @@ describe('EmptyState', () => {
     await user.click(screen.getByRole('button', { name: 'Go' }));
 
     expect(onAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('tints the icon tile by tone, defaulting to the accent', () => {
+    const { container, rerender } = render(<EmptyState title="Empty" icon={Wallet} />);
+    expect(container.querySelector('[data-empty-icon]')).toHaveClass('text-primary-text');
+    rerender(<EmptyState title="Empty" icon={Wallet} tone="success" />);
+    expect(container.querySelector('[data-empty-icon]')).toHaveClass('text-success-ink');
+    expect(container.querySelector('[data-empty-icon]')).not.toHaveClass('text-primary-text');
+  });
+
+  it('puts extra actions after the main one, and shows them without a main action', () => {
+    const { rerender } = render(
+      <EmptyState title="Empty" actionLabel="Add" onAction={() => {}}><a href="/x">Import</a></EmptyState>,
+    );
+    const button = screen.getByRole('button', { name: 'Add' });
+    const link = screen.getByRole('link', { name: 'Import' });
+    expect(button.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    rerender(<EmptyState title="Empty"><a href="/x">Import</a></EmptyState>);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Import' })).toBeInTheDocument();
   });
 });
 

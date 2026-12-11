@@ -1344,14 +1344,13 @@ describe('getUpcomingAlerts', () => {
     expect(alert!.entityId).toBe('b-fy');
   });
 
-  it('unknown budget period → rangeFor throws Unhandled BudgetPeriod (line 280)', async () => {
+  it('unknown budget period → throws rather than guess its range', async () => {
     // Any period not in MONTHLY/QUARTERLY/FY/YEARLY triggers the throw
     budgetMock.findMany.mockResolvedValue([{
       id: 'b-bad', userId: 'u1', amount: 10000, period: 'BIANNUAL', categoryId: 'cat-bad',
       category: { name: 'Other' },
     }]);
-    // txMock.groupBy is not reached — rangeFor throws synchronously before Promise.all
-    await expect(getUpcomingAlerts('u1', 'MEMBER')).rejects.toThrow(/Unhandled BudgetPeriod/);
+    await expect(getUpcomingAlerts('u1', 'MEMBER')).rejects.toThrow(/Unhandled budget period/);
   });
 
   // Jan-Mar quarter branch (line 274): else branch when currentMonth0 is 0, 1, or 2
@@ -1490,19 +1489,29 @@ describe('getUpcomingAlerts', () => {
     expect(r.find((a: any) => a.type === 'BUDGET_ALERT')).toBeUndefined();
   });
 
-  it('two budget periods share same categoryId: second bucket uses actualsMap ?? 0 false branch (line 307)', async () => {
-    // MONTHLY and QUARTERLY budgets for same category → two bucket queries → actualsMap accumulates
+  it('a monthly and a quarterly budget on one category are each measured on their own spend', async () => {
+    // Before, both periods' spend was added together under the category, so the monthly
+    // budget read 180% while the Budgets page said 90%.
     budgetMock.findMany.mockResolvedValue([
       { id: 'b-m', userId: 'u1', amount: 10000, period: 'MONTHLY', categoryId: 'cat-shared', category: { name: 'Groceries' } },
       { id: 'b-q', userId: 'u1', amount: 30000, period: 'QUARTERLY', categoryId: 'cat-shared', category: { name: 'Groceries' } },
     ]);
-    // Both bucket queries return 9000 for cat-shared → total = 18000
-    // First bucket: actualsMap['cat-shared'] = (undefined ?? 0) + 9000 = 9000
-    // Second bucket: actualsMap['cat-shared'] = (9000 ?? 0) + 9000 = 18000 ← false branch of ??
+    // Each period's query returns 9000: 90% of the month, 30% of the quarter.
     txMock.groupBy.mockResolvedValue([{ categoryId: 'cat-shared', _sum: { amount: 9000 } }]);
     const r = await getUpcomingAlerts('u1', 'MEMBER');
     const alerts = r.filter((a: any) => a.type === 'BUDGET_ALERT');
-    expect(alerts.length).toBeGreaterThan(0); // at least one budget alert fired
+    expect(alerts.map((a: any) => [a.entityId, a.title])).toEqual([['b-m', 'Groceries at 90% of monthly budget']]);
+  });
+
+  it('measures a monthly budget over this IST month, as the Budgets page does', async () => {
+    budgetMock.findMany.mockResolvedValue([
+      { id: 'b-m', userId: 'u1', amount: 10000, period: 'MONTHLY', categoryId: 'cat-1', category: { name: 'Food' } },
+    ]);
+    txMock.groupBy.mockResolvedValue([]);
+    await getUpcomingAlerts('u1', 'MEMBER');
+    // Pinned to 15 April 2025: April in IST is [31 Mar 18:30Z, 30 Apr 18:30Z).
+    const dates = txMock.groupBy.mock.calls.map((c: any[]) => c[0]?.where?.date).filter(Boolean);
+    expect(dates).toContainEqual({ gte: new Date('2025-03-31T18:30:00.000Z'), lt: new Date('2025-04-30T18:30:00.000Z') });
   });
 
   it('budget with null category.name uses "Budget" fallback in alert title (line 321 ?? branch)', async () => {

@@ -10,6 +10,11 @@ import {
   getCurrentFY,
   getPreviousFY,
   getNextFY,
+  fyOfMonth,
+  monthsInFY,
+  defaultMonthInFY,
+  previousMonth,
+  monthLabel,
   listFYOptions,
   getISTMonthKey,
   getISTDateKey,
@@ -112,5 +117,41 @@ describe('getISTDateKey', () => {
     expect(getISTDateKey('2025-05-31T18:29:59.999Z')).toBe('2025-05-31');
     expect(getISTDateKey('2025-05-31T18:30:00.000Z')).toBe('2025-06-01');
     expect(getISTDateKey(new Date('2025-06-01T00:00:00.000Z'))).toBe('2025-06-01');
+  });
+});
+
+describe('budget month helpers', () => {
+  it('fyOfMonth puts April–December in the FY starting that year, January–March in the one before', () => {
+    expect(fyOfMonth('2026-04')).toBe('2026-27');
+    expect(fyOfMonth('2026-12')).toBe('2026-27');
+    expect(fyOfMonth('2027-03')).toBe('2026-27');
+    expect(fyOfMonth('2000-01')).toBe('1999-00');
+  });
+
+  it('monthsInFY lists April to March', () => {
+    const months = monthsInFY('2026-27');
+    expect(months).toHaveLength(12);
+    expect(months[0]).toBe('2026-04');
+    expect(months[8]).toBe('2026-12');
+    expect(months[11]).toBe('2027-03');
+  });
+
+  it('defaultMonthInFY opens on this IST month inside the FY, else the nearer end', () => {
+    const now = new Date('2026-12-05T06:00:00Z');
+    expect(defaultMonthInFY('2026-27', now)).toBe('2026-12');
+    expect(defaultMonthInFY('2025-26', now)).toBe('2026-03');
+    expect(defaultMonthInFY('2027-28', now)).toBe('2027-04');
+    // 31 Mar 2027 20:00 UTC is already 1 Apr 2027 in IST.
+    expect(defaultMonthInFY('2027-28', new Date('2027-03-31T20:00:00Z'))).toBe('2027-04');
+  });
+
+  it('previousMonth crosses the year', () => {
+    expect(previousMonth('2026-12')).toBe('2026-11');
+    expect(previousMonth('2027-01')).toBe('2026-12');
+  });
+
+  it('monthLabel names the month', () => {
+    expect(monthLabel('2026-12')).toBe('December 2026');
+    expect(monthLabel('2026-11', 'short')).toBe('November');
   });
 });

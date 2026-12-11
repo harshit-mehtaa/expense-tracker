@@ -150,7 +150,8 @@ describe('App routing — reskin pages', () => {
       // The Transactions page's own reads; this test is about where /import lands.
       handlers: [...shellHandlers(), http.get(url('/*'), () => HttpResponse.json({ data: [] }))],
     });
-    expect(await screen.findByRole('heading', { name: 'Import Bank Statement' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Import a bank statement' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Import a bank statement' })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/transactions?tab=import');
   });
 });
@@ -288,7 +289,7 @@ describe('AppShell error containment', () => {
     // Fallback replaces the page...
     expect(await screen.findByText(/Something went wrong/i)).toBeInTheDocument();
     // ...and the shell's own navigation is still mounted and usable.
-    expect(await screen.findByRole('navigation')).toBeInTheDocument();
+    expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
 
     spy.mockRestore();
   });

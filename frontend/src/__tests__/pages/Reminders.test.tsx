@@ -7,7 +7,7 @@
  * sharing directly; a typo'd key would still pass every other test here while silently
  * defeating cache sharing in production.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -15,6 +15,9 @@ import RemindersPage, { ALERT_TYPE_ROUTE } from '@/pages/Reminders';
 import { renderPage, failOnConsoleError, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { MEMBER_USER } from '../support/fixtures';
+
+/** The reminder rows only: the page header also carries a phone-only avatar link. */
+const reminderLinks = () => screen.getAllByRole('region').flatMap((r) => within(r).queryAllByRole('link'));
 
 failOnConsoleError();
 
@@ -47,7 +50,7 @@ describe('Reminders page — smoke', () => {
     // ALERTS is deliberately NOT sorted by daysUntilDue (60 appears before 20) — if
     // Reminders.tsx ever added a client-side `.sort()`, this would catch it, unlike
     // just checking every title is present somewhere on the page.
-    const renderedTitles = screen.getAllByRole('link').map((el) => el.querySelector('p')?.textContent);
+    const renderedTitles = reminderLinks().map((el) => el.querySelector('p')?.textContent);
     expect(renderedTitles).toEqual(ALERTS.map((a) => a.title));
   });
 
@@ -81,7 +84,7 @@ describe('Reminders page — smoke', () => {
     expect(link).toHaveAttribute('href', expectedHref);
   });
 
-  it('renders "Due today" / "Due tomorrow" phrasing, not "Due in 0/1 days"', async () => {
+  it('says "Today" / "Tomorrow", not "0 days" / "1 days"', async () => {
     renderPage(<RemindersPage />, {
       route: '/reminders',
       handlers: remindersHandlers([
@@ -91,9 +94,9 @@ describe('Reminders page — smoke', () => {
     });
 
     const todayRow = (await screen.findByText('Due today alert')).closest('a') as HTMLElement;
-    expect(within(todayRow).getByText('Due today')).toBeInTheDocument();
+    expect(within(todayRow).getByText('Today')).toBeInTheDocument();
     const tomorrowRow = screen.getByText('Due tomorrow alert').closest('a') as HTMLElement;
-    expect(within(tomorrowRow).getByText('Due tomorrow')).toBeInTheDocument();
+    expect(within(tomorrowRow).getByText('Tomorrow')).toBeInTheDocument();
   });
 
   it('renders a row without an amount when alert.amount is absent, no NaN/undefined', async () => {
@@ -152,5 +155,112 @@ describe('Reminders page — smoke', () => {
     expect(await screen.findByText('Mine + shared')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Whose money to show' })).toBeNull();
     expect(screen.queryByRole('radiogroup')).toBeNull();
+  });
+});
+
+describe('Reminders page — grouped and filtered', () => {
+  // Sat 5 Dec 2026, IST.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-05T06:30:00Z'));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const at = (date: string, days: number) => ({ dueDate: `${date}T00:00:00.000Z`, daysUntilDue: days });
+  const DECEMBER = [
+    { type: 'EMI' as const, title: 'Home loan EMI', amount: 42850, ...at('2026-12-05', 0), entityId: 'l1' },
+    { type: 'SUBSCRIPTION_TRIAL' as const, title: 'Trial ending: JioHotstar', amount: 299, ...at('2026-12-09', 4), entityId: 's1' },
+    { type: 'SIP' as const, title: 'SIP: Flexi cap', amount: 25000, ...at('2026-12-10', 5), entityId: 'p1' },
+    { type: 'ADVANCE_TAX' as const, title: 'Advance tax, Q3', amount: 48000, ...at('2026-12-15', 10), entityId: 't1' },
+    { type: 'FD_MATURITY' as const, title: 'FD with SBI matures', amount: 1072913, ...at('2027-01-02', 28), entityId: 'f1' },
+  ];
+  const render = () => renderPage(<RemindersPage />, { route: '/reminders', handlers: remindersHandlers(DECEMBER) });
+  const titlesIn = (name: RegExp | string) =>
+    within(screen.getByRole('region', { name })).getAllByRole('link').map((a) => a.querySelector('p')?.textContent);
+
+  it('groups into today, this week, this month and later, each with its count', async () => {
+    render();
+    await screen.findByText('Home loan EMI');
+    expect(titlesIn('Today · Sat, 5 Dec')).toEqual(['Home loan EMI']);
+    expect(titlesIn('This week')).toEqual(['Trial ending: JioHotstar', 'SIP: Flexi cap']);
+    expect(titlesIn('This month')).toEqual(['Advance tax, Q3']);
+    expect(titlesIn('Later')).toEqual(['FD with SBI matures']);
+    expect(within(screen.getByRole('region', { name: 'This week' })).getByText('2')).toBeInTheDocument();
+  });
+
+  it('shows the date and kind under each, money back in green, and how soon it is due', async () => {
+    render();
+    const sip = (await screen.findByText('SIP: Flexi cap')).closest('a') as HTMLElement;
+    expect(sip).toHaveTextContent('10 Dec · SIP');
+    expect(within(sip).getByText('₹25,000')).toBeInTheDocument();
+    expect(within(sip).getByText('5 days')).toBeInTheDocument();
+
+    const trial = screen.getByText('Trial ending: JioHotstar').closest('a') as HTMLElement;
+    expect(within(trial).getByText('4 days')).toHaveClass('text-warning-ink');
+
+    const fd = screen.getByText('FD with SBI matures').closest('a') as HTMLElement;
+    expect(within(fd).getByText('+₹10,72,913')).toHaveClass('text-success-ink');
+    // Next month: the month, not a day count.
+    expect(within(fd).getByText('Jan')).toBeInTheDocument();
+  });
+
+  it('filters by kind and by how soon, and Clear brings everything back', async () => {
+    const user = userEvent.setup();
+    render();
+    await screen.findByText('Home loan EMI');
+    const clear = screen.getByRole('button', { name: 'Clear' });
+    expect(clear).toBeDisabled();
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Kind' }), 'subscriptions');
+    expect(reminderLinks()).toHaveLength(1);
+    expect(screen.getByText('Trial ending: JioHotstar')).toBeInTheDocument();
+
+    await user.click(clear);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Due' }), 'week');
+    expect(reminderLinks().map((a) => a.querySelector('p')?.textContent))
+      .toEqual(['Home loan EMI', 'Trial ending: JioHotstar', 'SIP: Flexi cap']);
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Due' }), 'today');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Kind' }), 'tax');
+    expect(screen.getByText('Nothing matches these filters.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(reminderLinks()).toHaveLength(5);
+  });
+
+  it('on a phone, the kinds are chips that share the Kind filter', async () => {
+    const user = userEvent.setup();
+    render();
+    await screen.findByText('Home loan EMI');
+    const chips = screen.getByRole('group', { name: 'Show' });
+    expect(within(chips).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(within(chips).getByRole('button', { name: 'Subscriptions' }));
+    expect(within(chips).getByRole('button', { name: 'Subscriptions' })).toHaveAttribute('aria-pressed', 'true');
+    expect(reminderLinks()).toHaveLength(1);
+    // The same state as the select, so the bigger screen agrees.
+    expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveValue('subscriptions');
+    await user.click(within(chips).getByRole('button', { name: 'All' }));
+    expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveValue('all');
+  });
+
+  it('only offers the kinds there are reminders for', async () => {
+    render();
+    await screen.findByText('Home loan EMI');
+    const options = within(screen.getByRole('combobox', { name: 'Kind' })).getAllByRole('option').map((o) => o.textContent);
+    expect(options).toEqual(['All reminders', 'Loans & EMIs', 'SIPs', 'Deposits', 'Subscriptions', 'Tax']);
+  });
+
+  it('marks an overdue reminder, and shows an unknown kind as a plain row', async () => {
+    renderPage(<RemindersPage />, {
+      route: '/reminders',
+      handlers: remindersHandlers([
+        { type: 'EMI', title: 'Missed EMI', amount: 100, ...at('2026-12-03', -2), entityId: 'o1' },
+        { type: 'SOMETHING_NEW', title: 'Mystery', ...at('2026-12-07', 2), entityId: 'u1' },
+      ]),
+    });
+    const missed = (await screen.findByText('Missed EMI')).closest('a') as HTMLElement;
+    expect(within(missed).getByText('Overdue')).toHaveClass('text-danger-ink');
+    const mystery = screen.getByText('Mystery');
+    expect(mystery.closest('a')).toBeNull();
+    expect(mystery.parentElement).toHaveTextContent('7 Dec · Reminder');
   });
 });

@@ -213,6 +213,63 @@ describe('GET /api/budgets/vs-actuals', () => {
     expect(res.body.data[0].actual).toBe(0);
   });
 
+  // ─── Each budget over its own period ─────────────────────────────────────
+  const ist = (d: string) => new Date(`${d}T00:00:00+05:30`);
+  const datesQueried = () => txMock.groupBy.mock.calls.map(([arg]: any[]) => arg.where.date);
+
+  it('measures a monthly budget over the chosen month, not the year', async () => {
+    const res = await request(app).get('/api/budgets/vs-actuals?fy=2026-27&month=2026-12');
+    expect(res.status).toBe(200);
+    expect(datesQueried()).toEqual([{ gte: ist('2026-12-01'), lt: ist('2027-01-01') }]);
+    expect(new Date(res.body.data[0].periodStart)).toEqual(ist('2026-12-01'));
+    expect(new Date(res.body.data[0].periodEnd)).toEqual(ist('2027-01-01'));
+  });
+
+  it('gives each period its own range: quarter for quarterly, the year for yearly and FY', async () => {
+    budgetMock.findMany.mockResolvedValue([
+      { ...MOCK_BUDGET, id: 'b-m', categoryId: 'c-m', period: 'MONTHLY' },
+      { ...MOCK_BUDGET, id: 'b-q', categoryId: 'c-q', period: 'QUARTERLY' },
+      { ...MOCK_BUDGET, id: 'b-y', categoryId: 'c-y', period: 'YEARLY' },
+      { ...MOCK_BUDGET, id: 'b-f', categoryId: 'c-f', period: 'FY' },
+    ]);
+    txMock.groupBy.mockImplementation(async ({ where }: any) => {
+      const id = where.categoryId.in[0];
+      return [{ userId: 'u1', categoryId: id, _sum: { amount: { 'c-m': 100, 'c-q': 200, 'c-y': 300, 'c-f': 400 }[id as 'c-m'] } }];
+    });
+    const res = await request(app).get('/api/budgets/vs-actuals?fy=2026-27&month=2027-02');
+    expect(res.status).toBe(200);
+    const byId = Object.fromEntries(res.body.data.map((b: any) => [b.id, b]));
+    expect(byId['b-m'].actual).toBe(100);
+    expect(byId['b-q'].actual).toBe(200);
+    expect(byId['b-y'].actual).toBe(300);
+    expect(byId['b-f'].actual).toBe(400);
+    expect(new Date(byId['b-q'].periodStart)).toEqual(ist('2027-01-01'));
+    expect(new Date(byId['b-q'].periodEnd)).toEqual(ist('2027-04-01'));
+    expect(new Date(byId['b-y'].periodStart)).toEqual(ist('2026-04-01'));
+    expect(new Date(byId['b-f'].periodEnd)).toEqual(ist('2027-04-01'));
+    // Each category is aggregated only within its own period.
+    expect(txMock.groupBy).toHaveBeenCalledTimes(4);
+  });
+
+  it('defaults to the last month of a past financial year', async () => {
+    const res = await request(app).get('/api/budgets/vs-actuals?fy=2020-21');
+    expect(res.status).toBe(200);
+    expect(datesQueried()).toEqual([{ gte: ist('2021-03-01'), lt: ist('2021-04-01') }]);
+  });
+
+  it('runs no aggregate when there are no budgets', async () => {
+    budgetMock.findMany.mockResolvedValue([]);
+    const res = await request(app).get('/api/budgets/vs-actuals?fy=2026-27&month=2026-12');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([]);
+    expect(txMock.groupBy).not.toHaveBeenCalled();
+  });
+
+  it.each(['2026-03', '2027-04', '2026-13', 'december'])('rejects month=%s for FY 2026-27 with 400', async (m) => {
+    const res = await request(app).get(`/api/budgets/vs-actuals?fy=2026-27&month=${m}`);
+    expect(res.status).toBe(400);
+  });
+
   // ─── ADMIN targetUserId paths ─────────────────────────────────────────────
 
   it('ADMIN with invalid targetUserId format — returns 400', async () => {

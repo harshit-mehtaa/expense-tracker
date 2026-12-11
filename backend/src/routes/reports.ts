@@ -4,7 +4,8 @@ import { sendSuccess } from '../utils/response';
 import { requireAuth } from '../middleware/auth';
 import { computeNetWorthStatement, getProfitAndLoss, getTrialBalance } from '../services/dashboardService';
 import { prisma } from '../config/prisma';
-import { getFYRange, validateFY } from '../utils/financialYear';
+import { getFYRange, getISTMonthRange, isMonthInFY, validateFY } from '../utils/financialYear';
+import { AppError } from '../utils/AppError';
 import { resolveTargetUserId } from '../utils/resolveTargetUserId';
 import { getNetExpenseByUserCategory } from '../utils/refundReporting';
 
@@ -19,13 +20,23 @@ router.get(
   '/spending-by-category',
   asyncHandler(async (req: Request, res: Response) => {
     const fy = validateFY(req.query.fy);
-    const { start, end } = getFYRange(fy);
+    const fyRange = getFYRange(fy);
+    // Optional `month=YYYY-MM` narrows the FY to one month (Home's "Where December
+    // went"). It must lie inside the FY, so the two filters can never disagree.
+    let range: { gte: Date; lt: Date } = { gte: fyRange.start, lt: fyRange.end };
+    if (req.query.month !== undefined) {
+      if (!isMonthInFY(req.query.month, fy)) {
+        throw AppError.badRequest('month must be YYYY-MM within the financial year');
+      }
+      const month = getISTMonthRange(req.query.month)!;
+      range = { gte: month.start, lt: month.end };
+    }
     const { userId, role } = req.user!;
     const targetUserId = await resolveTargetUserId(req);
     const effectiveUserId = role === 'ADMIN' ? targetUserId : userId;
     const userFilter = effectiveUserId ? { userId: effectiveUserId } : {};
 
-    const expenseMap = await getNetExpenseByUserCategory(userFilter, { gte: start, lt: end });
+    const expenseMap = await getNetExpenseByUserCategory(userFilter, range);
     const data = [...expenseMap.entries()]
       .map(([key, total]) => ({ categoryId: key.split(':')[1] || null, total }))
       .reduce((acc, row) => {

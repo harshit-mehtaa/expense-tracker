@@ -129,7 +129,7 @@ export interface MonthPacing {
   /** Share of the budget spent, 0-100+ (not clamped: overspend shows as >100). */
   pct: number;
   left: number;
-  /** Days left in the month including today, at least 1. */
+  /** Days left in the month after today, at least 1 (the last day spreads over itself). */
   daysLeft: number;
   perDay: number;
 }
@@ -137,7 +137,9 @@ export interface MonthPacing {
 export function monthPacing(spent: number, budget: number, now: Date): MonthPacing {
   const p = istParts(now);
   const daysInMonth = new Date(Date.UTC(p.year, p.month, 0)).getUTCDate();
-  const daysLeft = Math.max(1, daysInMonth - p.day + 1);
+  // Days after today, as the Budgets page counts them ("26 days left" on the 5th of a
+  // 31-day month); the last day still spreads over one.
+  const daysLeft = Math.max(1, daysInMonth - p.day);
   const left = Math.max(0, budget - spent);
   return {
     pct: budget > 0 ? (spent / budget) * 100 : 0,
@@ -147,15 +149,6 @@ export function monthPacing(spent: number, budget: number, now: Date): MonthPaci
   };
 }
 
-/** Investment types grouped into the buckets the net-worth allocation bar shows. */
-const ALLOCATION_BUCKETS: Array<{ key: string; label: string; types: string[] }> = [
-  { key: 'mf', label: 'Mutual funds', types: ['MUTUAL_FUND', 'ELSS'] },
-  { key: 'retirement', label: 'EPF, PPF & NPS', types: ['EPF', 'PPF', 'NPS'] },
-  { key: 'stocks', label: 'Stocks', types: ['STOCKS_INDIA', 'STOCKS_FOREIGN'] },
-  { key: 'gold', label: 'Gold', types: ['SGB', 'GOLD_ETF'] },
-  { key: 'other', label: 'Bonds & other', types: [] },
-];
-
 export interface AllocationSlice {
   key: string;
   label: string;
@@ -163,19 +156,52 @@ export interface AllocationSlice {
   pct: number;
 }
 
-/** Current value by bucket, largest first, dropping empty buckets. */
-export function allocationSlices(byType: Record<string, { current: number }> | undefined): AllocationSlice[] {
-  if (!byType) return [];
-  const totals = new Map<string, number>();
-  for (const [type, v] of Object.entries(byType)) {
-    const bucket = ALLOCATION_BUCKETS.find((b) => b.types.includes(type)) ?? ALLOCATION_BUCKETS[ALLOCATION_BUCKETS.length - 1];
-    const value = Number(v?.current);
-    if (Number.isFinite(value) && value > 0) totals.set(bucket.key, (totals.get(bucket.key) ?? 0) + value);
-  }
-  const total = [...totals.values()].reduce((s, v) => s + v, 0);
-  return ALLOCATION_BUCKETS.filter((b) => totals.has(b.key))
-    .map((b) => ({ key: b.key, label: b.label, value: totals.get(b.key)!, pct: (totals.get(b.key)! / total) * 100 }))
-    .sort((a, b) => b.value - a.value);
+/** The asset totals of the net-worth statement (GET /reports/net-worth-statement). */
+export interface AssetClassTotals {
+  bankBalances?: number;
+  fixedDeposits?: number;
+  recurringDeposits?: number;
+  investments?: number;
+  gold?: number;
+  realEstate?: number;
+  otherAssets?: number;
+}
+
+/** The net-worth bar's classes. Other assets are the vehicles the Assets page tracks. */
+const ASSET_CLASSES: Array<{ key: string; label: string; pick: (a: AssetClassTotals) => unknown[] }> = [
+  { key: 'realEstate', label: 'Real estate', pick: (a) => [a.realEstate] },
+  { key: 'investments', label: 'Investments', pick: (a) => [a.investments] },
+  { key: 'gold', label: 'Gold', pick: (a) => [a.gold] },
+  { key: 'bank', label: 'Bank & deposits', pick: (a) => [a.bankBalances, a.fixedDeposits, a.recurringDeposits] },
+  { key: 'vehicles', label: 'Vehicles', pick: (a) => [a.otherAssets] },
+];
+
+/** What the family owns, by class: largest first, empty classes dropped. */
+export function assetClassSlices(assets: AssetClassTotals | undefined): AllocationSlice[] {
+  if (!assets) return [];
+  const rows = ASSET_CLASSES.map((c) => ({
+    key: c.key,
+    label: c.label,
+    value: c.pick(assets).reduce<number>((s, v) => {
+      const n = Number(v);
+      return s + (Number.isFinite(n) && n > 0 ? n : 0);
+    }, 0),
+  })).filter((r) => r.value > 0);
+  const total = rows.reduce((s, r) => s + r.value, 0);
+  return rows.map((r) => ({ ...r, pct: (r.value / total) * 100 })).sort((a, b) => b.value - a.value);
+}
+
+/**
+ * "Spending is pacing under November." This month's spend so far, projected over the
+ * whole month at the same daily rate, against last month's total. Null when there is no
+ * last month to compare with.
+ */
+export function monthPaceNote(spent: number, previousSpent: number, previousMonthIndex: number, now: Date): string | null {
+  if (!(previousSpent > 0)) return null;
+  const p = istParts(now);
+  const daysInMonth = new Date(Date.UTC(p.year, p.month, 0)).getUTCDate();
+  const projected = (Math.max(0, spent) / p.day) * daysInMonth;
+  return `Spending is pacing ${projected <= previousSpent ? 'under' : 'over'} ${monthName(previousMonthIndex)}.`;
 }
 
 /** IST calendar key "YYYY-MM-DD" of an instant. Groups transactions by day. */

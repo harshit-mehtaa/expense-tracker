@@ -125,6 +125,28 @@ describe('GET /api/reports/spending-by-category', () => {
     expect(res.status).toBe(404);
   });
 
+  it('narrows to one IST month when month=YYYY-MM falls in the FY', async () => {
+    const res = await request(makeAdminApp()).get('/api/reports/spending-by-category?fy=2026-27&month=2026-12');
+    expect(res.status).toBe(200);
+    const where = txGroupByMock.mock.calls[0][0].where;
+    // 1 Dec 00:00 IST = 30 Nov 18:30 UTC; the range is half-open at 1 Jan IST.
+    expect(where.date).toEqual({
+      gte: new Date('2026-11-30T18:30:00.000Z'),
+      lt: new Date('2026-12-31T18:30:00.000Z'),
+    });
+  });
+
+  it.each(['2026-13', 'dec', '2025-12', '2027-04'])('rejects month=%s (not a month in FY 2026-27) with 400', async (month) => {
+    const res = await request(makeAdminApp()).get(`/api/reports/spending-by-category?fy=2026-27&month=${month}`);
+    expect(res.status).toBe(400);
+    expect(txGroupByMock).not.toHaveBeenCalled();
+  });
+
+  it('accepts the last month of the FY', async () => {
+    const res = await request(makeAdminApp()).get('/api/reports/spending-by-category?fy=2026-27&month=2027-03');
+    expect(res.status).toBe(200);
+  });
+
   it('merges the same category across members, then sorts the merged rows by name', async () => {
     // Two members spending on cat-z produce two distinct map keys ("u1:cat-z", "u2:cat-z")
     // that the reduce must fold into one row — and >= 2 resulting rows are what make

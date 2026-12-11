@@ -13,7 +13,7 @@
  * rather than `getByLabelText`.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { AddTransactionModal } from '@/components/transactions/AddTransactionModal';
@@ -187,7 +187,7 @@ describe('AddTransactionModal', () => {
 
   describe('rule-based auto-categorization (category left blank)', () => {
     const FOOD_BUDGET: BudgetActualItem = {
-      id: 'b-1', categoryId: 'cat-food', amount: 1000, period: 'MONTHLY', fyYear: null,
+      id: 'b-1', userId: 'u-admin', categoryId: 'cat-food', amount: 1000, period: 'MONTHLY', fyYear: null,
       category: { id: 'cat-food', name: 'Food', color: null, icon: null },
       actual: 900, remaining: 100, pctUsed: 90,
     };
@@ -243,7 +243,7 @@ describe('AddTransactionModal', () => {
     it('runs the budget check against the auto-assigned category (the server response, not the empty form value)', async () => {
       const user = userEvent.setup();
       const { container } = renderWithServerCategory(
-        { categoryId: 'cat-food', category: { name: 'Food' } },
+        { userId: 'u-admin', categoryId: 'cat-food', category: { name: 'Food' } },
         [FOOD_BUDGET],
       );
       await screen.findByPlaceholderText(/swiggy order/i);
@@ -252,6 +252,72 @@ describe('AddTransactionModal', () => {
       await user.click(screen.getByRole('button', { name: 'Add Transaction' }));
 
       expect(await screen.findByText('Budget exceeded: Food')).toBeInTheDocument();
+    });
+
+    it('checks the budget only for an expense dated inside the period its spending covers', async () => {
+      const user = userEvent.setup();
+      const DECEMBER_FOOD: BudgetActualItem = {
+        ...FOOD_BUDGET, periodStart: '2026-11-30T18:30:00.000Z', periodEnd: '2026-12-31T18:30:00.000Z',
+      };
+      const { container } = renderWithServerCategory({ userId: 'u-admin', categoryId: 'cat-food', category: { name: 'Food' } }, [DECEMBER_FOOD]);
+      await screen.findByPlaceholderText(/swiggy order/i);
+
+      await fillMinimalForm(user, container);
+      // 30 Nov: last month, so December's ₹900 is not what it adds to.
+      fireEvent.change(container.querySelector('input[name="date"]')!, { target: { value: '2026-11-30' } });
+      await user.click(screen.getByRole('button', { name: 'Add Transaction' }));
+
+      expect(await screen.findByText('Transaction added')).toBeInTheDocument();
+      expect(screen.queryByText(/Budget exceeded/)).toBeNull();
+    });
+
+    it('still warns for an expense on the first day of the period', async () => {
+      const user = userEvent.setup();
+      const DECEMBER_FOOD: BudgetActualItem = {
+        ...FOOD_BUDGET, periodStart: '2026-11-30T18:30:00.000Z', periodEnd: '2026-12-31T18:30:00.000Z',
+      };
+      const { container } = renderWithServerCategory({ userId: 'u-admin', categoryId: 'cat-food', category: { name: 'Food' } }, [DECEMBER_FOOD]);
+      await screen.findByPlaceholderText(/swiggy order/i);
+
+      await fillMinimalForm(user, container);
+      fireEvent.change(container.querySelector('input[name="date"]')!, { target: { value: '2026-12-01' } });
+      await user.click(screen.getByRole('button', { name: 'Add Transaction' }));
+
+      expect(await screen.findByText('Budget exceeded: Food')).toBeInTheDocument();
+    });
+
+    it('checks only the budgets of the person the expense belongs to', async () => {
+      const user = userEvent.setup();
+      // Whole-family view: the list holds Ravi's Food budget too, already over.
+      const RAVI_FOOD: BudgetActualItem = { ...FOOD_BUDGET, id: 'b-2', userId: 'u-member', actual: 5000 };
+      const ASHA_FOOD: BudgetActualItem = { ...FOOD_BUDGET, actual: 0 };
+      const { container } = renderWithServerCategory(
+        { userId: 'u-admin', categoryId: 'cat-food', category: { name: 'Food' } },
+        [RAVI_FOOD, ASHA_FOOD],
+      );
+      await screen.findByPlaceholderText(/swiggy order/i);
+
+      await fillMinimalForm(user, container); // ₹500 of Asha's ₹1000: 50%, no warning
+      await user.click(screen.getByRole('button', { name: 'Add Transaction' }));
+
+      expect(await screen.findByText('Transaction added')).toBeInTheDocument();
+      expect(screen.queryByText(/Budget (exceeded|warning)/)).toBeNull();
+    });
+
+    it('warns for every budget of that person the expense tips, e.g. monthly and quarterly', async () => {
+      const user = userEvent.setup();
+      const QUARTER_FOOD: BudgetActualItem = { ...FOOD_BUDGET, id: 'b-3', period: 'QUARTERLY', amount: 3000, actual: 2000 };
+      const { container } = renderWithServerCategory(
+        { userId: 'u-admin', categoryId: 'cat-food', category: { name: 'Food' } },
+        [FOOD_BUDGET, QUARTER_FOOD],
+      );
+      await screen.findByPlaceholderText(/swiggy order/i);
+
+      await fillMinimalForm(user, container); // monthly 1400/1000 over; quarterly 2500/3000 = 83%
+      await user.click(screen.getByRole('button', { name: 'Add Transaction' }));
+
+      expect(await screen.findByText('Budget exceeded: Food')).toBeInTheDocument();
+      expect(screen.getByText('Budget warning: Food')).toBeInTheDocument();
     });
 
     it('says nothing about auto-categorization when no rule matched', async () => {

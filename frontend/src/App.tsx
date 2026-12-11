@@ -5,6 +5,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import LoginPage from '@/pages/Login';
 import DashboardPage from '@/pages/Dashboard';
 import RemindersPage from '@/pages/Reminders';
+import QuickAddPage from '@/pages/QuickAdd';
 import TransactionsPage from '@/pages/Transactions';
 import AccountsPage from '@/pages/accounts/Accounts';
 import InvestmentsPage from '@/pages/investments/Investments';
@@ -17,6 +18,7 @@ import SettingsPage from '@/pages/Settings';
 import MySettingsPage from '@/pages/MySettings';
 import AssetsPage from '@/pages/investments/Assets';
 import ChangePasswordPage from '@/pages/ChangePassword';
+import { ErrorBoundary } from '@/components/shared/ErrorBoundary';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, user } = useAuth();
@@ -34,6 +36,9 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/change-password" element={<ChangePasswordPage />} />
+
+      {/* Full screen, outside the app frame: the phone's "+" opens it. */}
+      <Route path="/quick-add" element={<ProtectedRoute><ErrorBoundary><QuickAddPage /></ErrorBoundary></ProtectedRoute>} />
 
       <Route
         path="/"

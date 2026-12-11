@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import api from '@/lib/api';
 import { toDateInputValue } from '@/lib/dateFormat';
+import { getISTDateKey } from '@/lib/financialYear';
 import { toCategoryTreeOptions, getCategoryTreeOptionLabel } from '@/lib/categoryUtils';
 import { useToast } from '@/contexts/ToastContext';
 import { type BudgetActualItem } from '@/hooks/useBudgetsVsActuals';
@@ -178,7 +179,7 @@ export function AddTransactionModal({
 
   const createMutation = useMutation({
     mutationFn: (data: TxForm) => api.post<{
-      data: { categoryId?: string | null; category?: { name: string } | null; statementBalancesKept?: StatementBalanceKept[] };
+      data: { userId?: string; categoryId?: string | null; category?: { name: string } | null; statementBalancesKept?: StatementBalanceKept[] };
     }>('/transactions', {
       ...data,
       remark: data.remark?.trim() || undefined,
@@ -223,10 +224,18 @@ export function AddTransactionModal({
       // already includes it, so the opening balance moved instead of the balance.
       const kept = keptBalanceToast(created?.statementBalancesKept);
       if (kept) toast(kept);
-      // Check if this EXPENSE pushes a budget over 80% or 100%
-      if (submittedData.type === 'EXPENSE' && categoryId) {
-        const budget = budgetActuals.find((b) => b.categoryId === categoryId);
-        if (budget) {
+      // Check whether this EXPENSE pushes any of its owner's budgets for the category over
+      // 80% or 100%. A whole-family list holds every member's budgets, and one category
+      // can have several (monthly and quarterly): each of the owner's is checked.
+      const ownerId = created?.userId ?? targetUserId;
+      if (submittedData.type === 'EXPENSE' && categoryId && ownerId) {
+        const budgets = budgetActuals.filter((b) => b.categoryId === categoryId && b.userId === ownerId
+          // `actual` covers the budget's current period only, so a backdated (or future)
+          // expense outside it neither adds to that figure nor tips it over.
+          && (!b.periodStart || !b.periodEnd || (
+            submittedData.date >= getISTDateKey(b.periodStart)
+            && submittedData.date < getISTDateKey(b.periodEnd))));
+        for (const budget of budgets) {
           const projectedActual = budget.actual + Number(submittedData.amount);
           const projectedPct = (projectedActual / Number(budget.amount)) * 100;
           if (projectedPct >= 100) {
