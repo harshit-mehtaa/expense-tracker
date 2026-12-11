@@ -212,7 +212,7 @@ export function AddInvestmentDialog({ targetUserId, ownerOptions, onClose }: {
           placeholder={fund ? 'e.g. Large and mid cap fund · direct growth' : kind.startsWith('STOCKS') ? 'e.g. Infosys' : 'e.g. Employer EPF'}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          {...err('name')}
+          aria-invalid={shown('name') ? true : undefined} aria-describedby={shown('name') ? 'inv-name-error' : undefined}
         />
       </Field>
 

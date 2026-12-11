@@ -109,7 +109,7 @@ export function RecurringRuleDialog({ rule, viewUserId, actions, onClose }: {
   // A rule that is overdue can keep its date; a new date can't be in the past.
   else if (starts < today && starts !== rule?.nextRunDate.slice(0, 10)) errors.starts = 'Pick today or later';
   const shown = (k: string) => (submitted ? errors[k] : undefined);
-  const err = (k: string) => (shown(k) ? { 'aria-invalid': true, 'aria-describedby': `${k}-error` } : {});
+  const err = (k: string) => (shown(k) ? { 'aria-invalid': true, 'aria-describedby': `rule-${k}-error` } : {});
 
   const save = useMutation({
     mutationFn: () => {

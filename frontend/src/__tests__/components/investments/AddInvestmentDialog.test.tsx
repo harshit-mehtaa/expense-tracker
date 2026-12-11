@@ -179,6 +179,7 @@ describe('AddInvestmentDialog', () => {
     await user.clear(screen.getByLabelText(/^Starts/));
     await user.click(add());
     for (const m of ['Enter the fund', 'Enter the SIP amount', 'Pick when it starts']) expect(screen.getByText(m)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Fund/)).toHaveAccessibleDescription('Enter the fund');
     await user.click(within(kinds()).getByRole('button', { name: 'Crypto' }));
     await user.click(add());
     for (const m of ['Enter the name', 'Enter the units you hold', 'Enter what you have put in', 'Pick the date', 'Enter the price of one unit today']) {

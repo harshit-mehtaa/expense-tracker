@@ -138,6 +138,11 @@ describe('RecurringRuleDialog — new', () => {
     for (const text of ['Enter a name', 'Enter the amount', 'Pick a category', 'Pick the account', 'Pick when it starts']) {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
+    // Each message is read out with its field, not only shown beside it.
+    expect(screen.getByLabelText(/^Name/)).toHaveAccessibleDescription('Enter a name');
+    expect(screen.getByLabelText(/^Category/)).toHaveAccessibleDescription('Pick a category');
+    expect(screen.getByLabelText(/^Account/)).toHaveAccessibleDescription('Pick the account');
+    expect(screen.getByLabelText(/^Starts/)).toHaveAccessibleDescription('Pick when it starts');
     await user.type(screen.getByLabelText(/^Starts/), '2026-12-01');
     expect(screen.getByText('Pick today or later')).toBeInTheDocument();
     expect(seen.created).toBeUndefined();
