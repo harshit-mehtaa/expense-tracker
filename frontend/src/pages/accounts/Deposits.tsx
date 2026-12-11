@@ -9,7 +9,6 @@ import { StatTile } from '@/components/shared/StatTile';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { ActionsMenu } from '@/components/accounts/ActionsMenu';
 import { investmentsApi, type FD, type RD } from '@/api/investments';
-import { useAuth } from '@/contexts/AuthContext';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { getCurrentFY } from '@/lib/financialYear';
 import {
@@ -19,6 +18,7 @@ import {
 import { cn } from '@/lib/utils';
 import { AccountCardShell } from './AccountCardShell';
 import { DepositCalculator } from './DepositCalculator';
+import { AddDepositDialog } from '@/components/accounts/AddDepositDialog';
 import { MASKED, dateOf, dayMonth, dayMonthYear, rupees, tenureLabel } from './display';
 import { invalidateNetWorth } from '@/lib/queryInvalidation';
 
@@ -341,11 +341,17 @@ export function DepositsPanel({ viewUserId, isViewingFamilyWide, adding, onAddin
 
       <DepositCalculator />
 
-      {(adding || editing) && (
+      {editing && (
         <DepositDialog
           editing={editing}
-          viewUserId={viewUserId}
-          onClose={() => { onAddingChange(false); setEditing(null); }}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {adding && !editing && (
+        <AddDepositDialog
+          targetUserId={viewUserId}
+          ownerOptions={members.map((m) => ({ id: m.id, name: m.name }))}
+          onClose={() => onAddingChange(false)}
         />
       )}
     </div>
@@ -383,18 +389,15 @@ function Field({ id, label, required, className, error, children }: {
   );
 }
 
-function DepositDialog({ editing, viewUserId, onClose }: {
-  editing: { kind: 'FD'; deposit: FD } | { kind: 'RD'; deposit: RD } | null;
-  viewUserId?: string;
+/** Edit a deposit. Adding one is AddDepositDialog's job. */
+function DepositDialog({ editing, onClose }: {
+  editing: { kind: 'FD'; deposit: FD } | { kind: 'RD'; deposit: RD };
   onClose: () => void;
 }) {
   const qc = useQueryClient();
-  const { user } = useAuth();
-  const { isAdmin, members } = useMemberSelector();
-  const [kind, setKind] = useState<'FD' | 'RD'>(editing?.kind ?? 'FD');
-  const [ownerId, setOwnerId] = useState(viewUserId ?? user?.id ?? '');
-  const fd = editing?.kind === 'FD' ? editing.deposit : null;
-  const rd = editing?.kind === 'RD' ? editing.deposit : null;
+  const kind = editing.kind;
+  const fd = editing.kind === 'FD' ? editing.deposit : null;
+  const rd = editing.kind === 'RD' ? editing.deposit : null;
 
   const fdForm = useForm<FDForm>({
     resolver: zodResolver(fdSchema),
@@ -432,8 +435,6 @@ function DepositDialog({ editing, viewUserId, onClose }: {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  // An admin says whose deposit this is; the server ignores the choice from anyone else.
-  const target = isAdmin && ownerId ? { targetUserId: ownerId } : undefined;
   const afterSave = (key: 'fds' | 'rds') => {
     qc.invalidateQueries({ queryKey: [key] });
     if (key === 'fds') qc.invalidateQueries({ queryKey: ['tax-80c'] });
@@ -441,11 +442,11 @@ function DepositDialog({ editing, viewUserId, onClose }: {
     onClose();
   };
   const saveFD = useMutation({
-    mutationFn: (data: FDForm) => (fd ? investmentsApi.updateFD(fd.id, data) : investmentsApi.createFD(data, target)),
+    mutationFn: (data: FDForm) => investmentsApi.updateFD(fd!.id, data),
     onSuccess: () => afterSave('fds'),
   });
   const saveRD = useMutation({
-    mutationFn: (data: RDForm) => (rd ? investmentsApi.updateRD(rd.id, data) : investmentsApi.createRD(data, target)),
+    mutationFn: (data: RDForm) => investmentsApi.updateRD(rd!.id, data),
     onSuccess: () => afterSave('rds'),
   });
   const pending = saveFD.isPending || saveRD.isPending;
@@ -457,7 +458,7 @@ function DepositDialog({ editing, viewUserId, onClose }: {
       <div role="dialog" aria-modal="true" aria-labelledby="deposit-dialog-title" className="flex w-full max-w-[640px] flex-col rounded-[28px] border border-border bg-card shadow-popover">
         <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-5 sm:px-7 sm:py-6">
           <h2 id="deposit-dialog-title" className="font-display text-[26px] font-semibold tracking-[-0.02em]">
-            {editing ? `Edit ${noun}` : 'Add deposit'}
+            {`Edit ${noun}`}
           </h2>
           <button type="button" aria-label="Close" onClick={onClose} className="flex h-11 w-11 flex-none items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground">
             <X className="h-5 w-5" aria-hidden="true" />
@@ -468,28 +469,12 @@ function DepositDialog({ editing, viewUserId, onClose }: {
           onSubmit={kind === 'FD' ? fdForm.handleSubmit((data) => saveFD.mutate(data)) : rdForm.handleSubmit((data) => saveRD.mutate(data))}
         >
           <div className="flex flex-col gap-[18px] px-5 py-6 sm:px-7">
-            {!editing && (
-              <div role="group" aria-label="Deposit type" className="flex gap-1 self-start rounded-[14px] bg-muted p-1">
-                {(['FD', 'RD'] as const).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    aria-pressed={kind === k}
-                    onClick={() => setKind(k)}
-                    className={cn('h-10 rounded-[10px] px-[18px] text-sm font-bold', kind === k ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
-                  >
-                    {k === 'FD' ? 'Fixed deposit' : 'Recurring deposit'}
-                  </button>
-                ))}
-              </div>
-            )}
 
             {kind === 'FD' ? (
               <div className="grid gap-3.5 sm:grid-cols-2">
                 <Field id="fd-bank" label="Bank" required error={fdForm.formState.errors.bankName?.message}>
                   <input id="fd-bank" {...fdForm.register('bankName')} placeholder="e.g. SBI" className={FIELD} />
                 </Field>
-                <OwnerField show={isAdmin && !editing} value={ownerId} onChange={setOwnerId} members={members} />
                 <Field id="fd-principal" label="Principal (₹)" required>
                   <input id="fd-principal" {...fdForm.register('principalAmount')} type="number" className={FIELD} />
                 </Field>
@@ -532,7 +517,6 @@ function DepositDialog({ editing, viewUserId, onClose }: {
                 <Field id="rd-bank" label="Bank" required error={rdForm.formState.errors.bankName?.message}>
                   <input id="rd-bank" {...rdForm.register('bankName')} placeholder="e.g. HDFC Bank" className={FIELD} />
                 </Field>
-                <OwnerField show={isAdmin && !editing} value={ownerId} onChange={setOwnerId} members={members} />
                 <Field id="rd-monthly" label="Every month (₹)" required>
                   <input id="rd-monthly" {...rdForm.register('monthlyInstallment')} type="number" className={FIELD} />
                 </Field>
@@ -570,7 +554,7 @@ function DepositDialog({ editing, viewUserId, onClose }: {
           <div className="flex justify-end gap-2.5 border-t border-border px-5 py-[18px] sm:px-7">
             <Button type="button" variant="outline" className="h-11" onClick={onClose}>Cancel</Button>
             <Button type="submit" className="h-11 px-[18px]" disabled={pending}>
-              {pending ? 'Saving…' : editing ? 'Save changes' : `Add ${noun}`}
+              {pending ? 'Saving…' : 'Save changes'}
             </Button>
           </div>
         </form>
@@ -579,21 +563,6 @@ function DepositDialog({ editing, viewUserId, onClose }: {
   );
 }
 
-function OwnerField({ show, value, onChange, members }: {
-  show: boolean;
-  value: string;
-  onChange: (id: string) => void;
-  members: { id: string; name: string }[];
-}) {
-  if (!show) return null;
-  return (
-    <Field id="deposit-owner" label="Belongs to">
-      <select id="deposit-owner" value={value} onChange={(e) => onChange(e.target.value)} className={FIELD}>
-        {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-      </select>
-    </Field>
-  );
-}
 
 /** The FDs and RDs in view: one member's, or with none chosen the whole family's. */
 export function useDeposits(viewUserId?: string, enabled = true) {

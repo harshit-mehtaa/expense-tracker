@@ -53,6 +53,19 @@ export function quoteMaturity(kind: DepositKind, amount: number, ratePct: number
   return { maturity, invested, interest: maturity - invested };
 }
 
+export type InterestPayout = 'CUMULATIVE' | 'MONTHLY' | 'QUARTERLY';
+
+/**
+ * A deposit about to be recorded, quoted as the server will store it
+ * (investmentService `calcFDMaturity`): an FD whose interest is paid out earns simple
+ * interest, the principal comes back at maturity, and "maturity" is the two together.
+ */
+export function quoteDeposit(kind: DepositKind, amount: number, ratePct: number, months: number, payout: InterestPayout = 'CUMULATIVE'): MaturityQuote {
+  if (kind === 'RD' || payout === 'CUMULATIVE') return quoteMaturity(kind, amount, ratePct, months);
+  const interest = amount * (ratePct / 100) * (months / 12);
+  return { maturity: amount + interest, invested: amount, interest };
+}
+
 // ─── Deposits you hold ────────────────────────────────────────────────────────
 
 export interface HeldFD {

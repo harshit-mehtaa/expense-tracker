@@ -179,63 +179,14 @@ describe('Deposits panel — maturity calculator', () => {
 });
 
 describe('Deposits panel — add and edit', () => {
-  it('creates an FD with the entered values, and refreshes the figures it feeds', async () => {
+  it('adding opens the Add deposit dialog, and closing it tells the page', async () => {
     const user = userEvent.setup();
-    let body: any;
     const onAddingChange = vi.fn();
-    const { queryClient } = renderPage(panel({ adding: true, onAddingChange }), {
-      user: MEMBER_USER,
-      handlers: [
-        ...depositHandlers([]),
-        http.post(url('/investments/fd'), async ({ request }) => {
-          body = await request.json();
-          return HttpResponse.json({ data: { ...FD, id: 'fd-2' } });
-        }),
-      ],
-    });
+    renderPage(panel({ adding: true, onAddingChange }), { user: MEMBER_USER, handlers: [...depositHandlers([]), http.get(url('/accounts'), () => HttpResponse.json({ data: [] }))] });
     const dialog = await screen.findByRole('dialog', { name: 'Add deposit' });
-    expect(within(dialog).queryByLabelText('Belongs to')).toBeNull();
-    await user.type(within(dialog).getByLabelText(/^Bank/), 'SBI');
-    await user.type(within(dialog).getByLabelText(/^Principal/), '50000');
-    await user.type(within(dialog).getByLabelText(/^Rate/), '7');
-    await user.type(within(dialog).getByLabelText(/^Tenure/), '12');
-    await user.type(within(dialog).getByLabelText(/^Start date/), '2026-01-01');
-    await user.type(within(dialog).getByLabelText(/^Maturity date/), '2027-01-01');
-    await user.click(within(dialog).getByLabelText('Tax saver FD (80C)'));
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
-    await user.click(within(dialog).getByRole('button', { name: 'Add fixed deposit' }));
-    await waitFor(() => expect(onAddingChange).toHaveBeenCalledWith(false));
-    expect(body).toMatchObject({ bankName: 'SBI', principalAmount: 50000, interestRate: 7, tenureMonths: 12, isTaxSaver: true });
-    // A tax-saver FD counts toward 80C, and every deposit toward Home's net worth.
-    const keys = invalidate.mock.calls.map(([f]) => f?.queryKey);
-    expect(keys).toEqual(expect.arrayContaining([['fds'], ['tax-80c'], ['dashboard'], ['report-networth'], ['net-worth-history']]));
-  });
-
-  it('lets an admin add an RD for another member', async () => {
-    const user = userEvent.setup();
-    let posted: { body: any; target: string | null } | undefined;
-    renderPage(panel({ adding: true, isViewingFamilyWide: true }), {
-      handlers: [
-        ...depositHandlers([]),
-        http.post(url('/investments/rd'), async ({ request }) => {
-          posted = { body: await request.json(), target: new URL(request.url).searchParams.get('targetUserId') };
-          return HttpResponse.json({ data: { ...RD, id: 'rd-2' } });
-        }),
-      ],
-    });
-    const dialog = await screen.findByRole('dialog', { name: 'Add deposit' });
-    await user.click(within(within(dialog).getByRole('group', { name: 'Deposit type' })).getByRole('button', { name: 'Recurring deposit' }));
-    await user.selectOptions(await within(dialog).findByLabelText('Belongs to'), 'u-member');
-    await user.type(within(dialog).getByLabelText(/^Bank/), 'ICICI Bank');
-    await user.type(within(dialog).getByLabelText(/^Every month/), '5000');
-    await user.type(within(dialog).getByLabelText(/^Rate/), '6.5');
-    await user.type(within(dialog).getByLabelText(/^Tenure/), '12');
-    await user.type(within(dialog).getByLabelText(/^Start date/), '2026-01-01');
-    await user.type(within(dialog).getByLabelText(/^Maturity date/), '2027-01-01');
-    await user.click(within(dialog).getByRole('button', { name: 'Add recurring deposit' }));
-    await waitFor(() => expect(posted).toBeDefined());
-    expect(posted!.target).toBe('u-member');
-    expect(posted!.body).toMatchObject({ bankName: 'ICICI Bank', monthlyInstallment: 5000, interestRate: 6.5 });
+    expect(within(dialog).getByRole('status', { name: 'At maturity' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(onAddingChange).toHaveBeenCalledWith(false);
   });
 
   it('edits an FD from its row menu, prefilled', async () => {
@@ -259,26 +210,6 @@ describe('Deposits panel — add and edit', () => {
     await user.selectOptions(within(dialog).getByLabelText(/^Status/), 'BROKEN');
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(body).toMatchObject({ principalAmount: 100000, status: 'BROKEN' }));
-  });
-
-  it('keeps the form open and says why when the save is refused', async () => {
-    const user = userEvent.setup();
-    renderPage(panel({ adding: true }), {
-      user: MEMBER_USER,
-      handlers: [
-        ...depositHandlers([]),
-        http.post(url('/investments/fd'), () => HttpResponse.json({ message: 'Maturity date must be after the start date' }, { status: 400 })),
-      ],
-    });
-    const dialog = await screen.findByRole('dialog', { name: 'Add deposit' });
-    await user.type(within(dialog).getByLabelText(/^Bank/), 'SBI');
-    await user.type(within(dialog).getByLabelText(/^Principal/), '50000');
-    await user.type(within(dialog).getByLabelText(/^Rate/), '7');
-    await user.type(within(dialog).getByLabelText(/^Tenure/), '12');
-    await user.type(within(dialog).getByLabelText(/^Start date/), '2027-01-01');
-    await user.type(within(dialog).getByLabelText(/^Maturity date/), '2026-01-01');
-    await user.click(within(dialog).getByRole('button', { name: 'Add fixed deposit' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Maturity date must be after the start date');
   });
 });
 

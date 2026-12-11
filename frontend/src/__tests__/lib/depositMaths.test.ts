@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  quarterlyGrowth, fdMaturity, rdMaturity, quoteMaturity,
+  quarterlyGrowth, fdMaturity, rdMaturity, quoteMaturity, quoteDeposit,
   fdValueOn, fdInterestBetween, rdInterestBetween, rdNextInstalment,
   fyStart, daysUntil, monthsSince, termProgress,
   type HeldFD, type HeldRD,
@@ -133,5 +133,18 @@ describe('dates', () => {
     expect(termProgress(d('2026-01-01'), d('2027-01-01'), d('2028-01-01'))).toBe(100);
     expect(termProgress(d('2026-01-01'), d('2026-01-01'), d('2026-01-01'))).toBe(100);
     expect(termProgress(d('2026-01-01'), d('2026-01-01'), d('2025-01-01'))).toBe(0);
+  });
+});
+
+describe('quoteDeposit', () => {
+  it('compounds a cumulative FD and an RD as the calculator does', () => {
+    expect(quoteDeposit('FD', 500000, 7.1, 24)).toEqual(quoteMaturity('FD', 500000, 7.1, 24));
+    expect(Math.round(quoteDeposit('FD', 500000, 7.1, 24).maturity)).toBe(575571);
+    expect(quoteDeposit('RD', 5000, 7, 12, 'MONTHLY')).toEqual(quoteMaturity('RD', 5000, 7, 12));
+  });
+
+  it('pays simple interest out of an FD that pays it monthly or quarterly, as the server stores it', () => {
+    expect(quoteDeposit('FD', 100000, 6, 24, 'QUARTERLY')).toEqual({ maturity: 112000, invested: 100000, interest: 12000 });
+    expect(quoteDeposit('FD', 100000, 6, 6, 'MONTHLY').interest).toBe(3000);
   });
 });
