@@ -8,8 +8,6 @@
 #   4. docker compose -f docker-compose.deploy.yml up -d
 # ──────────────────────────────────────────────────────────────────────────────
 
-version: '3.9'
-
 services:
   # ── PostgreSQL ──────────────────────────────────────────────────────────────
   db:
@@ -39,7 +37,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    command: ["npx", "prisma", "migrate", "deploy"]
+    # The seed creates the first admin on a new install and nothing else afterwards: it
+    # never changes an account or family that exists, so it is safe on every start.
+    command: ["sh", "-c", "npx prisma migrate deploy && npm run prisma:seed:prod"]
     restart: "no"
 
   # ── Backend ─────────────────────────────────────────────────────────────────
@@ -60,7 +60,8 @@ services:
     image: ghcr.io/harshit-mehtaa/expense-tracker-frontend:latest
     restart: unless-stopped
     ports:
-      - "8080:80"
+      # APP_PORT in .env picks the host port (default 8080).
+      - "${APP_PORT:-8080}:80"
     depends_on:
       - backend
 

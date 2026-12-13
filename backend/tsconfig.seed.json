@@ -1,0 +1,14 @@
+{
+  // Compiles the seed to plain JS for the production image, which has no tsx (a dev
+  // dependency): `node dist-seed/prisma/seed.js`. It emits the seed and what it imports
+  // from src (utils/categoryStyle) under dist-seed/, keeping the relative paths.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "./dist-seed",
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false
+  },
+  "include": ["prisma/seed.ts"]
+}

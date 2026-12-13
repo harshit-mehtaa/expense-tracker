@@ -23,6 +23,9 @@ RUN npx prisma generate
 # whatever tsc emitted even when it reported errors.
 RUN npx tsc -p tsconfig.build.json
 
+# The seed as plain JS: the production stage has no tsx, and migrate runs the seed there.
+RUN npx tsc -p tsconfig.seed.json
+
 # ── Stage 2: production ───────────────────────────────────────────────────
 FROM ghcr.io/harshit-mehtaa/node:24-alpine3.23 AS production
 
@@ -34,6 +37,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/dist-seed ./dist-seed
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY prisma ./prisma

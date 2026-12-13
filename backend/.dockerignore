@@ -4,6 +4,7 @@
 # engine, which the production stage then copied), stale dist/ output and local uploads.
 node_modules
 dist
+dist-seed
 coverage
 uploads
 .env

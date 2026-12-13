@@ -9,9 +9,8 @@ Deploy on any machine with Docker installed. No repo clone needed — just creat
 Create a file called `docker-compose.deploy.yml` and paste this content:
 
 ```yaml
-version: '3.9'
-
 services:
+  # ── PostgreSQL ──────────────────────────────────────────────────────────────
   db:
     image: ghcr.io/harshit-mehtaa/postgres:16-alpine
     restart: unless-stopped
@@ -29,15 +28,22 @@ services:
       retries: 10
       start_period: 10s
 
+  # ── Migrations (one-shot) ───────────────────────────────────────────────────
+  # If this service fails, the backend never starts — it depends on this completing
+  # successfully. Recovering from that (Prisma error P3009) is documented in
+  # DEPLOY.md, "When a migration fails".
   migrate:
     image: ghcr.io/harshit-mehtaa/expense-tracker-backend:latest
     env_file: .env
     depends_on:
       db:
         condition: service_healthy
-    command: ["npx", "prisma", "migrate", "deploy"]
+    # The seed creates the first admin on a new install and nothing else afterwards: it
+    # never changes an account or family that exists, so it is safe on every start.
+    command: ["sh", "-c", "npx prisma migrate deploy && npm run prisma:seed:prod"]
     restart: "no"
 
+  # ── Backend ─────────────────────────────────────────────────────────────────
   backend:
     image: ghcr.io/harshit-mehtaa/expense-tracker-backend:latest
     restart: unless-stopped
@@ -50,16 +56,13 @@ services:
     volumes:
       - uploads_data:/app/uploads
 
-  frontend:
-    image: ghcr.io/harshit-mehtaa/expense-tracker-frontend:latest
-    restart: unless-stopped
-
-  # Frontend — serves static files and proxies /api/ to backend
+  # ── Frontend (nginx — serves static files + proxies /api/ to backend) ───────
   frontend:
     image: ghcr.io/harshit-mehtaa/expense-tracker-frontend:latest
     restart: unless-stopped
     ports:
-      - "8080:80"
+      # APP_PORT in .env picks the host port (default 8080).
+      - "${APP_PORT:-8080}:80"
     depends_on:
       - backend
 
@@ -87,6 +90,14 @@ DATABASE_URL=postgresql://familyfinance:your_strong_password@db:5432/familyfinan
 # node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
 JWT_SECRET=your_64_byte_hex_secret
 JWT_REFRESH_SECRET=your_other_64_byte_hex_secret
+
+# First admin account: 8+ characters, an uppercase letter and a number. Leave empty
+# to have one generated and printed once (see "First sign-in" below). Either way it
+# must be changed at first sign-in.
+ADMIN_INITIAL_PASSWORD=
+
+# Host port for the app (default 8080)
+# APP_PORT=8080
 
 # App
 NODE_ENV=production
@@ -116,7 +127,19 @@ docker compose -f docker-compose.deploy.yml pull
 docker compose -f docker-compose.deploy.yml up -d
 ```
 
-App runs at **http://localhost:8080**
+App runs at **http://localhost:8080** (or your `APP_PORT`).
+
+### First sign-in
+
+Sign in as `harshit@mehta.local`. The password is your `ADMIN_INITIAL_PASSWORD`; if you
+left it empty, it was generated and printed once when the account was created:
+
+```bash
+docker compose -f docker-compose.deploy.yml logs migrate | grep "Initial password"
+```
+
+The first sign-in asks for a new password, and the server refuses everything else until
+it is changed. Later starts never touch the account again.
 
 ---
 
@@ -126,6 +149,9 @@ App runs at **http://localhost:8080**
 docker compose -f docker-compose.deploy.yml pull
 docker compose -f docker-compose.deploy.yml up -d
 ```
+
+Pull before `up`, and take this file from the same release as the images: the `migrate`
+command runs the seed from `dist-seed/`, which images older than that release do not have.
 
 ## When a migration fails — recovering from P3009
 
@@ -247,7 +273,7 @@ schema, start it without the dependency:
 
 ```bash
 docker compose -f docker-compose.deploy.yml up -d db
-docker compose -f docker-compose.deploy.yml up -d --no-deps backend nginx
+docker compose -f docker-compose.deploy.yml up -d --no-deps backend frontend
 ```
 
 Only reasonable when the failed migration rolled back cleanly, so the schema still
