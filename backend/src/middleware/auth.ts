@@ -27,15 +27,6 @@ export function authPayloadFor(user: { id: string; email: string; role: Role; mu
 // and change it. The UI redirects such an account too, but the API is what holds the line.
 const ALLOWED_PENDING_PASSWORD_CHANGE = new Set(['GET /api/auth/me', 'POST /api/auth/change-password']);
 
-// Augment Express Request to carry the auth payload
-declare global {
-  namespace Express {
-    interface Request {
-      user?: AuthPayload;
-    }
-  }
-}
-
 /**
  * Verifies the JWT access token from the Authorization header.
  * Attaches the decoded payload to req.user.
