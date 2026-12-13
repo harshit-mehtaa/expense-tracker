@@ -29,7 +29,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    command: ["sh", "-c", "npx prisma migrate deploy && npx tsx prisma/seed.ts"]
+    # The seed runs under tsx, which does not type-check it; CI does (`npm run typecheck:scripts`).
+    command: ["sh", "-c", "npx prisma migrate deploy && npm run prisma:seed"]
     restart: "no"
 
   # ── Backend (Node/Express/TypeScript) ─────────────────────────────────────

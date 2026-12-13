@@ -32,7 +32,7 @@ reset-db:
 	@echo "✓ Database reset complete"
 
 seed:
-	docker compose exec backend npx tsx prisma/seed.ts
+	docker compose exec backend npm run prisma:seed
 
 migrate:
 	docker compose exec backend npx prisma migrate dev

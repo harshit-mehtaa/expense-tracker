@@ -135,10 +135,12 @@ describe('parseCSV — text encoding', () => {
   });
 
   it('falls back to Windows-1252 when a multibyte sequence is cut off at the end', () => {
-    // 0xE2 0x82 starts "₹"/"€" in UTF-8 but is incomplete, so the bytes are not valid UTF-8.
-    const truncated = Buffer.concat([Buffer.from(csv('CAFÉ'), 'latin1'), Buffer.from('\n', 'ascii'), Buffer.from([0xe2, 0x82])]);
+    // Everything is valid UTF-8 except the last two bytes: 0xE2 0x82 starts "₹"/"€" but is
+    // cut off. So only the truncation can trigger the fallback, and then "₹" reads as Windows-1252.
+    const truncated = Buffer.concat([Buffer.from(csv('CAFE ₹') + '\n', 'utf-8'), Buffer.from([0xe2, 0x82])]);
     const result = parseCSV(truncated);
-    expect(result.transactions[0].description).toBe('CAFÉ');
+    expect(result.transactions).toHaveLength(1);
+    expect(result.transactions[0].description).toBe('CAFE â‚¹');
   });
 });
 
