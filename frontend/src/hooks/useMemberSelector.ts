@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { useViewMember } from '@/contexts/ViewMemberContext';
@@ -37,18 +37,20 @@ export function useMemberSelector() {
   const viewUserId = shared ? shared.viewUserId : localViewUserId;
   const setViewUserId = shared ? shared.setViewUserId : setLocalViewUserId;
 
-  const { data: members = [], isLoading: isMembersLoading, isError: isMembersError } = useQuery<Member[]>({
+  const { data, isLoading: isMembersLoading, isError: isMembersError } = useQuery<Member[]>({
     queryKey: ['family-members'],
     queryFn: () => api.get<{ data: Member[] }>('/users/members').then((r) => r.data.data),
   });
+  // The endpoint already filters to active users; the guard stays for any caller that
+  // seeds this from a richer payload. Memoised so `members` keeps its identity between
+  // renders: consumers list it in effect deps, and a fresh array re-ran those every render.
+  const members = useMemo(() => (data ?? []).filter((m) => m.isActive !== false), [data]);
 
   return {
     isAdmin,
     viewUserId,
     setViewUserId,
-    // The endpoint already filters to active users; the guard stays for any caller
-    // that seeds this from a richer payload.
-    members: members.filter((m) => m.isActive !== false),
+    members,
     isMembersLoading,
     isMembersError,
   };

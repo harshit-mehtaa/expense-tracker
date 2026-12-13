@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, type ReactNode } from 'react';
+import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, Download, FileSpreadsheet, FileText, Scale, Landmark, Wallet } from 'lucide-react';
@@ -66,14 +66,27 @@ export default function ReportsPage() {
   // data. `targetUserId` IS a scope change, so it is admin-only and must name a member in
   // the loaded list: a stale link to a removed member is ignored rather than sent.
   // Nothing here is decidable until both the user and the member list have loaded.
+  //
+  // Each link is handled once. React Router 7 runs the clearing navigation below in a
+  // transition, so renders can commit while it is pending with the old `?tab=` still in
+  // searchParams; re-handling it on each of those re-issued the navigation and setters,
+  // which kept interrupting the transition — a render loop that never settled.
+  const handledLink = useRef<string | null>(null);
   useEffect(() => {
     if (!user || isMembersLoading) return;
     const tab = searchParams.get('tab');
     const linkedUserId = searchParams.get('targetUserId');
+    if (!tab && !linkedUserId) {
+      handledLink.current = null;
+      return;
+    }
+    const link = searchParams.toString();
+    if (handledLink.current === link) return;
+    handledLink.current = link;
     if (tab === SPENDING_TAB_ID) setScrollToSpending(true);
     if (tab && Object.prototype.hasOwnProperty.call(TAB_TO_STATEMENT, tab)) setOpenStatement(TAB_TO_STATEMENT[tab]);
     if (isAdmin && linkedUserId && members.some((m) => m.id === linkedUserId)) setViewUserId(linkedUserId);
-    if (tab || linkedUserId) setSearchParams(new URLSearchParams(), { replace: true });
+    setSearchParams(new URLSearchParams(), { replace: true });
   }, [user, isAdmin, isMembersLoading, members, searchParams, setSearchParams, setViewUserId]);
 
   const { data: pnl, isLoading: isPnLLoading, isError: isPnLError, refetch: refetchPnL, isPlaceholderData: isPnLStale } = useQuery({
