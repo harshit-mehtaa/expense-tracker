@@ -130,7 +130,7 @@ function RuleList({ label, items, removeLabel, onRemove, removing }: {
           <span className="min-w-0 break-all">
             {r.matchType === 'REGEX' ? (
               <>
-                <span className="mr-1 rounded bg-primary/10 px-1 text-[10px] font-medium uppercase text-primary">regex</span>
+                <span className="mr-1 rounded bg-primary/10 px-1 text-[10px] font-medium uppercase text-primary-text">regex</span>
                 <span className="font-mono text-xs">/{r.pattern}/</span>
               </>
             ) : (

@@ -89,7 +89,7 @@ function HideAmountsToggle() {
       aria-pressed={hidden}
       aria-label="Hide amounts"
       title="Hide amounts for screen-sharing"
-      className={cn(ICON_BUTTON, 'flex', hidden && 'border-primary text-primary')}
+      className={cn(ICON_BUTTON, 'flex', hidden && 'border-primary text-primary-text')}
     >
       <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
     </button>

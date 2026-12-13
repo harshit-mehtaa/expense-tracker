@@ -275,7 +275,7 @@ function AdminHome() {
           </div>
           <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3">
             <p className="font-display font-semibold leading-none tracking-[-0.045em] text-[2.25rem] sm:text-[4.25rem]">
-              <span className="mr-1 align-top text-[0.42em] text-primary">₹</span>
+              <span className="mr-1 align-top text-[0.42em] text-primary-text">₹</span>
               {formatINRWhole(netWorth)}
             </p>
             <div className="space-y-1.5 pb-1.5">
@@ -387,14 +387,14 @@ function AdminHome() {
       <section data-card="" aria-labelledby="home-fy" className="hidden min-w-0 rounded-3xl border border-border bg-card p-6 md:block md:p-7">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 id="home-fy" className="eyebrow">Your financial year</h2>
+            <h2 id="home-fy" className="fy-heading">Your financial year</h2>
             <p className="mt-1.5 font-display text-2xl font-semibold tracking-[-0.02em]">
               April {fyStart} → March {fyStart + 1}
               {daysToGo !== null && <span className="text-faint"> · {daysToGo} days to go</span>}
             </p>
           </div>
           <div className="flex items-center gap-4 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-track" />Monthly spend</span>
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[8px] bg-track" />Monthly spend</span>
             <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border-2 border-primary" />Tax dates</span>
           </div>
         </div>
@@ -413,14 +413,14 @@ function AdminHome() {
                       </span>
                     )}
                     {m.state === 'future' ? (
-                      <div className="h-full w-full rounded-lg border border-dashed border-border-strong" />
+                      <div className="h-full w-full rounded-[12px] border border-dashed border-border-strong" />
                     ) : (
                       <button
                         type="button"
                         aria-label={`${m.label} ${m.year}: ${formatINRShort(spend)} spent. Show transactions`}
                         onClick={() => handleCashflowClick({ activePayload: [{ payload: { ...row, monthIndex: m.monthIndex, year: m.year } }] }, navigate)}
                         className={cn(
-                          'w-full rounded-lg transition-colors',
+                          'w-full rounded-[12px] transition-colors',
                           m.state === 'current' ? 'bg-primary hover:bg-primary-hover' : 'bg-track hover:bg-border-strong',
                         )}
                         style={{ height: `${height}%` }}
@@ -442,7 +442,7 @@ function AdminHome() {
                 <div
                   key={`tax-${m.year}-${m.monthIndex}`}
                   className={cn(
-                    'mt-1 rounded-xl border px-2 py-1.5 text-[11px] leading-tight',
+                    'mt-1 rounded-[14px] border px-2 py-1.5 text-[11px] leading-tight',
                     isNext ? 'border-primary bg-primary/[0.08] text-primary-text' : t.daysAway < 0 ? 'border-transparent bg-muted text-faint' : 'border-border text-muted-foreground',
                   )}
                 >

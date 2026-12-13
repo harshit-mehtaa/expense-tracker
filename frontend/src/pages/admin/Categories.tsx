@@ -384,7 +384,7 @@ export default function CategoriesPage() {
               ))}
             </select>
           </label>
-          <Button variant="ghost" className="h-11 text-primary" onClick={clearFilters} disabled={!filtersActive}>
+          <Button variant="ghost" className="h-11 text-primary-text" onClick={clearFilters} disabled={!filtersActive}>
             Clear
           </Button>
         </div>
@@ -488,7 +488,7 @@ export default function CategoriesPage() {
                 {typeFilter === DEFAULT_TYPE_FILTER && hiddenHoldings > 0 && (
                   <p className="mt-5 text-xs text-muted-foreground">
                     {hiddenHoldings} asset and liability categor{hiddenHoldings === 1 ? 'y is' : 'ies are'} hidden.{' '}
-                    <button type="button" className="font-semibold text-primary underline-offset-2 hover:underline" onClick={() => setTypeFilter('all')}>
+                    <button type="button" className="font-semibold text-primary-text underline-offset-2 hover:underline" onClick={() => setTypeFilter('all')}>
                       Show everything
                     </button>
                   </p>
@@ -508,7 +508,7 @@ export default function CategoriesPage() {
                   {editCat ? `Edit · ${editCat.name}` : 'Edit'}
                 </h2>
                 {editCat && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary-text">
                     <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" /> Family-wide
                   </span>
                 )}

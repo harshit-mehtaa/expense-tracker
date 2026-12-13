@@ -304,7 +304,7 @@ export function AddAssetDialog({ initialKind, targetUserId, ownerOptions, onClos
                     type="button"
                     aria-pressed={on}
                     onClick={() => setCoOwners(on ? coOwners.filter((id) => id !== o.id) : [...coOwners, o.id])}
-                    className={cn('h-10 rounded-full border px-4 text-sm font-semibold', on ? 'border-primary bg-primary/10 text-primary' : 'border-border-strong text-foreground')}
+                    className={cn('h-10 rounded-full border px-4 text-sm font-semibold', on ? 'border-primary bg-primary/10 text-primary-text' : 'border-border-strong text-foreground')}
                   >{o.name}</button>
                 );
               })}

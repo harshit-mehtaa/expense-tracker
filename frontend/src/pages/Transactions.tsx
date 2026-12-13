@@ -2397,7 +2397,7 @@ export default function TransactionsPage() {
             {/* Bulk action bar */}
             {!detailTx && selectedIds.size > 0 && (
                 <div className="mt-4 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3 flex items-center gap-3 flex-wrap">
-                  <span className="text-sm font-medium text-primary">{selectedIds.size} selected</span>
+                  <span className="text-sm font-medium text-primary-text">{selectedIds.size} selected</span>
                   <div className="flex items-center gap-2 ml-auto flex-wrap">
                     <select
                       value={bulkCategoryId}

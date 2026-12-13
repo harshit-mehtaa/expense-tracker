@@ -239,7 +239,7 @@ function SelectedLoanCard({ loan, interestToPay, now, onEdit, onDelete, onCancel
           <li key={c} className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-subtle">{c}</li>
         ))}
         {pending && (
-          <li className="inline-flex items-center gap-1 rounded-full bg-primary/10 py-1 pl-2.5 pr-1 text-xs font-bold text-primary">
+          <li className="inline-flex items-center gap-1 rounded-full bg-primary/10 py-1 pl-2.5 pr-1 text-xs font-bold text-primary-text">
             New rate {pending.newRate.toFixed(2)}% from {formatDate(localDay(pending.effectiveFrom))}
             <button
               type="button"

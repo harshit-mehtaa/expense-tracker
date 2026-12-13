@@ -401,7 +401,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
                 onClick={() => pickType(t.value)}
                 className={cn(
                   'flex h-11 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors',
-                  on ? 'border-2 border-primary bg-primary/[0.06] text-primary' : 'border-border-strong bg-card hover:bg-muted',
+                  on ? 'border-2 border-primary bg-primary/[0.06] text-primary-text' : 'border-border-strong bg-card hover:bg-muted',
                 )}
               >
                 {t.value !== 'OTHER' && <Icon className="h-4 w-4" aria-hidden="true" />}
@@ -578,7 +578,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
           ].map((t) => (
             <div key={t.label} className="flex flex-col gap-0.5">
               <span className="text-xs text-subtle">{t.label}</span>
-              <span className="figure text-[22px] leading-tight tracking-[-0.02em] text-primary">{t.value}</span>
+              <span className="figure text-[22px] leading-tight tracking-[-0.02em] text-primary-text">{t.value}</span>
             </div>
           ))}
         </section>
@@ -606,7 +606,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
               ))}
             </select>
             {!showNewAsset && (
-              <button type="button" className="self-start text-xs font-semibold text-primary hover:underline" onClick={() => setShowNewAsset(true)}>
+              <button type="button" className="self-start text-xs font-semibold text-primary-text hover:underline" onClick={() => setShowNewAsset(true)}>
                 + Add a new asset
               </button>
             )}

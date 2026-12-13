@@ -196,7 +196,7 @@ export function AddInvestmentDialog({ targetUserId, ownerOptions, onClose }: {
               onClick={() => { setKind(k.value); setSubmitted(false); }}
               className={cn(
                 'flex h-11 items-center gap-2 whitespace-nowrap rounded-xl border px-3 text-left text-sm font-semibold',
-                kind === k.value ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary' : 'border-border-strong text-foreground hover:bg-muted',
+                kind === k.value ? 'border-primary bg-primary/10 text-primary-text ring-1 ring-primary' : 'border-border-strong text-foreground hover:bg-muted',
               )}
             >{Icon && <Icon className="h-4 w-4 shrink-0" aria-hidden />}{k.label}</button>
             );

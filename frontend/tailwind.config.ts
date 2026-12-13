@@ -106,17 +106,14 @@ const config: Config = {
         subtle: 'hsl(var(--subtle-foreground) / <alpha-value>)',
         track: 'hsl(var(--track) / <alpha-value>)',
         'border-strong': 'hsl(var(--border-strong) / <alpha-value>)',
+        overlay: 'hsl(var(--overlay) / <alpha-value>)',
+        slate: {
+          DEFAULT: 'hsl(var(--slate) / <alpha-value>)',
+          ink: 'hsl(var(--slate-ink) / <alpha-value>)',
+        },
         saffron: '#FF9933',
         'india-green': '#138808',
         'india-navy': '#000080',
-      },
-      borderRadius: {
-        '3xl': '1.5rem',
-        '2xl': 'calc(var(--radius) + 6px)',
-        xl: 'calc(var(--radius) + 2px)',
-        lg: 'var(--radius)',
-        md: 'calc(var(--radius) - 2px)',
-        sm: 'calc(var(--radius) - 4px)',
       },
       boxShadow: {
         // The mock's cards are flat (border only); keep the names so call sites still work.
@@ -124,6 +121,8 @@ const config: Config = {
         'card-hover': '0 12px 32px -8px hsl(222 45% 10% / 0.18), 0 2px 6px -2px hsl(222 45% 10% / 0.08)',
         'violet-glow': '0 0 0 3px hsl(var(--primary) / 0.15)',
         'violet-md': '0 4px 14px 0 hsl(var(--primary) / 0.25)',
+        pop: '0 16px 40px -16px hsl(var(--overlay) / 0.28), 0 2px 6px -2px hsl(var(--overlay) / 0.08)',
+        dialog: '0 32px 80px -24px hsl(var(--overlay) / 0.45)',
         popover: '0 12px 32px -8px hsl(222 45% 10% / 0.18), 0 2px 6px -2px hsl(222 45% 10% / 0.08)',
       },
       keyframes: {
@@ -147,6 +146,14 @@ const config: Config = {
           from: { opacity: '0', transform: 'translateY(8px)' },
           to: { opacity: '1', transform: 'translateY(0)' },
         },
+        pop: {
+          from: { opacity: '0', transform: 'translateY(6px) scale(0.985)' },
+          to: { opacity: '1', transform: 'none' },
+        },
+        slide: {
+          from: { opacity: '0', transform: 'translateX(24px)' },
+          to: { opacity: '1', transform: 'none' },
+        },
         'scale-in': {
           from: { opacity: '0', transform: 'scale(0.96)' },
           to: { opacity: '1', transform: 'scale(1)' },
@@ -158,6 +165,9 @@ const config: Config = {
         'fade-in': 'fade-in 0.2s ease-out',
         'fade-out': 'fade-out 0.15s ease-in',
         'slide-up-fade': 'slide-up-fade 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
+        pop: 'pop 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both',
+        slide: 'slide 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both',
+        fade: 'fade-in 0.16s ease-out both',
         'scale-in': 'scale-in 0.15s cubic-bezier(0.16, 1, 0.3, 1)',
       },
     },

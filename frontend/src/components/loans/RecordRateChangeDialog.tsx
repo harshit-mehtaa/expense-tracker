@@ -170,7 +170,7 @@ export function RecordRateChangeDialog({ loans, initialLoanId, onClose }: {
 
       {loan && (
         <ul aria-label="Today’s rate" className="-mt-1 flex flex-wrap gap-2">
-          <li className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary">
+          <li className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary-text">
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />
             Now {current.toFixed(2)}%
           </li>
