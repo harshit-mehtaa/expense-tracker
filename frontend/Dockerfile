@@ -1,5 +1,6 @@
 # ── Stage 1: builder (used for dev) ──────────────────────────────────────
-FROM ghcr.io/harshit-mehtaa/node:24-alpine AS builder
+# Same pinned base as the backend, so both build on one Alpine release.
+FROM ghcr.io/harshit-mehtaa/node:24-alpine3.23 AS builder
 
 WORKDIR /app
 
