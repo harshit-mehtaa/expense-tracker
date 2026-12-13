@@ -257,16 +257,17 @@
 }
 
 @media print {
-  nav, aside, header, footer {
+  /* The page header prints as a plain title (PageHeader hides its controls); every other
+     header, nav and aside is app chrome. */
+  nav, aside, header:not([data-page-header]), footer {
     display: none !important;
   }
   body {
-    overflow: visible !important;
     background: white !important;
     color: black !important;
   }
   main {
-    overflow: visible !important;
     padding: 0 !important;
+    max-width: none !important;
   }
 }

@@ -7,12 +7,16 @@ import { ErrorBoundary } from '@/components/shared/ErrorBoundary';
 import { CommandPaletteContext } from '@/contexts/CommandPaletteContext';
 import { useHideAmounts } from '@/contexts/HideAmountsContext';
 import { ModalScope } from '@/hooks/useModal';
+import { cn } from '@/lib/utils';
+
+/** The sidebar's width on desktop; the content column starts after it. */
+const SIDEBAR = 'lg:pl-[220px]';
 
 /**
- * The app frame, as the reskin draws it: a sidebar and the page — no app-wide top bar.
- * Each page draws its own title row (PageHeader) with the theme toggle and its actions;
- * search is the ⌘K palette, bound here and opened from Home's search field. Below the lg
- * breakpoint a bottom tab bar takes over (Home, Money, Quick add, Reminders, More), and
+ * The app frame, as the Kosh mock draws it: a fixed sidebar and a content column that
+ * scrolls with the document. Each page draws its own sticky header (PageHeader) with its
+ * title, summary, controls and action. Search is the ⌘K palette, bound here. Below the
+ * lg breakpoint a bottom tab bar takes over (Home, Money, Quick add, Reminders, More), and
  * More opens the sidebar as a drawer.
  */
 export function AppShell() {
@@ -33,15 +37,26 @@ export function AppShell() {
   }, []);
 
   // Close the mobile drawer on navigation (links also call onNavigate; this covers
-  // back/forward and programmatic navigation).
-  useEffect(() => { setShowNav(false); }, [location.pathname]);
+  // back/forward and programmatic navigation), and start the new page at its top: the
+  // document is the scroller now, so it would otherwise keep the last page's position.
+  useEffect(() => {
+    setShowNav(false);
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
 
   const palette = useMemo(() => ({ open: () => setShowPalette(true) }), []);
 
   return (
     <CommandPaletteContext.Provider value={palette}>
-    <div className="flex h-screen overflow-hidden bg-background">
-      <div className="hidden lg:flex">
+    <div className="min-h-screen bg-background">
+      <a
+        href="#main"
+        onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-lg focus:bg-card focus:px-3 focus:py-2 focus:text-[14px] focus:font-semibold"
+      >
+        Skip to content
+      </a>
+      <div className="fixed inset-y-0 left-0 z-40 hidden lg:flex print:hidden">
         <Sidebar />
       </div>
       {showNav && (
@@ -62,9 +77,17 @@ export function AppShell() {
           </div>
         </ModalScope>
       )}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-          <div className="px-4 pb-28 pt-5 md:px-9 md:pt-7 lg:pb-14">
+      {/* overflow-x: clip, not hidden: it stops the header's full-width backdrop from
+          scrolling the page sideways without making a scroll container, which would
+          break the header's position: sticky. */}
+      <div className={cn('min-w-0 [overflow-x:clip] print:pl-0', SIDEBAR)}>
+        <main
+          id="main"
+          tabIndex={-1}
+          // Bottom room for the phone tab bar (72px + its floating Quick add + the safe area).
+          className="mx-auto min-w-0 max-w-[1240px] px-4 pb-[calc(96px+env(safe-area-inset-bottom,0px))] outline-none sm:px-6 lg:px-8 lg:pb-14"
+        >
+          <div>
             {/*
               Wraps only the routed page, so a crash inside one page shows the fallback
               while the sidebar, header and navigation stay usable — rather than React
@@ -83,7 +106,7 @@ export function AppShell() {
               switch, not something pressed mid-edit, so that trade is accepted; state worth
               keeping across it belongs in the URL.
             */}
-            <ErrorBoundary key={location.pathname}>
+            <ErrorBoundary key={location.pathname} pageHeader>
               <Outlet key={hidden ? 'amounts-hidden' : 'amounts-shown'} />
             </ErrorBoundary>
           </div>

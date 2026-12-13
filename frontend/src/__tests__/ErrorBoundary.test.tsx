@@ -8,6 +8,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ErrorBoundary } from '@/components/shared/ErrorBoundary';
+import { renderPage } from './support/renderPage';
 
 /** Throws on first render, then succeeds — lets us test recovery. */
 function Boom({ throwNow }: { throwNow: boolean }) {
@@ -82,6 +83,13 @@ describe('ErrorBoundary', () => {
     rerender(<Harness />);
 
     expect(await screen.findByText('recovered content')).toBeInTheDocument();
+  });
+  it('with pageHeader, puts the fallback under a page header and says it only once', async () => {
+    silenceReactErrorLog();
+    renderPage(<ErrorBoundary pageHeader><Boom throwNow /></ErrorBoundary>);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Something went wrong' })).toBeInTheDocument();
+    expect(screen.getAllByText('Something went wrong')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });
 

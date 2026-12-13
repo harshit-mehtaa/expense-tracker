@@ -38,6 +38,12 @@ if (!(globalThis as { ResizeObserver?: unknown }).ResizeObserver) {
   };
 }
 
+// jsdom defines window.scrollTo but only logs "Not implemented". AppShell scrolls to the
+// top on every navigation, so replace it with a no-op that tests can spy on.
+if (typeof window !== 'undefined') {
+  window.scrollTo = (() => {}) as typeof window.scrollTo;
+}
+
 if (typeof Element !== 'undefined' && !Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {};
 }

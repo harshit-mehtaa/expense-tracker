@@ -22,7 +22,8 @@ import { formatINR, HIDDEN_AMOUNT } from '@/lib/indianFormat';
 
 failOnConsoleError();
 
-// The title row. A div (not <header>): the print stylesheet hides every <header>.
+// The title row: a sticky <header data-page-header>. The print stylesheet hides every
+// other <header> but keeps this one, so a printed page still carries its title.
 async function findRow() {
   const heading = await screen.findByRole('heading', { level: 1 });
   const row = heading.closest('[data-page-header]') as HTMLElement;
@@ -42,25 +43,57 @@ describe('PageHeader', () => {
     expect(screen.getByRole('link', { name: 'My settings' })).toHaveAttribute('href', '/me');
   });
 
-  it('is not a <header> (print hides those) and hides only its controls when printing', async () => {
-    const { container } = renderPage(<PageHeader eyebrow="Summary" title="Tax Centre" actions={<button type="button">Act</button>} />);
+  it('is the page\'s sticky <header>, kept when printing, with only its controls hidden', async () => {
+    renderPage(<PageHeader subtitle="Summary" title="Tax Centre" action={<button type="button">Act</button>} />);
     const row = await findRow();
-    expect(container.querySelector('header')).toBeNull();
+    expect(row.tagName).toBe('HEADER');
+    expect(row).toHaveClass('sticky', 'print:static');
     const controls = within(row).getByRole('button', { name: 'Act' }).parentElement!;
     expect(controls).toHaveClass('print:hidden');
     expect(within(row).getByRole('heading', { level: 1 }).closest('.print\\:hidden')).toBeNull();
+    // The summary line is hidden on phones but printed.
+    expect(within(row).getByText('Summary')).toHaveClass('hidden', 'sm:block', 'print:block');
   });
 
-  it('renders the summary line above a level-1 title, then the toggle and the actions', async () => {
-    renderPage(<PageHeader eyebrow="9 accounts across 3 family members" title="Accounts" actions={<button type="button">Add account</button>} />);
+  it('names the browser tab after the page', async () => {
+    renderPage(<PageHeader title="Accounts" />);
+    await findRow();
+    expect(document.title).toBe('Accounts | Family Finance');
+  });
+
+  it('renders its children after the header, not inside it', async () => {
+    renderPage(<PageHeader title="Loans"><p>page body</p></PageHeader>);
+    const row = await findRow();
+    const body = screen.getByText('page body');
+    expect(row).not.toContainElement(body);
+    expect(row.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('renders a level-1 title with the summary line under it, then the tools and the action', async () => {
+    renderPage(<PageHeader subtitle="9 accounts across 3 family members" title="Accounts" action={<button type="button">Add account</button>} />);
     const banner = await findRow();
     const heading = within(banner).getByRole('heading', { level: 1, name: 'Accounts' });
-    expect(heading).toHaveClass('page-title');
-    expect(within(banner).getByText('9 accounts across 3 family members')).toBeInTheDocument();
+    const sub = within(banner).getByText('9 accounts across 3 family members');
+    expect(heading.compareDocumentPosition(sub) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     const buttons = within(banner).getAllByRole('button');
     expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
       'Hide amounts', 'Switch to dark mode', 'Add account',
+    ]);
+  });
+
+  it('still accepts the old eyebrow and actions props while pages move over', async () => {
+    renderPage(<PageHeader eyebrow="Old summary" title="Budgets" actions={<button type="button">Old action</button>} />);
+    const banner = await findRow();
+    expect(within(banner).getByText('Old summary')).toBeInTheDocument();
+    expect(within(banner).getByRole('button', { name: 'Old action' })).toBeInTheDocument();
+  });
+
+  it('puts page controls before the shared tools', async () => {
+    renderPage(<PageHeader title="Reports" controls={<button type="button">FY</button>} action={<button type="button">Export</button>} />);
+    const banner = await findRow();
+    expect(within(banner).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
+      'FY', 'Hide amounts', 'Switch to dark mode', 'Export',
     ]);
   });
 

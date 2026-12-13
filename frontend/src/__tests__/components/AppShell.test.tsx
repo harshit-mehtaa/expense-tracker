@@ -3,10 +3,10 @@
  * switch, and a routed page comes through <Outlet> as an element React would otherwise
  * skip on a context change — so without the key, the page kept its old figures.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes } from 'react-router-dom';
+import { Link, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { formatINR } from '@/lib/indianFormat';
@@ -84,5 +84,39 @@ describe('AppShell', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull();
     expect(more).toHaveFocus();
+  });
+  it('offers a skip link to the main region, which can take focus', async () => {
+    renderPage(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<MoneyPage />} />
+        </Route>
+      </Routes>,
+    );
+    await screen.findByTestId('figure');
+    const skip = screen.getByRole('link', { name: 'Skip to content' });
+    expect(skip).toHaveAttribute('href', '#main');
+    const main = screen.getByRole('main');
+    expect(main).toHaveAttribute('id', 'main');
+    expect(main).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('scrolls the document back to the top when the route changes', async () => {
+    const user = userEvent.setup();
+    const scrollTo = vi.spyOn(window, 'scrollTo');
+    renderPage(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<><MoneyPage /><Link to="/other">Go elsewhere</Link></>} />
+          <Route path="other" element={<PageHeader title="Other" />} />
+        </Route>
+      </Routes>,
+    );
+    await screen.findByTestId('figure');
+    scrollTo.mockClear();
+    await user.click(screen.getByRole('link', { name: 'Go elsewhere' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Other' })).toBeInTheDocument();
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    scrollTo.mockRestore();
   });
 });

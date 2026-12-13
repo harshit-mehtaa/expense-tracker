@@ -321,7 +321,7 @@ export default function MySettingsPage() {
       />
 
       <div className="grid items-start gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <nav aria-label="My settings sections" className="rounded-3xl border border-border bg-card p-2 lg:sticky lg:top-6">
+        <nav aria-label="My settings sections" className="rounded-3xl border border-border bg-card p-2 lg:sticky lg:top-[96px]">
           <ul className="flex flex-wrap gap-0.5 lg:flex-col">
             {SECTIONS.map(({ id, label, icon: Icon }) => {
               const isActive = active === id;

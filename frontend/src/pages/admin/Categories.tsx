@@ -501,7 +501,7 @@ export default function CategoriesPage() {
               ref={editPanelRef}
               data-card=""
               aria-labelledby={`${ids}-edit`}
-              className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-7 lg:sticky lg:top-6"
+              className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-7 lg:sticky lg:top-[96px]"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 id={`${ids}-edit`} className="eyebrow">

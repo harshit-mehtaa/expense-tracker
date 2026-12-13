@@ -136,7 +136,7 @@ export function TransactionDetailPane({
     ? `Last changed ${dateTimeLabel(tx.updatedAt)}` : null;
 
   return (
-    <section aria-labelledby="tx-detail-title" data-card="" className="min-w-0 self-start rounded-3xl border border-border bg-card p-6 md:p-7 xl:sticky xl:top-6">
+    <section aria-labelledby="tx-detail-title" data-card="" className="min-w-0 self-start rounded-3xl border border-border bg-card p-6 md:p-7 xl:sticky xl:top-[96px]">
       <div className="flex items-start gap-3">
         <MerchantTile name={tx.description} type={tx.type} />
         <div className="min-w-0 flex-1">

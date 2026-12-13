@@ -1,9 +1,15 @@
 import React, { Component, ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from './PageHeader';
 
 interface Props {
   children: ReactNode;
   fallback?: ReactNode;
+  /**
+   * Wraps a whole routed page: the fallback then draws its own page header, since the
+   * page that crashed would have drawn one, and the header carries the app's tools.
+   */
+  pageHeader?: boolean;
 }
 
 interface State {
@@ -29,16 +35,24 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       if (this.props.fallback) return this.props.fallback;
 
-      return (
+      const body = (
         <div className="flex flex-col items-center justify-center py-12 text-center">
           <div className="mb-4 text-4xl">⚠️</div>
-          <h3 className="text-lg font-semibold">Something went wrong</h3>
+          {/* Under a page header the h1 already says it; don't repeat it. */}
+          {!this.props.pageHeader && <h3 className="text-lg font-semibold">Something went wrong</h3>}
           <p className="mt-1 text-sm text-muted-foreground max-w-sm">
             An unexpected error occurred. Please try refreshing the page.
           </p>
           <Button className="mt-4" onClick={() => this.setState({ hasError: false })}>
             Try again
           </Button>
+        </div>
+      );
+      if (!this.props.pageHeader) return body;
+      return (
+        <div className="space-y-6">
+          <PageHeader title="Something went wrong" />
+          {body}
         </div>
       );
     }

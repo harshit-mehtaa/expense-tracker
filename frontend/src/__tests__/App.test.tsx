@@ -289,8 +289,9 @@ describe('AppShell error containment', () => {
       { route: '/boom', handlers: shellHandlers() },
     );
 
-    // Fallback replaces the page...
-    expect(await screen.findByText(/Something went wrong/i)).toBeInTheDocument();
+    // Fallback replaces the page, under a page header of its own...
+    expect(await screen.findByRole('heading', { level: 1, name: 'Something went wrong' })).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-page-header]')).toHaveLength(1);
     // ...and the shell's own navigation is still mounted and usable.
     expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
 
