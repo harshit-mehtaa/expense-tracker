@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -21,6 +21,7 @@ import { DepositCalculator } from './DepositCalculator';
 import { AddDepositDialog } from '@/components/accounts/AddDepositDialog';
 import { MASKED, dateOf, dayMonth, dayMonthYear, rupees, tenureLabel } from './display';
 import { invalidateNetWorth } from '@/lib/queryInvalidation';
+import { ModalScope } from '@/hooks/useModal';
 
 // Fixed and recurring deposits: the "Fixed & recurring deposits" tab of Accounts &
 // deposits. They used to be FD and RD tabs on Investments; the reskin files them with
@@ -431,11 +432,6 @@ function DepositDialog({ editing, onClose }: {
     } : DEFAULT_RD_FORM,
   });
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   const afterSave = (key: 'fds' | 'rds') => {
     qc.invalidateQueries({ queryKey: [key] });
@@ -456,112 +452,114 @@ function DepositDialog({ editing, onClose }: {
   const noun = kind === 'FD' ? 'fixed deposit' : 'recurring deposit';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4 backdrop-blur-[2px] sm:p-6 md:pt-12">
-      <div role="dialog" aria-modal="true" aria-labelledby="deposit-dialog-title" className="flex w-full max-w-[640px] flex-col rounded-[28px] border border-border bg-card shadow-popover">
-        <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-5 sm:px-7 sm:py-6">
-          <h2 id="deposit-dialog-title" className="font-display text-[26px] font-semibold tracking-[-0.02em]">
-            {`Edit ${noun}`}
-          </h2>
-          <button type="button" aria-label="Close" onClick={onClose} className="flex h-11 w-11 flex-none items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground">
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
-        </div>
-        <form
-          noValidate
-          onSubmit={kind === 'FD' ? fdForm.handleSubmit((data) => saveFD.mutate(data)) : rdForm.handleSubmit((data) => saveRD.mutate(data))}
-        >
-          <div className="flex flex-col gap-[18px] px-5 py-6 sm:px-7">
+    <ModalScope onClose={onClose}>
+      <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4 backdrop-blur-[2px] sm:p-6 md:pt-12">
+        <div role="dialog" aria-modal="true" aria-labelledby="deposit-dialog-title" className="flex w-full max-w-[640px] flex-col rounded-[28px] border border-border bg-card shadow-popover">
+          <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-5 sm:px-7 sm:py-6">
+            <h2 id="deposit-dialog-title" className="font-display text-[26px] font-semibold tracking-[-0.02em]">
+              {`Edit ${noun}`}
+            </h2>
+            <button type="button" aria-label="Close" onClick={onClose} className="flex h-11 w-11 flex-none items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground">
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+          <form
+            noValidate
+            onSubmit={kind === 'FD' ? fdForm.handleSubmit((data) => saveFD.mutate(data)) : rdForm.handleSubmit((data) => saveRD.mutate(data))}
+          >
+            <div className="flex flex-col gap-[18px] px-5 py-6 sm:px-7">
 
-            {kind === 'FD' ? (
-              <div className="grid gap-3.5 sm:grid-cols-2">
-                <Field id="fd-bank" label="Bank" required error={fdForm.formState.errors.bankName?.message}>
-                  <input id="fd-bank" {...fdForm.register('bankName')} placeholder="e.g. SBI" className={FIELD} />
-                </Field>
-                <Field id="fd-principal" label="Principal (₹)" required>
-                  <input id="fd-principal" {...fdForm.register('principalAmount')} type="number" className={FIELD} />
-                </Field>
-                <Field id="fd-rate" label="Rate (% a year)" required>
-                  <input id="fd-rate" {...fdForm.register('interestRate')} type="number" step="0.01" className={FIELD} />
-                </Field>
-                <Field id="fd-tenure" label="Tenure (months)" required>
-                  <input id="fd-tenure" {...fdForm.register('tenureMonths')} type="number" className={FIELD} />
-                </Field>
-                <Field id="fd-payout" label="Interest" required>
-                  <select id="fd-payout" {...fdForm.register('interestPayoutType')} className={FIELD}>
-                    <option value="CUMULATIVE">Reinvested (cumulative)</option>
-                    <option value="MONTHLY">Paid out monthly</option>
-                    <option value="QUARTERLY">Paid out quarterly</option>
-                  </select>
-                </Field>
-                <Field id="fd-start" label="Start date" required>
-                  <input id="fd-start" {...fdForm.register('startDate')} type="date" className={FIELD} />
-                </Field>
-                <Field id="fd-maturity" label="Maturity date" required>
-                  <input id="fd-maturity" {...fdForm.register('maturityDate')} type="date" className={FIELD} />
-                </Field>
-                <Field id="fd-status" label="Status" required>
-                  <select id="fd-status" {...fdForm.register('status')} className={FIELD}>
-                    <option value="ACTIVE">Running</option>
-                    <option value="MATURED">Matured</option>
-                    <option value="BROKEN">Broken early</option>
-                  </select>
-                </Field>
-                <Field id="fd-notes" label="Notes">
-                  <input id="fd-notes" {...fdForm.register('notes')} placeholder="Optional" className={FIELD} />
-                </Field>
-                <div className="flex flex-wrap gap-x-6 gap-y-2 sm:col-span-2">
-                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" {...fdForm.register('isTaxSaver')} className="h-4 w-4 accent-primary" />Tax saver FD (80C)</label>
-                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" {...fdForm.register('tdsApplicable')} className="h-4 w-4 accent-primary" />TDS applies</label>
+              {kind === 'FD' ? (
+                <div className="grid gap-3.5 sm:grid-cols-2">
+                  <Field id="fd-bank" label="Bank" required error={fdForm.formState.errors.bankName?.message}>
+                    <input id="fd-bank" {...fdForm.register('bankName')} placeholder="e.g. SBI" className={FIELD} />
+                  </Field>
+                  <Field id="fd-principal" label="Principal (₹)" required>
+                    <input id="fd-principal" {...fdForm.register('principalAmount')} type="number" className={FIELD} />
+                  </Field>
+                  <Field id="fd-rate" label="Rate (% a year)" required>
+                    <input id="fd-rate" {...fdForm.register('interestRate')} type="number" step="0.01" className={FIELD} />
+                  </Field>
+                  <Field id="fd-tenure" label="Tenure (months)" required>
+                    <input id="fd-tenure" {...fdForm.register('tenureMonths')} type="number" className={FIELD} />
+                  </Field>
+                  <Field id="fd-payout" label="Interest" required>
+                    <select id="fd-payout" {...fdForm.register('interestPayoutType')} className={FIELD}>
+                      <option value="CUMULATIVE">Reinvested (cumulative)</option>
+                      <option value="MONTHLY">Paid out monthly</option>
+                      <option value="QUARTERLY">Paid out quarterly</option>
+                    </select>
+                  </Field>
+                  <Field id="fd-start" label="Start date" required>
+                    <input id="fd-start" {...fdForm.register('startDate')} type="date" className={FIELD} />
+                  </Field>
+                  <Field id="fd-maturity" label="Maturity date" required>
+                    <input id="fd-maturity" {...fdForm.register('maturityDate')} type="date" className={FIELD} />
+                  </Field>
+                  <Field id="fd-status" label="Status" required>
+                    <select id="fd-status" {...fdForm.register('status')} className={FIELD}>
+                      <option value="ACTIVE">Running</option>
+                      <option value="MATURED">Matured</option>
+                      <option value="BROKEN">Broken early</option>
+                    </select>
+                  </Field>
+                  <Field id="fd-notes" label="Notes">
+                    <input id="fd-notes" {...fdForm.register('notes')} placeholder="Optional" className={FIELD} />
+                  </Field>
+                  <div className="flex flex-wrap gap-x-6 gap-y-2 sm:col-span-2">
+                    <label className="flex items-center gap-2 text-sm"><input type="checkbox" {...fdForm.register('isTaxSaver')} className="h-4 w-4 accent-primary" />Tax saver FD (80C)</label>
+                    <label className="flex items-center gap-2 text-sm"><input type="checkbox" {...fdForm.register('tdsApplicable')} className="h-4 w-4 accent-primary" />TDS applies</label>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className="grid gap-3.5 sm:grid-cols-2">
-                <Field id="rd-bank" label="Bank" required error={rdForm.formState.errors.bankName?.message}>
-                  <input id="rd-bank" {...rdForm.register('bankName')} placeholder="e.g. HDFC Bank" className={FIELD} />
-                </Field>
-                <Field id="rd-monthly" label="Every month (₹)" required>
-                  <input id="rd-monthly" {...rdForm.register('monthlyInstallment')} type="number" className={FIELD} />
-                </Field>
-                <Field id="rd-rate" label="Rate (% a year)" required>
-                  <input id="rd-rate" {...rdForm.register('interestRate')} type="number" step="0.01" className={FIELD} />
-                </Field>
-                <Field id="rd-tenure" label="Tenure (months)" required>
-                  <input id="rd-tenure" {...rdForm.register('tenureMonths')} type="number" className={FIELD} />
-                </Field>
-                <Field id="rd-status" label="Status" required>
-                  <select id="rd-status" {...rdForm.register('status')} className={FIELD}>
-                    <option value="ACTIVE">Running</option>
-                    <option value="MATURED">Matured</option>
-                    <option value="CLOSED">Closed</option>
-                  </select>
-                </Field>
-                <Field id="rd-start" label="Start date" required>
-                  <input id="rd-start" {...rdForm.register('startDate')} type="date" className={FIELD} />
-                </Field>
-                <Field id="rd-maturity" label="Maturity date" required>
-                  <input id="rd-maturity" {...rdForm.register('maturityDate')} type="date" className={FIELD} />
-                </Field>
-                <Field id="rd-notes" label="Notes" className="sm:col-span-2">
-                  <input id="rd-notes" {...rdForm.register('notes')} placeholder="Optional" className={FIELD} />
-                </Field>
-              </div>
-            )}
+              ) : (
+                <div className="grid gap-3.5 sm:grid-cols-2">
+                  <Field id="rd-bank" label="Bank" required error={rdForm.formState.errors.bankName?.message}>
+                    <input id="rd-bank" {...rdForm.register('bankName')} placeholder="e.g. HDFC Bank" className={FIELD} />
+                  </Field>
+                  <Field id="rd-monthly" label="Every month (₹)" required>
+                    <input id="rd-monthly" {...rdForm.register('monthlyInstallment')} type="number" className={FIELD} />
+                  </Field>
+                  <Field id="rd-rate" label="Rate (% a year)" required>
+                    <input id="rd-rate" {...rdForm.register('interestRate')} type="number" step="0.01" className={FIELD} />
+                  </Field>
+                  <Field id="rd-tenure" label="Tenure (months)" required>
+                    <input id="rd-tenure" {...rdForm.register('tenureMonths')} type="number" className={FIELD} />
+                  </Field>
+                  <Field id="rd-status" label="Status" required>
+                    <select id="rd-status" {...rdForm.register('status')} className={FIELD}>
+                      <option value="ACTIVE">Running</option>
+                      <option value="MATURED">Matured</option>
+                      <option value="CLOSED">Closed</option>
+                    </select>
+                  </Field>
+                  <Field id="rd-start" label="Start date" required>
+                    <input id="rd-start" {...rdForm.register('startDate')} type="date" className={FIELD} />
+                  </Field>
+                  <Field id="rd-maturity" label="Maturity date" required>
+                    <input id="rd-maturity" {...rdForm.register('maturityDate')} type="date" className={FIELD} />
+                  </Field>
+                  <Field id="rd-notes" label="Notes" className="sm:col-span-2">
+                    <input id="rd-notes" {...rdForm.register('notes')} placeholder="Optional" className={FIELD} />
+                  </Field>
+                </div>
+              )}
 
-            {failed && (
-              <p role="alert" className="text-sm text-destructive">
-                {(failed as any)?.response?.data?.message ?? 'Deposit could not be saved'}
-              </p>
-            )}
-          </div>
-          <div className="flex justify-end gap-2.5 border-t border-border px-5 py-[18px] sm:px-7">
-            <Button type="button" variant="outline" className="h-11" onClick={onClose}>Cancel</Button>
-            <Button type="submit" className="h-11 px-[18px]" disabled={pending}>
-              {pending ? 'Saving…' : 'Save changes'}
-            </Button>
-          </div>
-        </form>
+              {failed && (
+                <p role="alert" className="text-sm text-destructive">
+                  {(failed as any)?.response?.data?.message ?? 'Deposit could not be saved'}
+                </p>
+              )}
+            </div>
+            <div className="flex justify-end gap-2.5 border-t border-border px-5 py-[18px] sm:px-7">
+              <Button type="button" variant="outline" className="h-11" onClick={onClose}>Cancel</Button>
+              <Button type="submit" className="h-11 px-[18px]" disabled={pending}>
+                {pending ? 'Saving…' : 'Save changes'}
+              </Button>
+            </div>
+          </form>
+        </div>
       </div>
-    </div>
+    </ModalScope>
   );
 }
 

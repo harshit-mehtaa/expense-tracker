@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, type ReactNode } from 'react';
+import { createContext, useContext, useId, type ReactNode } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -7,6 +7,7 @@ import { TypePill } from '@/components/investments/parts';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { cn } from '@/lib/utils';
+import { useModal } from '@/hooks/useModal';
 
 /**
  * Pieces every Tax Centre tab shares: the frame (header + tabs + panel), the modal the
@@ -72,7 +73,8 @@ export function TaxFrame({ eyebrow, title, titleLabel, actions, note, children }
   );
 }
 
-/** The overlay the profile form and schedule editors open in. Escape and the backdrop close it. */
+/** The overlay the profile form and schedule editors open in. Escape and the backdrop close it;
+ * Tab stays inside and focus returns on close (useModal). */
 export function TaxDialog({ title, subtitle, onClose, children, className }: {
   title: string;
   subtitle?: ReactNode;
@@ -81,11 +83,7 @@ export function TaxDialog({ title, subtitle, onClose, children, className }: {
   className?: string;
 }) {
   const titleId = useId();
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [onClose]);
+  const panel = useModal(onClose);
 
   return (
     <div
@@ -93,6 +91,7 @@ export function TaxDialog({ title, subtitle, onClose, children, className }: {
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
+        ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

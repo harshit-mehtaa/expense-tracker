@@ -206,6 +206,21 @@ describe('Family Members page — row actions', () => {
     expect(screen.queryByRole('menuitem', { name: 'Edit details' })).toBeNull();
   });
 
+  it('Escape closes the edit dialog, which keeps Tab inside it', async () => {
+    const { user } = await renderRoster();
+    await openMenuFor(user, 'Ravi');
+    await user.click(screen.getByRole('menuitem', { name: 'Edit details' }));
+    const heading = await screen.findByRole('heading', { name: /edit member details/i });
+    const panel = heading.closest('[role="dialog"]') as HTMLElement;
+    expect(panel.contains(document.activeElement)).toBe(true);
+
+    for (let i = 0; i < 12; i += 1) await user.tab();
+    expect(panel.contains(document.activeElement)).toBe(true);
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('heading', { name: /edit member details/i })).toBeNull();
+  });
+
   it('does not offer "Delete Member" on your own row', async () => {
     const { user } = await renderRoster();
     await openMenuFor(user, 'Asha');

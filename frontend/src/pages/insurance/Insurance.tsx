@@ -28,6 +28,7 @@ import { FYSelect } from '@/components/shared/FYSelect';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { AddPolicyDialog } from '@/components/insurance/AddPolicyDialog';
+import { ModalScope } from '@/hooks/useModal';
 
 
 const POLICY_TYPE_LABELS: Record<string, string> = {
@@ -483,163 +484,165 @@ export default function InsurancePage() {
         />
       )}
       {showForm && editing && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="policy-form-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
-            <h2 id="policy-form-title" className="text-xl font-semibold mb-4">Edit Policy</h2>
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <Label htmlFor="policy-type" required>Policy Type</Label>
-                  <select id="policy-type" {...register('policyType')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                    {Object.entries(POLICY_TYPE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <Label required>Provider Name</Label>
-                  <Input {...register('providerName')} placeholder="LIC, HDFC Life…" />
-                  {errors.providerName && <p className="text-xs text-destructive">{errors.providerName.message}</p>}
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="policy-number" required>Policy Number</Label>
-                  <Input id="policy-number" {...register('policyNumber')} />
-                  {errors.policyNumber && <p className="text-xs text-destructive">{errors.policyNumber.message}</p>}
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="policy-name" required>Policy Name</Label>
-                  <Input id="policy-name" {...register('policyName')} placeholder="e.g., Jeevan Anand" />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="policy-sum-assured" required>Sum Assured (₹)</Label>
-                  <Input id="policy-sum-assured" {...register('sumAssured')} type="number" />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="policy-premium-amount" required>Premium Amount (₹)</Label>
-                  <Input id="policy-premium-amount" {...register('premiumAmount')} type="number" />
-                </div>
-                <div className="space-y-1">
-                  <Label required>Frequency</Label>
-                  <select {...register('premiumFrequency')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                    {Object.entries(FREQ_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="policy-premium-due-date">Premium Due Day (1-31, optional)</Label>
-                  <Input id="policy-premium-due-date" {...register('premiumDueDate')} type="number" min="1" max="31" />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="policy-start-date" required>Start Date</Label>
-                  <Input id="policy-start-date" {...register('startDate')} type="date" />
-                </div>
-                <div className="space-y-1">
-                  <Label>End/Maturity Date (optional)</Label>
-                  <Input {...register('endDate')} type="date" />
-                </div>
-                <div className="space-y-1">
-                  <Label>Nominee</Label>
-                  <p className="flex min-h-9 items-center text-sm text-muted-foreground">
-                    {editing?.nomination ? `${nominationText(editing.nomination)} · ` : 'Recorded on '}
-                    <Link to="/settings?tab=nominees" className="ml-1 font-semibold text-primary-text hover:underline">
-                      {editing?.nomination ? 'edit on Nominees' : 'Nominees'}
-                    </Link>
-                  </p>
-                </div>
-                <div className="space-y-1">
-                  <Label>Agent Contact (optional)</Label>
-                  <Input {...register('agentContact')} placeholder="+91 98765 43210" />
-                </div>
-              </div>
-              {watchedPolicyType === 'VEHICLE' && (
-                <div className="space-y-1">
-                  <Label>Covers (optional)</Label>
-                  {isAssetsError ? (
-                    <p className="text-xs text-destructive">
-                      Couldn't load vehicles — an existing link won't show here, but is unaffected.
+        <ModalScope onClose={closeForm}>
+          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+            <div role="dialog" aria-modal="true" aria-labelledby="policy-form-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
+              <h2 id="policy-form-title" className="text-xl font-semibold mb-4">Edit Policy</h2>
+              <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <Label htmlFor="policy-type" required>Policy Type</Label>
+                    <select id="policy-type" {...register('policyType')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                      {Object.entries(POLICY_TYPE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label required>Provider Name</Label>
+                    <Input {...register('providerName')} placeholder="LIC, HDFC Life…" />
+                    {errors.providerName && <p className="text-xs text-destructive">{errors.providerName.message}</p>}
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="policy-number" required>Policy Number</Label>
+                    <Input id="policy-number" {...register('policyNumber')} />
+                    {errors.policyNumber && <p className="text-xs text-destructive">{errors.policyNumber.message}</p>}
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="policy-name" required>Policy Name</Label>
+                    <Input id="policy-name" {...register('policyName')} placeholder="e.g., Jeevan Anand" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="policy-sum-assured" required>Sum Assured (₹)</Label>
+                    <Input id="policy-sum-assured" {...register('sumAssured')} type="number" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="policy-premium-amount" required>Premium Amount (₹)</Label>
+                    <Input id="policy-premium-amount" {...register('premiumAmount')} type="number" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label required>Frequency</Label>
+                    <select {...register('premiumFrequency')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                      {Object.entries(FREQ_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="policy-premium-due-date">Premium Due Day (1-31, optional)</Label>
+                    <Input id="policy-premium-due-date" {...register('premiumDueDate')} type="number" min="1" max="31" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="policy-start-date" required>Start Date</Label>
+                    <Input id="policy-start-date" {...register('startDate')} type="date" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>End/Maturity Date (optional)</Label>
+                    <Input {...register('endDate')} type="date" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Nominee</Label>
+                    <p className="flex min-h-9 items-center text-sm text-muted-foreground">
+                      {editing?.nomination ? `${nominationText(editing.nomination)} · ` : 'Recorded on '}
+                      <Link to="/settings?tab=nominees" className="ml-1 font-semibold text-primary-text hover:underline">
+                        {editing?.nomination ? 'edit on Nominees' : 'Nominees'}
+                      </Link>
                     </p>
-                  ) : candidateVehicles.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">
-                      No vehicle assets yet — add one on the Assets page first.
-                    </p>
-                  ) : (
-                    <div className="max-h-40 overflow-y-auto rounded-md border p-2 space-y-1">
-                      {candidateVehicles.map((v) => (
-                        <label key={v.id} className="flex items-center gap-2 cursor-pointer text-sm">
-                          <input
-                            type="checkbox"
-                            checked={selectedVehicleIds.includes(v.id)}
-                            onChange={() => toggleVehicle(v.id)}
-                            className="rounded"
-                          />
-                          <span>
-                            {v.name}
-                            {v.registrationNumber && ` (${v.registrationNumber})`}
-                            {v.insurancePolicyId && v.insurancePolicyId !== editing?.id && (
-                              <span className="text-xs text-muted-foreground">
-                                {' '}— currently linked to {v.insurancePolicy?.providerName ?? 'another policy'}
-                                {v.insurancePolicy?.policyName ? ` · ${v.insurancePolicy.policyName}` : ''}
-                              </span>
-                            )}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Agent Contact (optional)</Label>
+                    <Input {...register('agentContact')} placeholder="+91 98765 43210" />
+                  </div>
+                </div>
+                {watchedPolicyType === 'VEHICLE' && (
+                  <div className="space-y-1">
+                    <Label>Covers (optional)</Label>
+                    {isAssetsError ? (
+                      <p className="text-xs text-destructive">
+                        Couldn't load vehicles — an existing link won't show here, but is unaffected.
+                      </p>
+                    ) : candidateVehicles.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        No vehicle assets yet — add one on the Assets page first.
+                      </p>
+                    ) : (
+                      <div className="max-h-40 overflow-y-auto rounded-md border p-2 space-y-1">
+                        {candidateVehicles.map((v) => (
+                          <label key={v.id} className="flex items-center gap-2 cursor-pointer text-sm">
+                            <input
+                              type="checkbox"
+                              checked={selectedVehicleIds.includes(v.id)}
+                              onChange={() => toggleVehicle(v.id)}
+                              className="rounded"
+                            />
+                            <span>
+                              {v.name}
+                              {v.registrationNumber && ` (${v.registrationNumber})`}
+                              {v.insurancePolicyId && v.insurancePolicyId !== editing?.id && (
+                                <span className="text-xs text-muted-foreground">
+                                  {' '}— currently linked to {v.insurancePolicy?.providerName ?? 'another policy'}
+                                  {v.insurancePolicy?.policyName ? ` · ${v.insurancePolicy.policyName}` : ''}
+                                </span>
+                              )}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-4">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" {...register('is80cEligible')} className="rounded" />
+                    <span className="text-sm">80C Eligible (LIC premiums etc.)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" {...register('is80dEligible')} className="rounded" />
+                    <span className="text-sm">80D Eligible (Health insurance)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" {...register('isForParents')} className="rounded" />
+                    <span className="text-sm">For Parents (80D parents sub-limit ₹25K)</span>
+                  </label>
+                </div>
+                <div className="space-y-1">
+                  <Label>Notes (optional)</Label>
+                  <Input {...register('notes')} placeholder="Optional notes" />
+                </div>
+                <div className="flex flex-wrap justify-end gap-3 pt-2">
+                  {/* Delete lives here, behind a second click, rather than as a bare icon on
+                      every card where one stray tap removed a policy. */}
+                  {editing && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="mr-auto text-destructive"
+                      disabled={isSaving || deleteMutation.isPending}
+                      onClick={() => {
+                        if (!confirmDelete) { setConfirmDelete(true); return; }
+                        deleteMutation.mutate(editing.id, { onSuccess: closeForm });
+                      }}
+                    >
+                      {confirmDelete ? 'Yes, delete this policy' : 'Delete policy'}
+                    </Button>
                   )}
-                </div>
-              )}
-              <div className="flex flex-wrap gap-4">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" {...register('is80cEligible')} className="rounded" />
-                  <span className="text-sm">80C Eligible (LIC premiums etc.)</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" {...register('is80dEligible')} className="rounded" />
-                  <span className="text-sm">80D Eligible (Health insurance)</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" {...register('isForParents')} className="rounded" />
-                  <span className="text-sm">For Parents (80D parents sub-limit ₹25K)</span>
-                </label>
-              </div>
-              <div className="space-y-1">
-                <Label>Notes (optional)</Label>
-                <Input {...register('notes')} placeholder="Optional notes" />
-              </div>
-              <div className="flex flex-wrap justify-end gap-3 pt-2">
-                {/* Delete lives here, behind a second click, rather than as a bare icon on
-                    every card where one stray tap removed a policy. */}
-                {editing && (
                   <Button
                     type="button"
                     variant="outline"
-                    className="mr-auto text-destructive"
-                    disabled={isSaving || deleteMutation.isPending}
-                    onClick={() => {
-                      if (!confirmDelete) { setConfirmDelete(true); return; }
-                      deleteMutation.mutate(editing.id, { onSuccess: closeForm });
-                    }}
+                    // Disabled while saving: the modal is the only way to reach a
+                    // different Edit/Add session (the backdrop below it blocks clicks),
+                    // so this is what stops a still-in-flight submission's own
+                    // end-of-flow (setShowForm(false) etc.) from later closing/resetting
+                    // a DIFFERENT form the user opened in the meantime.
+                    disabled={isSaving}
+                    onClick={closeForm}
                   >
-                    {confirmDelete ? 'Yes, delete this policy' : 'Delete policy'}
+                    Cancel
                   </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  // Disabled while saving: the modal is the only way to reach a
-                  // different Edit/Add session (the backdrop below it blocks clicks),
-                  // so this is what stops a still-in-flight submission's own
-                  // end-of-flow (setShowForm(false) etc.) from later closing/resetting
-                  // a DIFFERENT form the user opened in the meantime.
-                  disabled={isSaving}
-                  onClick={closeForm}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={isSaving}>
-                  Update Policy
-                </Button>
-              </div>
-            </form>
+                  <Button type="submit" disabled={isSaving}>
+                    Update Policy
+                  </Button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
+        </ModalScope>
       )}
     </div>
   );

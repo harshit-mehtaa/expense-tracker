@@ -238,9 +238,10 @@ describe('CommandPalette — dismissal', () => {
 
   it('closes when the backdrop itself is clicked', async () => {
     const user = userEvent.setup();
-    const { container, onClose } = renderPalette();
+    const { onClose } = renderPalette();
 
-    await user.click(container.firstElementChild as HTMLElement);
+    // The backdrop is the dialog panel's parent.
+    await user.click(screen.getByRole('dialog').parentElement as HTMLElement);
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });

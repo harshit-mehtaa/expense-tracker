@@ -6,6 +6,7 @@ import { CommandPalette } from '@/components/shared/CommandPalette';
 import { ErrorBoundary } from '@/components/shared/ErrorBoundary';
 import { CommandPaletteContext } from '@/contexts/CommandPaletteContext';
 import { useHideAmounts } from '@/contexts/HideAmountsContext';
+import { ModalScope } from '@/hooks/useModal';
 
 /**
  * The app frame, as the reskin draws it: a sidebar and the page — no app-wide top bar.
@@ -44,17 +45,19 @@ export function AppShell() {
         <Sidebar />
       </div>
       {showNav && (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <button
-            type="button"
-            aria-label="Close navigation"
-            className="absolute inset-0 h-full w-full bg-black/40"
-            onClick={() => setShowNav(false)}
-          />
-          <div className="relative h-full w-[220px] animate-slide-up-fade">
-            <Sidebar onNavigate={() => setShowNav(false)} />
+        <ModalScope onClose={() => setShowNav(false)}>
+          <div className="fixed inset-0 z-40 lg:hidden">
+            <button
+              type="button"
+              aria-label="Close navigation"
+              className="absolute inset-0 h-full w-full bg-black/40"
+              onClick={() => setShowNav(false)}
+            />
+            <div className="relative h-full w-[220px] animate-slide-up-fade">
+              <Sidebar onNavigate={() => setShowNav(false)} />
+            </div>
           </div>
-        </div>
+        </ModalScope>
       )}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">

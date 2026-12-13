@@ -28,6 +28,7 @@ import RealEstatePage from '@/pages/investments/RealEstate';
 import { RecordSaleDialog, goldSaleOption, propertySaleOption, type SaleOption } from '@/components/investments/RecordSaleDialog';
 import { AddAssetDialog, type AssetKind } from '@/components/investments/AddAssetDialog';
 import { Rupees, dayMonth, firstName, gainTone, monthYear } from '@/components/investments/parts';
+import { ModalScope } from '@/hooks/useModal';
 
 /**
  * Everything the family owns outside bank and market accounts: real estate, gold,
@@ -710,117 +711,119 @@ export default function AssetsPage() {
       )}
 
       {showForm && editingAsset && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
-          <div role="dialog" aria-modal="true" aria-labelledby="asset-form-title" className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-popover">
-            <h2 id="asset-form-title" className="mb-4 text-xl font-semibold">Edit asset</h2>
-            <form
-              onSubmit={form.handleSubmit((data) => updateMutation.mutate({ id: editingAsset.id, data }))}
-              className="space-y-4"
-            >
-              <div className="space-y-1">
-                <Label htmlFor="asset-type" required>Type</Label>
-                {/* GOLD is excluded here — a real gold holding belongs on the Gold tab
-                    (grams/price-per-gram/P&L), and letting this generic form create a
-                    bare GOLD asset would be a strictly worse duplicate record. Kept
-                    selectable only when editing an asset that is ALREADY GOLD (created
-                    via the Loans collateral picker, which still offers the full
-                    ASSET_TYPES map — that flow is unaffected by this exclusion), so an
-                    uncontrolled <select> can't silently fall back to its first option
-                    and rewrite the asset's type on save. */}
-                <select id="asset-type" {...form.register('assetType')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                  {Object.entries(ASSET_TYPES)
-                    .filter(([v]) => v !== 'GOLD' || editingAsset.assetType === 'GOLD')
-                    .map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="asset-name" required>Name</Label>
-                <Input id="asset-name" {...form.register('name')} placeholder={watchedAssetType === 'VEHICLE' ? 'e.g. Honda City' : 'e.g. Painting'} />
-                {form.formState.errors.name && <p className="text-xs text-destructive">{form.formState.errors.name.message}</p>}
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="asset-value" required>Current Value (₹)</Label>
-                <Input id="asset-value" {...form.register('value')} type="number" step="1000" />
-              </div>
-              {watchedAssetType === 'VEHICLE' && (
+        <ModalScope onClose={closeForm}>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
+            <div role="dialog" aria-modal="true" aria-labelledby="asset-form-title" className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-popover">
+              <h2 id="asset-form-title" className="mb-4 text-xl font-semibold">Edit asset</h2>
+              <form
+                onSubmit={form.handleSubmit((data) => updateMutation.mutate({ id: editingAsset.id, data }))}
+                className="space-y-4"
+              >
                 <div className="space-y-1">
-                  <Label htmlFor="asset-vehicle-type" required>Vehicle Type</Label>
-                  <select id="asset-vehicle-type" {...form.register('vehicleType')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                    <option value="">Select…</option>
-                    {Object.entries(VEHICLE_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  <Label htmlFor="asset-type" required>Type</Label>
+                  {/* GOLD is excluded here — a real gold holding belongs on the Gold tab
+                      (grams/price-per-gram/P&L), and letting this generic form create a
+                      bare GOLD asset would be a strictly worse duplicate record. Kept
+                      selectable only when editing an asset that is ALREADY GOLD (created
+                      via the Loans collateral picker, which still offers the full
+                      ASSET_TYPES map — that flow is unaffected by this exclusion), so an
+                      uncontrolled <select> can't silently fall back to its first option
+                      and rewrite the asset's type on save. */}
+                  <select id="asset-type" {...form.register('assetType')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                    {Object.entries(ASSET_TYPES)
+                      .filter(([v]) => v !== 'GOLD' || editingAsset.assetType === 'GOLD')
+                      .map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
-                  {form.formState.errors.vehicleType && <p className="text-xs text-destructive">{form.formState.errors.vehicleType.message}</p>}
                 </div>
-              )}
-              {watchedAssetType === 'VEHICLE' && (
-                <>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="space-y-1">
-                      <Label htmlFor="asset-make">Make (optional)</Label>
-                      <Input id="asset-make" {...form.register('make')} placeholder="Honda" />
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="asset-model">Model (optional)</Label>
-                      <Input id="asset-model" {...form.register('model')} placeholder="City" />
-                    </div>
-                  </div>
+                <div className="space-y-1">
+                  <Label htmlFor="asset-name" required>Name</Label>
+                  <Input id="asset-name" {...form.register('name')} placeholder={watchedAssetType === 'VEHICLE' ? 'e.g. Honda City' : 'e.g. Painting'} />
+                  {form.formState.errors.name && <p className="text-xs text-destructive">{form.formState.errors.name.message}</p>}
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="asset-value" required>Current Value (₹)</Label>
+                  <Input id="asset-value" {...form.register('value')} type="number" step="1000" />
+                </div>
+                {watchedAssetType === 'VEHICLE' && (
                   <div className="space-y-1">
-                    <Label htmlFor="asset-registration">Registration Number (optional)</Label>
-                    <Input id="asset-registration" {...form.register('registrationNumber')} placeholder="KA01AB1234" />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="asset-fuel-type">Fuel Type (optional)</Label>
-                    <select id="asset-fuel-type" {...form.register('fuelType')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                    <Label htmlFor="asset-vehicle-type" required>Vehicle Type</Label>
+                    <select id="asset-vehicle-type" {...form.register('vehicleType')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
                       <option value="">Select…</option>
-                      {Object.entries(FUEL_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      {Object.entries(VEHICLE_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                     </select>
+                    {form.formState.errors.vehicleType && <p className="text-xs text-destructive">{form.formState.errors.vehicleType.message}</p>}
                   </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="asset-insurance">Insurance Policy (optional)</Label>
-                    {/* Controlled, unlike vehicleType/fuelType above: those two select
-                        from static maps that render synchronously on mount, so RHF's
-                        register-driven uncontrolled value applies cleanly. This one's
-                        options arrive from an async query gated on the form being open,
-                        so an uncontrolled select would apply openEdit's reset value
-                        before the matching <option> exists and silently fail to select
-                        it once the options do arrive. */}
-                    <select
-                      id="asset-insurance"
-                      {...form.register('insurancePolicyId')}
-                      value={watchedInsurancePolicyId ?? ''}
-                      onChange={(e) => form.setValue('insurancePolicyId', e.target.value)}
-                      className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                    >
-                      <option value="">Not linked</option>
-                      {vehiclePolicies.map((p) => (
-                        <option key={p.id} value={p.id}>{p.providerName} · {p.policyName}</option>
-                      ))}
-                    </select>
-                    {isPoliciesError && (
-                      <p className="text-xs text-destructive">
-                        Couldn't load insurance policies — an existing link won't show here, but is unaffected.
-                      </p>
-                    )}
-                  </div>
-                </>
-              )}
-              <div className="space-y-1">
-                <Label htmlFor="asset-purchase-date">Purchase Date (optional)</Label>
-                <Input id="asset-purchase-date" {...form.register('purchaseDate')} type="date" />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="asset-notes">Notes (optional)</Label>
-                <Input id="asset-notes" {...form.register('notes')} />
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={closeForm}>Cancel</Button>
-                <Button type="submit" disabled={updateMutation.isPending}>
-                  Save
-                </Button>
-              </div>
-            </form>
+                )}
+                {watchedAssetType === 'VEHICLE' && (
+                  <>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <Label htmlFor="asset-make">Make (optional)</Label>
+                        <Input id="asset-make" {...form.register('make')} placeholder="Honda" />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="asset-model">Model (optional)</Label>
+                        <Input id="asset-model" {...form.register('model')} placeholder="City" />
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="asset-registration">Registration Number (optional)</Label>
+                      <Input id="asset-registration" {...form.register('registrationNumber')} placeholder="KA01AB1234" />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="asset-fuel-type">Fuel Type (optional)</Label>
+                      <select id="asset-fuel-type" {...form.register('fuelType')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                        <option value="">Select…</option>
+                        {Object.entries(FUEL_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="asset-insurance">Insurance Policy (optional)</Label>
+                      {/* Controlled, unlike vehicleType/fuelType above: those two select
+                          from static maps that render synchronously on mount, so RHF's
+                          register-driven uncontrolled value applies cleanly. This one's
+                          options arrive from an async query gated on the form being open,
+                          so an uncontrolled select would apply openEdit's reset value
+                          before the matching <option> exists and silently fail to select
+                          it once the options do arrive. */}
+                      <select
+                        id="asset-insurance"
+                        {...form.register('insurancePolicyId')}
+                        value={watchedInsurancePolicyId ?? ''}
+                        onChange={(e) => form.setValue('insurancePolicyId', e.target.value)}
+                        className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                      >
+                        <option value="">Not linked</option>
+                        {vehiclePolicies.map((p) => (
+                          <option key={p.id} value={p.id}>{p.providerName} · {p.policyName}</option>
+                        ))}
+                      </select>
+                      {isPoliciesError && (
+                        <p className="text-xs text-destructive">
+                          Couldn't load insurance policies — an existing link won't show here, but is unaffected.
+                        </p>
+                      )}
+                    </div>
+                  </>
+                )}
+                <div className="space-y-1">
+                  <Label htmlFor="asset-purchase-date">Purchase Date (optional)</Label>
+                  <Input id="asset-purchase-date" {...form.register('purchaseDate')} type="date" />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="asset-notes">Notes (optional)</Label>
+                  <Input id="asset-notes" {...form.register('notes')} />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={closeForm}>Cancel</Button>
+                  <Button type="submit" disabled={updateMutation.isPending}>
+                    Save
+                  </Button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
+        </ModalScope>
       )}
     </div>
   );

@@ -28,6 +28,7 @@ import { MASKED, dayMonth, ordinal, rupees } from './display';
 import { useHideAmounts } from '@/contexts/HideAmountsContext';
 import { AccountCardShell } from './AccountCardShell';
 import { invalidateNetWorth } from '@/lib/queryInvalidation';
+import { ModalScope } from '@/hooks/useModal';
 
 const RETIREMENT_TYPES = ['EPF', 'PPF'];
 const SAVINGS_TYPES = [...RETIREMENT_TYPES, 'DEMAT'];
@@ -495,178 +496,184 @@ export default function AccountsPage() {
 
       {/* Set balance from statement */}
       {statementAccount && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="statement-balance-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
-            <h2 id="statement-balance-title" className="text-xl font-semibold">Set balance from statement</h2>
-            <p className="text-sm text-muted-foreground">
-              {statementAccount.bankName} {statementAccount.accountNumberLast4 ? `•••• ${statementAccount.accountNumberLast4}` : ''}
-            </p>
-            <BalanceFromStatement account={statementAccount} />
-            <div className="flex justify-end pt-2">
-              <Button variant="outline" onClick={() => setStatementAccount(null)}>Close</Button>
+        <ModalScope onClose={() => setStatementAccount(null)}>
+          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+            <div role="dialog" aria-modal="true" aria-labelledby="statement-balance-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
+              <h2 id="statement-balance-title" className="text-xl font-semibold">Set balance from statement</h2>
+              <p className="text-sm text-muted-foreground">
+                {statementAccount.bankName} {statementAccount.accountNumberLast4 ? `•••• ${statementAccount.accountNumberLast4}` : ''}
+              </p>
+              <BalanceFromStatement account={statementAccount} />
+              <div className="flex justify-end pt-2">
+                <Button variant="outline" onClick={() => setStatementAccount(null)}>Close</Button>
+              </div>
             </div>
           </div>
-        </div>
+        </ModalScope>
       )}
 
       {/* Reconcile Modal */}
       {reconciling && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="reconcile-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
-            <h2 id="reconcile-title" className="text-xl font-semibold">Reconcile Balance</h2>
-            <p className="text-sm text-muted-foreground">
-              {reconciling.bankName} {reconciling.accountNumberLast4 ? `•••• ${reconciling.accountNumberLast4}` : ''}
-            </p>
-            <div className="space-y-1">
-              <Label htmlFor="reconcile-balance" required>Actual Balance (₹)</Label>
-              <Input
-                id="reconcile-balance"
-                type="number"
-                step="0.01"
-                value={reconcileBalance}
-                onChange={(e) => setReconcileBalance(e.target.value)}
-                placeholder="Enter your actual bank balance"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="reconcile-note">Note (optional)</Label>
-              <Input
-                id="reconcile-note"
-                value={reconcileNote}
-                onChange={(e) => setReconcileNote(e.target.value)}
-                placeholder="e.g. Monthly bank statement check"
-              />
-            </div>
-            {reconcileMutation.isError && (
-              <p className="text-sm text-destructive">
-                {(reconcileMutation.error as any)?.response?.data?.message ?? 'Reconciliation failed'}
+        <ModalScope onClose={() => { setReconciling(null); setReconcileBalance(''); setReconcileNote(''); }}>
+          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+            <div role="dialog" aria-modal="true" aria-labelledby="reconcile-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
+              <h2 id="reconcile-title" className="text-xl font-semibold">Reconcile Balance</h2>
+              <p className="text-sm text-muted-foreground">
+                {reconciling.bankName} {reconciling.accountNumberLast4 ? `•••• ${reconciling.accountNumberLast4}` : ''}
               </p>
-            )}
-            <div className="flex justify-end gap-3 pt-2">
-              <Button
-                variant="outline"
-                onClick={() => { setReconciling(null); setReconcileBalance(''); setReconcileNote(''); }}
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={() => reconcileMutation.mutate({
-                  id: reconciling.id,
-                  actualBalance: parseFloat(reconcileBalance),
-                  note: reconcileNote || undefined,
-                })}
-                disabled={reconcileMutation.isPending || !reconcileBalance || isNaN(parseFloat(reconcileBalance))}
-              >
-                {reconcileMutation.isPending ? 'Reconciling…' : 'Reconcile'}
-              </Button>
+              <div className="space-y-1">
+                <Label htmlFor="reconcile-balance" required>Actual Balance (₹)</Label>
+                <Input
+                  id="reconcile-balance"
+                  type="number"
+                  step="0.01"
+                  value={reconcileBalance}
+                  onChange={(e) => setReconcileBalance(e.target.value)}
+                  placeholder="Enter your actual bank balance"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="reconcile-note">Note (optional)</Label>
+                <Input
+                  id="reconcile-note"
+                  value={reconcileNote}
+                  onChange={(e) => setReconcileNote(e.target.value)}
+                  placeholder="e.g. Monthly bank statement check"
+                />
+              </div>
+              {reconcileMutation.isError && (
+                <p className="text-sm text-destructive">
+                  {(reconcileMutation.error as any)?.response?.data?.message ?? 'Reconciliation failed'}
+                </p>
+              )}
+              <div className="flex justify-end gap-3 pt-2">
+                <Button
+                  variant="outline"
+                  onClick={() => { setReconciling(null); setReconcileBalance(''); setReconcileNote(''); }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => reconcileMutation.mutate({
+                    id: reconciling.id,
+                    actualBalance: parseFloat(reconcileBalance),
+                    note: reconcileNote || undefined,
+                  })}
+                  disabled={reconcileMutation.isPending || !reconcileBalance || isNaN(parseFloat(reconcileBalance))}
+                >
+                  {reconcileMutation.isPending ? 'Reconciling…' : 'Reconcile'}
+                </Button>
+              </div>
             </div>
           </div>
-        </div>
+        </ModalScope>
       )}
 
       {/* Opening Balance Modal */}
       {settingAnchor && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="opening-balance-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
-            <h2 id="opening-balance-title" className="text-xl font-semibold">Opening Balance</h2>
-            <p className="text-sm text-muted-foreground">
-              {settingAnchor.bankName} {settingAnchor.accountNumberLast4 ? `•••• ${settingAnchor.accountNumberLast4}` : ''}
-            </p>
-            {anchorResult ? (
-              <>
-                <p className="text-sm">
-                  Balance updated.
-                  {anchorResult.supersededTransactionCount > 0 ? (
-                    <> {anchorResult.supersededTransactionCount} transaction{anchorResult.supersededTransactionCount === 1 ? '' : 's'} dated on or
-                    before this date {anchorResult.supersededTransactionCount === 1 ? 'is' : 'are'} now excluded from this account's
-                    balance (still visible in your transaction list).</>
-                  ) : ' No existing transactions were affected.'}
-                </p>
-                <div className="flex justify-end pt-2">
-                  <Button onClick={closeAnchorDialog}>Done</Button>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="text-xs text-muted-foreground">
-                  Assert what this account's balance was at the end of a specific date. Every
-                  transaction dated on or before that date will be excluded from the balance
-                  going forward (they stay visible everywhere else).
-                </p>
-                <div className="space-y-1">
-                  <Label htmlFor="opening-balance-amount" required>Balance as of that date (₹)</Label>
-                  <Input
-                    id="opening-balance-amount"
-                    type="number"
-                    step="0.01"
-                    value={anchorBalance}
-                    onChange={(e) => setAnchorBalance(e.target.value)}
-                    placeholder="e.g. 50000"
-                  />
-                </div>
-                {settingAnchor.accountType === 'CREDIT_CARD' && (
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={anchorIsCreditBalance}
-                      onChange={(e) => setAnchorIsCreditBalance(e.target.checked)}
-                    />
-                    This is a credit balance (card owed you money), not an amount you owed
-                  </label>
-                )}
-                <div className="space-y-1">
-                  <Label htmlFor="opening-balance-date" required>As of date</Label>
-                  <Input
-                    id="opening-balance-date"
-                    type="date"
-                    value={anchorDate}
-                    max={todayInIST()}
-                    onChange={(e) => setAnchorDate(e.target.value)}
-                  />
-                </div>
-                {openingBalanceMutation.isError && (
-                  <p className="text-sm text-destructive">
-                    {(openingBalanceMutation.error as any)?.response?.data?.message ?? 'Failed to set opening balance'}
+        <ModalScope onClose={closeAnchorDialog}>
+          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+            <div role="dialog" aria-modal="true" aria-labelledby="opening-balance-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
+              <h2 id="opening-balance-title" className="text-xl font-semibold">Opening Balance</h2>
+              <p className="text-sm text-muted-foreground">
+                {settingAnchor.bankName} {settingAnchor.accountNumberLast4 ? `•••• ${settingAnchor.accountNumberLast4}` : ''}
+              </p>
+              {anchorResult ? (
+                <>
+                  <p className="text-sm">
+                    Balance updated.
+                    {anchorResult.supersededTransactionCount > 0 ? (
+                      <> {anchorResult.supersededTransactionCount} transaction{anchorResult.supersededTransactionCount === 1 ? '' : 's'} dated on or
+                      before this date {anchorResult.supersededTransactionCount === 1 ? 'is' : 'are'} now excluded from this account's
+                      balance (still visible in your transaction list).</>
+                    ) : ' No existing transactions were affected.'}
                   </p>
-                )}
-                <div className="flex justify-between gap-3 pt-2">
-                  {settingAnchor.openingBalanceDate && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="text-destructive"
-                      onClick={() => {
-                        if (!window.confirm(
-                          "Clearing recomputes this account's balance from its FULL transaction history — "
-                          + 'if that history predates this app, the result may look wrong. Continue?',
-                        )) return;
-                        openingBalanceMutation.mutate({ id: settingAnchor.id, openingBalance: null, openingBalanceDate: null });
-                      }}
-                      disabled={openingBalanceMutation.isPending}
-                    >
-                      Clear anchor
-                    </Button>
-                  )}
-                  <div className="flex flex-1 justify-end gap-3">
-                    <Button type="button" variant="outline" onClick={closeAnchorDialog}>Cancel</Button>
-                    <Button
-                      onClick={() => openingBalanceMutation.mutate({
-                        id: settingAnchor.id,
-                        openingBalance: settingAnchor.accountType === 'CREDIT_CARD'
-                          ? (anchorIsCreditBalance ? 1 : -1) * Math.abs(parseFloat(anchorBalance))
-                          : parseFloat(anchorBalance),
-                        openingBalanceDate: anchorDate,
-                      })}
-                      disabled={openingBalanceMutation.isPending || !anchorBalance || isNaN(parseFloat(anchorBalance)) || !anchorDate}
-                    >
-                      {openingBalanceMutation.isPending ? 'Saving…' : 'Set Balance'}
-                    </Button>
+                  <div className="flex justify-end pt-2">
+                    <Button onClick={closeAnchorDialog}>Done</Button>
                   </div>
-                </div>
-              </>
-            )}
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    Assert what this account's balance was at the end of a specific date. Every
+                    transaction dated on or before that date will be excluded from the balance
+                    going forward (they stay visible everywhere else).
+                  </p>
+                  <div className="space-y-1">
+                    <Label htmlFor="opening-balance-amount" required>Balance as of that date (₹)</Label>
+                    <Input
+                      id="opening-balance-amount"
+                      type="number"
+                      step="0.01"
+                      value={anchorBalance}
+                      onChange={(e) => setAnchorBalance(e.target.value)}
+                      placeholder="e.g. 50000"
+                    />
+                  </div>
+                  {settingAnchor.accountType === 'CREDIT_CARD' && (
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={anchorIsCreditBalance}
+                        onChange={(e) => setAnchorIsCreditBalance(e.target.checked)}
+                      />
+                      This is a credit balance (card owed you money), not an amount you owed
+                    </label>
+                  )}
+                  <div className="space-y-1">
+                    <Label htmlFor="opening-balance-date" required>As of date</Label>
+                    <Input
+                      id="opening-balance-date"
+                      type="date"
+                      value={anchorDate}
+                      max={todayInIST()}
+                      onChange={(e) => setAnchorDate(e.target.value)}
+                    />
+                  </div>
+                  {openingBalanceMutation.isError && (
+                    <p className="text-sm text-destructive">
+                      {(openingBalanceMutation.error as any)?.response?.data?.message ?? 'Failed to set opening balance'}
+                    </p>
+                  )}
+                  <div className="flex justify-between gap-3 pt-2">
+                    {settingAnchor.openingBalanceDate && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="text-destructive"
+                        onClick={() => {
+                          if (!window.confirm(
+                            "Clearing recomputes this account's balance from its FULL transaction history — "
+                            + 'if that history predates this app, the result may look wrong. Continue?',
+                          )) return;
+                          openingBalanceMutation.mutate({ id: settingAnchor.id, openingBalance: null, openingBalanceDate: null });
+                        }}
+                        disabled={openingBalanceMutation.isPending}
+                      >
+                        Clear anchor
+                      </Button>
+                    )}
+                    <div className="flex flex-1 justify-end gap-3">
+                      <Button type="button" variant="outline" onClick={closeAnchorDialog}>Cancel</Button>
+                      <Button
+                        onClick={() => openingBalanceMutation.mutate({
+                          id: settingAnchor.id,
+                          openingBalance: settingAnchor.accountType === 'CREDIT_CARD'
+                            ? (anchorIsCreditBalance ? 1 : -1) * Math.abs(parseFloat(anchorBalance))
+                            : parseFloat(anchorBalance),
+                          openingBalanceDate: anchorDate,
+                        })}
+                        disabled={openingBalanceMutation.isPending || !anchorBalance || isNaN(parseFloat(anchorBalance)) || !anchorDate}
+                      >
+                        {openingBalanceMutation.isPending ? 'Saving…' : 'Set Balance'}
+                      </Button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        </ModalScope>
       )}
 
       {dialogAccount !== undefined && (

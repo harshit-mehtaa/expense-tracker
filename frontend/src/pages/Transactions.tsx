@@ -54,6 +54,7 @@ import { TransactionDetailPane, type MarkAsAction } from '@/components/transacti
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { fyMonths } from '@/lib/homeMetrics';
 import { softAvatarStyle, firstName as memberFirstName } from '@/lib/memberAvatar';
+import { ModalScope } from '@/hooks/useModal';
 
 interface Transaction {
   id: string;
@@ -435,76 +436,78 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
   });
 
   return (
-    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-semibold">Edit Transaction</h2>
-          <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
+    <ModalScope onClose={onClose}>
+      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+        <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-xl font-semibold">Edit Transaction</h2>
+            <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
+          </div>
+          <form onSubmit={handleSubmit((data) => editMutation.mutate(data))} className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="col-span-2 space-y-1">
+                <Label required>Description</Label>
+                <Input {...register('description')} />
+                {errors.description && <p className="text-xs text-destructive">{errors.description.message}</p>}
+              </div>
+              <div className="col-span-2 space-y-1">
+                <Label>Remark (optional)</Label>
+                <Input {...register('remark')} placeholder="Bank transaction remark or note" />
+              </div>
+              <div className="space-y-1">
+                <Label required>Amount (₹)</Label>
+                <Input {...register('amount')} type="number" step="0.01" />
+                {errors.amount && <p className="text-xs text-destructive">{errors.amount.message}</p>}
+              </div>
+              <div className="space-y-1">
+                <Label required>Type</Label>
+                <select {...register('type')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                  <option value="EXPENSE">Expense</option>
+                  <option value="INCOME">Income</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label required>Date</Label>
+                <Input {...register('date')} type="date" />
+              </div>
+              <div className="space-y-1">
+                <Label>Payment Mode (optional)</Label>
+                <select {...register('paymentMode')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                  <option value="">— Select —</option>
+                  {PAYMENT_MODES.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-span-2 space-y-1">
+                <Label htmlFor="tx-edit-tags">Tags (optional)</Label>
+                <Input id="tx-edit-tags" {...register('tags')} placeholder="food, work, travel" />
+              </div>
+              <div className="col-span-2 space-y-1">
+                <Label htmlFor="tx-edit-categoryId">Category (optional)</Label>
+                <select id="tx-edit-categoryId" {...register('categoryId')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                  <option value="">— Uncategorized —</option>
+                  {showCurrentCategoryFallback && (
+                    <option value={selectedCategoryId}>
+                      {tx.categoryIcon ? `${tx.categoryIcon} ` : ''}{tx.categoryName ?? 'Selected category'}
+                    </option>
+                  )}
+                  {toCategoryTreeOptions(transactionCategories).map(({ category: c, depth }) => (
+                    <option key={c.id} value={c.id}>{getCategoryTreeOptionLabel(c, depth)}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end gap-3 pt-2">
+              <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+              <Button type="submit" disabled={editMutation.isPending}>
+                {editMutation.isPending ? 'Saving…' : 'Save Changes'}
+              </Button>
+            </div>
+          </form>
         </div>
-        <form onSubmit={handleSubmit((data) => editMutation.mutate(data))} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="col-span-2 space-y-1">
-              <Label required>Description</Label>
-              <Input {...register('description')} />
-              {errors.description && <p className="text-xs text-destructive">{errors.description.message}</p>}
-            </div>
-            <div className="col-span-2 space-y-1">
-              <Label>Remark (optional)</Label>
-              <Input {...register('remark')} placeholder="Bank transaction remark or note" />
-            </div>
-            <div className="space-y-1">
-              <Label required>Amount (₹)</Label>
-              <Input {...register('amount')} type="number" step="0.01" />
-              {errors.amount && <p className="text-xs text-destructive">{errors.amount.message}</p>}
-            </div>
-            <div className="space-y-1">
-              <Label required>Type</Label>
-              <select {...register('type')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                <option value="EXPENSE">Expense</option>
-                <option value="INCOME">Income</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <Label required>Date</Label>
-              <Input {...register('date')} type="date" />
-            </div>
-            <div className="space-y-1">
-              <Label>Payment Mode (optional)</Label>
-              <select {...register('paymentMode')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                <option value="">— Select —</option>
-                {PAYMENT_MODES.map((m) => (
-                  <option key={m} value={m}>{m}</option>
-                ))}
-              </select>
-            </div>
-            <div className="col-span-2 space-y-1">
-              <Label htmlFor="tx-edit-tags">Tags (optional)</Label>
-              <Input id="tx-edit-tags" {...register('tags')} placeholder="food, work, travel" />
-            </div>
-            <div className="col-span-2 space-y-1">
-              <Label htmlFor="tx-edit-categoryId">Category (optional)</Label>
-              <select id="tx-edit-categoryId" {...register('categoryId')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                <option value="">— Uncategorized —</option>
-                {showCurrentCategoryFallback && (
-                  <option value={selectedCategoryId}>
-                    {tx.categoryIcon ? `${tx.categoryIcon} ` : ''}{tx.categoryName ?? 'Selected category'}
-                  </option>
-                )}
-                {toCategoryTreeOptions(transactionCategories).map(({ category: c, depth }) => (
-                  <option key={c.id} value={c.id}>{getCategoryTreeOptionLabel(c, depth)}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={editMutation.isPending}>
-              {editMutation.isPending ? 'Saving…' : 'Save Changes'}
-            </Button>
-          </div>
-        </form>
       </div>
-    </div>
+    </ModalScope>
   );
 }
 
@@ -532,29 +535,31 @@ function DeleteConfirmModal({ tx, onClose }: { tx: Transaction; onClose: () => v
   });
 
   return (
-    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
-        <h2 className="text-lg font-semibold">Delete Transaction</h2>
-        <p className="text-sm text-muted-foreground">
-          Delete <span className="font-medium text-foreground">"{tx.description}"</span>? This cannot be undone.
-        </p>
-        {deleteMutation.error && (
-          <p className="text-sm text-destructive">
-            {(deleteMutation.error as any)?.response?.data?.message ?? 'Delete failed'}
+    <ModalScope onClose={onClose}>
+      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+        <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
+          <h2 className="text-lg font-semibold">Delete Transaction</h2>
+          <p className="text-sm text-muted-foreground">
+            Delete <span className="font-medium text-foreground">"{tx.description}"</span>? This cannot be undone.
           </p>
-        )}
-        <div className="flex justify-end gap-3">
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button
-            variant="destructive"
-            onClick={() => deleteMutation.mutate()}
-            disabled={deleteMutation.isPending}
-          >
-            {deleteMutation.isPending ? 'Deleting…' : 'Delete'}
-          </Button>
+          {deleteMutation.error && (
+            <p className="text-sm text-destructive">
+              {(deleteMutation.error as any)?.response?.data?.message ?? 'Delete failed'}
+            </p>
+          )}
+          <div className="flex justify-end gap-3">
+            <Button variant="outline" onClick={onClose}>Cancel</Button>
+            <Button
+              variant="destructive"
+              onClick={() => deleteMutation.mutate()}
+              disabled={deleteMutation.isPending}
+            >
+              {deleteMutation.isPending ? 'Deleting…' : 'Delete'}
+            </Button>
+          </div>
         </div>
       </div>
-    </div>
+    </ModalScope>
   );
 }
 
@@ -751,150 +756,152 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
   };
 
   return (
-    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold">{isIncomingPayment ? 'Mark as Card Payment' : 'Mark as Transfer'}</h2>
-          <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
-        </div>
-
-        <div className="rounded-lg border bg-muted/30 p-3 text-sm space-y-1">
-          <p className="font-medium truncate">{tx.description}</p>
-          <p className="text-muted-foreground">
-            {formatDate(tx.date)} · <INRDisplay amount={tx.amount} />
-          </p>
-          <p className="text-muted-foreground">
-            {isIncomingPayment ? 'To' : 'From'}: {sourceName ?? (isIncomingPayment ? 'Destination account' : 'Source account')}
-          </p>
-        </div>
-
-        {!sourceAccountId && (
-          <div className="rounded-lg border border-warning/40 bg-warning/[0.08] p-3 text-sm space-y-2">
-            <p>
-              This transaction isn't on an account yet, so there is nothing for the transfer to
-              {isIncomingPayment ? ' go into' : ' come from'}. It was probably imported without linking an account.
-            </p>
-            <div className="flex gap-2">
-              <select
-                aria-label={isIncomingPayment ? 'Account this went into' : 'Account this came from'}
-                value={pickedSourceId}
-                onChange={(e) => setPickedSourceId(e.target.value)}
-                className="min-w-0 flex-1 rounded-md border bg-background px-3 py-2 text-sm"
-              >
-                <option value="">{isIncomingPayment ? 'Which account did it go into?' : 'Which account did it come from?'}</option>
-                {sourceChoices.map((a: any) => (
-                  <option key={a.id} value={a.id}>{formatAccountOption(a)}</option>
-                ))}
-              </select>
-              <Button variant="outline" onClick={() => assignMutation.mutate()} disabled={!pickedSourceId || assignMutation.isPending}>
-                {assignMutation.isPending ? 'Setting…' : 'Set account'}
-              </Button>
-            </div>
-            {assignNote && <p className="text-xs text-warning-ink">{assignNote}</p>}
+    <ModalScope onClose={onClose}>
+      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+        <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-semibold">{isIncomingPayment ? 'Mark as Card Payment' : 'Mark as Transfer'}</h2>
+            <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
           </div>
-        )}
-        {sourceAccountId && assignNote && <p className="text-xs text-muted-foreground">{assignNote}</p>}
 
-        {sourceAccountId && (<>
+          <div className="rounded-lg border bg-muted/30 p-3 text-sm space-y-1">
+            <p className="font-medium truncate">{tx.description}</p>
+            <p className="text-muted-foreground">
+              {formatDate(tx.date)} · <INRDisplay amount={tx.amount} />
+            </p>
+            <p className="text-muted-foreground">
+              {isIncomingPayment ? 'To' : 'From'}: {sourceName ?? (isIncomingPayment ? 'Destination account' : 'Source account')}
+            </p>
+          </div>
 
-        <div className="space-y-1">
-          <Label required>{isIncomingPayment ? 'From Account' : 'To Account'}</Label>
-          <select
-            aria-label={isIncomingPayment ? 'From account' : 'To account'}
-            value={counterpartyAccountId}
-            onChange={(e) => setCounterpartyAccountId(e.target.value)}
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-          >
-            <option value="">{isIncomingPayment ? 'Select source account' : 'Select destination account'}</option>
-            {destinationAccounts.map((a: any) => (
-              <option key={a.id} value={a.id}>
-                {formatAccountOption(a)}
-              </option>
-            ))}
-          </select>
-          {suggestedNote && <p className="text-xs text-muted-foreground">{suggestedNote}</p>}
-        </div>
-
-        <label className="flex items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={adjustCounterpartyBalance}
-            onChange={(e) => {
-              setAdjustTouched(true);
-              setAdjustCounterpartyBalance(e.target.checked);
-            }}
-            className="mt-1 rounded"
-          />
-          <span>
-            {isIncomingPayment ? 'Adjust source account balance' : 'Adjust destination account balance'}
-            <span className="block text-xs text-muted-foreground">
-              {isCardPayment
-                ? 'Paying the bill reduces what you owe on the card. Leave this on unless you also import the card statement.'
-                : 'Leave unchecked if that account already has the real balance.'}
-            </span>
-          </span>
-        </label>
-
-        {counterpartyAccountId && (
-          <div className="rounded-lg border bg-muted/20 p-3 text-sm space-y-2">
-            <p className="font-medium">Matching counterparty transaction</p>
-            {isLoadingCounterpartCandidates ? (
-              <p className="text-xs text-muted-foreground">Checking imported transactions…</p>
-            ) : counterpartCandidates.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                No matching imported transaction found. The app will create the missing transfer leg.
+          {!sourceAccountId && (
+            <div className="rounded-lg border border-warning/40 bg-warning/[0.08] p-3 text-sm space-y-2">
+              <p>
+                This transaction isn't on an account yet, so there is nothing for the transfer to
+                {isIncomingPayment ? ' go into' : ' come from'}. It was probably imported without linking an account.
               </p>
-            ) : counterpartCandidates.length === 1 ? (
-              <p className="text-xs text-success-ink">
-                Found one matching imported transaction. The app will link it instead of creating a duplicate.
-              </p>
-            ) : (
-              <div className="space-y-1">
-                <p className="text-xs text-caution-ink">
-                  Multiple matching imported transactions found. Choose the correct one to link.
-                </p>
+              <div className="flex gap-2">
                 <select
-                  value={counterpartTransactionId}
-                  onChange={(e) => setCounterpartTransactionId(e.target.value)}
-                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  aria-label={isIncomingPayment ? 'Account this went into' : 'Account this came from'}
+                  value={pickedSourceId}
+                  onChange={(e) => setPickedSourceId(e.target.value)}
+                  className="min-w-0 flex-1 rounded-md border bg-background px-3 py-2 text-sm"
                 >
-                  <option value="">Select matching transaction</option>
-                  {counterpartCandidates.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {formatCounterpartCandidate(candidate)}
-                    </option>
+                  <option value="">{isIncomingPayment ? 'Which account did it go into?' : 'Which account did it come from?'}</option>
+                  {sourceChoices.map((a: any) => (
+                    <option key={a.id} value={a.id}>{formatAccountOption(a)}</option>
                   ))}
                 </select>
+                <Button variant="outline" onClick={() => assignMutation.mutate()} disabled={!pickedSourceId || assignMutation.isPending}>
+                  {assignMutation.isPending ? 'Setting…' : 'Set account'}
+                </Button>
               </div>
-            )}
+              {assignNote && <p className="text-xs text-warning-ink">{assignNote}</p>}
+            </div>
+          )}
+          {sourceAccountId && assignNote && <p className="text-xs text-muted-foreground">{assignNote}</p>}
+
+          {sourceAccountId && (<>
+
+          <div className="space-y-1">
+            <Label required>{isIncomingPayment ? 'From Account' : 'To Account'}</Label>
+            <select
+              aria-label={isIncomingPayment ? 'From account' : 'To account'}
+              value={counterpartyAccountId}
+              onChange={(e) => setCounterpartyAccountId(e.target.value)}
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+            >
+              <option value="">{isIncomingPayment ? 'Select source account' : 'Select destination account'}</option>
+              {destinationAccounts.map((a: any) => (
+                <option key={a.id} value={a.id}>
+                  {formatAccountOption(a)}
+                </option>
+              ))}
+            </select>
+            {suggestedNote && <p className="text-xs text-muted-foreground">{suggestedNote}</p>}
           </div>
-        )}
 
-        </>)}
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={adjustCounterpartyBalance}
+              onChange={(e) => {
+                setAdjustTouched(true);
+                setAdjustCounterpartyBalance(e.target.checked);
+              }}
+              className="mt-1 rounded"
+            />
+            <span>
+              {isIncomingPayment ? 'Adjust source account balance' : 'Adjust destination account balance'}
+              <span className="block text-xs text-muted-foreground">
+                {isCardPayment
+                  ? 'Paying the bill reduces what you owe on the card. Leave this on unless you also import the card statement.'
+                  : 'Leave unchecked if that account already has the real balance.'}
+              </span>
+            </span>
+          </label>
 
-        {convertMutation.isError && (
-          <p className="text-sm text-destructive">
-            {(convertMutation.error as any)?.response?.data?.message ?? 'Conversion failed'}
-          </p>
-        )}
+          {counterpartyAccountId && (
+            <div className="rounded-lg border bg-muted/20 p-3 text-sm space-y-2">
+              <p className="font-medium">Matching counterparty transaction</p>
+              {isLoadingCounterpartCandidates ? (
+                <p className="text-xs text-muted-foreground">Checking imported transactions…</p>
+              ) : counterpartCandidates.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No matching imported transaction found. The app will create the missing transfer leg.
+                </p>
+              ) : counterpartCandidates.length === 1 ? (
+                <p className="text-xs text-success-ink">
+                  Found one matching imported transaction. The app will link it instead of creating a duplicate.
+                </p>
+              ) : (
+                <div className="space-y-1">
+                  <p className="text-xs text-caution-ink">
+                    Multiple matching imported transactions found. Choose the correct one to link.
+                  </p>
+                  <select
+                    value={counterpartTransactionId}
+                    onChange={(e) => setCounterpartTransactionId(e.target.value)}
+                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  >
+                    <option value="">Select matching transaction</option>
+                    {counterpartCandidates.map((candidate) => (
+                      <option key={candidate.id} value={candidate.id}>
+                        {formatCounterpartCandidate(candidate)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
 
-        {blockReason && (
-          <p role="note" aria-label="Why this cannot be saved yet" className="text-sm text-muted-foreground">
-            {blockReason}
-          </p>
-        )}
+          </>)}
 
-        <div className="flex justify-end gap-3">
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button
-            onClick={() => convertMutation.mutate()}
-            disabled={!!blockReason || isLoadingCounterpartCandidates || convertMutation.isPending}
-          >
-            {convertMutation.isPending ? 'Saving…' : isIncomingPayment ? 'Mark as Card Payment' : 'Mark as Transfer'}
-          </Button>
+          {convertMutation.isError && (
+            <p className="text-sm text-destructive">
+              {(convertMutation.error as any)?.response?.data?.message ?? 'Conversion failed'}
+            </p>
+          )}
+
+          {blockReason && (
+            <p role="note" aria-label="Why this cannot be saved yet" className="text-sm text-muted-foreground">
+              {blockReason}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-3">
+            <Button variant="outline" onClick={onClose}>Cancel</Button>
+            <Button
+              onClick={() => convertMutation.mutate()}
+              disabled={!!blockReason || isLoadingCounterpartCandidates || convertMutation.isPending}
+            >
+              {convertMutation.isPending ? 'Saving…' : isIncomingPayment ? 'Mark as Card Payment' : 'Mark as Transfer'}
+            </Button>
+          </div>
         </div>
       </div>
-    </div>
+    </ModalScope>
   );
 }
 
@@ -979,99 +986,101 @@ function ConvertToSIPModal({ tx, onClose }: { tx: Transaction; onClose: () => vo
   const canSubmit = !!sipId && !hasPartialUnits && !convertMutation.isPending && !removeMutation.isPending;
 
   return (
-    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold">{isEditing ? 'Change SIP Link' : 'Mark as SIP'}</h2>
-          <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
-        </div>
-
-        <div className="rounded-lg border bg-muted/30 p-3 text-sm space-y-1">
-          <p className="font-medium truncate">{tx.description}</p>
-          <p className="text-muted-foreground">
-            {formatDate(tx.date)} · <INRDisplay amount={tx.amount} />
-          </p>
-          <p className="text-muted-foreground">From: {tx.bankAccountName ?? 'Bank account'}</p>
-          {tx.sipName && <p className="text-muted-foreground">Current SIP: {tx.sipName}</p>}
-        </div>
-
-        <div className="space-y-1">
-          <Label required>SIP</Label>
-          <select
-            aria-label="SIP"
-            value={sipId}
-            onChange={(e) => setSipId(e.target.value)}
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-            disabled={isLoading || sips.length === 0}
-          >
-            <option value="">{isLoading ? 'Loading SIPs…' : 'Select SIP'}</option>
-            {sips.map((sip) => (
-              <option key={sip.id} value={sip.id}>
-                {sip.fundName} · {formatINR(sip.monthlyAmount)}
-              </option>
-            ))}
-          </select>
-          {!isLoading && sips.length === 0 && (
-            <p className="text-xs text-muted-foreground">Add the SIP under Investments before linking this debit.</p>
-          )}
-          {sipNote && <p className="text-xs text-muted-foreground">{sipNote}</p>}
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <Label>Units (optional)</Label>
-            <Input
-              value={units}
-              onChange={(e) => setUnits(e.target.value)}
-              type="number"
-              min="0"
-              step="0.0001"
-              placeholder="Optional"
-            />
+    <ModalScope onClose={onClose}>
+      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+        <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-semibold">{isEditing ? 'Change SIP Link' : 'Mark as SIP'}</h2>
+            <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
           </div>
-          <div className="space-y-1">
-            <Label>NAV (optional)</Label>
-            <Input
-              value={nav}
-              onChange={(e) => setNav(e.target.value)}
-              type="number"
-              min="0"
-              step="0.0001"
-              placeholder="Optional"
-            />
+
+          <div className="rounded-lg border bg-muted/30 p-3 text-sm space-y-1">
+            <p className="font-medium truncate">{tx.description}</p>
+            <p className="text-muted-foreground">
+              {formatDate(tx.date)} · <INRDisplay amount={tx.amount} />
+            </p>
+            <p className="text-muted-foreground">From: {tx.bankAccountName ?? 'Bank account'}</p>
+            {tx.sipName && <p className="text-muted-foreground">Current SIP: {tx.sipName}</p>}
           </div>
-        </div>
-        {hasPartialUnits && (
-          <p className="text-sm text-destructive">Enter both units and NAV, or leave both blank.</p>
-        )}
 
-        {convertMutation.isError && (
-          <p className="text-sm text-destructive">
-            {(convertMutation.error as any)?.response?.data?.message ?? 'Conversion failed'}
-          </p>
-        )}
-
-        <div className="flex justify-end gap-3">
-          {isEditing && (
-            <Button
-              variant="destructive"
-              onClick={() => removeMutation.mutate()}
-              disabled={convertMutation.isPending || removeMutation.isPending}
-              className="mr-auto"
+          <div className="space-y-1">
+            <Label required>SIP</Label>
+            <select
+              aria-label="SIP"
+              value={sipId}
+              onChange={(e) => setSipId(e.target.value)}
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              disabled={isLoading || sips.length === 0}
             >
-              {removeMutation.isPending ? 'Removing…' : 'Remove SIP Link'}
-            </Button>
+              <option value="">{isLoading ? 'Loading SIPs…' : 'Select SIP'}</option>
+              {sips.map((sip) => (
+                <option key={sip.id} value={sip.id}>
+                  {sip.fundName} · {formatINR(sip.monthlyAmount)}
+                </option>
+              ))}
+            </select>
+            {!isLoading && sips.length === 0 && (
+              <p className="text-xs text-muted-foreground">Add the SIP under Investments before linking this debit.</p>
+            )}
+            {sipNote && <p className="text-xs text-muted-foreground">{sipNote}</p>}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label>Units (optional)</Label>
+              <Input
+                value={units}
+                onChange={(e) => setUnits(e.target.value)}
+                type="number"
+                min="0"
+                step="0.0001"
+                placeholder="Optional"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>NAV (optional)</Label>
+              <Input
+                value={nav}
+                onChange={(e) => setNav(e.target.value)}
+                type="number"
+                min="0"
+                step="0.0001"
+                placeholder="Optional"
+              />
+            </div>
+          </div>
+          {hasPartialUnits && (
+            <p className="text-sm text-destructive">Enter both units and NAV, or leave both blank.</p>
           )}
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button
-            onClick={() => convertMutation.mutate()}
-            disabled={!canSubmit}
-          >
-            {convertMutation.isPending ? 'Saving…' : isEditing ? 'Save Link' : 'Mark as SIP'}
-          </Button>
+
+          {convertMutation.isError && (
+            <p className="text-sm text-destructive">
+              {(convertMutation.error as any)?.response?.data?.message ?? 'Conversion failed'}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-3">
+            {isEditing && (
+              <Button
+                variant="destructive"
+                onClick={() => removeMutation.mutate()}
+                disabled={convertMutation.isPending || removeMutation.isPending}
+                className="mr-auto"
+              >
+                {removeMutation.isPending ? 'Removing…' : 'Remove SIP Link'}
+              </Button>
+            )}
+            <Button variant="outline" onClick={onClose}>Cancel</Button>
+            <Button
+              onClick={() => convertMutation.mutate()}
+              disabled={!canSubmit}
+            >
+              {convertMutation.isPending ? 'Saving…' : isEditing ? 'Save Link' : 'Mark as SIP'}
+            </Button>
+          </div>
         </div>
       </div>
-    </div>
+    </ModalScope>
   );
 }
 
@@ -1140,73 +1149,75 @@ function LinkPolicyModal({ tx, onClose }: { tx: Transaction; onClose: () => void
   });
 
   return (
-    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold">{isEditing ? 'Change Policy Link' : 'Link Policy'}</h2>
-          <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
-        </div>
+    <ModalScope onClose={onClose}>
+      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+        <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-semibold">{isEditing ? 'Change Policy Link' : 'Link Policy'}</h2>
+            <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
+          </div>
 
-        <div className="rounded-lg border bg-muted/30 p-3 text-sm space-y-1">
-          <p className="font-medium truncate">{tx.description}</p>
-          <p className="text-muted-foreground">
-            {formatDate(tx.date)} · <INRDisplay amount={tx.amount} />
-          </p>
-          <p className="text-muted-foreground">From: {tx.bankAccountName ?? 'Bank account'}</p>
-          {tx.insurancePolicyName && (
-            <p className="text-muted-foreground">Current policy: {tx.insuranceProviderName} · {tx.insurancePolicyName}</p>
-          )}
-        </div>
+          <div className="rounded-lg border bg-muted/30 p-3 text-sm space-y-1">
+            <p className="font-medium truncate">{tx.description}</p>
+            <p className="text-muted-foreground">
+              {formatDate(tx.date)} · <INRDisplay amount={tx.amount} />
+            </p>
+            <p className="text-muted-foreground">From: {tx.bankAccountName ?? 'Bank account'}</p>
+            {tx.insurancePolicyName && (
+              <p className="text-muted-foreground">Current policy: {tx.insuranceProviderName} · {tx.insurancePolicyName}</p>
+            )}
+          </div>
 
-        <div className="space-y-1">
-          <Label required>Insurance Policy</Label>
-          <select
-            aria-label="Insurance policy"
-            value={insurancePolicyId}
-            onChange={(e) => setInsurancePolicyId(e.target.value)}
-            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-            disabled={isLoading || policies.length === 0}
-          >
-            <option value="">{isLoading ? 'Loading policies…' : 'Select policy'}</option>
-            {policies.map((policy) => (
-              <option key={policy.id} value={policy.id}>
-                {formatPolicy(policy)}
-              </option>
-            ))}
-          </select>
-          {!isLoading && policies.length === 0 && (
-            <p className="text-xs text-muted-foreground">Add the policy under Insurance before linking this debit.</p>
-          )}
-          {policyNote && <p className="text-xs text-muted-foreground">{policyNote}</p>}
-        </div>
-
-        {linkMutation.isError && (
-          <p className="text-sm text-destructive">
-            {(linkMutation.error as any)?.response?.data?.message ?? 'Link failed'}
-          </p>
-        )}
-
-        <div className="flex justify-end gap-3">
-          {isEditing && (
-            <Button
-              variant="destructive"
-              onClick={() => removeMutation.mutate()}
-              disabled={linkMutation.isPending || removeMutation.isPending}
-              className="mr-auto"
+          <div className="space-y-1">
+            <Label required>Insurance Policy</Label>
+            <select
+              aria-label="Insurance policy"
+              value={insurancePolicyId}
+              onChange={(e) => setInsurancePolicyId(e.target.value)}
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              disabled={isLoading || policies.length === 0}
             >
-              {removeMutation.isPending ? 'Removing…' : 'Remove Link'}
-            </Button>
+              <option value="">{isLoading ? 'Loading policies…' : 'Select policy'}</option>
+              {policies.map((policy) => (
+                <option key={policy.id} value={policy.id}>
+                  {formatPolicy(policy)}
+                </option>
+              ))}
+            </select>
+            {!isLoading && policies.length === 0 && (
+              <p className="text-xs text-muted-foreground">Add the policy under Insurance before linking this debit.</p>
+            )}
+            {policyNote && <p className="text-xs text-muted-foreground">{policyNote}</p>}
+          </div>
+
+          {linkMutation.isError && (
+            <p className="text-sm text-destructive">
+              {(linkMutation.error as any)?.response?.data?.message ?? 'Link failed'}
+            </p>
           )}
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button
-            onClick={() => linkMutation.mutate()}
-            disabled={!insurancePolicyId || linkMutation.isPending || removeMutation.isPending}
-          >
-            {linkMutation.isPending ? 'Saving…' : 'Save Link'}
-          </Button>
+
+          <div className="flex justify-end gap-3">
+            {isEditing && (
+              <Button
+                variant="destructive"
+                onClick={() => removeMutation.mutate()}
+                disabled={linkMutation.isPending || removeMutation.isPending}
+                className="mr-auto"
+              >
+                {removeMutation.isPending ? 'Removing…' : 'Remove Link'}
+              </Button>
+            )}
+            <Button variant="outline" onClick={onClose}>Cancel</Button>
+            <Button
+              onClick={() => linkMutation.mutate()}
+              disabled={!insurancePolicyId || linkMutation.isPending || removeMutation.isPending}
+            >
+              {linkMutation.isPending ? 'Saving…' : 'Save Link'}
+            </Button>
+          </div>
         </div>
       </div>
-    </div>
+    </ModalScope>
   );
 }
 
@@ -1294,132 +1305,134 @@ function LinkRefundModal({ tx, onClose }: { tx: Transaction; onClose: () => void
     `${formatDate(refund.date)} · ${refund.description} · ${formatINR(refund.amount)}`;
 
   return (
-    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold">
-            {isOriginalExpense ? 'Link Refund Credit' : isEditing ? 'Change Refund Link' : 'Mark as Refund'}
-          </h2>
-          <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
-        </div>
+    <ModalScope onClose={onClose}>
+      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+        <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-semibold">
+              {isOriginalExpense ? 'Link Refund Credit' : isEditing ? 'Change Refund Link' : 'Mark as Refund'}
+            </h2>
+            <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
+          </div>
 
-        <div className="rounded-lg border bg-muted/30 p-3 text-sm space-y-1">
-          <p className="font-medium truncate">{tx.description}</p>
-          <p className="text-muted-foreground">
-            {formatDate(tx.date)} · <INRDisplay amount={tx.amount} />
-          </p>
-          {tx.bankAccountName && <p className="text-muted-foreground">To: {tx.bankAccountName}</p>}
-          {tx.refundForDescription && (
-            <p className="text-muted-foreground">Current original expense: {tx.refundForDescription}</p>
-          )}
-          {isOriginalExpense && currentExpenseRefundedAmount > 0 && (
-            <p className="text-muted-foreground">Already refunded: <INRDisplay amount={currentExpenseRefundedAmount} /></p>
-          )}
-        </div>
-
-        {isOriginalExpense ? (
-          <div className="space-y-1">
-            <Label required>Refund Credit</Label>
-            <select
-              value={refundTransactionId}
-              onChange={(e) => setRefundTransactionId(e.target.value)}
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-              disabled={isIncomingRefundsLoading || incomingRefunds.length === 0}
-            >
-              <option value="">{isIncomingRefundsLoading ? 'Loading credits…' : 'Select incoming refund'}</option>
-              {incomingRefunds.map((refund) => (
-                <option key={refund.id} value={refund.id}>
-                  {formatIncomingRefund(refund)}
-                </option>
-              ))}
-            </select>
-            {!isIncomingRefundsLoading && incomingRefunds.length === 0 && (
-              <p className="text-xs text-muted-foreground">Add or import the incoming refund before linking it.</p>
+          <div className="rounded-lg border bg-muted/30 p-3 text-sm space-y-1">
+            <p className="font-medium truncate">{tx.description}</p>
+            <p className="text-muted-foreground">
+              {formatDate(tx.date)} · <INRDisplay amount={tx.amount} />
+            </p>
+            {tx.bankAccountName && <p className="text-muted-foreground">To: {tx.bankAccountName}</p>}
+            {tx.refundForDescription && (
+              <p className="text-muted-foreground">Current original expense: {tx.refundForDescription}</p>
+            )}
+            {isOriginalExpense && currentExpenseRefundedAmount > 0 && (
+              <p className="text-muted-foreground">Already refunded: <INRDisplay amount={currentExpenseRefundedAmount} /></p>
             )}
           </div>
-        ) : (
-          <div className="space-y-1">
-            <Label required>Original Expense</Label>
-            <select
-              value={refundForTransactionId}
-              onChange={(e) => setRefundForTransactionId(e.target.value)}
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-              disabled={isExpensesLoading || expenses.length === 0}
-            >
-              <option value="">{isExpensesLoading ? 'Loading expenses…' : 'Select original expense'}</option>
-              {expenses.map((expense) => (
-                <option key={expense.id} value={expense.id}>
-                  {formatExpense(expense)}
-                </option>
+
+          {isOriginalExpense ? (
+            <div className="space-y-1">
+              <Label required>Refund Credit</Label>
+              <select
+                value={refundTransactionId}
+                onChange={(e) => setRefundTransactionId(e.target.value)}
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                disabled={isIncomingRefundsLoading || incomingRefunds.length === 0}
+              >
+                <option value="">{isIncomingRefundsLoading ? 'Loading credits…' : 'Select incoming refund'}</option>
+                {incomingRefunds.map((refund) => (
+                  <option key={refund.id} value={refund.id}>
+                    {formatIncomingRefund(refund)}
+                  </option>
+                ))}
+              </select>
+              {!isIncomingRefundsLoading && incomingRefunds.length === 0 && (
+                <p className="text-xs text-muted-foreground">Add or import the incoming refund before linking it.</p>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-1">
+              <Label required>Original Expense</Label>
+              <select
+                value={refundForTransactionId}
+                onChange={(e) => setRefundForTransactionId(e.target.value)}
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                disabled={isExpensesLoading || expenses.length === 0}
+              >
+                <option value="">{isExpensesLoading ? 'Loading expenses…' : 'Select original expense'}</option>
+                {expenses.map((expense) => (
+                  <option key={expense.id} value={expense.id}>
+                    {formatExpense(expense)}
+                  </option>
+                ))}
+              </select>
+              {!isExpensesLoading && expenses.length === 0 && (
+                <p className="text-xs text-muted-foreground">Add the original expense before linking this refund.</p>
+              )}
+            </div>
+          )}
+
+          {selectedRefund && (
+            <div className="rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground space-y-1">
+              <p>Original expense: <INRDisplay amount={tx.amount} /></p>
+              {currentExpenseRefundedAmount > 0 && <p>Already refunded: <INRDisplay amount={currentExpenseRefundedAmount} /></p>}
+              <p>This refund: <INRDisplay amount={selectedRefund.amount} /></p>
+              <p>Net after this refund: <INRDisplay amount={Math.max(expenseNetAfterRefund ?? 0, 0)} /></p>
+            </div>
+          )}
+
+          {selectedExpense && (
+            <div className="rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground space-y-1">
+              <p>Original expense: <INRDisplay amount={selectedExpense.amount} /></p>
+              {selectedRefundedAmount > 0 && <p>Already refunded: <INRDisplay amount={selectedRefundedAmount} /></p>}
+              <p>Net after this refund: <INRDisplay amount={Math.max(selectedNetAfterRefund ?? 0, 0)} /></p>
+            </div>
+          )}
+
+          {isOriginalExpense && tx.refunds && tx.refunds.length > 0 && (
+            <div className="rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground space-y-1">
+              <p className="font-medium text-foreground">Linked refunds</p>
+              {tx.refunds.map((refund) => (
+                <p key={refund.id}>
+                  {formatDate(refund.date)} · {refund.description} · <INRDisplay amount={Number(refund.amount)} />
+                </p>
               ))}
-            </select>
-            {!isExpensesLoading && expenses.length === 0 && (
-              <p className="text-xs text-muted-foreground">Add the original expense before linking this refund.</p>
+            </div>
+          )}
+
+          {isOriginalExpense && (
+            <p className="text-xs text-muted-foreground">
+              To remove or change an existing refund, open the linked income transaction and use Change Refund Link.
+            </p>
+          )}
+
+          {linkMutation.isError && (
+            <p className="text-sm text-destructive">
+              {(linkMutation.error as any)?.response?.data?.message ?? 'Link failed'}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-3">
+            {isEditing && isRefundTransaction && (
+              <Button
+                variant="destructive"
+                onClick={() => removeMutation.mutate()}
+                disabled={linkMutation.isPending || removeMutation.isPending}
+                className="mr-auto"
+              >
+                {removeMutation.isPending ? 'Removing…' : 'Remove Link'}
+              </Button>
             )}
-          </div>
-        )}
-
-        {selectedRefund && (
-          <div className="rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground space-y-1">
-            <p>Original expense: <INRDisplay amount={tx.amount} /></p>
-            {currentExpenseRefundedAmount > 0 && <p>Already refunded: <INRDisplay amount={currentExpenseRefundedAmount} /></p>}
-            <p>This refund: <INRDisplay amount={selectedRefund.amount} /></p>
-            <p>Net after this refund: <INRDisplay amount={Math.max(expenseNetAfterRefund ?? 0, 0)} /></p>
-          </div>
-        )}
-
-        {selectedExpense && (
-          <div className="rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground space-y-1">
-            <p>Original expense: <INRDisplay amount={selectedExpense.amount} /></p>
-            {selectedRefundedAmount > 0 && <p>Already refunded: <INRDisplay amount={selectedRefundedAmount} /></p>}
-            <p>Net after this refund: <INRDisplay amount={Math.max(selectedNetAfterRefund ?? 0, 0)} /></p>
-          </div>
-        )}
-
-        {isOriginalExpense && tx.refunds && tx.refunds.length > 0 && (
-          <div className="rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground space-y-1">
-            <p className="font-medium text-foreground">Linked refunds</p>
-            {tx.refunds.map((refund) => (
-              <p key={refund.id}>
-                {formatDate(refund.date)} · {refund.description} · <INRDisplay amount={Number(refund.amount)} />
-              </p>
-            ))}
-          </div>
-        )}
-
-        {isOriginalExpense && (
-          <p className="text-xs text-muted-foreground">
-            To remove or change an existing refund, open the linked income transaction and use Change Refund Link.
-          </p>
-        )}
-
-        {linkMutation.isError && (
-          <p className="text-sm text-destructive">
-            {(linkMutation.error as any)?.response?.data?.message ?? 'Link failed'}
-          </p>
-        )}
-
-        <div className="flex justify-end gap-3">
-          {isEditing && isRefundTransaction && (
+            <Button variant="outline" onClick={onClose}>Cancel</Button>
             <Button
-              variant="destructive"
-              onClick={() => removeMutation.mutate()}
-              disabled={linkMutation.isPending || removeMutation.isPending}
-              className="mr-auto"
+              onClick={() => linkMutation.mutate()}
+              disabled={!(isOriginalExpense ? refundTransactionId : refundForTransactionId) || linkMutation.isPending || removeMutation.isPending}
             >
-              {removeMutation.isPending ? 'Removing…' : 'Remove Link'}
+              {linkMutation.isPending ? 'Saving…' : 'Save Link'}
             </Button>
-          )}
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button
-            onClick={() => linkMutation.mutate()}
-            disabled={!(isOriginalExpense ? refundTransactionId : refundForTransactionId) || linkMutation.isPending || removeMutation.isPending}
-          >
-            {linkMutation.isPending ? 'Saving…' : 'Save Link'}
-          </Button>
+          </div>
         </div>
       </div>
-    </div>
+    </ModalScope>
   );
 }
 
@@ -1496,67 +1509,69 @@ function TransactionDocumentsModal({ tx, onClose }: { tx: Transaction; onClose: 
   }
 
   return (
-    <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-      <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-xl font-semibold">Documents</h2>
-            <p className="text-sm text-muted-foreground truncate max-w-sm">{tx.description}</p>
-          </div>
-          <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
-        </div>
-
-        <div className="space-y-2">
-          <Label required>Upload receipt or proof</Label>
-          <div className="flex gap-2">
-            <Input
-              ref={fileRef}
-              type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.webp,.csv,.txt,.doc,.docx"
-              onChange={(e) => selectFile(e.target.files?.[0] ?? null)}
-            />
-            <Button onClick={() => uploadMutation.mutate()} disabled={!file || uploadMutation.isPending}>
-              {uploadMutation.isPending ? 'Uploading…' : 'Upload'}
-            </Button>
-          </div>
-          {fileError && <p role="alert" className="text-sm text-destructive">{fileError}</p>}
-          {uploadMutation.isError && (
-            <p className="text-sm text-destructive">{(uploadMutation.error as any)?.response?.data?.message ?? 'Upload failed'}</p>
-          )}
-        </div>
-
-        <div className="border rounded-lg divide-y">
-          {isLoading ? (
-            <p className="p-3 text-sm text-muted-foreground">Loading documents…</p>
-          ) : documents.length === 0 ? (
-            <p className="p-3 text-sm text-muted-foreground">No documents attached</p>
-          ) : documents.map((doc) => (
-            <div key={doc.id} className="flex items-center justify-between gap-3 p-3">
-              <div className="min-w-0">
-                <p className="text-sm font-medium truncate">{doc.fileName}</p>
-                <p className="text-xs text-muted-foreground">
-                  {formatFileSize(doc.fileSize)} · {formatDate(doc.createdAt)}
-                </p>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <Button variant="ghost" size="icon" title="Download document" onClick={() => downloadDocument(doc)}>
-                  <Download className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  title="Delete document"
-                  className="text-destructive hover:text-destructive"
-                  onClick={() => deleteMutation.mutate(doc.id)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </div>
+    <ModalScope onClose={onClose}>
+      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+        <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-semibold">Documents</h2>
+              <p className="text-sm text-muted-foreground truncate max-w-sm">{tx.description}</p>
             </div>
-          ))}
+            <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
+          </div>
+
+          <div className="space-y-2">
+            <Label required>Upload receipt or proof</Label>
+            <div className="flex gap-2">
+              <Input
+                ref={fileRef}
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.csv,.txt,.doc,.docx"
+                onChange={(e) => selectFile(e.target.files?.[0] ?? null)}
+              />
+              <Button onClick={() => uploadMutation.mutate()} disabled={!file || uploadMutation.isPending}>
+                {uploadMutation.isPending ? 'Uploading…' : 'Upload'}
+              </Button>
+            </div>
+            {fileError && <p role="alert" className="text-sm text-destructive">{fileError}</p>}
+            {uploadMutation.isError && (
+              <p className="text-sm text-destructive">{(uploadMutation.error as any)?.response?.data?.message ?? 'Upload failed'}</p>
+            )}
+          </div>
+
+          <div className="border rounded-lg divide-y">
+            {isLoading ? (
+              <p className="p-3 text-sm text-muted-foreground">Loading documents…</p>
+            ) : documents.length === 0 ? (
+              <p className="p-3 text-sm text-muted-foreground">No documents attached</p>
+            ) : documents.map((doc) => (
+              <div key={doc.id} className="flex items-center justify-between gap-3 p-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium truncate">{doc.fileName}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatFileSize(doc.fileSize)} · {formatDate(doc.createdAt)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Button variant="ghost" size="icon" title="Download document" onClick={() => downloadDocument(doc)}>
+                    <Download className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    title="Delete document"
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => deleteMutation.mutate(doc.id)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
-    </div>
+    </ModalScope>
   );
 }
 

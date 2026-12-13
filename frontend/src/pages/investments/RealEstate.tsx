@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { Rupees, SectionCard, TypePill, gainTone, monthYear, signedPct } from '@/components/investments/parts';
 import { RecordSaleDialog, propertySaleOption } from '@/components/investments/RecordSaleDialog';
 import { AddAssetDialog } from '@/components/investments/AddAssetDialog';
+import { ModalScope } from '@/hooks/useModal';
 import {
   LinkedRecordsCard, RentalCard, SelectedPropertyCard, propertyUse, shareOf,
 } from '@/components/investments/RealEstateDetail';
@@ -477,155 +478,159 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
       )}
 
       {showPropertyForm && editingProperty && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
-            <h2 className="text-xl font-semibold mb-4">Edit Property</h2>
-            <form
-              onSubmit={propertyForm.handleSubmit((data) => {
-                updatePropertyMutation.mutate({ id: editingProperty.id, data });
-              })}
-              className="space-y-4"
-            >
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <Label required>Type</Label>
-                  <select {...propertyForm.register('propertyType')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                    {Object.entries(PROPERTY_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
-                </div>
-                <div className="space-y-1"><Label required>Property Name</Label><Input {...propertyForm.register('propertyName')} placeholder="e.g. Flat 4B, Andheri West" /></div>
-                <div className="space-y-1 col-span-2"><Label required>Location</Label><Input {...propertyForm.register('location')} placeholder="City, State" /></div>
-                <div className="space-y-1"><Label required>Purchase Price (₹)</Label><Input {...propertyForm.register('purchasePrice')} type="number" /></div>
-                <div className="space-y-1"><Label required>Current Value (₹)</Label><Input {...propertyForm.register('currentValue')} type="number" /></div>
-                <div className="space-y-1"><Label required>Purchase Date</Label><Input {...propertyForm.register('purchaseDate')} type="date" /></div>
-                <div className="space-y-1"><Label>Monthly Rental (₹)</Label><Input {...propertyForm.register('rentalIncomeMonthly')} type="number" placeholder="0 if not rented" /></div>
-                <div className="space-y-1 col-span-2"><Label>Notes (optional)</Label><Input {...propertyForm.register('notes')} placeholder="Optional" /></div>
-              </div>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label required>Owners</Label>
-                  <span className={`text-xs ${Math.abs(propertyOwnerTotal - 100) <= 0.01 ? 'text-muted-foreground' : 'text-destructive'}`}>
-                    Total {propertyOwnerTotal || 0}%
-                  </span>
+        <ModalScope onClose={closePropertyForm}>
+          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+            <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
+              <h2 className="text-xl font-semibold mb-4">Edit Property</h2>
+              <form
+                onSubmit={propertyForm.handleSubmit((data) => {
+                  updatePropertyMutation.mutate({ id: editingProperty.id, data });
+                })}
+                className="space-y-4"
+              >
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <Label required>Type</Label>
+                    <select {...propertyForm.register('propertyType')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                      {Object.entries(PROPERTY_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                  </div>
+                  <div className="space-y-1"><Label required>Property Name</Label><Input {...propertyForm.register('propertyName')} placeholder="e.g. Flat 4B, Andheri West" /></div>
+                  <div className="space-y-1 col-span-2"><Label required>Location</Label><Input {...propertyForm.register('location')} placeholder="City, State" /></div>
+                  <div className="space-y-1"><Label required>Purchase Price (₹)</Label><Input {...propertyForm.register('purchasePrice')} type="number" /></div>
+                  <div className="space-y-1"><Label required>Current Value (₹)</Label><Input {...propertyForm.register('currentValue')} type="number" /></div>
+                  <div className="space-y-1"><Label required>Purchase Date</Label><Input {...propertyForm.register('purchaseDate')} type="date" /></div>
+                  <div className="space-y-1"><Label>Monthly Rental (₹)</Label><Input {...propertyForm.register('rentalIncomeMonthly')} type="number" placeholder="0 if not rented" /></div>
+                  <div className="space-y-1 col-span-2"><Label>Notes (optional)</Label><Input {...propertyForm.register('notes')} placeholder="Optional" /></div>
                 </div>
                 <div className="space-y-2">
-                  {propertyOwnerFields.fields.map((field, index) => (
+                  <div className="flex items-center justify-between">
+                    <Label required>Owners</Label>
+                    <span className={`text-xs ${Math.abs(propertyOwnerTotal - 100) <= 0.01 ? 'text-muted-foreground' : 'text-destructive'}`}>
+                      Total {propertyOwnerTotal || 0}%
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {propertyOwnerFields.fields.map((field, index) => (
+                      <div key={field.id} className="grid grid-cols-[1fr_120px_32px] gap-2 items-start">
+                        <div>
+                          <select {...propertyForm.register(`owners.${index}.userId`)} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                            <option value="">Select owner</option>
+                            {ownerOptions.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
+                          </select>
+                          {propertyForm.formState.errors.owners?.[index]?.userId && (
+                            <p className="text-xs text-destructive mt-1">{propertyForm.formState.errors.owners[index]?.userId?.message}</p>
+                          )}
+                        </div>
+                        <div>
+                          <Input {...propertyForm.register(`owners.${index}.sharePercent`)} type="number" min="0" max="100" step="0.01" placeholder="%" />
+                          {propertyForm.formState.errors.owners?.[index]?.sharePercent && (
+                            <p className="text-xs text-destructive mt-1">{propertyForm.formState.errors.owners[index]?.sharePercent?.message}</p>
+                          )}
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          disabled={propertyOwnerFields.fields.length === 1}
+                          onClick={() => propertyOwnerFields.remove(index)}
+                          title="Remove owner"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                  {propertyForm.formState.errors.owners?.message && (
+                    <p className="text-xs text-destructive">{propertyForm.formState.errors.owners.message}</p>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => propertyOwnerFields.append({ userId: getNextOwnerId(propertyOwners), sharePercent: 0 })}
+                  >
+                    <Plus className="h-4 w-4 mr-1" /> Add Owner
+                  </Button>
+                </div>
+                <div className="flex justify-end gap-3">
+                  <Button type="button" variant="outline" onClick={closePropertyForm}>Cancel</Button>
+                  <Button type="submit" disabled={updatePropertyMutation.isPending}>
+                    {updatePropertyMutation.isPending ? 'Saving…' : 'Save Property'}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </ModalScope>
+      )}
+
+      {editingOwnersProperty && (
+        <ModalScope onClose={() => setEditingOwnersProperty(null)}>
+          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+            <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-xl max-h-[90vh] overflow-y-auto p-6">
+              <h2 className="text-xl font-semibold mb-1">Edit Owners</h2>
+              <p className="text-sm text-muted-foreground mb-4">{editingOwnersProperty.propertyName}</p>
+              <form
+                onSubmit={ownersForm.handleSubmit((data) => updateOwnersMutation.mutate({ id: editingOwnersProperty.id, owners: data.owners }))}
+                className="space-y-4"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label required>Ownership Share</Label>
+                    <span className={`text-xs ${Math.abs(editOwnerTotal - 100) <= 0.01 ? 'text-muted-foreground' : 'text-destructive'}`}>
+                      Total {editOwnerTotal || 0}%
+                    </span>
+                  </div>
+                  {editOwnerFields.fields.map((field, index) => (
                     <div key={field.id} className="grid grid-cols-[1fr_120px_32px] gap-2 items-start">
                       <div>
-                        <select {...propertyForm.register(`owners.${index}.userId`)} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                        <select {...ownersForm.register(`owners.${index}.userId`)} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
                           <option value="">Select owner</option>
                           {ownerOptions.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
                         </select>
-                        {propertyForm.formState.errors.owners?.[index]?.userId && (
-                          <p className="text-xs text-destructive mt-1">{propertyForm.formState.errors.owners[index]?.userId?.message}</p>
+                        {ownersForm.formState.errors.owners?.[index]?.userId && (
+                          <p className="text-xs text-destructive mt-1">{ownersForm.formState.errors.owners[index]?.userId?.message}</p>
                         )}
                       </div>
                       <div>
-                        <Input {...propertyForm.register(`owners.${index}.sharePercent`)} type="number" min="0" max="100" step="0.01" placeholder="%" />
-                        {propertyForm.formState.errors.owners?.[index]?.sharePercent && (
-                          <p className="text-xs text-destructive mt-1">{propertyForm.formState.errors.owners[index]?.sharePercent?.message}</p>
+                        <Input {...ownersForm.register(`owners.${index}.sharePercent`)} type="number" min="0" max="100" step="0.01" placeholder="%" />
+                        {ownersForm.formState.errors.owners?.[index]?.sharePercent && (
+                          <p className="text-xs text-destructive mt-1">{ownersForm.formState.errors.owners[index]?.sharePercent?.message}</p>
                         )}
                       </div>
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
-                        disabled={propertyOwnerFields.fields.length === 1}
-                        onClick={() => propertyOwnerFields.remove(index)}
+                        disabled={editOwnerFields.fields.length === 1}
+                        onClick={() => editOwnerFields.remove(index)}
                         title="Remove owner"
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
                   ))}
+                  {ownersForm.formState.errors.owners?.message && (
+                    <p className="text-xs text-destructive">{ownersForm.formState.errors.owners.message}</p>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => editOwnerFields.append({ userId: getNextOwnerId(editOwners), sharePercent: 0 })}
+                  >
+                    <Plus className="h-4 w-4 mr-1" /> Add Owner
+                  </Button>
                 </div>
-                {propertyForm.formState.errors.owners?.message && (
-                  <p className="text-xs text-destructive">{propertyForm.formState.errors.owners.message}</p>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => propertyOwnerFields.append({ userId: getNextOwnerId(propertyOwners), sharePercent: 0 })}
-                >
-                  <Plus className="h-4 w-4 mr-1" /> Add Owner
-                </Button>
-              </div>
-              <div className="flex justify-end gap-3">
-                <Button type="button" variant="outline" onClick={closePropertyForm}>Cancel</Button>
-                <Button type="submit" disabled={updatePropertyMutation.isPending}>
-                  {updatePropertyMutation.isPending ? 'Saving…' : 'Save Property'}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {editingOwnersProperty && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-xl max-h-[90vh] overflow-y-auto p-6">
-            <h2 className="text-xl font-semibold mb-1">Edit Owners</h2>
-            <p className="text-sm text-muted-foreground mb-4">{editingOwnersProperty.propertyName}</p>
-            <form
-              onSubmit={ownersForm.handleSubmit((data) => updateOwnersMutation.mutate({ id: editingOwnersProperty.id, owners: data.owners }))}
-              className="space-y-4"
-            >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label required>Ownership Share</Label>
-                  <span className={`text-xs ${Math.abs(editOwnerTotal - 100) <= 0.01 ? 'text-muted-foreground' : 'text-destructive'}`}>
-                    Total {editOwnerTotal || 0}%
-                  </span>
+                <div className="flex justify-end gap-3">
+                  <Button type="button" variant="outline" onClick={() => setEditingOwnersProperty(null)}>Cancel</Button>
+                  <Button type="submit" disabled={updateOwnersMutation.isPending}>Save Owners</Button>
                 </div>
-                {editOwnerFields.fields.map((field, index) => (
-                  <div key={field.id} className="grid grid-cols-[1fr_120px_32px] gap-2 items-start">
-                    <div>
-                      <select {...ownersForm.register(`owners.${index}.userId`)} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                        <option value="">Select owner</option>
-                        {ownerOptions.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
-                      </select>
-                      {ownersForm.formState.errors.owners?.[index]?.userId && (
-                        <p className="text-xs text-destructive mt-1">{ownersForm.formState.errors.owners[index]?.userId?.message}</p>
-                      )}
-                    </div>
-                    <div>
-                      <Input {...ownersForm.register(`owners.${index}.sharePercent`)} type="number" min="0" max="100" step="0.01" placeholder="%" />
-                      {ownersForm.formState.errors.owners?.[index]?.sharePercent && (
-                        <p className="text-xs text-destructive mt-1">{ownersForm.formState.errors.owners[index]?.sharePercent?.message}</p>
-                      )}
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      disabled={editOwnerFields.fields.length === 1}
-                      onClick={() => editOwnerFields.remove(index)}
-                      title="Remove owner"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                ))}
-                {ownersForm.formState.errors.owners?.message && (
-                  <p className="text-xs text-destructive">{ownersForm.formState.errors.owners.message}</p>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => editOwnerFields.append({ userId: getNextOwnerId(editOwners), sharePercent: 0 })}
-                >
-                  <Plus className="h-4 w-4 mr-1" /> Add Owner
-                </Button>
-              </div>
-              <div className="flex justify-end gap-3">
-                <Button type="button" variant="outline" onClick={() => setEditingOwnersProperty(null)}>Cancel</Button>
-                <Button type="submit" disabled={updateOwnersMutation.isPending}>Save Owners</Button>
-              </div>
-            </form>
+              </form>
+            </div>
           </div>
-        </div>
+        </ModalScope>
       )}
     </div>
   );

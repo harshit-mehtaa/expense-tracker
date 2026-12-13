@@ -28,6 +28,7 @@ import { CHIP_COLOR_FALLBACK, INVESTMENT_TYPE_COLORS } from '@/lib/chipColors';
 import { Rupees, SectionCard, compactRupees, TypePill, dayMonth, firstName, gainTone, signedPct } from '@/components/investments/parts';
 import { MixDonut, type MixSegment } from '@/components/investments/MixDonut';
 import { AddInvestmentDialog } from '@/components/investments/AddInvestmentDialog';
+import { ModalScope } from '@/hooks/useModal';
 
 /** Form labels (the add/edit dialog's Type select). */
 const INV_TYPES: Record<string, string> = {
@@ -763,101 +764,105 @@ export default function InvestmentsPage() {
       </div>
 
       {showSIPManager && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
-          <div role="dialog" aria-modal="true" aria-labelledby="sip-manager-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-popover">
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 id="sip-manager-title" className="text-xl font-semibold">SIP Mandates</h2>
-              <div className="flex items-center gap-2">
-                {!isViewingFamilyWide && (
-                  <Button variant="outline" onClick={openAddSIP}><Plus className="h-4 w-4" aria-hidden="true" /> Add SIP</Button>
-                )}
-                <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setShowSIPManager(false)}>
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </Button>
+        <ModalScope onClose={() => setShowSIPManager(false)}>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
+            <div role="dialog" aria-modal="true" aria-labelledby="sip-manager-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-popover">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <h2 id="sip-manager-title" className="text-xl font-semibold">SIP Mandates</h2>
+                <div className="flex items-center gap-2">
+                  {!isViewingFamilyWide && (
+                    <Button variant="outline" onClick={openAddSIP}><Plus className="h-4 w-4" aria-hidden="true" /> Add SIP</Button>
+                  )}
+                  <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setShowSIPManager(false)}>
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </div>
               </div>
+              {sips.length === 0 ? (
+                <EmptyState icon={Repeat} title="No SIP mandates yet" description="Add a SIP and link it to a mutual fund holding." />
+              ) : (
+                <ul className="divide-y divide-border">
+                  {sips.map((sip) => {
+                    const debitSource = sip.bankAccount
+                      ? `${sip.bankAccount.bankName}${sip.bankAccount.accountNumberLast4 ? ` ··${sip.bankAccount.accountNumberLast4}` : ''}`
+                      : 'Not set';
+                    return (
+                      <li key={sip.id} className="flex items-center gap-3 py-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold">{sip.fundName}</p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            <INRDisplay amount={sip.monthlyAmount} /> on day {sip.sipDate} · {sip.status.toLowerCase()} · from {debitSource}
+                            {' '}· started {formatDate(sip.startDate)}{sip.endDate ? `, ends ${formatDate(sip.endDate)}` : ''}
+                            {sip.userName && isViewingFamilyWide ? ` · ${sip.userName}` : ''}
+                          </p>
+                        </div>
+                        <Button variant="ghost" size="icon" aria-label={`Edit SIP ${sip.fundName}`} onClick={() => openEditSIP(sip)}>
+                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                        <Button variant="ghost" size="icon" aria-label={`Delete SIP ${sip.fundName}`} onClick={() => deleteSIPMutation.mutate(sip.id)}>
+                          <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
-            {sips.length === 0 ? (
-              <EmptyState icon={Repeat} title="No SIP mandates yet" description="Add a SIP and link it to a mutual fund holding." />
-            ) : (
-              <ul className="divide-y divide-border">
-                {sips.map((sip) => {
-                  const debitSource = sip.bankAccount
-                    ? `${sip.bankAccount.bankName}${sip.bankAccount.accountNumberLast4 ? ` ··${sip.bankAccount.accountNumberLast4}` : ''}`
-                    : 'Not set';
-                  return (
-                    <li key={sip.id} className="flex items-center gap-3 py-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-semibold">{sip.fundName}</p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          <INRDisplay amount={sip.monthlyAmount} /> on day {sip.sipDate} · {sip.status.toLowerCase()} · from {debitSource}
-                          {' '}· started {formatDate(sip.startDate)}{sip.endDate ? `, ends ${formatDate(sip.endDate)}` : ''}
-                          {sip.userName && isViewingFamilyWide ? ` · ${sip.userName}` : ''}
-                        </p>
-                      </div>
-                      <Button variant="ghost" size="icon" aria-label={`Edit SIP ${sip.fundName}`} onClick={() => openEditSIP(sip)}>
-                        <Pencil className="h-4 w-4" aria-hidden="true" />
-                      </Button>
-                      <Button variant="ghost" size="icon" aria-label={`Delete SIP ${sip.fundName}`} onClick={() => deleteSIPMutation.mutate(sip.id)}>
-                        <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
-                      </Button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
           </div>
-        </div>
+        </ModalScope>
       )}
 
       {/* Add/Edit SIP Form */}
       {showSIPForm && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
-            <h2 className="text-xl font-semibold mb-4">{editingSIP ? 'Edit SIP' : 'Add SIP'}</h2>
-            <form
-              onSubmit={sipForm.handleSubmit((data) => {
-                if (editingSIP) updateSIPMutation.mutate({ id: editingSIP.id, data });
-                else createSIPMutation.mutate(data);
-              })}
-              className="space-y-4"
-            >
-              <div className="grid grid-cols-2 gap-4">
-                <div className="col-span-2 space-y-1">
-                  <Label>{editingSIP ? 'Linked Investment' : 'Existing Investment (optional)'}</Label>
-                  <select {...sipForm.register('investmentId')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                    <option value="">{editingSIP ? 'Keep current investment' : 'Create automatically from fund name'}</option>
-                    {allInvestments.map((inv) => (
-                      <option key={inv.id} value={inv.id}>{inv.name} ({INV_TYPES[inv.type] ?? inv.type})</option>
-                    ))}
-                  </select>
-                  <p className="text-xs text-muted-foreground">
-                    {editingSIP ? 'Change only if this SIP should point to a different investment.' : 'Leave this blank to create and link a mutual-fund investment for this SIP.'}
-                  </p>
+        <ModalScope onClose={closeSIPForm}>
+          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+            <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
+              <h2 className="text-xl font-semibold mb-4">{editingSIP ? 'Edit SIP' : 'Add SIP'}</h2>
+              <form
+                onSubmit={sipForm.handleSubmit((data) => {
+                  if (editingSIP) updateSIPMutation.mutate({ id: editingSIP.id, data });
+                  else createSIPMutation.mutate(data);
+                })}
+                className="space-y-4"
+              >
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="col-span-2 space-y-1">
+                    <Label>{editingSIP ? 'Linked Investment' : 'Existing Investment (optional)'}</Label>
+                    <select {...sipForm.register('investmentId')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                      <option value="">{editingSIP ? 'Keep current investment' : 'Create automatically from fund name'}</option>
+                      {allInvestments.map((inv) => (
+                        <option key={inv.id} value={inv.id}>{inv.name} ({INV_TYPES[inv.type] ?? inv.type})</option>
+                      ))}
+                    </select>
+                    <p className="text-xs text-muted-foreground">
+                      {editingSIP ? 'Change only if this SIP should point to a different investment.' : 'Leave this blank to create and link a mutual-fund investment for this SIP.'}
+                    </p>
+                  </div>
+                  <div className="col-span-2 space-y-1"><Label required>Fund Name</Label><Input {...sipForm.register('fundName')} placeholder="e.g. Mirae Asset Large Cap Fund" /></div>
+                  <div className="space-y-1"><Label required>Monthly Amount (₹)</Label><Input {...sipForm.register('monthlyAmount')} type="number" /></div>
+                  <div className="space-y-1"><Label required>SIP Date (1–28)</Label><Input {...sipForm.register('sipDate')} type="number" min={1} max={28} /></div>
+                  <div className="space-y-1"><Label required>Start Date</Label><Input {...sipForm.register('startDate')} type="date" /></div>
+                  <div className="space-y-1"><Label>End Date (optional)</Label><Input {...sipForm.register('endDate')} type="date" /></div>
+                  <div className="space-y-1">
+                    <Label required>Status</Label>
+                    <select {...sipForm.register('status')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                      <option value="ACTIVE">Active</option>
+                      <option value="PAUSED">Paused</option>
+                      <option value="STOPPED">Stopped</option>
+                    </select>
+                  </div>
+                  <div className="col-span-2 space-y-1"><Label>Folio Number (optional)</Label><Input {...sipForm.register('folioNumber')} placeholder="Optional" /></div>
                 </div>
-                <div className="col-span-2 space-y-1"><Label required>Fund Name</Label><Input {...sipForm.register('fundName')} placeholder="e.g. Mirae Asset Large Cap Fund" /></div>
-                <div className="space-y-1"><Label required>Monthly Amount (₹)</Label><Input {...sipForm.register('monthlyAmount')} type="number" /></div>
-                <div className="space-y-1"><Label required>SIP Date (1–28)</Label><Input {...sipForm.register('sipDate')} type="number" min={1} max={28} /></div>
-                <div className="space-y-1"><Label required>Start Date</Label><Input {...sipForm.register('startDate')} type="date" /></div>
-                <div className="space-y-1"><Label>End Date (optional)</Label><Input {...sipForm.register('endDate')} type="date" /></div>
-                <div className="space-y-1">
-                  <Label required>Status</Label>
-                  <select {...sipForm.register('status')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                    <option value="ACTIVE">Active</option>
-                    <option value="PAUSED">Paused</option>
-                    <option value="STOPPED">Stopped</option>
-                  </select>
+                <div className="flex justify-end gap-3">
+                  <Button type="button" variant="outline" onClick={closeSIPForm}>Cancel</Button>
+                  <Button type="submit" disabled={createSIPMutation.isPending || updateSIPMutation.isPending}>
+                    {createSIPMutation.isPending || updateSIPMutation.isPending ? 'Saving…' : editingSIP ? 'Save SIP' : 'Add SIP'}
+                  </Button>
                 </div>
-                <div className="col-span-2 space-y-1"><Label>Folio Number (optional)</Label><Input {...sipForm.register('folioNumber')} placeholder="Optional" /></div>
-              </div>
-              <div className="flex justify-end gap-3">
-                <Button type="button" variant="outline" onClick={closeSIPForm}>Cancel</Button>
-                <Button type="submit" disabled={createSIPMutation.isPending || updateSIPMutation.isPending}>
-                  {createSIPMutation.isPending || updateSIPMutation.isPending ? 'Saving…' : editingSIP ? 'Save SIP' : 'Add SIP'}
-                </Button>
-              </div>
-            </form>
+              </form>
+            </div>
           </div>
-        </div>
+        </ModalScope>
       )}
 
       {addingInvestment && (
@@ -870,86 +875,88 @@ export default function InvestmentsPage() {
 
       {/* Edit investment form */}
       {showInvForm && editingInvestment && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
-            <h2 className="text-xl font-semibold mb-4">Edit Investment</h2>
-            <form
-              onSubmit={invForm.handleSubmit((data) => {
-                updateInvMutation.mutate({ id: editingInvestment.id, data });
-              })}
-              className="space-y-4"
-            >
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <Label required>Type</Label>
-                  <select {...invForm.register('type')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                    {Object.entries(INV_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <Label required>Currency</Label>
-                  <select {...invForm.register('currency')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                    <option value="INR">INR (₹)</option>
-                    <option value="USD">USD ($)</option>
-                    <option value="GBP">GBP (£)</option>
-                    <option value="EUR">EUR (€)</option>
-                  </select>
-                </div>
-                <div className="col-span-2 space-y-1"><Label required>Name</Label><Input {...invForm.register('name')} placeholder="Fund name / Stock name" /></div>
-                {shouldShowExchange && (
+        <ModalScope onClose={closeInvestmentForm}>
+          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+            <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
+              <h2 className="text-xl font-semibold mb-4">Edit Investment</h2>
+              <form
+                onSubmit={invForm.handleSubmit((data) => {
+                  updateInvMutation.mutate({ id: editingInvestment.id, data });
+                })}
+                className="space-y-4"
+              >
+                <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1">
-                    <Label required>Exchange</Label>
-                    <select {...invForm.register('exchange')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                      <option value="">— Select —</option>
-                      <option value="NSE">NSE</option><option value="BSE">BSE</option>
-                      <option value="NYSE">NYSE</option><option value="NASDAQ">NASDAQ</option>
-                      <option value="LSE">LSE</option><option value="SGX">SGX</option>
+                    <Label required>Type</Label>
+                    <select {...invForm.register('type')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                      {Object.entries(INV_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                     </select>
                   </div>
-                )}
-                <div className="space-y-1"><Label required>Units / Qty</Label><Input {...invForm.register('unitsOrQuantity')} type="number" step="0.0001" /></div>
-                <div className="space-y-1"><Label required>Buy Price (per unit)</Label><Input {...invForm.register('purchasePricePerUnit')} type="number" step="0.0001" /></div>
-                {invCurrency !== 'INR' && (
                   <div className="space-y-1">
-                    <Label required>Exchange Rate at Purchase (₹/1 {invCurrency})</Label>
-                    <Input {...invForm.register('purchaseExchangeRate')} type="number" step="0.01" placeholder="e.g. 83.5" />
+                    <Label required>Currency</Label>
+                    <select {...invForm.register('currency')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                      <option value="INR">INR (₹)</option>
+                      <option value="USD">USD ($)</option>
+                      <option value="GBP">GBP (£)</option>
+                      <option value="EUR">EUR (€)</option>
+                    </select>
                   </div>
-                )}
-                <div className="space-y-1"><Label required>Current Price (per unit)</Label><Input {...invForm.register('currentPricePerUnit')} type="number" step="0.0001" /></div>
-                <div className="space-y-1"><Label required>Purchase Date</Label><Input {...invForm.register('purchaseDate')} type="date" /></div>
-                <div className="space-y-1"><Label>Folio Number (optional)</Label><Input {...invForm.register('folioNumber')} placeholder="Optional" /></div>
-                <div className="space-y-1"><Label>ISIN (optional)</Label><Input {...invForm.register('isin')} placeholder="Optional" /></div>
-                {invType === 'STOCKS_INDIA' && (
-                  <>
-                    <div className="space-y-1"><Label>NSE Symbol (optional)</Label><Input {...invForm.register('tickerSymbolNSE')} placeholder="Optional" /></div>
-                    <div className="space-y-1"><Label>BSE Symbol (optional)</Label><Input {...invForm.register('tickerSymbolBSE')} placeholder="Optional" /></div>
-                  </>
-                )}
-                {invType === 'STOCKS_FOREIGN' && (
-                  <div className="space-y-1"><Label>Ticker Symbol (optional)</Label><Input {...invForm.register('tickerSymbolForeign')} placeholder="Optional" /></div>
-                )}
-                <div className="col-span-2 space-y-1">
-                  <Label>Notes (optional)</Label>
-                  <textarea
-                    {...invForm.register('notes')}
-                    className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm"
-                    placeholder="Optional"
-                  />
+                  <div className="col-span-2 space-y-1"><Label required>Name</Label><Input {...invForm.register('name')} placeholder="Fund name / Stock name" /></div>
+                  {shouldShowExchange && (
+                    <div className="space-y-1">
+                      <Label required>Exchange</Label>
+                      <select {...invForm.register('exchange')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
+                        <option value="">— Select —</option>
+                        <option value="NSE">NSE</option><option value="BSE">BSE</option>
+                        <option value="NYSE">NYSE</option><option value="NASDAQ">NASDAQ</option>
+                        <option value="LSE">LSE</option><option value="SGX">SGX</option>
+                      </select>
+                    </div>
+                  )}
+                  <div className="space-y-1"><Label required>Units / Qty</Label><Input {...invForm.register('unitsOrQuantity')} type="number" step="0.0001" /></div>
+                  <div className="space-y-1"><Label required>Buy Price (per unit)</Label><Input {...invForm.register('purchasePricePerUnit')} type="number" step="0.0001" /></div>
+                  {invCurrency !== 'INR' && (
+                    <div className="space-y-1">
+                      <Label required>Exchange Rate at Purchase (₹/1 {invCurrency})</Label>
+                      <Input {...invForm.register('purchaseExchangeRate')} type="number" step="0.01" placeholder="e.g. 83.5" />
+                    </div>
+                  )}
+                  <div className="space-y-1"><Label required>Current Price (per unit)</Label><Input {...invForm.register('currentPricePerUnit')} type="number" step="0.0001" /></div>
+                  <div className="space-y-1"><Label required>Purchase Date</Label><Input {...invForm.register('purchaseDate')} type="date" /></div>
+                  <div className="space-y-1"><Label>Folio Number (optional)</Label><Input {...invForm.register('folioNumber')} placeholder="Optional" /></div>
+                  <div className="space-y-1"><Label>ISIN (optional)</Label><Input {...invForm.register('isin')} placeholder="Optional" /></div>
+                  {invType === 'STOCKS_INDIA' && (
+                    <>
+                      <div className="space-y-1"><Label>NSE Symbol (optional)</Label><Input {...invForm.register('tickerSymbolNSE')} placeholder="Optional" /></div>
+                      <div className="space-y-1"><Label>BSE Symbol (optional)</Label><Input {...invForm.register('tickerSymbolBSE')} placeholder="Optional" /></div>
+                    </>
+                  )}
+                  {invType === 'STOCKS_FOREIGN' && (
+                    <div className="space-y-1"><Label>Ticker Symbol (optional)</Label><Input {...invForm.register('tickerSymbolForeign')} placeholder="Optional" /></div>
+                  )}
+                  <div className="col-span-2 space-y-1">
+                    <Label>Notes (optional)</Label>
+                    <textarea
+                      {...invForm.register('notes')}
+                      className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                      placeholder="Optional"
+                    />
+                  </div>
                 </div>
-              </div>
-              <label className="flex items-center gap-2"><input type="checkbox" {...invForm.register('isTaxSaving')} className="rounded" /><span className="text-sm">80C Eligible (ELSS/PPF/NPS etc.)</span></label>
-              {Object.keys(invForm.formState.errors).length > 0 && (
-                <p className="text-sm text-destructive">Please check the highlighted investment fields.</p>
-              )}
-              <div className="flex justify-end gap-3">
-                <Button type="button" variant="outline" onClick={closeInvestmentForm}>Cancel</Button>
-                <Button type="submit" disabled={updateInvMutation.isPending}>
-                  {updateInvMutation.isPending ? 'Saving…' : 'Save Investment'}
-                </Button>
-              </div>
-            </form>
+                <label className="flex items-center gap-2"><input type="checkbox" {...invForm.register('isTaxSaving')} className="rounded" /><span className="text-sm">80C Eligible (ELSS/PPF/NPS etc.)</span></label>
+                {Object.keys(invForm.formState.errors).length > 0 && (
+                  <p className="text-sm text-destructive">Please check the highlighted investment fields.</p>
+                )}
+                <div className="flex justify-end gap-3">
+                  <Button type="button" variant="outline" onClick={closeInvestmentForm}>Cancel</Button>
+                  <Button type="submit" disabled={updateInvMutation.isPending}>
+                    {updateInvMutation.isPending ? 'Saving…' : 'Save Investment'}
+                  </Button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
+        </ModalScope>
       )}
     </div>
   );

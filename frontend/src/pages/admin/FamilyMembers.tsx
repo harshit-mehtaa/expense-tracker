@@ -13,6 +13,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { SectionCard } from '@/components/investments/parts';
 import { AddMemberDialog } from '@/components/settings/AddMemberDialog';
+import { ModalScope } from '@/hooks/useModal';
 
 function useUsers() {
   return useQuery({
@@ -250,121 +251,127 @@ export default function FamilyMembersPage({ addOpen, onAddOpenChange }: {
 
       {/* ── Edit Member Modal ─────────────────────────────────────────────── */}
       {editUser && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
-            <h2 className="text-xl font-semibold mb-4">Edit Member Details</h2>
-            <form onSubmit={editHandleSubmit((data) => editMutation.mutate({ ...data, id: editUser.id }))} className="space-y-4">
-              <div className="space-y-1">
-                <Label required>Name</Label>
-                <Input {...editRegister('name')} />
-                {editErrors.name && <p className="text-xs text-destructive">{editErrors.name.message}</p>}
-              </div>
-              <div className="space-y-1">
-                <Label required>Email</Label>
-                <Input {...editRegister('email')} type="email" />
-                {editErrors.email && <p className="text-xs text-destructive">{editErrors.email.message}</p>}
-              </div>
-              <div className="space-y-1">
-                <Label required>Role</Label>
-                <select
-                  {...editRegister('role')}
-                  disabled={editUser.id === currentUser?.id}
-                  className="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <option value="MEMBER">Member</option>
-                  <option value="ADMIN">Admin</option>
-                </select>
-                {editUser.id === currentUser?.id && (
-                  <p className="text-xs text-muted-foreground">You cannot change your own role</p>
-                )}
-              </div>
-              <div className="space-y-2">
-                <Label>Color Tag (optional)</Label>
-                <div className="flex gap-2 flex-wrap">
-                  {MEMBER_COLORS.map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      aria-label={`Colour ${color}`}
-                      aria-pressed={editSelectedColor === color}
-                      onClick={() => editSetValue('colorTag', color)}
-                      className={cn(
-                        'w-7 h-7 rounded-full border-2 transition-all',
-                        editSelectedColor === color ? 'border-foreground scale-110' : 'border-transparent',
-                      )}
-                      style={{ backgroundColor: color }}
-                    />
-                  ))}
+        <ModalScope onClose={() => { if (!editMutation.isPending) { setEditUser(null); setEditError(null); } }}>
+          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+            <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
+              <h2 className="text-xl font-semibold mb-4">Edit Member Details</h2>
+              <form onSubmit={editHandleSubmit((data) => editMutation.mutate({ ...data, id: editUser.id }))} className="space-y-4">
+                <div className="space-y-1">
+                  <Label required>Name</Label>
+                  <Input {...editRegister('name')} />
+                  {editErrors.name && <p className="text-xs text-destructive">{editErrors.name.message}</p>}
                 </div>
-              </div>
-              <div className="space-y-1">
-                <Label>PAN (masked, optional)</Label>
-                <Input {...editRegister('panNumberMasked')} placeholder="ABCDE1234F" />
-              </div>
-              {editError && (
-                <p className="text-sm text-destructive border border-destructive/20 bg-destructive/10 rounded-md px-3 py-2">
-                  {editError}
-                </p>
-              )}
-              <div className="flex justify-end gap-3 pt-2">
-                <Button type="button" variant="outline" disabled={editMutation.isPending} onClick={() => { setEditUser(null); setEditError(null); }}>Cancel</Button>
-                <Button type="submit" disabled={editMutation.isPending}>Save Changes</Button>
-              </div>
-            </form>
+                <div className="space-y-1">
+                  <Label required>Email</Label>
+                  <Input {...editRegister('email')} type="email" />
+                  {editErrors.email && <p className="text-xs text-destructive">{editErrors.email.message}</p>}
+                </div>
+                <div className="space-y-1">
+                  <Label required>Role</Label>
+                  <select
+                    {...editRegister('role')}
+                    disabled={editUser.id === currentUser?.id}
+                    className="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <option value="MEMBER">Member</option>
+                    <option value="ADMIN">Admin</option>
+                  </select>
+                  {editUser.id === currentUser?.id && (
+                    <p className="text-xs text-muted-foreground">You cannot change your own role</p>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Label>Color Tag (optional)</Label>
+                  <div className="flex gap-2 flex-wrap">
+                    {MEMBER_COLORS.map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        aria-label={`Colour ${color}`}
+                        aria-pressed={editSelectedColor === color}
+                        onClick={() => editSetValue('colorTag', color)}
+                        className={cn(
+                          'w-7 h-7 rounded-full border-2 transition-all',
+                          editSelectedColor === color ? 'border-foreground scale-110' : 'border-transparent',
+                        )}
+                        style={{ backgroundColor: color }}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <Label>PAN (masked, optional)</Label>
+                  <Input {...editRegister('panNumberMasked')} placeholder="ABCDE1234F" />
+                </div>
+                {editError && (
+                  <p className="text-sm text-destructive border border-destructive/20 bg-destructive/10 rounded-md px-3 py-2">
+                    {editError}
+                  </p>
+                )}
+                <div className="flex justify-end gap-3 pt-2">
+                  <Button type="button" variant="outline" disabled={editMutation.isPending} onClick={() => { setEditUser(null); setEditError(null); }}>Cancel</Button>
+                  <Button type="submit" disabled={editMutation.isPending}>Save Changes</Button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
+        </ModalScope>
       )}
 
       {/* ── Delete Confirmation Dialog ────────────────────────────────────── */}
       {deleteUser && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6">
-            <h2 className="text-xl font-semibold mb-2">Delete Member</h2>
-            <p className="text-sm text-muted-foreground mb-4">
-              Are you sure you want to remove <strong>{deleteUser.name}</strong>? This will deactivate their account and they will lose access.
-            </p>
-            {deleteError && (
-              <p className="text-sm text-destructive border border-destructive/20 bg-destructive/10 rounded-md px-3 py-2 mb-4">
-                {deleteError}
+        <ModalScope onClose={() => { setDeleteUser(null); setDeleteError(null); }}>
+          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+            <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6">
+              <h2 className="text-xl font-semibold mb-2">Delete Member</h2>
+              <p className="text-sm text-muted-foreground mb-4">
+                Are you sure you want to remove <strong>{deleteUser.name}</strong>? This will deactivate their account and they will lose access.
               </p>
-            )}
-            <div className="flex justify-end gap-3">
-              <Button variant="outline" onClick={() => { setDeleteUser(null); setDeleteError(null); }}>Cancel</Button>
-              <Button
-                variant="destructive"
-                onClick={() => deleteMutation.mutate({ id: deleteUser.id })}
-                disabled={deleteMutation.isPending}
-              >
-                {deleteMutation.isPending ? 'Deleting…' : 'Delete Member'}
-              </Button>
+              {deleteError && (
+                <p className="text-sm text-destructive border border-destructive/20 bg-destructive/10 rounded-md px-3 py-2 mb-4">
+                  {deleteError}
+                </p>
+              )}
+              <div className="flex justify-end gap-3">
+                <Button variant="outline" onClick={() => { setDeleteUser(null); setDeleteError(null); }}>Cancel</Button>
+                <Button
+                  variant="destructive"
+                  onClick={() => deleteMutation.mutate({ id: deleteUser.id })}
+                  disabled={deleteMutation.isPending}
+                >
+                  {deleteMutation.isPending ? 'Deleting…' : 'Delete Member'}
+                </Button>
+              </div>
             </div>
           </div>
-        </div>
+        </ModalScope>
       )}
 
       {/* ── Reset Password Dialog ─────────────────────────────────────────── */}
       {resetPwdUser && (
-        <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-          <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6">
-            <h2 className="text-xl font-semibold mb-2">Reset Password</h2>
-            <p className="text-sm text-muted-foreground mb-4">Set a new temporary password for {resetPwdUser.name}</p>
-            <Input
-              type="password"
-              value={newPwd}
-              onChange={(e) => setNewPwd(e.target.value)}
-              placeholder="New password (min 8 chars)"
-            />
-            <div className="flex justify-end gap-3 mt-4">
-              <Button variant="outline" onClick={() => { setResetPwdUser(null); setNewPwd(''); }}>Cancel</Button>
-              <Button
-                onClick={() => resetPwdMutation.mutate({ id: resetPwdUser.id, password: newPwd })}
-                disabled={newPwd.length < 8 || resetPwdMutation.isPending}
-              >
-                Reset Password
-              </Button>
+        <ModalScope onClose={() => { setResetPwdUser(null); setNewPwd(''); }}>
+          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+            <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6">
+              <h2 className="text-xl font-semibold mb-2">Reset Password</h2>
+              <p className="text-sm text-muted-foreground mb-4">Set a new temporary password for {resetPwdUser.name}</p>
+              <Input
+                type="password"
+                value={newPwd}
+                onChange={(e) => setNewPwd(e.target.value)}
+                placeholder="New password (min 8 chars)"
+              />
+              <div className="flex justify-end gap-3 mt-4">
+                <Button variant="outline" onClick={() => { setResetPwdUser(null); setNewPwd(''); }}>Cancel</Button>
+                <Button
+                  onClick={() => resetPwdMutation.mutate({ id: resetPwdUser.id, password: newPwd })}
+                  disabled={newPwd.length < 8 || resetPwdMutation.isPending}
+                >
+                  Reset Password
+                </Button>
+              </div>
             </div>
           </div>
-        </div>
+        </ModalScope>
       )}
     </div>
   );

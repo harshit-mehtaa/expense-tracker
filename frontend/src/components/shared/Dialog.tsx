@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, type FormEvent, type ReactNode } from 'react';
+import { useId, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useModal } from '@/hooks/useModal';
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * The one modal shell every "add / record" board opens in: a 26px title and subtitle
@@ -33,36 +33,8 @@ export function Dialog({
   className?: string;
 }) {
   const titleId = useId();
-  const panel = useRef<HTMLDivElement>(null);
-  // The latest onClose without re-running the effects: callers pass inline arrows.
-  const close = useRef(onClose);
-  close.current = onClose;
-
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    const root = panel.current!;
-    const items = () => Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE));
-    // A field marked data-autofocus, else the first field — not the close button that
-    // comes first in the DOM.
-    const first = root.querySelector<HTMLElement>('[data-autofocus]')
-      ?? items().find((el) => el.getAttribute('aria-label') !== 'Close') ?? items()[0];
-    first?.focus();
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { close.current(); return; }
-      if (e.key !== 'Tab') return;
-      const all = items();
-      const head = all[0];
-      const tail = all[all.length - 1];
-      if (e.shiftKey && document.activeElement === head) { e.preventDefault(); tail.focus(); }
-      else if (!e.shiftKey && document.activeElement === tail) { e.preventDefault(); head.focus(); }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      opener?.focus?.();
-    };
-  }, []);
+  // Focus in, Escape, Tab kept inside, focus back on close: shared with every modal.
+  const panel = useModal(onClose);
 
   const body = (
     <>

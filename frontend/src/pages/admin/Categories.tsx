@@ -27,6 +27,7 @@ import {
 } from '@/lib/categoryUtils';
 import { invalidateFinancialReports } from '@/lib/queryInvalidation';
 import { COLOR_PRESETS } from '@/lib/categoryColours';
+import { ModalScope } from '@/hooks/useModal';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -676,7 +677,7 @@ export default function CategoriesPage() {
 
       {/* ── Merge modal ──────────────────────────────────────────────────────── */}
       {mergeCat && (
-        <Modal titleId={`${ids}-merge`}>
+        <Modal titleId={`${ids}-merge`} onClose={() => { setMergeCat(null); setMergeError(null); }}>
           <h2 id={`${ids}-merge`} className="text-lg font-semibold">Merge Category</h2>
           <p className="text-sm text-muted-foreground">
             Move everything from{' '}
@@ -740,7 +741,7 @@ export default function CategoriesPage() {
 
       {/* ── Delete confirmation modal ─────────────────────────────────────────── */}
       {deleteCat && (
-        <Modal titleId={`${ids}-delete`}>
+        <Modal titleId={`${ids}-delete`} onClose={() => { setDeleteCat(null); setDeleteError(null); setReassignToId(''); }}>
           <h2 id={`${ids}-delete`} className="text-lg font-semibold">Delete Category</h2>
           <p className="text-sm text-muted-foreground">
             Delete{' '}
@@ -814,21 +815,23 @@ export default function CategoriesPage() {
 
 // ── Small pieces ──────────────────────────────────────────────────────────────
 
-function Modal({ titleId, wide = false, children }: { titleId: string; wide?: boolean; children: ReactNode }) {
+function Modal({ titleId, wide = false, onClose, children }: { titleId: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px] p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className={cn(
-          'bg-background rounded-xl shadow-xl w-full max-h-[90vh] overflow-y-auto p-6',
-          wide ? 'max-w-md space-y-5' : 'max-w-sm space-y-4',
-        )}
-      >
-        {children}
+    <ModalScope onClose={onClose}>
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px] p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          className={cn(
+            'bg-background rounded-xl shadow-xl w-full max-h-[90vh] overflow-y-auto p-6',
+            wide ? 'max-w-md space-y-5' : 'max-w-sm space-y-4',
+          )}
+        >
+          {children}
+        </div>
       </div>
-    </div>
+    </ModalScope>
   );
 }
 

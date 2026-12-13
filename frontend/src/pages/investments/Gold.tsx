@@ -24,6 +24,7 @@ import { RecordSaleDialog, goldSaleOption, goldQuantityLabel as quantityLabel, t
 import { AddAssetDialog } from '@/components/investments/AddAssetDialog';
 import { Rupees, SectionCard, compactRupees, TypePill, dayMonth, firstName, gainTone, monthYear, signedPct } from '@/components/investments/parts';
 import { invalidateNetWorth } from '@/lib/queryInvalidation';
+import { ModalScope } from '@/hooks/useModal';
 
 /** Full names, for the add/edit form and the sale dialog. */
 const GOLD_TYPES: Record<string, string> = {
@@ -467,23 +468,25 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
       )}
 
       {editingGoldHolding && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
-          <div role="dialog" aria-modal="true" aria-labelledby="gold-edit-title" className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-popover">
-            <h2 id="gold-edit-title" className="mb-4 text-xl font-semibold">Edit Gold Holding</h2>
-            <form onSubmit={editGoldForm.handleSubmit((data) => updateGoldMutation.mutate({ id: editingGoldHolding.id, ...data }))} className="space-y-4">
-              <GoldFields form={editGoldForm} idPrefix="gold-edit" />
-              {updateGoldMutation.error && (
-                <p className="text-sm text-destructive">
-                  {(updateGoldMutation.error as any)?.response?.data?.message ?? 'Failed to update gold holding'}
-                </p>
-              )}
-              <div className="flex justify-end gap-3">
-                <Button type="button" variant="outline" onClick={closeEditModal}>Cancel</Button>
-                <Button type="submit" disabled={updateGoldMutation.isPending}>Save Changes</Button>
-              </div>
-            </form>
+        <ModalScope onClose={closeEditModal}>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
+            <div role="dialog" aria-modal="true" aria-labelledby="gold-edit-title" className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-popover">
+              <h2 id="gold-edit-title" className="mb-4 text-xl font-semibold">Edit Gold Holding</h2>
+              <form onSubmit={editGoldForm.handleSubmit((data) => updateGoldMutation.mutate({ id: editingGoldHolding.id, ...data }))} className="space-y-4">
+                <GoldFields form={editGoldForm} idPrefix="gold-edit" />
+                {updateGoldMutation.error && (
+                  <p className="text-sm text-destructive">
+                    {(updateGoldMutation.error as any)?.response?.data?.message ?? 'Failed to update gold holding'}
+                  </p>
+                )}
+                <div className="flex justify-end gap-3">
+                  <Button type="button" variant="outline" onClick={closeEditModal}>Cancel</Button>
+                  <Button type="submit" disabled={updateGoldMutation.isPending}>Save Changes</Button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
+        </ModalScope>
       )}
     </div>
   );
