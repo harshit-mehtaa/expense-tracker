@@ -1,12 +1,26 @@
-# Production overrides — use with: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-
-version: '3.9'
+# Builds, from this checkout, the images CI publishes (backend target `production`,
+# frontend target `production-server`) and runs them in the topology of
+# docker-compose.deploy.yml: frontend nginx serves the app and proxies /api, no dev servers.
+# Use it to try a release locally before tagging:
+#
+#   make build-prod && make start-prod      # or, by hand:
+#   docker compose -p expense-tracker-prod -f docker-compose.deploy.yml -f docker-compose.prod.yml up -d --build
+#
+# Always pass `-p expense-tracker-prod` (the Makefile does). Without it the project name is
+# this folder's, the same as the dev stack's, and this would run against the dev database
+# volume. Set APP_PORT to a free port if the dev stack is running.
 
 services:
   migrate:
-    command: ["sh", "-c", "npx prisma migrate deploy"]
+    # Local tags, so a local build never overwrites the ghcr.io/...:latest images that
+    # docker-compose.deploy.yml pulls.
+    image: expense-tracker-backend:local
+    build:
+      context: ./backend
+      target: production
 
   backend:
+    image: expense-tracker-backend:local
     build:
       context: ./backend
       target: production
@@ -14,17 +28,9 @@ services:
       NODE_ENV: production
 
   frontend:
+    image: expense-tracker-frontend:local
     build:
       context: ./frontend
-      target: production
-    # In production, frontend is built as static files served by nginx
-    # Override command: nginx serves from /app/dist
-    command: ["nginx", "-g", "daemon off;"]
-
-  nginx:
-    ports:
-      - "8080:80"
-      - "8443:443"
-    volumes:
-      - ./nginx/nginx.prod.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./nginx/ssl:/etc/nginx/ssl:ro
+      target: production-server
+      args:
+        APP_COMMIT: ${APP_COMMIT:-}

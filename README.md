@@ -232,8 +232,10 @@ make logs           # Tail all container logs
 make logs-backend   # Tail backend logs only
 make shell-backend  # Open shell in backend container
 make shell-db       # Open psql in database container
-make start-prod     # Start in production mode
-make build-prod     # Build production images
+make build-prod     # Build the production images from this checkout
+make start-prod     # Run them as a deploy would (own project, own database)
+make stop-prod      # Stop that stack
+make logs-prod      # Tail its logs
 ```
 
 ---
@@ -286,18 +288,24 @@ make restore-db FILE=backups/backup_20240401_020000.sql
 
 ## Production Deployment
 
+A real deployment uses the published images and needs no checkout: follow
+[DEPLOY.md](DEPLOY.md) (`docker-compose.deploy.yml`).
+
+To try a release locally first, build those same images from this checkout and run them
+the same way:
+
 ```bash
-# Edit .env: set NODE_ENV=production and strong secrets
-make build-prod
-make start-prod
+APP_PORT=8090 make build-prod start-prod   # a free port if the dev stack is running
+make stop-prod
 ```
 
-The production compose file (`docker-compose.prod.yml`) enables:
-- `NODE_ENV=production` (no stack traces in errors)
-- `SameSite=Strict` cookies
-- Nginx SSL configuration (place certificates in `nginx/ssl/`)
+`docker-compose.prod.yml` layers local builds onto `docker-compose.deploy.yml`, under its
+own project name (`expense-tracker-prod`), so it never touches the dev stack's containers
+or database. The backend runs with `NODE_ENV=production`: no stack traces in errors, and
+`Secure`, `SameSite=Strict` cookies.
 
-For HTTPS with Let's Encrypt, add a `certbot` sidecar service to `docker-compose.prod.yml`.
+Neither compose file terminates TLS. To serve over HTTPS, put a reverse proxy with your
+certificate (Caddy, Traefik, or nginx with certbot) in front of the frontend's port.
 
 ---
 

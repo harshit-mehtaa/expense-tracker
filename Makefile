@@ -1,4 +1,4 @@
-.PHONY: start stop restart build reset-db seed generate logs shell-backend shell-db backup-db restore-db
+.PHONY: start stop restart build reset-db seed generate logs shell-backend shell-db backup-db restore-db start-prod build-prod stop-prod logs-prod
 
 # The sidebar shows which commit the running app was started from.
 export APP_COMMIT ?= $(shell git rev-parse --short=7 HEAD 2>/dev/null)
@@ -79,8 +79,18 @@ shell-db:
 
 # ── Production ─────────────────────────────────────────────────────────────
 
+# The published images, built from this checkout and run as docker-compose.deploy.yml runs
+# them. Their own project name keeps them off the dev stack's containers and database.
+PROD = docker compose -p expense-tracker-prod -f docker-compose.deploy.yml -f docker-compose.prod.yml
+
 start-prod:
-	docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+	$(PROD) up -d
 
 build-prod:
-	docker compose -f docker-compose.yml -f docker-compose.prod.yml build --no-cache
+	$(PROD) build --no-cache
+
+stop-prod:
+	$(PROD) down
+
+logs-prod:
+	$(PROD) logs -f
