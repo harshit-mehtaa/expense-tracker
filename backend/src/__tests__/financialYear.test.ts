@@ -17,6 +17,9 @@ import {
   isMonthInFY,
   defaultMonthInFY,
   getBudgetPeriodRange,
+  nextMonthlyOccurrence,
+  istDaysUntil,
+  shiftMonthKey,
 } from '../utils/financialYear';
 
 describe('getCurrentFY', () => {
@@ -342,5 +345,61 @@ describe('month and budget ranges on a host with daylight saving', () => {
     expect(getBudgetPeriodRange('MONTHLY', '2026-12', '2026-27')).toEqual({
       start: new Date('2026-11-30T18:30:00.000Z'), end: new Date('2026-12-31T18:30:00.000Z'),
     });
+  });
+});
+
+describe('nextMonthlyOccurrence', () => {
+  const at = (iso: string) => new Date(iso);
+
+  it('is today when today is the day, in IST', () => {
+    // 15 Apr 20:00 UTC is already 16 April in India.
+    expect(nextMonthlyOccurrence(16, at('2025-04-15T20:00:00Z'))).toEqual({
+      dueDate: at('2025-04-15T18:30:00Z'), daysUntil: 0,
+    });
+  });
+
+  it('rolls to next month once the day has passed, with the real date', () => {
+    expect(nextMonthlyOccurrence(5, at('2025-04-15T06:00:00Z'))).toEqual({
+      dueDate: at('2025-05-04T18:30:00Z'), daysUntil: 20,
+    });
+  });
+
+  it('rolls across the year end', () => {
+    expect(nextMonthlyOccurrence(3, at('2026-12-13T06:00:00Z'))).toEqual({
+      dueDate: at('2027-01-02T18:30:00Z'), daysUntil: 21,
+    });
+  });
+
+  it('clamps a day the month lacks to its last day', () => {
+    // 31st in February → 28 Feb; and a 31st already past on 31 Jan → still 31 Jan today.
+    expect(nextMonthlyOccurrence(31, at('2026-02-10T06:00:00Z'))).toEqual({
+      dueDate: at('2026-02-27T18:30:00Z'), daysUntil: 18,
+    });
+    expect(nextMonthlyOccurrence(30, at('2026-01-31T06:00:00Z'))).toEqual({
+      dueDate: at('2026-02-27T18:30:00Z'), daysUntil: 28,
+    });
+  });
+
+  it('defaults the clock to now', () => {
+    expect(nextMonthlyOccurrence(1).daysUntil).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('istDaysUntil', () => {
+  it('counts IST calendar days, not 24-hour spans', () => {
+    // 23:00 IST to 01:00 IST the next day is one calendar day.
+    expect(istDaysUntil(new Date('2026-12-13T19:30:00Z'), new Date('2026-12-13T17:30:00Z'))).toBe(1);
+    expect(istDaysUntil(new Date('2026-12-13T10:00:00Z'), new Date('2026-12-13T06:00:00Z'))).toBe(0);
+    expect(istDaysUntil(new Date('2026-12-12T10:00:00Z'), new Date('2026-12-13T06:00:00Z'))).toBe(-1);
+    expect(istDaysUntil(new Date(Date.now() + 3 * 86400000))).toBe(3);
+  });
+});
+
+describe('shiftMonthKey', () => {
+  it('moves across year ends both ways', () => {
+    expect(shiftMonthKey('2026-12', 1)).toBe('2027-01');
+    expect(shiftMonthKey('2026-01', -1)).toBe('2025-12');
+    expect(shiftMonthKey('2026-12', -11)).toBe('2026-01');
+    expect(shiftMonthKey('2026-04', 0)).toBe('2026-04');
   });
 });

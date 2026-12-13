@@ -7,7 +7,7 @@ import { useViewMember } from '@/contexts/ViewMemberContext';
 import { useOutsideDismiss } from '@/hooks/useOutsideDismiss';
 import { IconButton } from '@/components/ui/button';
 import { formatINRWhole } from '@/lib/indianFormat';
-import { metaFor, routeFor } from '@/lib/alertMeta';
+import { INFLOW_TYPES, alertsQueryKey, metaFor, routeFor } from '@/lib/alertMeta';
 import { cn } from '@/lib/utils';
 
 /** Due within this many days counts as "due soon": the Reminders page's "Next 7 days" cut. */
@@ -36,7 +36,7 @@ export function RemindersBell() {
   // list, and one more observer on a failed list refetches it on every page.
   const viewUserId = useViewMember()?.viewUserId;
   const { data: alerts = [] } = useQuery({
-    queryKey: ['dashboard', 'alerts', viewUserId],
+    queryKey: alertsQueryKey(viewUserId),
     queryFn: () => fetchUpcomingAlerts(viewUserId),
     // The bell is on every page. A failed query has no data, so each new bell would
     // refetch it on mount, and every failed response raises an error toast: one broken
@@ -51,9 +51,10 @@ export function RemindersBell() {
   const panelId = useId();
   useOutsideDismiss(rootRef, open, () => setOpen(false));
 
-  // Overdue ones (negative days) count too, as they do on the Reminders page.
+  // Overdue ones (negative days) count too, as they do on the Reminders page. Money
+  // coming in (a maturity, salary) is not something to act on, so it is not counted.
   const due = alerts
-    .filter((a) => a.daysUntilDue <= WEEK)
+    .filter((a) => a.daysUntilDue <= WEEK && !INFLOW_TYPES.has(a.type))
     .sort((a, b) => a.daysUntilDue - b.daysUntilDue);
   const close = () => setOpen(false);
 

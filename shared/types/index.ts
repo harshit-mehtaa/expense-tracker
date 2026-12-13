@@ -102,6 +102,16 @@ export interface FlowBreakdown {
   sipInvested: number;
 }
 
+/** GET /dashboard/net-worth-trend: members' snapshots summed per month; a month with a
+ *  member carried forward (or missing) has complete: false. */
+export interface NetWorthTrend {
+  fy: string;
+  points: Array<{ month: string; netWorth: number | null; complete: boolean }>;
+  today: number;                   // live; also the current month's point
+  sinceMonthStart: { change: number; complete: boolean } | null;
+  sinceFyStart: { change: number; complete: boolean } | null;
+}
+
 export interface AssetAllocation {
   label: string;
   value: number;
@@ -112,7 +122,8 @@ export interface AssetAllocation {
 export interface UpcomingAlert {
   type:
     | 'EMI' | 'SIP' | 'INSURANCE_PREMIUM' | 'FD_MATURITY' | 'RD_MATURITY'
-    | 'ADVANCE_TAX' | 'BUDGET_ALERT' | 'SUBSCRIPTION_TRIAL' | 'SUBSCRIPTION_RENEWAL';
+    | 'ADVANCE_TAX' | 'BUDGET_ALERT' | 'SUBSCRIPTION_TRIAL' | 'SUBSCRIPTION_RENEWAL'
+    | 'RECURRING_INCOME' | 'RECURRING_EXPENSE';
   title: string;
   amount?: number;
   dueDate: string;

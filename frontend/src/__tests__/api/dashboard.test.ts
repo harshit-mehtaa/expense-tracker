@@ -18,6 +18,7 @@ import {
   fetchTrialBalance,
   fetchDailySpend,
   fetchFlowBreakdown,
+  fetchNetWorthTrend,
 } from '@/api/dashboard';
 import { capture } from './captureRequest';
 
@@ -77,6 +78,13 @@ describe('fetchUpcomingAlerts', () => {
     const c = capture('get', '/dashboard/upcoming-alerts', { data: [] });
     await fetchUpcomingAlerts();
     expect(c.seen?.params.has('targetUserId')).toBe(false);
+    expect(c.seen?.params.has('days')).toBe(false);
+  });
+
+  it('sends the window when asked for one', async () => {
+    const c = capture('get', '/dashboard/upcoming-alerts', { data: [] });
+    await fetchUpcomingAlerts(undefined, 90);
+    expect(c.seen?.params.get('days')).toBe('90');
   });
 
   it('returns the alert list unwrapped', async () => {
@@ -183,5 +191,17 @@ describe('fetchFlowBreakdown', () => {
     const c = capture('get', '/dashboard/flow-breakdown', { data: {} });
     await fetchFlowBreakdown();
     expect([...(c.seen?.params.keys() ?? [])]).toEqual([]);
+  });
+});
+
+describe('fetchNetWorthTrend', () => {
+  it('sends fy and the member when given, nothing otherwise', async () => {
+    const c = capture('get', '/dashboard/net-worth-trend', { data: { points: [] } });
+    await fetchNetWorthTrend(FY, TARGET);
+    expect(c.seen?.params.get('fy')).toBe(FY);
+    expect(c.seen?.params.get('targetUserId')).toBe(TARGET);
+    const bare = capture('get', '/dashboard/net-worth-trend', { data: { points: [] } });
+    await fetchNetWorthTrend();
+    expect([...(bare.seen?.params.keys() ?? [])]).toEqual([]);
   });
 });

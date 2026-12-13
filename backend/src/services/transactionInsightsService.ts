@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
 import { AppError } from '../utils/AppError';
-import { getFYFromDate, getFYRange, getISTMonthRange } from '../utils/financialYear';
+import { getFYFromDate, getFYRange, getISTMonthRange, shiftMonthKey } from '../utils/financialYear';
 import {
   istDateKey, reportingExpenseWhere, reportingIncomeWhere, reportingRefundWhere, roundPaise,
 } from '../utils/refundReporting';
@@ -71,13 +71,6 @@ const HISTORY_MONTHS = 12;
 const TREND_MONTHS = 6;
 const RECENT = 5;
 
-/** `key` ("YYYY-MM") moved by `delta` months. */
-function shiftMonth(key: string, delta: number): string {
-  const [y, m] = key.split('-').map(Number);
-  const index = y * 12 + (m - 1) + delta;
-  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
-}
-
 /**
  * What the same owner has paid (or received from) this transaction's merchant over the
  * last year: the total this FY, the last six IST months, how many of the twelve months
@@ -99,7 +92,7 @@ export async function getPayeeHistory(
   if (requesterRole !== 'ADMIN' && tx.userId !== requesterId) throw AppError.forbidden();
 
   const thisMonth = istDateKey(now).slice(0, 7);
-  const trendMonths = Array.from({ length: TREND_MONTHS }, (_, i) => shiftMonth(thisMonth, i - (TREND_MONTHS - 1)));
+  const trendMonths = Array.from({ length: TREND_MONTHS }, (_, i) => shiftMonthKey(thisMonth, i - (TREND_MONTHS - 1)));
   const merchant = tx.transferPairId || tx.type === 'TRANSFER' ? null : merchantKey(tx.description);
   const empty = {
     merchant,
@@ -110,7 +103,7 @@ export async function getPayeeHistory(
   };
   if (!merchant) return empty;
 
-  const windowStart = getISTMonthRange(shiftMonth(thisMonth, 1 - HISTORY_MONTHS))!.start;
+  const windowStart = getISTMonthRange(shiftMonthKey(thisMonth, 1 - HISTORY_MONTHS))!.start;
   const candidates = await prisma.transaction.findMany({
     where: {
       userId: tx.userId,

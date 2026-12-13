@@ -42,6 +42,7 @@ vi.mock('../config/prisma', () => {
     // Assets not already represented by a RealEstate or GoldHolding row.
     asset: { findMany: vi.fn() },
     budget: { findMany: vi.fn() },
+    recurringRule: { findMany: vi.fn() },
   };
   return { default: prismaObj, prisma: prismaObj };
 });
@@ -118,6 +119,7 @@ function resetAllMocks() {
   subscriptionMock.findMany.mockResolvedValue([]);
   assetMock.findMany.mockResolvedValue([]);
   budgetMock.findMany.mockResolvedValue([]);
+  (prisma as any).recurringRule.findMany.mockResolvedValue([]);
 }
 
 beforeEach(resetAllMocks);
@@ -1251,11 +1253,11 @@ describe('getUpcomingAlerts', () => {
     expect(alert!.daysUntilDue).toBe(7);
   });
 
-  it('SIP with sipDate=23 (8 days away) → excluded', async () => {
+  it('SIP with sipDate=23 (8 days away) → excluded from a 7-day window', async () => {
     sipMock.findMany.mockResolvedValue([{
       id: 'sip-3', fundName: 'ICICI Value', monthlyAmount: 2000, sipDate: 23,
     }]);
-    const r = await getUpcomingAlerts('u1', 'MEMBER');
+    const r = await getUpcomingAlerts('u1', 'MEMBER', undefined, 7);
     const sipAlert = r.find((a: any) => a.type === 'SIP');
     expect(sipAlert).toBeUndefined();
   });
@@ -1270,11 +1272,11 @@ describe('getUpcomingAlerts', () => {
     expect(alert!.daysUntilDue).toBe(0);
   });
 
-  it('Loan EMI on day 23 (8 days away) → excluded', async () => {
+  it('Loan EMI on day 23 (8 days away) → excluded from a 7-day window', async () => {
     loanMock.findMany.mockResolvedValue([{
       id: 'loan-2', lenderName: 'SBI', emiAmount: 15000, emiDate: 23, loanType: 'PERSONAL',
     }]);
-    const r = await getUpcomingAlerts('u1', 'MEMBER');
+    const r = await getUpcomingAlerts('u1', 'MEMBER', undefined, 7);
     const emiAlert = r.find((a: any) => a.type === 'EMI');
     expect(emiAlert).toBeUndefined();
   });
@@ -1488,14 +1490,30 @@ describe('getUpcomingAlerts', () => {
     });
   });
 
-  it('SIP with sipDate before today uses next-month formula (line 191 false branch)', async () => {
-    // Pinned date = April 15 → today=15. sipDate=5 < 15 → daysUntil = 30-15+5 = 20 → >7 → excluded
+  it('SIP with sipDate before today is due next month, on its real date', async () => {
+    // Pinned date = 15 April. sipDate=5 has passed → 5 May, 20 days away.
     sipMock.findMany.mockResolvedValue([{
       id: 'sip-past', fundName: 'Old SIP', monthlyAmount: 5000, sipDate: 5,
     }]);
     const r = await getUpcomingAlerts('u1', 'MEMBER');
-    const sipAlert = r.find((a: any) => a.type === 'SIP');
-    expect(sipAlert).toBeUndefined(); // 20 days until next SIP → excluded (>7)
+    const sipAlert = r.find((a: any) => a.type === 'SIP')!;
+    expect(sipAlert.daysUntilDue).toBe(20);
+    expect(sipAlert.dueDate).toBe('2025-05-04T18:30:00.000Z'); // midnight 5 May IST
+    expect((await getUpcomingAlerts('u1', 'MEMBER', undefined, 7)).find((a: any) => a.type === 'SIP')).toBeUndefined();
+  });
+
+  it('a month boundary: an EMI on the 31st is due on the last day of a shorter month', async () => {
+    vi.setSystemTime(new Date('2025-06-25T06:00:00Z'));
+    try {
+      loanMock.findMany.mockResolvedValue([{
+        id: 'loan-31', lenderName: 'HDFC', emiAmount: 1000, emiDate: 31, loanType: 'HOME',
+      }]);
+      const emi = (await getUpcomingAlerts('u1', 'MEMBER')).find((a: any) => a.type === 'EMI')!;
+      expect(emi.dueDate).toBe('2025-06-29T18:30:00.000Z'); // 30 June IST
+      expect(emi.daysUntilDue).toBe(5);
+    } finally {
+      vi.setSystemTime(PINNED_DATE);
+    }
   });
 
   it('Insurance with premiumDueDate=32 (>31) → skipped (line 207 dayOfMonth>31 branch)', async () => {
@@ -1535,14 +1553,47 @@ describe('getUpcomingAlerts', () => {
     vi.setSystemTime(PINNED_DATE); // restore outer April pin
   });
 
-  it('EMI with emiDate before today uses next-month formula (line 225 false branch)', async () => {
-    // Pinned date = April 15 → today=15. emiDate=5 < 15 → daysUntil = 30-15+5 = 20 → >7 → excluded
+  it('EMI with emiDate before today is due next month, on its real date', async () => {
     loanMock.findMany.mockResolvedValue([{
       id: 'loan-past', lenderName: 'ICICI', emiAmount: 20000, emiDate: 5, loanType: 'PERSONAL',
     }]);
-    const r = await getUpcomingAlerts('u1', 'MEMBER');
-    const emiAlert = r.find((a: any) => a.type === 'EMI');
-    expect(emiAlert).toBeUndefined(); // 20 days until next EMI → excluded (>7)
+    const emi = (await getUpcomingAlerts('u1', 'MEMBER')).find((a: any) => a.type === 'EMI')!;
+    expect(emi.daysUntilDue).toBe(20);
+    expect(emi.dueDate).toBe('2025-05-04T18:30:00.000Z');
+    expect((await getUpcomingAlerts('u1', 'MEMBER', undefined, 7)).find((a: any) => a.type === 'EMI')).toBeUndefined();
+  });
+
+  describe('recurring rules', () => {
+    const rrMock = () => (prisma as any).recurringRule.findMany;
+
+    it('lists recurring income and expenses by their next run, in IST days', async () => {
+      rrMock().mockResolvedValue([
+        { id: 'r1', description: 'Salary', amount: '90000', type: 'INCOME', nextRunDate: new Date('2025-04-30T18:30:00Z') },
+        { id: 'r2', description: 'Rent', amount: 25000, type: 'EXPENSE', nextRunDate: new Date('2025-04-14T18:30:00Z') },
+      ]);
+      const r = await getUpcomingAlerts('u1', 'MEMBER');
+      expect(r.find((a: any) => a.entityId === 'r1')).toEqual({
+        type: 'RECURRING_INCOME', title: 'Salary', amount: 90000,
+        dueDate: '2025-04-30T18:30:00.000Z', daysUntilDue: 16, entityId: 'r1',
+      });
+      // Midnight 15 April IST is today, though it is hours before the pinned instant.
+      expect(r.find((a: any) => a.entityId === 'r2')).toMatchObject({ type: 'RECURRING_EXPENSE', daysUntilDue: 0 });
+    });
+
+    it('leaves subscription-owned rules and transfers out, bounded to the window', async () => {
+      await getUpcomingAlerts('u1', 'MEMBER', undefined, 90);
+      const where = rrMock().mock.calls[0][0].where;
+      expect(where).toMatchObject({
+        userId: 'u1', isActive: true, subscriptionId: null, type: { in: ['INCOME', 'EXPENSE'] },
+      });
+      expect(where.nextRunDate.gte).toEqual(new Date('2025-04-14T18:30:00Z'));
+      expect(where.nextRunDate.lte).toEqual(new Date(PINNED_DATE.getTime() + 90 * 86400000));
+    });
+
+    it('is family-wide for an admin with no member chosen', async () => {
+      await getUpcomingAlerts('admin', 'ADMIN');
+      expect(rrMock().mock.calls[0][0].where).not.toHaveProperty('userId');
+    });
   });
 
   it('groupBy row with null categoryId is skipped in actualsMap (line 307 false branch)', async () => {
@@ -1887,7 +1938,7 @@ describe('subscription alerts', () => {
     expect(renewal.daysUntilDue).toBe(3);
   });
 
-  it('ignores a renewal more than 7 days out', async () => {
+  it('ignores a renewal beyond the window', async () => {
     subscriptionMock.findMany.mockResolvedValue([
       sub({ recurringRule: { nextRunDate: new Date('2025-05-30'), isActive: true, frequency: 'MONTHLY' } }),
     ]);

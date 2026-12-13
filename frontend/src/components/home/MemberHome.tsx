@@ -7,6 +7,7 @@ import { INRDisplay } from '@/components/shared/INRDisplay';
 import { useAuth } from '@/contexts/AuthContext';
 import { fetchCashflow, fetchNetWorthStatement, fetchSpendingByCategory, fetchUpcomingAlerts } from '@/api/dashboard';
 import { CHART_PALETTE, reportCategoryName } from '@/lib/chartUtils';
+import { alertsQueryKey } from '@/lib/alertMeta';
 import { getCurrentFY } from '@/lib/financialYear';
 import { dateTile, formatLongDate, fyMonths, greeting, monthName } from '@/lib/homeMetrics';
 import { formatINR, formatINRWhole } from '@/lib/indianFormat';
@@ -62,7 +63,7 @@ export function MemberHome() {
     enabled: !!monthParam,
   });
   const { data: alerts } = useQuery({
-    queryKey: ['dashboard', 'alerts', undefined],
+    queryKey: alertsQueryKey(undefined),
     queryFn: () => fetchUpcomingAlerts(),
   });
 

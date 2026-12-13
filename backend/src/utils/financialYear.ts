@@ -252,3 +252,41 @@ export function formatISTDate(date: Date): string {
 export function istDay(date: Date = new Date()): string {
   return dayjs(date).tz(IST).format('YYYY-MM-DD');
 }
+
+/** IST is a fixed UTC+5:30 with no daylight saving, so a shift reads the IST calendar. */
+const IST_SHIFT_MS = 330 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The next IST date, today included, that falls on `dayOfMonth` (1-31), for a monthly
+ * schedule such as a SIP or an EMI. A day the month lacks is that month's last day (a
+ * 31st-of-the-month EMI is due on 28 February). Returns midnight IST of that date and
+ * how many IST calendar days away it is, 0 for today.
+ */
+export function nextMonthlyOccurrence(dayOfMonth: number, now: Date = new Date()): { dueDate: Date; daysUntil: number } {
+  const ist = new Date(now.getTime() + IST_SHIFT_MS);
+  const y = ist.getUTCFullYear();
+  const m = ist.getUTCMonth();
+  const today = Date.UTC(y, m, ist.getUTCDate());
+  const onOrAfter = (month: number) => {
+    const lastDay = new Date(Date.UTC(y, month + 1, 0)).getUTCDate();
+    return Date.UTC(y, month, Math.min(dayOfMonth, lastDay));
+  };
+  const thisMonth = onOrAfter(m);
+  const due = thisMonth >= today ? thisMonth : onOrAfter(m + 1);
+  return { dueDate: new Date(due - IST_SHIFT_MS), daysUntil: Math.round((due - today) / DAY_MS) };
+}
+
+/** Whole IST calendar days from `now` to `date`: 0 on the same IST day, negative before. */
+export function istDaysUntil(date: Date, now: Date = new Date()): number {
+  const day = (d: Date) => Math.floor((d.getTime() + IST_SHIFT_MS) / DAY_MS);
+  return day(date) - day(now);
+}
+
+/** The month key `key` ("YYYY-MM") moved by `delta` months, either way. */
+export function shiftMonthKey(key: string, delta: number): string {
+  const [y, m] = key.split('-').map(Number);
+  const index = y * 12 + (m - 1) + delta;
+  const year = Math.floor(index / 12);
+  return `${year}-${String(index - year * 12 + 1).padStart(2, '0')}`;
+}

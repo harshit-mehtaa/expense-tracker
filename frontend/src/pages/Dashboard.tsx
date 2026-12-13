@@ -51,6 +51,7 @@ import { isNewFamily, type WelcomeAccount } from '@/lib/welcomeSteps';
 import { useNetWorthSnapshots } from '@/components/home/useNetWorthSnapshots';
 import { WelcomeHome } from '@/components/home/WelcomeHome';
 import { MemberHome } from '@/components/home/MemberHome';
+import { alertsQueryKey } from '@/lib/alertMeta';
 
 /**
  * Named + exported (not inlined in the AreaChart's onClick prop) so it can be unit
@@ -89,6 +90,7 @@ const PHONE_ROWS = 3;
 
 const OUTGOING_ALERTS = new Set<UpcomingAlert['type']>([
   'EMI', 'SIP', 'INSURANCE_PREMIUM', 'ADVANCE_TAX', 'SUBSCRIPTION_TRIAL', 'SUBSCRIPTION_RENEWAL',
+  'RECURRING_EXPENSE',
 ]);
 
 const ALERT_KIND: Record<UpcomingAlert['type'], string> = {
@@ -101,6 +103,8 @@ const ALERT_KIND: Record<UpcomingAlert['type'], string> = {
   BUDGET_ALERT: 'Budget alert',
   SUBSCRIPTION_TRIAL: 'Trial ends',
   SUBSCRIPTION_RENEWAL: 'Subscription renews',
+  RECURRING_INCOME: 'Recurring income',
+  RECURRING_EXPENSE: 'Recurring payment',
 };
 
 /**
@@ -165,7 +169,7 @@ function AdminHome() {
   });
 
   const { data: alerts } = useQuery({
-    queryKey: ['dashboard', 'alerts', viewUserId],
+    queryKey: alertsQueryKey(viewUserId),
     queryFn: () => fetchUpcomingAlerts(viewUserId),
   });
 

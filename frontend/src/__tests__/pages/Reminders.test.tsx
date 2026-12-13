@@ -12,7 +12,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import RemindersPage from '@/pages/Reminders';
-import { ALERT_TYPE_ROUTE } from '@/lib/alertMeta';
+import { ALERT_TYPE_ROUTE, alertsQueryKey } from '@/lib/alertMeta';
 import { renderPage, failOnConsoleError, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { MEMBER_USER } from '../support/fixtures';
@@ -32,6 +32,8 @@ const ALERTS = [
   { type: 'SUBSCRIPTION_RENEWAL' as const, title: 'Spotify renewal', amount: 199, dueDate: '2025-04-14', daysUntilDue: 12, entityId: 'sub-2' },
   { type: 'ADVANCE_TAX' as const, title: 'Advance tax Q1', amount: 15000, dueDate: '2025-06-15', daysUntilDue: 60, entityId: 'atax-1' },
   { type: 'BUDGET_ALERT' as const, title: 'Food budget 90% used', dueDate: '2025-04-30', daysUntilDue: 20, entityId: 'budget-1' },
+  { type: 'RECURRING_INCOME' as const, title: 'Salary', amount: 90000, dueDate: '2025-04-30', daysUntilDue: 21, entityId: 'rr-1' },
+  { type: 'RECURRING_EXPENSE' as const, title: 'House rent', amount: 25000, dueDate: '2025-05-01', daysUntilDue: 22, entityId: 'rr-2' },
 ];
 
 const remindersHandlers = (data: unknown = ALERTS) => [
@@ -39,7 +41,7 @@ const remindersHandlers = (data: unknown = ALERTS) => [
 ];
 
 describe('Reminders page — smoke', () => {
-  it('shows loading, then renders all 9 alerts, in the exact order the backend provides (no client re-sort)', async () => {
+  it('shows loading, then renders every alert, in the exact order the backend provides (no client re-sort)', async () => {
     renderPage(<RemindersPage />, { route: '/reminders', handlers: remindersHandlers() });
 
     expect(screen.getByRole('status')).toBeInTheDocument();
@@ -61,7 +63,8 @@ describe('Reminders page — smoke', () => {
 
     // A typo'd key (e.g. ['dashboard','reminders',...]) would pass every other test in
     // this file while silently defeating cache sharing with Dashboard.tsx in production.
-    expect(queryClient.getQueryData(['dashboard', 'alerts', undefined])).toEqual(ALERTS);
+    expect(queryClient.getQueryData(['dashboard', 'alerts', undefined, 30])).toEqual(ALERTS);
+    expect(queryClient.getQueryData(alertsQueryKey(undefined))).toEqual(ALERTS);
   });
 
   it('renders the page heading', async () => {

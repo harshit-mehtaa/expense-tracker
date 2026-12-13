@@ -11,10 +11,7 @@ import { Button } from '@/components/ui/button';
 import { formatINRWhole } from '@/lib/indianFormat';
 import { getISTMonthKey } from '@/lib/financialYear';
 import { cn } from '@/lib/utils';
-import { KIND_LABEL, metaFor, routeFor, type Kind } from '@/lib/alertMeta';
-
-/** Money coming back to you rather than going out. */
-const INFLOW = new Set<string>(['FD_MATURITY', 'RD_MATURITY']);
+import { INFLOW_TYPES, KIND_LABEL, alertsQueryKey, metaFor, routeFor, type Kind } from '@/lib/alertMeta';
 
 type Due = 'all' | 'week' | 'today';
 const DUE_LABEL: Record<Due, string> = { all: 'Next 30 days', week: 'Next 7 days', today: 'Today' };
@@ -61,7 +58,7 @@ export default function RemindersPage() {
   // Byte-identical to Dashboard.tsx's own alerts query — shares one cache entry
   // instead of a duplicate fetch when both pages have been visited this session.
   const { data: alerts = [], isLoading, isError } = useQuery({
-    queryKey: ['dashboard', 'alerts', viewUserId],
+    queryKey: alertsQueryKey(viewUserId),
     queryFn: () => fetchUpcomingAlerts(viewUserId),
   });
 
@@ -174,7 +171,7 @@ export default function RemindersPage() {
                   // pass `undefined` to `Link`'s `to`, which React Router treats as "stay on
                   // this page" — no crash, no console error, no test would catch it).
                   const href = routeFor(alert.type);
-                  const inflow = INFLOW.has(alert.type);
+                  const inflow = INFLOW_TYPES.has(alert.type);
                   const rowClassName = 'flex items-center gap-4 py-3.5';
                   const content = (
                     <>

@@ -206,6 +206,22 @@ describe('SearchField', () => {
       expect(within(pop).getByRole('link', { name: 'Open Reminders' })).toHaveAttribute('href', '/reminders');
     });
 
+    it('does not count money coming in (a maturity, recurring income)', async () => {
+      renderPage(<PageHeader title="Home" />, {
+        handlers: [http.get(url('/dashboard/upcoming-alerts'), () => HttpResponse.json({ data: [
+          alert(1),
+          { ...alert(2), type: 'FD_MATURITY', entityId: 'fd' },
+          { ...alert(3), type: 'RECURRING_INCOME', entityId: 'sal' },
+          { ...alert(4), type: 'RECURRING_EXPENSE', entityId: 'rent', title: 'Rent' },
+        ] }))],
+      });
+      const bell = await screen.findByRole('button', { name: 'Reminders, 2 due this week' });
+      await userEvent.setup().click(bell);
+      const rent = within(screen.getByRole('dialog', { name: 'Due soon' })).getByText('Rent').closest('a')!;
+      expect(rent).toHaveAttribute('href', '/transactions?tab=recurring');
+      expect(rent).toHaveTextContent('Recurring payment');
+    });
+
     it('closes on Escape, giving focus back to the bell, and on a press outside', async () => {
       const user = userEvent.setup();
       renderPage(<><PageHeader title="Home" /><p>elsewhere</p></>, {

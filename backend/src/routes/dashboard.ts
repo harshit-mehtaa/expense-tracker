@@ -4,9 +4,10 @@ import { sendSuccess } from '../utils/response';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import * as dashboardService from '../services/dashboardService';
 import * as moneyFlowService from '../services/moneyFlowService';
+import { getNetWorthTrend } from '../services/netWorthTrendService';
 import { z } from 'zod';
 import { defaultMonthInFY, getCurrentFY, isMonthInFY } from '../utils/financialYear';
-import { optionalQuery, optionalQueryFY } from '../utils/querySchemas';
+import { optionalQuery, optionalQueryFY, optionalQueryInt } from '../utils/querySchemas';
 import { resolveTargetUserId } from '../utils/resolveTargetUserId';
 
 const router = Router();
@@ -56,14 +57,19 @@ router.get(
   }),
 );
 
+// How many days ahead reminders look: a week up to about four months.
+const alertsQuery = z.object({ days: optionalQueryInt(7, 120) });
+
 router.get(
   '/upcoming-alerts',
   asyncHandler(async (req: Request, res: Response) => {
+    const { days } = alertsQuery.parse(req.query);
     const targetUserId = await resolveTargetUserId(req);
     const alerts = await dashboardService.getUpcomingAlerts(
       req.user!.userId,
       req.user!.role,
       targetUserId,
+      days,
     );
     sendSuccess(res, alerts);
   }),
@@ -100,6 +106,17 @@ router.get(
       targetUserId,
     );
     sendSuccess(res, result);
+  }),
+);
+
+// Net worth by month across an FY, with today's figure and its change since the month
+// and the FY began. Family-wide figures sum members, carrying a missing month forward.
+router.get(
+  '/net-worth-trend',
+  asyncHandler(async (req: Request, res: Response) => {
+    const fy = fyQuery.parse(req.query).fy ?? getCurrentFY();
+    const targetUserId = await resolveTargetUserId(req);
+    sendSuccess(res, await getNetWorthTrend(req.user!.userId, req.user!.role, fy, targetUserId));
   }),
 );
 

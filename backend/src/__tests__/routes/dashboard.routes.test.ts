@@ -27,6 +27,8 @@ vi.mock('../../services/moneyFlowService', () => ({
   getFlowBreakdown: vi.fn(),
 }));
 
+vi.mock('../../services/netWorthTrendService', () => ({ getNetWorthTrend: vi.fn() }));
+
 vi.mock('../../config/prisma', () => {
   const prisma = { user: { findFirst: vi.fn() } };
   return { default: prisma, prisma };
@@ -35,6 +37,7 @@ vi.mock('../../config/prisma', () => {
 import dashboardRouter from '../../routes/dashboard';
 import * as svc from '../../services/dashboardService';
 import * as flowSvc from '../../services/moneyFlowService';
+import { getNetWorthTrend } from '../../services/netWorthTrendService';
 import { defaultMonthInFY, getCurrentFY } from '../../utils/financialYear';
 import prisma from '../../config/prisma';
 import { makeApp } from '../helpers/makeApp';
@@ -217,5 +220,36 @@ describe('GET /api/dashboard/flow-breakdown', () => {
     const res = await request(app).get('/api/dashboard/flow-breakdown?fy=2026-27&month=2026-03');
     expect(res.status).toBe(422);
     expect(breakdownSvc).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/dashboard/upcoming-alerts — days', () => {
+  it('passes the window through, undefined by default', async () => {
+    await request(app).get('/api/dashboard/upcoming-alerts');
+    expect(alertsSvc).toHaveBeenLastCalledWith('u1', 'ADMIN', undefined, undefined);
+    await request(app).get('/api/dashboard/upcoming-alerts?days=90');
+    expect(alertsSvc).toHaveBeenLastCalledWith('u1', 'ADMIN', undefined, 90);
+  });
+
+  it.each(['6', '121', 'x'])('rejects days=%s with 422', async (d) => {
+    const res = await request(app).get(`/api/dashboard/upcoming-alerts?days=${d}`);
+    expect(res.status).toBe(422);
+  });
+});
+
+describe('GET /api/dashboard/net-worth-trend', () => {
+  const trendSvc = getNetWorthTrend as ReturnType<typeof vi.fn>;
+
+  it('defaults to the current FY and the whole family', async () => {
+    trendSvc.mockResolvedValue({ points: [] });
+    const res = await request(app).get('/api/dashboard/net-worth-trend');
+    expect(res.status).toBe(200);
+    expect(trendSvc).toHaveBeenCalledWith('u1', 'ADMIN', getCurrentFY(), undefined);
+  });
+
+  it('passes fy and the chosen member', async () => {
+    trendSvc.mockResolvedValue({ points: [] });
+    await request(app).get('/api/dashboard/net-worth-trend?fy=2025-26&targetUserId=clxyz1234567890abcdefgh');
+    expect(trendSvc).toHaveBeenCalledWith('u1', 'ADMIN', '2025-26', 'clxyz1234567890abcdefgh');
   });
 });

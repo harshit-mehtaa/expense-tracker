@@ -26,7 +26,8 @@ export interface CashflowMonth {
 export interface UpcomingAlert {
   type:
     | 'EMI' | 'SIP' | 'INSURANCE_PREMIUM' | 'FD_MATURITY' | 'RD_MATURITY'
-    | 'ADVANCE_TAX' | 'BUDGET_ALERT' | 'SUBSCRIPTION_TRIAL' | 'SUBSCRIPTION_RENEWAL';
+    | 'ADVANCE_TAX' | 'BUDGET_ALERT' | 'SUBSCRIPTION_TRIAL' | 'SUBSCRIPTION_RENEWAL'
+    | 'RECURRING_INCOME' | 'RECURRING_EXPENSE';
   title: string;
   amount?: number;
   dueDate: string;
@@ -58,8 +59,11 @@ export async function fetchCashflow(fy?: string, targetUserId?: string): Promise
   return res.data.data;
 }
 
-export async function fetchUpcomingAlerts(targetUserId?: string): Promise<UpcomingAlert[]> {
-  const params = targetUserId ? { targetUserId } : {};
+/** Everything due in the next `days` days (the server's default, 30, when omitted). */
+export async function fetchUpcomingAlerts(targetUserId?: string, days?: number): Promise<UpcomingAlert[]> {
+  const params: Record<string, string | number> = {};
+  if (targetUserId) params.targetUserId = targetUserId;
+  if (days !== undefined) params.days = days;
   const res = await api.get<{ data: UpcomingAlert[] }>('/dashboard/upcoming-alerts', { params });
   return res.data.data;
 }
@@ -106,6 +110,31 @@ export async function fetchFlowBreakdown(
   if (opts.month) params.month = opts.month;
   if (opts.targetUserId) params.targetUserId = opts.targetUserId;
   const res = await api.get<{ data: FlowBreakdown }>('/dashboard/flow-breakdown', { params });
+  return res.data.data;
+}
+
+/** A figure assembled from monthly snapshots; `complete` is false when a member's value
+ *  was carried forward from an earlier month (or is missing): show it as partial. */
+export interface TrendValue {
+  change: number;
+  complete: boolean;
+}
+
+export interface NetWorthTrend {
+  fy: string;
+  /** April onwards, up to this month; this month is today's live figure. */
+  points: Array<{ month: string; netWorth: number | null; complete: boolean }>;
+  today: number;
+  /** Null when there is no snapshot from before that point to compare with. */
+  sinceMonthStart: TrendValue | null;
+  sinceFyStart: TrendValue | null;
+}
+
+export async function fetchNetWorthTrend(fy?: string, targetUserId?: string): Promise<NetWorthTrend> {
+  const params: Record<string, string> = {};
+  if (fy) params.fy = fy;
+  if (targetUserId) params.targetUserId = targetUserId;
+  const res = await api.get<{ data: NetWorthTrend }>('/dashboard/net-worth-trend', { params });
   return res.data.data;
 }
 

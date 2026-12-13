@@ -1,6 +1,6 @@
 import {
   Bell, Percent, TrendingUp, PiggyBank, Shield, PlayCircle, Repeat, ReceiptText, PieChart,
-  type LucideIcon,
+  ArrowDownLeft, CalendarClock, type LucideIcon,
 } from 'lucide-react';
 import type { UpcomingAlert } from '@/api/dashboard';
 
@@ -27,13 +27,26 @@ export const ALERT_TYPE_ROUTE: Record<UpcomingAlert['type'], string> = {
   SUBSCRIPTION_RENEWAL: '/transactions?tab=subscriptions',
   ADVANCE_TAX: '/tax?tab=calendar',
   BUDGET_ALERT: '/budgets',
+  RECURRING_INCOME: '/transactions?tab=recurring',
+  RECURRING_EXPENSE: '/transactions?tab=recurring',
 };
 
-export type Kind = 'loans' | 'investments' | 'deposits' | 'insurance' | 'subscriptions' | 'tax' | 'budgets';
+/** How far ahead reminders look unless a page asks for more; the server's default too. */
+export const DEFAULT_ALERT_DAYS = 30;
+
+/** The one query key for upcoming alerts, so Home, Reminders and the bell share a fetch
+ *  whenever they ask for the same member and window. */
+export const alertsQueryKey = (viewUserId: string | undefined, days = DEFAULT_ALERT_DAYS) =>
+  ['dashboard', 'alerts', viewUserId, days] as const;
+
+/** Money coming in rather than going out. */
+export const INFLOW_TYPES: ReadonlySet<string> = new Set(['FD_MATURITY', 'RD_MATURITY', 'RECURRING_INCOME']);
+
+export type Kind = 'loans' | 'investments' | 'deposits' | 'insurance' | 'subscriptions' | 'recurring' | 'tax' | 'budgets';
 
 export const KIND_LABEL: Record<Kind, string> = {
   loans: 'Loans & EMIs', investments: 'SIPs', deposits: 'Deposits', insurance: 'Insurance',
-  subscriptions: 'Subscriptions', tax: 'Tax', budgets: 'Budgets',
+  subscriptions: 'Subscriptions', recurring: 'Recurring', tax: 'Tax', budgets: 'Budgets',
 };
 
 /** How each alert type looks and which "Kind" it files under. */
@@ -47,6 +60,8 @@ export const TYPE_META: Record<UpcomingAlert['type'], { kind: Kind; label: strin
   SUBSCRIPTION_RENEWAL: { kind: 'subscriptions', label: 'Subscription', icon: Repeat, tone: 'bg-warning/[0.13] text-warning-ink' },
   ADVANCE_TAX: { kind: 'tax', label: 'Advance tax', icon: ReceiptText, tone: 'bg-violet/[0.12] text-violet-ink' },
   BUDGET_ALERT: { kind: 'budgets', label: 'Budget', icon: PieChart, tone: 'bg-caution/[0.15] text-caution-ink' },
+  RECURRING_INCOME: { kind: 'recurring', label: 'Recurring income', icon: ArrowDownLeft, tone: 'bg-success/[0.12] text-success-ink' },
+  RECURRING_EXPENSE: { kind: 'recurring', label: 'Recurring payment', icon: CalendarClock, tone: 'bg-slate/[0.12] text-slate-ink' },
 };
 export const FALLBACK_META = { kind: null, label: 'Reminder', icon: Bell, tone: 'bg-muted text-muted-foreground' };
 export const metaFor = (type: string) => (TYPE_META as Partial<Record<string, typeof TYPE_META[UpcomingAlert['type']]>>)[type] ?? FALLBACK_META;

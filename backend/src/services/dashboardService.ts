@@ -1,6 +1,9 @@
 import { Prisma, LoanType, TransactionType } from '@prisma/client';
 import prisma from '../config/prisma';
-import { getFYRange, getCurrentFY, getPreviousFY, getMonthStart, defaultMonthInFY, getBudgetPeriodRange } from '../utils/financialYear';
+import {
+  getFYRange, getCurrentFY, getPreviousFY, getMonthStart, defaultMonthInFY, getBudgetPeriodRange,
+  getISTDateBoundary, istDay, istDaysUntil, nextMonthlyOccurrence,
+} from '../utils/financialYear';
 import { generateDueRecurringTransactions } from './recurringService';
 import { computeMonthlyPreEmi } from '../utils/loanMath';
 import { priceAsOf } from '../utils/subscriptionPricing';
@@ -143,26 +146,37 @@ export async function getCashflow(userId: string, requesterRole: string, fy?: st
   });
 }
 
-export async function getUpcomingAlerts(userId: string, requesterRole: string, targetUserId?: string) {
+/** The reminders window: how many days ahead getUpcomingAlerts looks, by default. */
+export const DEFAULT_ALERT_DAYS = 30;
+
+/**
+ * Everything due in the next `days` days (today included). One-off items (a maturity,
+ * a premium, advance tax, a trial or renewal) are listed when they fall in the window;
+ * a monthly schedule (a SIP, an EMI, a recurring rule) contributes its next occurrence
+ * only, dated on the day it is actually due.
+ */
+export async function getUpcomingAlerts(
+  userId: string,
+  requesterRole: string,
+  targetUserId?: string,
+  days: number = DEFAULT_ALERT_DAYS,
+) {
   const now = new Date();
-  const thirtyDaysOut = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const windowEnd = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
+  const startOfToday = getISTDateBoundary(istDay(now), 'start');
   const effectiveUserId = requesterRole === 'ADMIN' ? targetUserId : userId;
   const userFilter = effectiveUserId ? { userId: effectiveUserId } : {};
 
-  // Alerts look 7 days ahead; the maturity queries above use 30. Named so the two are
-  // not confused, and so the bound is stated once.
-  const sevenDaysOut = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-
   const [
     fdsMaturingSoon, sipdueThisMonth, insurancePremiumsDue, loansWithEmi, advanceTax,
-    subscriptions, rdsMaturing,
+    subscriptions, rdsMaturing, recurringRules,
   ] = await Promise.all([
       // FDs maturing in 30 days
       prisma.fixedDeposit.findMany({
         where: {
           ...userFilter,
           status: 'ACTIVE',
-          maturityDate: { gte: now, lte: thirtyDaysOut },
+          maturityDate: { gte: now, lte: windowEnd },
         },
         select: { id: true, bankName: true, maturityDate: true, maturityAmount: true },
       }),
@@ -211,7 +225,7 @@ export async function getUpcomingAlerts(userId: string, requesterRole: string, t
       }),
       // Advance tax due dates (scoped to user where applicable)
       prisma.advanceTaxEvent.findMany({
-        where: { dueDate: { gte: now, lte: thirtyDaysOut } },
+        where: { dueDate: { gte: now, lte: windowEnd } },
         orderBy: { dueDate: 'asc' },
       }),
       // Subscriptions: trials about to convert, and renewals about to bill.
@@ -225,8 +239,8 @@ export async function getUpcomingAlerts(userId: string, requesterRole: string, t
           deletedAt: null,
           status: { in: ['TRIALING', 'ACTIVE'] },
           OR: [
-            { trialEndDate: { gte: now, lte: sevenDaysOut } },
-            { recurringRule: { is: { isActive: true, nextRunDate: { gte: now, lte: sevenDaysOut } } } },
+            { trialEndDate: { gte: now, lte: windowEnd } },
+            { recurringRule: { is: { isActive: true, nextRunDate: { gte: now, lte: windowEnd } } } },
           ],
         },
         include: {
@@ -241,9 +255,21 @@ export async function getUpcomingAlerts(userId: string, requesterRole: string, t
         where: {
           ...userFilter,
           status: 'ACTIVE',
-          maturityDate: { gte: now, lte: thirtyDaysOut },
+          maturityDate: { gte: now, lte: windowEnd },
         },
         select: { id: true, bankName: true, maturityDate: true, maturityAmount: true },
+      }),
+      // Recurring income and expenses the user set up. A subscription's rule is left
+      // out: its renewal is already alerted above, and once is enough.
+      prisma.recurringRule.findMany({
+        where: {
+          ...userFilter,
+          isActive: true,
+          subscriptionId: null,
+          type: { in: [TransactionType.INCOME, TransactionType.EXPENSE] },
+          nextRunDate: { gte: startOfToday, lte: windowEnd },
+        },
+        select: { id: true, description: true, amount: true, type: true, nextRunDate: true },
       }),
     ]);
 
@@ -274,14 +300,13 @@ export async function getUpcomingAlerts(userId: string, requesterRole: string, t
   }
 
   for (const sip of sipdueThisMonth) {
-    const today = now.getDate();
-    const daysUntil = sip.sipDate >= today ? sip.sipDate - today : 30 - today + sip.sipDate;
-    if (daysUntil <= 7) {
+    const { dueDate, daysUntil } = nextMonthlyOccurrence(sip.sipDate, now);
+    if (daysUntil <= days) {
       alerts.push({
         type: 'SIP' as const,
         title: `SIP: ${sip.fundName}`,
         amount: Number(sip.monthlyAmount),
-        dueDate: new Date(now.getFullYear(), now.getMonth(), sip.sipDate).toISOString(),
+        dueDate: dueDate.toISOString(),
         daysUntilDue: daysUntil,
         entityId: sip.id,
       });
@@ -297,7 +322,7 @@ export async function getUpcomingAlerts(userId: string, requesterRole: string, t
     if (nextOccurrence < now) nextOccurrence.setMonth(nextOccurrence.getMonth() + 1);
     // Reachable: on Jan 31 a dueDate of 31 rolls to "Feb 31", which Date normalizes to
     // Mar 3 — past the Mar 2 cutoff. Short months push the next occurrence beyond 30 days.
-    if (nextOccurrence > thirtyDaysOut) continue;
+    if (nextOccurrence > windowEnd) continue;
     if (isInsurancePremiumPaidForOccurrence(policy, nextOccurrence)) continue;
     const daysUntil = Math.ceil((nextOccurrence.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
     alerts.push({
@@ -311,9 +336,8 @@ export async function getUpcomingAlerts(userId: string, requesterRole: string, t
   }
 
   for (const loan of loansWithEmi) {
-    const today = now.getDate();
-    const daysUntil = loan.emiDate >= today ? loan.emiDate - today : 30 - today + loan.emiDate;
-    if (daysUntil <= 7) {
+    const { dueDate, daysUntil } = nextMonthlyOccurrence(loan.emiDate, now);
+    if (daysUntil <= days) {
       // During the pre-EMI period only interest is payable, so alerting with the full
       // EMI would overstate what actually leaves the account.
       // `preEmiAmount` is the TOTAL across the whole gap (computePreEmi returns
@@ -335,7 +359,7 @@ export async function getUpcomingAlerts(userId: string, requesterRole: string, t
           ? `Pre-EMI: ${loan.lenderName} (${loan.loanType})`
           : `EMI: ${loan.lenderName} (${loan.loanType})`,
         amount: monthlyDue * share,
-        dueDate: new Date(now.getFullYear(), now.getMonth(), loan.emiDate).toISOString(),
+        dueDate: dueDate.toISOString(),
         daysUntilDue: daysUntil,
         entityId: loan.id,
       });
@@ -355,7 +379,7 @@ export async function getUpcomingAlerts(userId: string, requesterRole: string, t
       const daysUntil = Math.ceil(
         (subscription.trialEndDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
       );
-      if (daysUntil >= 0 && daysUntil <= 7) {
+      if (daysUntil >= 0 && daysUntil <= days) {
         alerts.push({
           type: 'SUBSCRIPTION_TRIAL' as const,
           title: `Trial ending: ${subscription.name}`,
@@ -373,7 +397,7 @@ export async function getUpcomingAlerts(userId: string, requesterRole: string, t
     const rule = subscription.recurringRule;
     if (!rule?.isActive) continue;
     const daysUntil = Math.ceil((rule.nextRunDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-    if (daysUntil >= 0 && daysUntil <= 7) {
+    if (daysUntil >= 0 && daysUntil <= days) {
       alerts.push({
         type: 'SUBSCRIPTION_RENEWAL' as const,
         title: `Renews: ${subscription.name}`,
@@ -383,6 +407,17 @@ export async function getUpcomingAlerts(userId: string, requesterRole: string, t
         entityId: subscription.id,
       });
     }
+  }
+
+  for (const rule of recurringRules) {
+    alerts.push({
+      type: rule.type === TransactionType.INCOME ? 'RECURRING_INCOME' as const : 'RECURRING_EXPENSE' as const,
+      title: rule.description,
+      amount: Number(rule.amount),
+      dueDate: rule.nextRunDate.toISOString(),
+      daysUntilDue: istDaysUntil(rule.nextRunDate, now),
+      entityId: rule.id,
+    });
   }
 
   for (const tax of advanceTax) {
