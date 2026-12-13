@@ -17,9 +17,9 @@ COPY . .
 # Generate Prisma client
 RUN npx prisma generate
 
-# Compile TypeScript — noEmitOnError:false so output is always written;
-# exit code is non-zero if type errors exist (pre-existing) but we still get dist/
-RUN npx tsc -p tsconfig.build.json || true
+# Compile TypeScript. A type error fails the build: `|| true` here used to ship
+# whatever tsc emitted even when it reported errors.
+RUN npx tsc -p tsconfig.build.json
 
 # ── Stage 2: production ───────────────────────────────────────────────────
 FROM ghcr.io/harshit-mehtaa/node:24-alpine AS production

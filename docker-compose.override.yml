@@ -27,19 +27,23 @@ services:
     # node_modules comes from the image, so an edit to schema.prisma leaves the generated
     # client stale until the image is rebuilt. Running it here re-syncs on every start and
     # survives `docker compose down`, which discards the container layer.
-    # Caveat: this does NOT cover editing schema.prisma while the stack is up. ts-node-dev
-    # only watches the require() graph, and its --respawn restarts the app child only — the
-    # shell has already exec'd away, so generate does not re-run. After a schema edit use
+    # Caveat: this does NOT cover editing schema.prisma while the stack is up. `tsx watch`
+    # only watches the import graph, and it restarts the app process only — the shell has
+    # already exec'd away, so generate does not re-run. After a schema edit use
     # `make generate` (or `make restart`).
-    command: ["sh", "-c", "npx prisma generate && npx ts-node-dev --respawn --transpile-only --poll src/index.ts"]
-    # --poll: virtiofs/osxfs on Docker for Mac doesn't reliably deliver inotify events,
-    #         so use stat-based polling to ensure hot-reload detects source file changes.
+    # tsx, not ts-node-dev: ts-node-dev is unmaintained and pulls a vulnerable glob via
+    # rimraf. tsx transpiles without type-checking, as --transpile-only did.
+    command: ["sh", "-c", "npx prisma generate && npx tsx watch --clear-screen=false src/index.ts"]
     volumes:
       # Mount only source dirs — container keeps its own node_modules (correct Linux binaries)
       - ./backend/src:/app/src
       - ./backend/prisma:/app/prisma
     environment:
       NODE_ENV: development
+      # virtiofs/osxfs on Docker for Mac doesn't reliably deliver inotify events, so tsx's
+      # watcher polls instead (what ts-node-dev's --poll did).
+      CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "500"
 
   frontend:
     build:

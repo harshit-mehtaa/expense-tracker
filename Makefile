@@ -38,7 +38,7 @@ migrate:
 	docker compose exec backend npx prisma migrate dev
 
 # Re-generate the Prisma client after editing schema.prisma while the stack is running.
-# Container start already does this; ts-node-dev's hot-reload does not.
+# Container start already does this; tsx watch's hot-reload does not.
 generate:
 	docker compose exec backend npx prisma generate
 	docker compose restart backend
