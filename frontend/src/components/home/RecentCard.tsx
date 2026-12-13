@@ -97,9 +97,10 @@ export function RecentCard({ rows, isError, sub }: { rows: RecentTransaction[] |
                   <tr key={tx.id} className="transition-colors hover:bg-muted/60">
                     <td className="whitespace-nowrap py-3 pr-4 tabular-nums text-muted-foreground">{formatDate(tx.date)}</td>
                     <td className="py-3 pr-4">
-                      <Link to={dayLink(tx.date)} className="inline-flex items-center gap-3 font-medium underline-offset-4 hover:underline">
-                        <MerchantTile name={tx.description} type={tx.type} />
-                        <span className="truncate">{tx.description}</span>
+                      {/* Capped: an imported bank narration would otherwise push every other column off the card. */}
+                      <Link to={dayLink(tx.date)} title={tx.description} className="flex max-w-[320px] items-center gap-3 font-medium underline-offset-4 hover:underline">
+                        <span className="shrink-0"><MerchantTile name={tx.description} type={tx.type} /></span>
+                        <span className="min-w-0 truncate">{tx.description}</span>
                       </Link>
                     </td>
                     <td className="py-3 pr-4"><CategoryChip tx={tx} /></td>
