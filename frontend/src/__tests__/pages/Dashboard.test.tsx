@@ -413,7 +413,7 @@ describe('Dashboard page — smoke', () => {
     await screen.findByText('56%');
 
     await pickMember(user, 'Ravi');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/));
 
     await waitFor(() => expect(seenTargetUserIds).toContain('u-member'));
   });
@@ -425,13 +425,13 @@ describe('Dashboard page — smoke', () => {
 
     // ADMIN defaults to the whole family.
     const sw = await screen.findByRole('button', { name: 'Whose money to show' });
-    expect(sw).toHaveTextContent(/Showing\s*Everyone/);
+    expect(sw).toHaveTextContent(/Showing:\s*Everyone/);
     expect(screen.getByRole('heading', { level: 2, name: 'Family net worth' })).toBeInTheDocument();
     await user.click(sw);
     expect(screen.getByRole('option', { name: 'Everyone' })).toHaveAttribute('aria-selected', 'true');
     await user.click(screen.getByRole('option', { name: 'Ravi' }));
 
-    await waitFor(() => expect(sw).toHaveTextContent(/Showing\s*Ravi/));
+    await waitFor(() => expect(sw).toHaveTextContent(/Showing:\s*Ravi/));
     await user.click(sw);
     expect(screen.getByRole('option', { name: 'Ravi' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('option', { name: 'Everyone' })).toHaveAttribute('aria-selected', 'false');

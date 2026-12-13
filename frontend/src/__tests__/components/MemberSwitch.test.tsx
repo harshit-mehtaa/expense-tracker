@@ -28,7 +28,7 @@ describe('MemberSwitch', () => {
   it('shows Everyone for an admin, with every member’s avatar', async () => {
     renderPage(<MemberSwitch />, { user: ADMIN_USER });
     const b = await button();
-    expect(b).toHaveTextContent('ShowingEveryone');
+    expect(b).toHaveTextContent(/Showing:\s*Everyone/);
     expect(b).toHaveAttribute('aria-haspopup', 'listbox');
     expect(b).toHaveAttribute('aria-expanded', 'false');
     await waitFor(() => expect(b.querySelectorAll('[data-avatar]')).toHaveLength(2));
@@ -47,7 +47,7 @@ describe('MemberSwitch', () => {
     await ue.click(screen.getByRole('option', { name: 'Ravi' }));
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(screen.getByTestId('view')).toHaveTextContent('u-member');
-    expect(await button()).toHaveTextContent('ShowingRavi');
+    expect(await button()).toHaveTextContent(/Showing:\s*Ravi/);
     expect(await button()).toHaveFocus();
 
     await pickMember(ue, 'Everyone');
@@ -94,7 +94,7 @@ describe('MemberSwitch', () => {
   it('is a plain label for a member, who only ever sees their own and shared data', async () => {
     renderPage(<MemberSwitch />, { user: MEMBER_USER });
     expect(await screen.findByText('Mine + shared')).toBeInTheDocument();
-    expect(screen.getByText('Showing')).toBeInTheDocument();
+    expect(screen.getByText('Showing:')).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
   });
 
@@ -116,6 +116,6 @@ describe('MemberSwitch', () => {
 
     await ue.click(screen.getByRole('button', { name: 'switch user' }));
     await waitFor(() => expect(screen.getByTestId('view')).toHaveTextContent('everyone'));
-    expect(await button()).toHaveTextContent('ShowingEveryone');
+    expect(await button()).toHaveTextContent(/Showing:\s*Everyone/);
   });
 });

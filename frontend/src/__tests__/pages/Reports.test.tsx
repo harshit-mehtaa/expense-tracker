@@ -389,7 +389,7 @@ describe('Reports page — deep links', () => {
     });
     await screen.findByRole('heading', { level: 1, name: /reports/i });
     const sw = await screen.findByRole('button', { name: 'Whose money to show' });
-    await waitFor(() => expect(sw).toHaveTextContent(/Showing\s*Ravi/));
+    await waitFor(() => expect(sw).toHaveTextContent(/Showing:\s*Ravi/));
     await user.click(sw);
     expect(screen.getByRole('option', { name: 'Ravi' })).toHaveAttribute('aria-selected', 'true');
   });

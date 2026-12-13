@@ -85,8 +85,9 @@ describe('Sidebar', () => {
     expect(userBlock).toHaveAttribute('href', '/me');
     expect(importLink.compareDocumentPosition(family) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(family.compareDocumentPosition(userBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The only button in the sidebar is the "Showing" switch; the foot has none.
-    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Whose money to show']);
+    // The sidebar's buttons are the eye beside the name and the "Showing" switch; the foot
+    // has none, and the drawer's close button only comes with onClose.
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Hide amounts', 'Whose money to show']);
   });
 
   it('gives an ADMIN the "Whose money to show" switch under the brand', async () => {
@@ -94,7 +95,7 @@ describe('Sidebar', () => {
     const sw = await screen.findByRole('button', { name: 'Whose money to show' });
     expect(sw).toHaveAttribute('aria-haspopup', 'listbox');
     expect(sw).toHaveAttribute('aria-expanded', 'false');
-    expect(sw).toHaveTextContent(/Showing\s*Everyone/);
+    expect(sw).toHaveTextContent(/Showing:\s*Everyone/);
     expect(screen.getByText('Family Finance').compareDocumentPosition(sw) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -108,12 +109,32 @@ describe('Sidebar', () => {
     expect(settings.compareDocumentPosition(userBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText('Mine + shared')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Whose money to show' })).toBeNull();
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Hide amounts']);
   });
 
   it('highlights Family settings on any of its tabs', async () => {
     renderPage(<Sidebar />, { route: '/settings?tab=categories' });
     expect(await screen.findByRole('link', { name: /^family settings$/i })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('marks Import statement current only on the Import tab', async () => {
+    const { unmount } = renderPage(<Sidebar />, { route: '/transactions?tab=import' });
+    expect(await screen.findByRole('link', { name: /import statement/i })).toHaveAttribute('aria-current', 'page');
+    unmount();
+    renderPage(<Sidebar />, { route: '/transactions' });
+    expect(await screen.findByRole('link', { name: /import statement/i })).not.toHaveAttribute('aria-current');
+  });
+
+  it('offers a close button only in the drawer, which calls onClose', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderPage(<Sidebar />);
+    await screen.findByRole('navigation', { name: 'Main' });
+    expect(screen.queryByRole('button', { name: 'Close menu' })).toBeNull();
+    unmount();
+    const onClose = vi.fn();
+    renderPage(<Sidebar onClose={onClose} />);
+    await user.click(await screen.findByRole('button', { name: 'Close menu' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('calls onNavigate when a link is followed (closes the mobile drawer)', async () => {

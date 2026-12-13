@@ -10,7 +10,7 @@ import { ModalScope } from '@/hooks/useModal';
 import { cn } from '@/lib/utils';
 
 /** The sidebar's width on desktop; the content column starts after it. */
-const SIDEBAR = 'lg:pl-[220px]';
+const SIDEBAR = 'lg:pl-[280px]';
 
 /**
  * The app frame, as the Kosh mock draws it: a fixed sidebar and a content column that
@@ -68,11 +68,11 @@ export function AppShell() {
               type="button"
               tabIndex={-1}
               aria-label="Close navigation"
-              className="absolute inset-0 h-full w-full bg-black/40"
+              className="absolute inset-0 h-full w-full bg-overlay/50"
               onClick={() => setShowNav(false)}
             />
-            <div role="dialog" aria-modal="true" aria-label="Navigation" className="relative h-full w-[220px] animate-slide-up-fade">
-              <Sidebar onNavigate={() => setShowNav(false)} />
+            <div role="dialog" aria-modal="true" aria-label="Navigation" className="relative h-full w-fit animate-slide-up-fade">
+              <Sidebar onNavigate={() => setShowNav(false)} onClose={() => setShowNav(false)} />
             </div>
           </div>
         </ModalScope>

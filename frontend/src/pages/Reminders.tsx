@@ -1,10 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import {
-  Bell, Check, Percent, TrendingUp, PiggyBank, Shield, PlayCircle, Repeat, ReceiptText, PieChart,
-  type LucideIcon,
-} from 'lucide-react';
+import { Check } from 'lucide-react';
 import { fetchUpcomingAlerts, type UpcomingAlert } from '@/api/dashboard';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { EmptyState } from '@/components/shared/EmptyState';
@@ -14,48 +11,7 @@ import { Button } from '@/components/ui/button';
 import { formatINRWhole } from '@/lib/indianFormat';
 import { getISTMonthKey } from '@/lib/financialYear';
 import { cn } from '@/lib/utils';
-
-/** Exhaustive against the FRONTEND's own `UpcomingAlert['type']` union — a Record
- *  literal missing a key fails `tsc` here. That does NOT make this exhaustive against
- *  the backend: `getUpcomingAlerts` (dashboardService.ts) has no return-type annotation,
- *  its type strings are inferred from inline `as const` literals, and this frontend
- *  union is a hand-maintained, unlinked copy (there's also an orphaned, already-drifted
- *  `UpcomingAlert` in shared/types/index.ts with zero importers — needs a dedicated
- *  unification task, not done here). A new backend alert type compiles cleanly without
- *  touching this file, so the lookups below are guarded at runtime, not just typed. */
-export const ALERT_TYPE_ROUTE: Record<UpcomingAlert['type'], string> = {
-  EMI: '/loans',
-  SIP: '/investments',
-  FD_MATURITY: '/accounts?tab=deposits',
-  RD_MATURITY: '/accounts?tab=deposits',
-  INSURANCE_PREMIUM: '/insurance',
-  SUBSCRIPTION_TRIAL: '/transactions?tab=subscriptions',
-  SUBSCRIPTION_RENEWAL: '/transactions?tab=subscriptions',
-  ADVANCE_TAX: '/tax?tab=calendar',
-  BUDGET_ALERT: '/budgets',
-};
-
-type Kind = 'loans' | 'investments' | 'deposits' | 'insurance' | 'subscriptions' | 'tax' | 'budgets';
-
-const KIND_LABEL: Record<Kind, string> = {
-  loans: 'Loans & EMIs', investments: 'SIPs', deposits: 'Deposits', insurance: 'Insurance',
-  subscriptions: 'Subscriptions', tax: 'Tax', budgets: 'Budgets',
-};
-
-/** How each alert type looks and which "Kind" it files under. */
-const TYPE_META: Record<UpcomingAlert['type'], { kind: Kind; label: string; icon: LucideIcon; tone: string }> = {
-  EMI: { kind: 'loans', label: 'Loan EMI', icon: Percent, tone: 'bg-primary/10 text-primary-text' },
-  SIP: { kind: 'investments', label: 'SIP', icon: TrendingUp, tone: 'bg-violet/[0.12] text-violet-ink' },
-  FD_MATURITY: { kind: 'deposits', label: 'Fixed deposit', icon: PiggyBank, tone: 'bg-cyan/[0.12] text-cyan-ink' },
-  RD_MATURITY: { kind: 'deposits', label: 'Recurring deposit', icon: PiggyBank, tone: 'bg-cyan/[0.12] text-cyan-ink' },
-  INSURANCE_PREMIUM: { kind: 'insurance', label: 'Insurance premium', icon: Shield, tone: 'bg-pink/[0.12] text-pink-ink' },
-  SUBSCRIPTION_TRIAL: { kind: 'subscriptions', label: 'Trial ends', icon: PlayCircle, tone: 'bg-warning/[0.13] text-warning-ink' },
-  SUBSCRIPTION_RENEWAL: { kind: 'subscriptions', label: 'Subscription', icon: Repeat, tone: 'bg-warning/[0.13] text-warning-ink' },
-  ADVANCE_TAX: { kind: 'tax', label: 'Advance tax', icon: ReceiptText, tone: 'bg-violet/[0.12] text-violet-ink' },
-  BUDGET_ALERT: { kind: 'budgets', label: 'Budget', icon: PieChart, tone: 'bg-caution/[0.15] text-caution-ink' },
-};
-const FALLBACK_META = { kind: null, label: 'Reminder', icon: Bell, tone: 'bg-muted text-muted-foreground' };
-const metaFor = (type: string) => (TYPE_META as Partial<Record<string, typeof TYPE_META[UpcomingAlert['type']]>>)[type] ?? FALLBACK_META;
+import { KIND_LABEL, metaFor, routeFor, type Kind } from '@/lib/alertMeta';
 
 /** Money coming back to you rather than going out. */
 const INFLOW = new Set<string>(['FD_MATURITY', 'RD_MATURITY']);
@@ -212,12 +168,12 @@ export default function RemindersPage() {
                 {group.items.map((alert) => {
                   const meta = metaFor(alert.type);
                   const Icon = meta.icon;
-                  // Runtime-guarded: see the comment on ALERT_TYPE_ROUTE above — an alert
+                  // Runtime-guarded: see the comment on ALERT_TYPE_ROUTE in lib/alertMeta — an alert
                   // type this frontend doesn't know about renders as a plain, non-clickable
                   // row instead of a misleading link (an unguarded lookup would silently
                   // pass `undefined` to `Link`'s `to`, which React Router treats as "stay on
                   // this page" — no crash, no console error, no test would catch it).
-                  const href = (ALERT_TYPE_ROUTE as Partial<Record<string, string>>)[alert.type];
+                  const href = routeFor(alert.type);
                   const inflow = INFLOW.has(alert.type);
                   const rowClassName = 'flex items-center gap-4 py-3.5';
                   const content = (

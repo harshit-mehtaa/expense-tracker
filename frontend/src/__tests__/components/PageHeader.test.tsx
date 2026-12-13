@@ -17,8 +17,6 @@ import { listFYOptions } from '@/lib/financialYear';
 import { http, HttpResponse } from 'msw';
 import { renderPage, failOnConsoleError } from '../support/renderPage';
 import { url } from '../support/handlers';
-import { HIDE_AMOUNTS_KEY } from '@/contexts/HideAmountsContext';
-import { formatINR, HIDDEN_AMOUNT } from '@/lib/indianFormat';
 
 failOnConsoleError();
 
@@ -37,10 +35,11 @@ function FYProbe() {
 }
 
 describe('PageHeader', () => {
-  it('names the heading with titleLabel when the visible title is cut short, and links a phone to My settings', async () => {
+  it('names the heading with titleLabel when the visible title is cut short', async () => {
     renderPage(<PageHeader title={<>Good morning<span className="hidden sm:inline">, Asha</span>.</>} titleLabel="Good morning, Asha." />);
     expect(await screen.findByRole('heading', { level: 1, name: 'Good morning, Asha.' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'My settings' })).toHaveAttribute('href', '/me');
+    // My settings is the sidebar's user block (the More drawer on a phone), not a header avatar.
+    expect(screen.queryByRole('link', { name: 'My settings' })).toBeNull();
   });
 
   it('is the page\'s sticky <header>, kept when printing, with only its controls hidden', async () => {
@@ -77,8 +76,9 @@ describe('PageHeader', () => {
     expect(heading.compareDocumentPosition(sub) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     const buttons = within(banner).getAllByRole('button');
+    // The bell, the theme toggle, then the page's action. The eye is in the sidebar.
     expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
-      'Hide amounts', 'Switch to dark mode', 'Add account',
+      expect.stringMatching(/^Reminders/), 'Switch to dark mode', 'Add account',
     ]);
   });
 
@@ -93,22 +93,17 @@ describe('PageHeader', () => {
     renderPage(<PageHeader title="Reports" controls={<button type="button">FY</button>} action={<button type="button">Export</button>} />);
     const banner = await findRow();
     expect(within(banner).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
-      'FY', 'Hide amounts', 'Switch to dark mode', 'Export',
+      'FY', expect.stringMatching(/^Reminders/), 'Switch to dark mode', 'Export',
     ]);
   });
 
-  it('places lead controls first, then the eye, the bell and the theme toggle, then the actions', async () => {
+  it('places lead controls first, then the bell and the theme toggle, then the actions', async () => {
     renderPage(<PageHeader title="Home" lead={<button type="button">Search</button>} actions={<button type="button">Add</button>} />);
     const banner = await findRow();
     expect(within(banner).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
-      'Search', 'Hide amounts', 'Switch to dark mode', 'Add',
+      'Search', expect.stringMatching(/^Reminders/), 'Switch to dark mode', 'Add',
     ]);
-    // The bell is a link, between the eye and the theme toggle.
-    const bell = await within(banner).findByRole('link', { name: 'Reminders' });
-    const eye = within(banner).getByRole('button', { name: 'Hide amounts' });
-    const theme = within(banner).getByRole('button', { name: 'Switch to dark mode' });
-    expect(eye.compareDocumentPosition(bell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(bell.compareDocumentPosition(theme) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(banner).queryByRole('button', { name: 'Hide amounts' })).toBeNull();
   });
 
   it('omits the summary line when none is given, and renders children below the row', async () => {
@@ -162,46 +157,73 @@ describe('SearchField', () => {
     expect(container.querySelector('button')).toBeNull();
   });
 
-  it('has an eye that hides amounts, and remembers it on this device', async () => {
-    const user = userEvent.setup();
-    renderPage(<PageHeader title="Home" />);
-    const eye = await screen.findByRole('button', { name: 'Hide amounts' });
-    expect(eye).toHaveAttribute('aria-pressed', 'false');
-    expect(eye).toHaveAttribute('title', 'Hide amounts for screen-sharing');
-
-    // One name; aria-pressed carries the state ("Hide amounts, toggle button, pressed").
-    await user.click(eye);
-    const shown = screen.getByRole('button', { name: 'Hide amounts' });
-    expect(shown).toHaveAttribute('aria-pressed', 'true');
-    expect(localStorage.getItem(HIDE_AMOUNTS_KEY)).toBe('1');
-    expect(formatINR(1500)).toBe(`₹ ${HIDDEN_AMOUNT}`);
-
-    await user.click(shown);
-    expect(screen.getByRole('button', { name: 'Hide amounts' })).toHaveAttribute('aria-pressed', 'false');
-    expect(localStorage.getItem(HIDE_AMOUNTS_KEY)).toBeNull();
-  });
-
   describe('reminders bell', () => {
     const alert = (daysUntilDue: number) => ({
-      type: 'EMI', title: `Due in ${daysUntilDue}`, dueDate: '2026-12-20', daysUntilDue, entityId: `e${daysUntilDue}`,
+      type: 'EMI', title: `Due in ${daysUntilDue}`, dueDate: '2026-12-20', daysUntilDue, entityId: `e${daysUntilDue}`, amount: 12500,
     });
 
-    it('counts what is overdue or due within 7 days and links to Reminders', async () => {
+    it('counts what is overdue or due within 7 days, and lists them soonest first in a popover', async () => {
+      const user = userEvent.setup();
       renderPage(<PageHeader title="Home" />, {
         handlers: [http.get(url('/dashboard/upcoming-alerts'), () =>
-          HttpResponse.json({ data: [alert(-2), alert(0), alert(3), alert(7), alert(8), alert(30)] }))],
+          HttpResponse.json({ data: [alert(3), alert(-2), alert(0), alert(7), alert(8), alert(30)] }))],
       });
-      const bell = await screen.findByRole('link', { name: 'Reminders, 4 due this week' });
-      expect(bell).toHaveAttribute('href', '/reminders');
+      const bell = await screen.findByRole('button', { name: 'Reminders, 4 due this week' });
       expect(bell).toHaveTextContent('4');
+      expect(bell).toHaveAttribute('aria-expanded', 'false');
+
+      await user.click(bell);
+      expect(bell).toHaveAttribute('aria-expanded', 'true');
+      const pop = screen.getByRole('dialog', { name: 'Due soon' });
+      expect(within(pop).getByText('4 reminders')).toBeInTheDocument();
+      const rows = within(pop).getAllByRole('link').slice(0, -1);
+      expect(rows.map((r) => within(r).getByText(/^Due in/).textContent)).toEqual(['Due in -2', 'Due in 0', 'Due in 3', 'Due in 7']);
+      expect(rows[0]).toHaveTextContent('Overdue');
+      expect(rows[1]).toHaveTextContent('Today');
+      expect(rows[2]).toHaveTextContent('in 3 days');
+      expect(rows[0]).toHaveTextContent('Loan EMI · ₹12,500');
+      // Each row opens the page the alert is about; the foot opens Reminders.
+      expect(rows[0]).toHaveAttribute('href', '/loans');
+      expect(within(pop).getByRole('link', { name: 'Open Reminders' })).toHaveAttribute('href', '/reminders');
     });
 
-    it('shows no count when nothing is due this week', async () => {
+    it('closes on Escape, giving focus back to the bell, and on a press outside', async () => {
+      const user = userEvent.setup();
+      renderPage(<><PageHeader title="Home" /><p>elsewhere</p></>, {
+        handlers: [http.get(url('/dashboard/upcoming-alerts'), () => HttpResponse.json({ data: [alert(2)] }))],
+      });
+      const bell = await screen.findByRole('button', { name: 'Reminders, 1 due this week' });
+      await user.click(bell);
+      expect(screen.getByRole('dialog', { name: 'Due soon' })).toBeInTheDocument();
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog', { name: 'Due soon' })).toBeNull();
+      expect(bell).toHaveFocus();
+
+      await user.click(bell);
+      await user.click(screen.getByText('elsewhere'));
+      expect(screen.queryByRole('dialog', { name: 'Due soon' })).toBeNull();
+    });
+
+    it('closes when a row is followed', async () => {
+      const user = userEvent.setup();
+      renderPage(<PageHeader title="Home" />, {
+        handlers: [http.get(url('/dashboard/upcoming-alerts'), () => HttpResponse.json({ data: [alert(2)] }))],
+      });
+      await user.click(await screen.findByRole('button', { name: 'Reminders, 1 due this week' }));
+      await user.click(screen.getByRole('link', { name: 'Open Reminders' }));
+      expect(screen.queryByRole('dialog', { name: 'Due soon' })).toBeNull();
+    });
+
+    it('shows no count, and says so in the popover, when nothing is due this week', async () => {
+      const user = userEvent.setup();
       renderPage(<PageHeader title="Home" />, {
         handlers: [http.get(url('/dashboard/upcoming-alerts'), () => HttpResponse.json({ data: [alert(12)] }))],
       });
-      const bell = await screen.findByRole('link', { name: 'Reminders' });
+      const bell = await screen.findByRole('button', { name: 'Reminders' });
       expect(bell).toHaveTextContent('');
+      await user.click(bell);
+      expect(screen.getByText('Nothing due in the next 7 days.')).toBeInTheDocument();
+      expect(screen.getByText('0 reminders')).toBeInTheDocument();
     });
 
     it('asks once, not again on every page, when the alerts cannot load', async () => {
@@ -232,11 +254,13 @@ describe('SearchField', () => {
       expect(hits).toBe(1);
     });
 
-    it('still links to Reminders when the alerts cannot load', async () => {
+    it('still leads to Reminders when the alerts cannot load', async () => {
+      const user = userEvent.setup();
       renderPage(<PageHeader title="Home" />, {
         handlers: [http.get(url('/dashboard/upcoming-alerts'), () => HttpResponse.json({ message: 'down' }, { status: 500 }))],
       });
-      expect(await screen.findByRole('link', { name: 'Reminders' })).toHaveAttribute('href', '/reminders');
+      await user.click(await screen.findByRole('button', { name: 'Reminders' }));
+      expect(screen.getByRole('link', { name: 'Open Reminders' })).toHaveAttribute('href', '/reminders');
     });
   });
 });

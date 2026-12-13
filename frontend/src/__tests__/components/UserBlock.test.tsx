@@ -1,6 +1,6 @@
 /**
  * The user block at the foot of the sidebar, as in the reskin: soft initials, the name,
- * and "My settings · <role>". A plain link to My settings (/me); there is no menu. Log out
+ * and "<role>, my settings". A plain link to My settings (/me); there is no menu. Log out
  * moved to My settings › Devices (MySettings.test). Rendered with the real AuthProvider
  * (renderPage), so every test first waits for the session restore to produce a user.
  */
@@ -25,13 +25,13 @@ describe('UserBlock', () => {
     const link = await screen.findByRole('link', { name: /asha/i });
     expect(link).toHaveAttribute('href', '/me');
     expect(link.querySelector('[data-avatar]')).toHaveTextContent('A');
-    expect(link).toHaveTextContent('My settings · Admin');
+    expect(link).toHaveTextContent('Admin, my settings');
     expect(link).not.toHaveTextContent('ADMIN');
   });
 
   it('says Member for a member', async () => {
     renderPage(<UserBlock />, { user: MEMBER_USER });
-    expect(await screen.findByRole('link', { name: /ravi/i })).toHaveTextContent('My settings · Member');
+    expect(await screen.findByRole('link', { name: /ravi/i })).toHaveTextContent('Member, my settings');
   });
 
   it('navigates to /me and runs the onNavigate callback (closes the mobile drawer)', async () => {

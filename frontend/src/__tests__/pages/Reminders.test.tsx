@@ -11,7 +11,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import RemindersPage, { ALERT_TYPE_ROUTE } from '@/pages/Reminders';
+import RemindersPage from '@/pages/Reminders';
+import { ALERT_TYPE_ROUTE } from '@/lib/alertMeta';
 import { renderPage, failOnConsoleError, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { MEMBER_USER } from '../support/fixtures';
@@ -144,7 +145,7 @@ describe('Reminders page — smoke', () => {
     await screen.findByText('Home loan EMI');
 
     await pickMember(user, 'Ravi');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/));
 
     await waitFor(() => expect(seenTargetUserIds).toContain('u-member'));
   });

@@ -126,7 +126,7 @@ describe('Accounts page — smoke', () => {
       ],
     });
     await screen.findByText(/HDFC Bank/);
-    expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Everyone/);
+    expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Everyone/);
     await user.click(screen.getByRole('button', { name: 'Add account' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add account' });
     await user.selectOptions(within(dialog).getByLabelText('Belongs to'), 'u-member');

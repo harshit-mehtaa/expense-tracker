@@ -339,19 +339,19 @@ describe('Assets page — member filter persists across tabs', () => {
     // The full array, not just the last entry, so a spurious unscoped fetch sneaking in
     // ahead of the scoped one can't hide behind an `.at(-1)` check.
     expect(goldRequests).toEqual(['u-member']);
-    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/);
+    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/);
 
     await user.click(tab(/real estate/i));
     await screen.findAllByText('Koramangala Flat');
     expect(reRequests).toEqual(['u-member']);
-    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/);
+    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/);
 
     await user.click(tab(/vehicles/i));
     await screen.findByText('Honda City');
     // Returning re-triggers the (now re-enabled) assets query — assert the actual
     // refetch carried the selection.
     await waitFor(() => expect(assetRequests).toEqual([null, 'u-member', 'u-member']));
-    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/);
+    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/);
   });
 
   it('changing the member while on the Gold tab immediately re-scopes it, not just the tab switched from', async () => {

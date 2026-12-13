@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { useOutsideDismiss } from '@/hooks/useOutsideDismiss';
-import { MemberAvatar } from '@/components/shared/MemberAvatar';
+import { AvatarStack, MemberAvatar } from '@/components/shared/MemberAvatar';
 
 const EVERYONE = 'Everyone';
 
@@ -25,19 +25,18 @@ export function MemberSwitch() {
   useOutsideDismiss(rootRef, open, () => setOpen(false));
 
   const shell =
-    'flex min-h-12 w-full items-center gap-2.5 rounded-xl border border-border-strong bg-background px-2.5 py-1.5 text-left text-sm text-foreground';
+    'flex h-12 w-full items-center gap-2.5 rounded-2xl border border-border bg-card px-3 text-left text-[14px] text-foreground';
 
   if (!isAdmin) {
     return (
       <div className={shell}>
-        {user && <MemberAvatar name={user.name} color={user.colorTag} className="h-[26px] w-[26px] text-[10px]" />}
+        {user && <MemberAvatar name={user.name} color={user.colorTag} className="h-6 w-6 text-[10px]" />}
         <Label value="Mine + shared" />
       </div>
     );
   }
 
   const selected = members.find((m) => m.id === viewUserId);
-  const shown = selected ? [selected] : members;
   const options = [{ id: undefined as string | undefined, name: EVERYONE }, ...members.map((m) => ({ id: m.id as string | undefined, name: m.name }))];
 
   const choose = (id: string | undefined) => {
@@ -70,20 +69,13 @@ export function MemberSwitch() {
         aria-controls={open ? listId : undefined}
         aria-label="Whose money to show"
         onClick={() => setOpen((o) => !o)}
-        className={cn(shell, 'transition-colors hover:border-foreground/40')}
+        className={cn(shell, 'transition-colors hover:bg-muted')}
       >
-        <span className="flex">
-          {shown.map((m, i) => (
-            <MemberAvatar
-              key={m.id}
-              name={m.name}
-              color={m.colorTag}
-              className={cn('h-[26px] w-[26px] text-[10px] ring-2 ring-background', i > 0 && '-ml-2')}
-            />
-          ))}
-        </span>
+        {selected
+          ? <MemberAvatar name={selected.name} color={selected.colorTag} className="h-6 w-6 text-[10px]" />
+          : <AvatarStack members={members.map((m) => ({ name: m.name, color: m.colorTag }))} className="h-[22px] w-[22px] text-[10px]" />}
         <Label value={selected?.name ?? EVERYONE} />
-        <ChevronDown className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+        <ChevronDown className={cn('h-[17px] w-[17px] shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} strokeWidth={1.8} aria-hidden="true" />
       </button>
 
       {open && (
@@ -92,7 +84,7 @@ export function MemberSwitch() {
           role="listbox"
           aria-label="Whose money to show"
           onKeyDown={onListKey}
-          className="absolute inset-x-0 top-full z-30 mt-1.5 rounded-xl border border-border bg-card p-1 shadow-lg"
+          className="absolute inset-x-0 top-[calc(100%+6px)] z-50 animate-pop rounded-2xl border border-border bg-card p-1.5 shadow-pop"
         >
           {isMembersError && <li className="px-3 py-2 text-xs text-destructive">Could not load members</li>}
           {options.map((o) => {
@@ -101,6 +93,7 @@ export function MemberSwitch() {
               <li
                 key={o.id ?? 'everyone'}
                 role="option"
+                aria-label={o.name}
                 aria-selected={isSelected}
                 tabIndex={-1}
                 ref={(el) => { if (el && isSelected) el.focus(); }}
@@ -112,17 +105,19 @@ export function MemberSwitch() {
                   }
                 }}
                 className={cn(
-                  'flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm outline-none hover:bg-muted focus-visible:bg-muted',
-                  isSelected ? 'font-bold' : 'font-medium',
+                  'flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 outline-none transition-colors hover:bg-muted focus-visible:bg-muted',
                 )}
               >
                 {o.id ? (
-                  <MemberAvatar name={o.name} color={members.find((m) => m.id === o.id)?.colorTag} className="h-6 w-6 text-[10px]" />
+                  <MemberAvatar name={o.name} color={members.find((m) => m.id === o.id)?.colorTag} className="h-[26px] w-[26px] text-[11px]" />
                 ) : (
-                  <span className="h-6 w-6" aria-hidden="true" />
+                  <AvatarStack members={members.map((m) => ({ name: m.name, color: m.colorTag }))} className="h-[22px] w-[22px] text-[10px]" />
                 )}
-                <span className="flex-1">{o.name}</span>
-                {isSelected && <Check className="h-4 w-4 text-primary-text" aria-hidden="true" />}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-medium">{o.name}</span>
+                  {!o.id && <span className="block text-[12px] text-muted-foreground">Whole family</span>}
+                </span>
+                {isSelected && <Check className="h-[17px] w-[17px] text-primary-text" strokeWidth={2.2} aria-hidden="true" />}
               </li>
             );
           })}
@@ -134,9 +129,9 @@ export function MemberSwitch() {
 
 function Label({ value }: { value: string }) {
   return (
-    <span className="flex min-w-0 flex-1 flex-col leading-tight">
-      <span className="text-[11px] text-muted-foreground">Showing</span>
-      <span className="truncate font-bold">{value}</span>
+    <span className="min-w-0 flex-1 truncate">
+      <span className="text-muted-foreground">Showing: </span>
+      <span className="font-semibold text-foreground">{value}</span>
     </span>
   );
 }

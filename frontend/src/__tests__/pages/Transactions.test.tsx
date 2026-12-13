@@ -409,7 +409,7 @@ describe('Subscriptions tab', () => {
     expect(screen.queryByRole('radiogroup')).toBeNull();
     // The tab no longer repeats the scope under its own heading ("· Whole family"): the
     // switch is the one place that says whose data this is.
-    expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Everyone/);
+    expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Everyone/);
     expect(screen.queryByText(/· Whole family/)).toBeNull();
     expect(seen.every((t) => t === null)).toBe(true);
     // Subscriptions is genuinely family-wide, so it carries no own-data note.
@@ -430,7 +430,7 @@ describe('Subscriptions tab', () => {
     await pickMember(user, 'Ravi');
 
     await waitFor(() => expect(seen).toContain('u-member'));
-    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/);
+    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/);
     expect(await screen.findByRole('button', { name: /add subscription/i })).toBeInTheDocument();
     expect(screen.queryByText(/choose a member .* to add a subscription/i)).toBeNull();
   });
@@ -1258,7 +1258,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     // independent viewUserId state and this request would carry no targetUserId param
     // at all (null). Asserting the full array, not just the last entry.
     await waitFor(() => expect(recurringRequests).toEqual(['u-member']));
-    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/);
+    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/);
 
     await user.click(screen.getByRole('tab', { name: /^transactions$/i }));
     expect((await screen.findAllByText('Grocery run')).length).toBeGreaterThan(0);
@@ -1269,7 +1269,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     // (a waitFor here would only prove the array reaches this shape, not that it stays
     // there — it resolves on the first passing check).
     expect(txRequests).toEqual([null, 'u-member']);
-    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/);
+    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/);
   });
 
   it('changing the member while on the Recurring tab immediately re-scopes it', async () => {
@@ -1310,7 +1310,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers(), memberSwitch: true });
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
     // Wait for ADMIN to be known before asserting a negative.
-    expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Everyone/);
+    expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Everyone/);
     // The transactions list really is family-wide, so no note.
     expect(screen.queryByText(/Showing your own data/)).toBeNull();
 
@@ -1471,7 +1471,7 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
 
     await user.click(screen.getByRole('tab', { name: /^recurring$/i }));
     await screen.findByRole('button', { name: 'Gym membership' });
-    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Ravi/);
+    expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/);
 
     await user.click(screen.getByRole('button', { name: /run due rules now/i }));
     await waitFor(() => expect(generateParam).toBe('u-member'));

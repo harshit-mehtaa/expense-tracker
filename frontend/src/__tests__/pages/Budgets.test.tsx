@@ -97,7 +97,7 @@ describe('Budgets page — smoke', () => {
     // Wait for the ADMIN state to exist before asserting a negative: the sidebar switch is a
     // button only once auth resolves as ADMIN (a member gets a plain label). Without it this
     // races the session restore and passes for the wrong reason.
-    expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing\s*Everyone/);
+    expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Everyone/);
     expect(screen.queryByRole('button', { name: 'Set budgets' })).toBeNull();
   });
 

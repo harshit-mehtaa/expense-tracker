@@ -1,5 +1,5 @@
 import type { ElementType } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
   Home,
   ArrowDownUp,
@@ -14,11 +14,14 @@ import {
   Upload,
   IndianRupee,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { BUILD_INFO, builtAtLabel, versionLabel } from '@/lib/appVersion';
 import { UserBlock } from './UserBlock';
 import { MemberSwitch } from './MemberSwitch';
+import { HideAmountsToggle } from '@/components/shared/HideAmountsToggle';
+import { IconButton } from '@/components/ui/button';
 
 interface NavEntry { to: string; icon: ElementType; label: string; exact?: boolean }
 interface NavGroup { label?: string; items: NavEntry[] }
@@ -59,15 +62,15 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-/** The sidebar link look, shared by the main nav and the Family settings link. */
-const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+/** The sidebar link look (the Kosh mock's NavLink), shared by the main nav and the foot. */
+const navRowClass = (active: boolean) =>
   cn(
-    // Tighter on short screens (a 1440×900 laptop leaves ~800px), so Planning still shows.
-    'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors [@media(max-height:1020px)]:py-[7px]',
-    isActive
-      ? 'bg-primary/[0.08] font-bold text-primary-text'
-      : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground',
+    'flex h-11 items-center gap-3 rounded-xl px-3 text-[14.5px] font-medium transition-colors lg:h-9',
+    active
+      ? 'bg-primary/10 text-primary-text'
+      : 'text-muted-foreground hover:bg-muted hover:text-foreground',
   );
+const navLinkClass = ({ isActive }: { isActive: boolean }) => navRowClass(isActive);
 
 // Renders an <li>; must be used inside a <ul>/<ol> or the browser default list
 // marker (disc) shows up, since Tailwind preflight only resets list-style on ul/ol.
@@ -75,8 +78,8 @@ function NavItem({ to, icon: Icon, label, exact, onNavigate }: NavEntry & { onNa
   return (
     <li>
       <NavLink to={to} end={exact} onClick={onNavigate} className={navLinkClass}>
-        <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
-        {label}
+        <Icon className="h-[19px] w-[19px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
+        <span className="truncate">{label}</span>
       </NavLink>
     </li>
   );
@@ -85,35 +88,59 @@ function NavItem({ to, icon: Icon, label, exact, onNavigate }: NavEntry & { onNa
 /** The app's mark: rupee glyph on the accent tile. */
 export function BrandMark({ className }: { className?: string }) {
   return (
-    <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-primary', className)} aria-hidden="true">
-      <IndianRupee className="h-[18px] w-[18px] text-primary-foreground" strokeWidth={2.4} />
+    <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-primary shadow-sm', className)} aria-hidden="true">
+      <IndianRupee className="h-[19px] w-[19px] text-primary-foreground" strokeWidth={2.4} />
     </span>
   );
 }
 
-export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
+/**
+ * The sidebar, as the Kosh mock draws it: the app's name with the hide-amounts eye, the
+ * "Showing" switch, the grouped nav, and at the foot Import, Family settings and the user.
+ *
+ * In the phone drawer `onClose` adds a close button and `onNavigate` closes the drawer on
+ * a link. The whole column scrolls rather than the nav alone, so on a short screen nothing
+ * hides behind an inner scrollbar; on a tall one the foot sits at the bottom.
+ */
+export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onClose?: () => void } = {}) {
+  const { pathname, search } = useLocation();
+  const onImport = pathname === '/transactions' && new URLSearchParams(search).get('tab') === 'import';
   // Family settings is for everyone: the page itself hides the admin-only Members tab,
   // and a member's Activity, Categories and Data live there.
   return (
-    // The whole column scrolls, not the nav alone: a nav that scrolls inside itself hid
-    // Planning below its fold with no sign it was there.
-    <aside className="flex h-full w-[220px] flex-col gap-5 overflow-y-auto border-r border-border bg-card px-4 py-6 [@media(max-height:1020px)]:gap-3.5 [@media(max-height:1020px)]:py-4">
-      <div className="flex items-center gap-3 px-2 py-1">
-        <BrandMark />
-        <span className="whitespace-nowrap font-display text-[17px] font-bold leading-tight tracking-[-0.02em] text-foreground">
-          Family Finance
-        </span>
+    <aside
+      aria-label="Sidebar"
+      // The drawer is a little wider, so the name still fits beside the eye and the close button.
+      className={cn(
+        'flex h-full flex-col overflow-y-auto border-r border-border bg-card',
+        onClose ? 'w-[min(320px,88vw)]' : 'w-[280px]',
+      )}
+      style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+    >
+      <div className={cn('flex items-center gap-2 pb-3 pt-4', onClose ? 'px-4' : 'px-5')}>
+        <Link to="/" onClick={onNavigate} aria-label="Family Finance, go to Home" className="mr-auto flex min-w-0 items-center gap-2.5 rounded-lg">
+          <BrandMark />
+          <span className={cn('truncate font-display font-semibold tracking-[-0.03em] text-foreground', onClose ? 'text-[18px]' : 'text-[20px]')}>
+            Family Finance
+          </span>
+        </Link>
+        <HideAmountsToggle className={cn(onClose && 'h-10 w-10')} />
+        {onClose && (
+          <IconButton label="Close menu" onClick={onClose} className="h-10 w-10 lg:hidden">
+            <X className="h-[19px] w-[19px]" strokeWidth={1.8} aria-hidden="true" />
+          </IconButton>
+        )}
       </div>
 
-      <MemberSwitch />
+      <div className="px-3 pb-2"><MemberSwitch /></div>
 
-      <nav aria-label="Main" className="-mx-1 flex-1 space-y-4 px-1 [@media(max-height:1020px)]:space-y-2.5">
+      <nav aria-label="Main" className="flex-1 px-3 pb-4">
         {NAV_GROUPS.map((group) => {
           const headingId = group.label && `nav-${group.label.toLowerCase().replace(/[^a-z]+/g, '-')}`;
           return (
-            <div key={group.label ?? 'top'}>
+            <div key={group.label ?? 'top'} className={group.label ? 'pt-3' : 'pt-1'}>
               {group.label && (
-                <p id={headingId} className="mb-1 px-3 text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+                <p id={headingId} className="px-3 pb-1.5 text-[12.5px] font-medium text-muted-foreground">
                   {group.label}
                 </p>
               )}
@@ -125,24 +152,22 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void } = {}) {
         })}
       </nav>
 
-      <div className="flex flex-col gap-3.5">
+      <div className="space-y-0.5 border-t border-border px-3 py-3">
         <Link
           to="/transactions?tab=import"
           onClick={onNavigate}
-          className="flex h-11 items-center justify-center gap-2.5 rounded-xl border border-dashed border-border-strong text-sm font-semibold text-foreground transition-colors hover:border-primary hover:text-primary-text"
+          aria-current={onImport ? 'page' : undefined}
+          className={cn(navRowClass(onImport), 'text-[14px]')}
         >
-          <Upload className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
+          <Upload className="h-[19px] w-[19px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
           Import statement
         </Link>
-        <NavLink to="/settings" onClick={onNavigate} className={navLinkClass}>
-          <SlidersHorizontal className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
+        <NavLink to="/settings" onClick={onNavigate} className={(a) => cn(navLinkClass(a), 'text-[14px]')}>
+          <SlidersHorizontal className="h-[19px] w-[19px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
           Family settings
         </NavLink>
         <UserBlock onNavigate={onNavigate} />
-        <p
-          className="-mt-2 px-2 text-[11px] text-muted-foreground tabular-nums"
-          title={builtAtLabel(BUILD_INFO)}
-        >
+        <p className="px-3 pt-1 text-[11px] text-muted-foreground tabular-nums" title={builtAtLabel(BUILD_INFO)}>
           <span className="sr-only">App version </span>
           {versionLabel(BUILD_INFO)}
         </p>

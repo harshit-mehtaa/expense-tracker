@@ -1,0 +1,56 @@
+import {
+  Bell, Percent, TrendingUp, PiggyBank, Shield, PlayCircle, Repeat, ReceiptText, PieChart,
+  type LucideIcon,
+} from 'lucide-react';
+import type { UpcomingAlert } from '@/api/dashboard';
+
+/**
+ * How each upcoming-alert type looks and where it leads. Shared by the Reminders page and
+ * the page header's bell, so the two always agree.
+ */
+
+/** Exhaustive against the FRONTEND's own `UpcomingAlert['type']` union — a Record
+ *  literal missing a key fails `tsc` here. That does NOT make this exhaustive against
+ *  the backend: `getUpcomingAlerts` (dashboardService.ts) has no return-type annotation,
+ *  its type strings are inferred from inline `as const` literals, and this frontend
+ *  union is a hand-maintained, unlinked copy (there's also an orphaned, already-drifted
+ *  `UpcomingAlert` in shared/types/index.ts with zero importers — needs a dedicated
+ *  unification task, not done here). A new backend alert type compiles cleanly without
+ *  touching this file, so the lookups below are guarded at runtime, not just typed. */
+export const ALERT_TYPE_ROUTE: Record<UpcomingAlert['type'], string> = {
+  EMI: '/loans',
+  SIP: '/investments',
+  FD_MATURITY: '/accounts?tab=deposits',
+  RD_MATURITY: '/accounts?tab=deposits',
+  INSURANCE_PREMIUM: '/insurance',
+  SUBSCRIPTION_TRIAL: '/transactions?tab=subscriptions',
+  SUBSCRIPTION_RENEWAL: '/transactions?tab=subscriptions',
+  ADVANCE_TAX: '/tax?tab=calendar',
+  BUDGET_ALERT: '/budgets',
+};
+
+export type Kind = 'loans' | 'investments' | 'deposits' | 'insurance' | 'subscriptions' | 'tax' | 'budgets';
+
+export const KIND_LABEL: Record<Kind, string> = {
+  loans: 'Loans & EMIs', investments: 'SIPs', deposits: 'Deposits', insurance: 'Insurance',
+  subscriptions: 'Subscriptions', tax: 'Tax', budgets: 'Budgets',
+};
+
+/** How each alert type looks and which "Kind" it files under. */
+export const TYPE_META: Record<UpcomingAlert['type'], { kind: Kind; label: string; icon: LucideIcon; tone: string }> = {
+  EMI: { kind: 'loans', label: 'Loan EMI', icon: Percent, tone: 'bg-primary/10 text-primary-text' },
+  SIP: { kind: 'investments', label: 'SIP', icon: TrendingUp, tone: 'bg-violet/[0.12] text-violet-ink' },
+  FD_MATURITY: { kind: 'deposits', label: 'Fixed deposit', icon: PiggyBank, tone: 'bg-cyan/[0.12] text-cyan-ink' },
+  RD_MATURITY: { kind: 'deposits', label: 'Recurring deposit', icon: PiggyBank, tone: 'bg-cyan/[0.12] text-cyan-ink' },
+  INSURANCE_PREMIUM: { kind: 'insurance', label: 'Insurance premium', icon: Shield, tone: 'bg-pink/[0.12] text-pink-ink' },
+  SUBSCRIPTION_TRIAL: { kind: 'subscriptions', label: 'Trial ends', icon: PlayCircle, tone: 'bg-warning/[0.13] text-warning-ink' },
+  SUBSCRIPTION_RENEWAL: { kind: 'subscriptions', label: 'Subscription', icon: Repeat, tone: 'bg-warning/[0.13] text-warning-ink' },
+  ADVANCE_TAX: { kind: 'tax', label: 'Advance tax', icon: ReceiptText, tone: 'bg-violet/[0.12] text-violet-ink' },
+  BUDGET_ALERT: { kind: 'budgets', label: 'Budget', icon: PieChart, tone: 'bg-caution/[0.15] text-caution-ink' },
+};
+export const FALLBACK_META = { kind: null, label: 'Reminder', icon: Bell, tone: 'bg-muted text-muted-foreground' };
+export const metaFor = (type: string) => (TYPE_META as Partial<Record<string, typeof TYPE_META[UpcomingAlert['type']]>>)[type] ?? FALLBACK_META;
+
+/** The page an alert's row opens, or undefined for a type this build does not know. */
+export const routeFor = (type: string): string | undefined =>
+  (ALERT_TYPE_ROUTE as Partial<Record<string, string>>)[type];
