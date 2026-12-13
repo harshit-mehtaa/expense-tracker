@@ -1,0 +1,8 @@
+{
+  // Type-checks the seed and one-off scripts, which tsx runs without checking types.
+  // src/middleware/auth.ts carries the Express `req.user` augmentation that code they
+  // import from src relies on.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true, "rootDir": ".", "declaration": false, "declarationMap": false },
+  "include": ["prisma/**/*.ts", "scripts/**/*.ts", "src/middleware/auth.ts"]
+}

@@ -3,11 +3,10 @@
 
 services:
   migrate:
-    # --transpile-only on the seed: backend depends on migrate completing successfully, so a
-    # type error anywhere in seed.ts's import graph would block the whole stack from starting.
-    # The Dockerfile already declines to gate on tsc (`npx tsc ... || true`), so type-checking
-    # here would be a stricter bar than the build itself applies.
-    command: ["sh", "-c", "npx prisma generate && npx prisma migrate deploy && npx ts-node --transpile-only prisma/seed.ts"]
+    # tsx runs the seed without type-checking it, so a type error can't block the stack
+    # from starting (backend waits on migrate). The seed and scripts are type-checked in CI
+    # instead (`npm run typecheck:scripts`).
+    command: ["sh", "-c", "npx prisma generate && npx prisma migrate deploy && npx tsx prisma/seed.ts"]
     volumes:
       # Mount prisma/ and src/ so migrate sees migrations, seed.ts, and the helpers seed.ts
       # imports (e.g. src/utils/categoryStyle) as written since the image was built.

@@ -13,9 +13,10 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
-    "prisma:seed": "ts-node prisma/seed.ts",
-    "prisma:backfill-cash": "ts-node prisma/backfill-cash-accounts.ts",
-    "validate:opening-balance": "ts-node scripts/validate-opening-balance.ts",
+    "prisma:seed": "tsx prisma/seed.ts",
+    "prisma:backfill-cash": "tsx prisma/backfill-cash-accounts.ts",
+    "validate:opening-balance": "tsx scripts/validate-opening-balance.ts",
+    "typecheck:scripts": "tsc -p tsconfig.scripts.json",
     "prisma:studio": "prisma studio"
   },
   "dependencies": {
@@ -51,7 +52,6 @@
     "@types/supertest": "^7.2.0",
     "@vitest/coverage-v8": "5.1.2",
     "supertest": "^7.2.2",
-    "ts-node": "^10.9.2",
     "tsx": "^4.23.16",
     "typescript": "^5.3.3",
     "vite": "^6.4.6",

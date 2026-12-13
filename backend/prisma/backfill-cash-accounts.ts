@@ -10,7 +10,7 @@
  * but running it means the FIRST cash transaction for a pre-existing user doesn't pay the
  * extra provisioning write.
  *
- * Usage: docker compose exec backend npx ts-node prisma/backfill-cash-accounts.ts
+ * Usage: docker compose exec backend npx tsx prisma/backfill-cash-accounts.ts
  *
  * Idempotent: ensureCashAccount is a find-or-create, so re-running is safe and reports
  * 0 created on subsequent runs.

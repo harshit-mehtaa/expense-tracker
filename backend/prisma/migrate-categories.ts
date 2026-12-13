@@ -3,7 +3,7 @@
  *
  * Run before applying the schema change that adds @@unique([name, type]).
  *
- * Usage: docker compose exec backend npx ts-node prisma/migrate-categories.ts
+ * Usage: docker compose exec backend npx tsx prisma/migrate-categories.ts
  *
  * Idempotent: exits early if no user-scoped categories exist.
  */

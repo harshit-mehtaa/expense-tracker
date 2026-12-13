@@ -6,7 +6,7 @@
  * other over a real sequence of operations against a real Postgres instance.
  *
  * Run inside the backend container (needs a live DATABASE_URL):
- *   docker compose exec backend npx ts-node scripts/validate-opening-balance.ts
+ *   docker compose exec backend npx tsx scripts/validate-opening-balance.ts
  *
  * Creates and tears down its own throwaway user/account — safe to run against a real
  * dev database. Exits non-zero on any invariant violation.
