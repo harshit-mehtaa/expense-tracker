@@ -6,6 +6,32 @@ import { ownerScopedWhere } from '../utils/resolveTargetUserId';
 import { findActiveLoanSecuring, type RecordSaleInput } from './assetService';
 import type { Prisma, InvestmentType, FDStatus, RDStatus, SIPStatus } from '@prisma/client';
 import { NOMINATION_FOR_AUDIT } from './nominationAudit';
+import { holdingPosition, sumDebits, unitlessSipDebits, type HoldingInput, type HoldingPosition } from '../utils/investmentValue';
+
+type Flow = { amount: number; date: Date };
+
+/**
+ * The money that went into and came out of one holding, for XIRR: the holding as first
+ * recorded (on its purchase date), each SIP purchase out and each sale or dividend back,
+ * and SIP debits never given units. Its current value is added by the caller.
+ */
+function holdingCashflows(
+  inv: HoldingInput & { purchaseDate: Date; sipTransactions: NonNullable<HoldingInput['sipTransactions']> },
+  rateMap: Record<string, number>,
+  debits: Flow[],
+): Flow[] {
+  const fx = inv.currency === 'INR' ? 1 : (rateMap[inv.currency] ?? 1);
+  const buyFx = inv.purchaseExchangeRate ? Number(inv.purchaseExchangeRate) : fx;
+  const base = Number(inv.unitsOrQuantity) * Number(inv.purchasePricePerUnit) * buyFx;
+  const flows: Flow[] = base > 0 ? [{ amount: -base, date: inv.purchaseDate }] : [];
+  for (const t of inv.sipTransactions) {
+    flows.push({ amount: t.type === 'BUY' ? -Number(t.amount) : Number(t.amount), date: t.date });
+  }
+  for (const d of debits) flows.push({ amount: -d.amount, date: d.date });
+  return flows;
+}
+
+const byDate = (a: Flow, b: Flow) => a.date.getTime() - b.date.getTime();
 
 // ─── XIRR (Newton-Raphson) ────────────────────────────────────────────────────
 
@@ -89,51 +115,39 @@ export async function getPortfolioSummary(userId: string | undefined, requesterI
   const rateMap: Record<string, number> = {};
   exchangeRates.forEach((r) => { rateMap[r.fromCurrency] = Number(r.rate); });
 
+  const debits = await unitlessSipDebits(investments.map((i) => i.id));
+
   let totalInvested = 0;
   let totalCurrentValue = 0;
-
+  // What the gain is measured on: only holdings with a known price. A fund with no price
+  // yet would otherwise count its whole cost as a loss.
+  let pricedInvested = 0;
+  let unpricedInvested = 0;
+  let unpricedCount = 0;
   const byType: Record<string, { invested: number; current: number }> = {};
+  const allCashflows: Flow[] = [];
 
   for (const inv of investments) {
-    const fxRate = inv.currency === 'INR' ? 1 : (rateMap[inv.currency] ?? 1);
-    const units = Number(inv.unitsOrQuantity);
-    const buyPrice = Number(inv.purchasePricePerUnit);
-    const currPrice = Number(inv.currentPricePerUnit);
-    const buyFx = inv.purchaseExchangeRate ? Number(inv.purchaseExchangeRate) : fxRate;
-
-    const invested = units * buyPrice * buyFx;
-    const current = units * currPrice * fxRate;
-
-    totalInvested += invested;
-    totalCurrentValue += current;
-
+    const flows = debits.get(inv.id) ?? [];
+    const pos = holdingPosition(inv, rateMap, sumDebits(flows));
+    totalInvested += pos.invested;
     if (!byType[inv.type]) byType[inv.type] = { invested: 0, current: 0 };
-    byType[inv.type].invested += invested;
-    byType[inv.type].current += current;
+    byType[inv.type].invested += pos.invested;
+    if (pos.current === null) {
+      unpricedInvested += pos.invested;
+      unpricedCount += 1;
+      continue;
+    }
+    totalCurrentValue += pos.current;
+    pricedInvested += pos.invested;
+    byType[inv.type].current += pos.current;
+    allCashflows.push(...holdingCashflows(inv, rateMap, flows));
   }
 
-  const absoluteGain = totalCurrentValue - totalInvested;
-  const absoluteReturnPct = totalInvested > 0 ? (absoluteGain / totalInvested) * 100 : 0;
-
-  // Portfolio-level XIRR using SIP transactions + current value
-  const allCashflows: { amount: number; date: Date }[] = [];
-  for (const inv of investments) {
-    for (const tx of inv.sipTransactions) {
-      allCashflows.push({ amount: -Number(tx.amount), date: tx.date });
-    }
-    // If no SIP transactions, use purchase date as outflow
-    if (inv.sipTransactions.length === 0) {
-      const fxRate = inv.currency === 'INR' ? 1 : (rateMap[inv.currency] ?? 1);
-      const buyFx = inv.purchaseExchangeRate ? Number(inv.purchaseExchangeRate) : fxRate;
-      allCashflows.push({
-        amount: -(Number(inv.unitsOrQuantity) * Number(inv.purchasePricePerUnit) * buyFx),
-        date: inv.purchaseDate,
-      });
-    }
-  }
+  const absoluteGain = totalCurrentValue - pricedInvested;
+  const absoluteReturnPct = pricedInvested > 0 ? (absoluteGain / pricedInvested) * 100 : 0;
   if (totalCurrentValue > 0) allCashflows.push({ amount: totalCurrentValue, date: new Date() });
-
-  const portfolioXirr = xirr(allCashflows.sort((a, b) => a.date.getTime() - b.date.getTime()));
+  const portfolioXirr = xirr(allCashflows.sort(byDate));
 
   return {
     totalInvested,
@@ -142,6 +156,9 @@ export async function getPortfolioSummary(userId: string | undefined, requesterI
     absoluteReturnPct,
     xirr: portfolioXirr,
     byType,
+    /** Holdings with money in but no price yet, left out of the value and the gain. */
+    unpricedCount,
+    unpricedInvested,
   };
 }
 
@@ -224,26 +241,33 @@ export async function getInvestments(
   const rateMap: Record<string, number> = {};
   exchangeRates.forEach((r) => { rateMap[r.fromCurrency] = Number(r.rate); });
 
+  const debits = await unitlessSipDebits(investments.map((i) => i.id));
+
   const items = investments.map(({ user, ...inv }) => {
-    const fxRate = inv.currency === 'INR' ? 1 : (rateMap[inv.currency] ?? 1);
-    const buyFx = inv.purchaseExchangeRate ? Number(inv.purchaseExchangeRate) : fxRate;
-    const units = Number(inv.unitsOrQuantity);
-    const invested = units * Number(inv.purchasePricePerUnit) * buyFx;
-    const current = units * Number(inv.currentPricePerUnit) * fxRate;
-    const gain = current - invested;
-    const gainPct = invested > 0 ? (gain / invested) * 100 : 0;
+    const flows = debits.get(inv.id) ?? [];
+    const pos: HoldingPosition = holdingPosition(inv, rateMap, sumDebits(flows));
+    const priced = pos.current !== null;
+    const current = pos.current ?? 0;
+    const gain = priced ? current - pos.invested : 0;
+    const gainPct = priced && pos.invested > 0 ? (gain / pos.invested) * 100 : 0;
+    const invXirr = priced
+      ? xirr([...holdingCashflows(inv, rateMap, flows), { amount: current, date: new Date() }].sort(byDate))
+      : null;
 
-    // XIRR for this investment
-    const cashflows: { amount: number; date: Date }[] = [];
-    if (inv.sipTransactions.length > 0) {
-      inv.sipTransactions.forEach((t) => cashflows.push({ amount: -Number(t.amount), date: t.date }));
-    } else {
-      cashflows.push({ amount: -invested, date: inv.purchaseDate });
-    }
-    cashflows.push({ amount: current, date: new Date() });
-    const invXirr = xirr(cashflows);
-
-    return { ...inv, userName: user?.name ?? '', investedINR: invested, currentValueINR: current, gainINR: gain, gainPct, xirr: invXirr };
+    return {
+      ...inv,
+      userName: user?.name ?? '',
+      investedINR: pos.invested,
+      currentValueINR: current,
+      gainINR: gain,
+      gainPct,
+      xirr: invXirr,
+      /** False while no price is known: show "Add a price to see value", not ₹0. */
+      priced,
+      /** Units held, SIP rows included, and the price the value uses. */
+      unitsHeld: pos.units,
+      priceUsed: pos.price,
+    };
   });
 
   return {

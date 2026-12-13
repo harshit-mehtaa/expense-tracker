@@ -804,17 +804,31 @@ describe('computeNetWorthStatement', () => {
     expect(r.liabilities).toEqual({});
   });
 
-  it('non-INR investment with null purchaseExchangeRate uses purchaseFx=1 fallback (line 425 || branch)', async () => {
-    // currency=USD, purchaseExchangeRate=null → Number(null)=0 → 0 || 1 = 1
+  it('non-INR investment with no purchase rate costs at today\'s rate, as the Investments page does', async () => {
     invMock.findMany.mockResolvedValue([
-      { name: 'Apple', type: 'STOCKS_FOREIGN', unitsOrQuantity: 10, purchasePricePerUnit: 100, purchaseExchangeRate: null, currentPricePerUnit: 120, currency: 'USD' },
+      { id: 'i1', name: 'Apple', type: 'STOCKS_FOREIGN', unitsOrQuantity: 10, purchasePricePerUnit: 100, purchaseExchangeRate: null, currentPricePerUnit: 120, currency: 'USD' },
     ]);
     fxMock.findMany.mockResolvedValue([{ fromCurrency: 'USD', toCurrency: 'INR', rate: 84 }]);
     const r = await computeNetWorthStatement('u1');
-    // amount (cost): 10 * 100 * 1 (purchaseFx fallback) = 1000
-    expect(r.investmentItems[0].amount).toBe(1000);
-    // currentValue: 10 * 120 * 84 = 100800
+    expect(r.investmentItems[0].amount).toBe(84000);
     expect(r.assets.investments).toBe(100800);
+  });
+
+  it('values a SIP-fed fund from its rows, and a fund with no price at nothing', async () => {
+    invMock.findMany.mockResolvedValue([
+      { id: 'i1', name: 'Index fund', type: 'MUTUAL_FUND', unitsOrQuantity: 0, purchasePricePerUnit: 0, currentPricePerUnit: 0, currency: 'INR',
+        sipTransactions: [{ units: 10, nav: 55, amount: 500, type: 'BUY', date: new Date('2025-03-05') }] },
+      { id: 'i2', name: 'New fund', type: 'MUTUAL_FUND', unitsOrQuantity: 0, purchasePricePerUnit: 0, currentPricePerUnit: 0, currency: 'INR', sipTransactions: [] },
+    ]);
+    // A debit on the new fund's SIP with no units yet.
+    txMock.findMany.mockImplementation((args: any) => Promise.resolve(
+      args?.where?.sip ? [{ amount: 1000, date: new Date('2025-04-05'), sip: { investmentId: 'i2' } }] : [],
+    ));
+    const r = await computeNetWorthStatement('u1');
+    expect(r.assets.investments).toBe(550);
+    const byName = Object.fromEntries(r.investmentItems.map((i: any) => [i.name, i]));
+    expect(byName['Index fund']).toMatchObject({ amount: 500, currentValue: 550 });
+    expect(byName['New fund']).toMatchObject({ amount: 1000, currentValue: 0 });
   });
 });
 

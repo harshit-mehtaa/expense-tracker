@@ -118,6 +118,13 @@ describe('listNominees — what is listed', () => {
     expect(out[0].needsUpdateReason).toBe('Made before marriage');
   });
 
+  it('values a holding with no price at nothing rather than guessing', async () => {
+    db.investment.findMany.mockResolvedValue([
+      { id: 'i9', type: 'BONDS', name: 'New bond', unitsOrQuantity: 5, purchasePricePerUnit: 1000, currentPricePerUnit: 0, currency: 'INR', user: ASHA, nomination: null },
+    ]);
+    expect(await lines()).toMatchObject([{ label: 'New bond', value: 0 }]);
+  });
+
   it('names other investments by their own name, and shows when a nomination was made', async () => {
     db.investment.findMany.mockResolvedValue([
       { id: 'i9', type: 'BONDS', name: 'REC 54EC', unitsOrQuantity: 1, currentPricePerUnit: 50000, currency: 'INR', user: ASHA,

@@ -14,7 +14,7 @@ import {
   getNetExpenseTotal,
   reportingIncomeWhere,
 } from '../utils/refundReporting';
-import { investmentCurrentValue } from '../utils/investmentValue';
+import { holdingPosition, sumDebits, unitlessSipDebits } from '../utils/investmentValue';
 
 export async function getDashboardSummary(userId: string, requesterRole: string, fy?: string, targetUserId?: string) {
   // Lazy trigger: generate any due recurring transactions before computing the summary.
@@ -572,7 +572,11 @@ async function fetchAssetBreakdown(userId?: string) {
     }),
     prisma.investment.findMany({
       where,
-      select: { name: true, type: true, unitsOrQuantity: true, purchasePricePerUnit: true, purchaseExchangeRate: true, currentPricePerUnit: true, currency: true },
+      select: {
+        id: true, name: true, type: true, unitsOrQuantity: true, purchasePricePerUnit: true,
+        purchaseExchangeRate: true, currentPricePerUnit: true, currency: true,
+        sipTransactions: { select: { units: true, nav: true, amount: true, type: true, date: true } },
+      },
     }),
     // soldAt: null — a sale is a permanent record kept on the row (see
     // recordGoldHoldingSale), not a delete, so a sold holding still exists here and would
@@ -661,14 +665,17 @@ async function fetchAssetBreakdown(userId?: string) {
     .sort((a, b) => b.amount - a.amount);
   const recurringDeposits = rdItems.reduce((s, r) => s + r.amount, 0);
 
+  // Valued as the Investments page values them: SIP rows count, and a holding with no
+  // price yet counts nothing towards net worth (its cost still shows as the amount).
+  const sipDebits = await unitlessSipDebits(investments.map((i) => i.id));
   const investmentItems = investments
     .map((i) => {
-      const purchaseFx = i.currency === 'INR' ? 1 : (Number(i.purchaseExchangeRate) || 1);
+      const pos = holdingPosition(i, rateMap, sumDebits(sipDebits.get(i.id)));
       return {
         name: i.name,
         type: i.type,
-        amount: Number(i.unitsOrQuantity) * Number(i.purchasePricePerUnit) * purchaseFx,
-        currentValue: investmentCurrentValue(i, rateMap),
+        amount: pos.invested,
+        currentValue: pos.current ?? 0,
       };
     })
     .sort((a, b) => b.amount - a.amount);

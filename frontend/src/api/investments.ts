@@ -24,6 +24,11 @@ export interface Investment {
   gainINR: number;
   gainPct: number;
   xirr?: number;
+  /** False while no price is known: the page shows "Add a price to see value", not ₹0. */
+  priced?: boolean;
+  /** Units held, SIP rows included, and the price the value uses (null when none). */
+  unitsHeld?: number;
+  priceUsed?: number | null;
   notes?: string;
   userName?: string;
 }
@@ -35,6 +40,9 @@ export interface PortfolioSummary {
   absoluteReturnPct: number;
   xirr?: number;
   byType: Record<string, { invested: number; current: number }>;
+  /** Holdings with no price yet, and what went into them; left out of value and gain. */
+  unpricedCount?: number;
+  unpricedInvested?: number;
 }
 
 export interface FD {

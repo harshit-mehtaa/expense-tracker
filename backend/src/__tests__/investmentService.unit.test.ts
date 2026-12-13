@@ -12,6 +12,8 @@ import { NOMINATION_FOR_AUDIT } from '../services/nominationAudit';
 
 vi.mock('../config/prisma', () => {
   const mockPrisma = {
+    // SIP debits that were never given units (utils/investmentValue).
+    transaction: { findMany: vi.fn().mockResolvedValue([]) },
     investment: {
       findMany: vi.fn(),
       count: vi.fn(),
@@ -136,6 +138,7 @@ const fxMock = prisma.exchangeRate as any;
 const fdMock = prisma.fixedDeposit as any;
 const rdMock = prisma.recurringDeposit as any;
 const sipMock = prisma.sIP as any;
+const txMock = (prisma as any).transaction;
 const sipTxMock = prisma.sIPTransaction as any;
 const goldMock = prisma.goldHolding as any;
 const reMock = prisma.realEstate as any;
@@ -161,6 +164,7 @@ const MOCK_INV = {
 beforeEach(() => {
   vi.resetAllMocks();
   fxMock.findMany.mockResolvedValue([]);
+  txMock.findMany.mockResolvedValue([]);
   invMock.findMany.mockResolvedValue([]);
   invMock.count.mockResolvedValue(0);
   invMock.findFirst.mockResolvedValue(MOCK_INV);
@@ -313,9 +317,19 @@ describe('xirr via getPortfolioSummary', () => {
     expect(result.xirr!).toBeGreaterThan(0);
   });
 
-  it('returns null xirr when current value is 0 (all-outflow cashflows)', async () => {
+  it('returns null xirr when a holding has no price (it is left out, not counted at 0)', async () => {
     invMock.findMany.mockResolvedValue([makeInvestment({ currentPricePerUnit: 0 })]);
     const result = await getPortfolioSummary('u1');
+    expect(result.xirr).toBeNull();
+  });
+
+  it('returns null xirr when nothing ever came back (all-outflow cashflows)', async () => {
+    // Everything written off: the units sold for nothing, so it is worth 0 and nothing came in.
+    invMock.findMany.mockResolvedValue([makeInvestment({
+      sipTransactions: [{ type: 'SELL', units: 10, nav: 0, amount: 0, date: ONE_YEAR_AGO }],
+    })]);
+    const result = await getPortfolioSummary('u1');
+    expect(result.totalCurrentValue).toBe(0);
     expect(result.xirr).toBeNull();
   });
 
@@ -403,13 +417,24 @@ describe('xirr via getPortfolioSummary', () => {
     expect(result.xirr).toBeNull();
   });
 
+  it('has no XIRR when nothing ever went in (a sale with no purchase on file)', async () => {
+    invMock.findMany.mockResolvedValue([
+      makeInvestment({
+        unitsOrQuantity: 0, purchasePricePerUnit: 0,
+        sipTransactions: [{ type: 'SELL', units: 1, nav: 100, amount: 100, date: ONE_YEAR_AGO }],
+      }),
+    ]);
+    const result = await getPortfolioSummary('u1');
+    expect(result.xirr).toBeNull();
+  });
+
   it('uses sipTransactions as cashflows when available (non-empty sipTransactions path)', async () => {
     // Investment with sipTransactions — triggers the allCashflows loop (lines 101-103)
     invMock.findMany.mockResolvedValue([
       makeInvestment({
         sipTransactions: [
-          { amount: 1000, date: ONE_YEAR_AGO },
-          { amount: 1000, date: new Date(ONE_YEAR_AGO.getTime() + 30 * 24 * 60 * 60 * 1000) },
+          { type: 'BUY', units: 10, nav: 100, amount: 1000, date: ONE_YEAR_AGO },
+          { type: 'BUY', units: 10, nav: 100, amount: 1000, date: new Date(ONE_YEAR_AGO.getTime() + 30 * 24 * 60 * 60 * 1000) },
         ],
       }),
     ]);
@@ -510,6 +535,38 @@ describe('getInvestments', () => {
     expect(result.items[0].investedINR).toBeCloseTo(1000, 0);
     expect(result.items[0].currentValueINR).toBeCloseTo(1200, 0);
     expect(result.items[0].gainINR).toBeCloseTo(200, 0);
+  });
+
+  it('marks a holding with no price as unpriced: no value, no gain, no XIRR', async () => {
+    invMock.count.mockResolvedValue(1);
+    invMock.findMany.mockResolvedValue([{ ...MOCK_INV_WITH_SIP, currentPricePerUnit: 0, user: null }]);
+
+    const [item] = (await getInvestments('u1')).items;
+
+    expect(item).toMatchObject({ priced: false, currentValueINR: 0, gainINR: 0, gainPct: 0, xirr: null, unitsHeld: 10, priceUsed: null, userName: '' });
+    expect(item.investedINR).toBeCloseTo(1000, 0);
+  });
+
+  it('values a SIP-fed fund from its rows and counts debits that never got units', async () => {
+    invMock.count.mockResolvedValue(1);
+    invMock.findMany.mockResolvedValue([{
+      ...MOCK_INV, unitsOrQuantity: 0, purchasePricePerUnit: 0, currentPricePerUnit: 0,
+      sipTransactions: [
+        { type: 'BUY', units: 10, nav: 100, amount: 1000, date: new Date('2024-02-05') },
+        { type: 'DIVIDEND', units: 0, nav: 0, amount: 20, date: new Date('2024-03-01') },
+        { type: 'SELL', units: 5, nav: 110, amount: 550, date: new Date('2024-04-05') },
+      ],
+    }]);
+    txMock.findMany.mockResolvedValue([{ amount: 500, date: new Date('2024-05-05'), sip: { investmentId: 'inv-1' } }]);
+
+    const [item] = (await getInvestments('u1')).items;
+
+    // 5 units left at the last NAV (110); cost 500 left plus the 500 debit.
+    expect(item).toMatchObject({ priced: true, unitsHeld: 5, priceUsed: 110 });
+    expect(item.currentValueINR).toBeCloseTo(550, 2);
+    expect(item.investedINR).toBeCloseTo(1000, 2);
+    expect(item.gainINR).toBeCloseTo(-450, 2);
+    expect(item.xirr).not.toBeNull();
   });
 
   it('filters by type when provided', async () => {

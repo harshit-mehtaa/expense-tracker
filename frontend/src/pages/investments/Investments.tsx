@@ -433,6 +433,7 @@ export default function InvestmentsPage() {
   const tracker80CLimit = Number(tracker80C?.limit ?? 150000);
   const tracker80CRemaining = Math.max(tracker80CLimit - tracker80CTotal, 0);
   const xirrPct = portfolio?.xirr != null ? portfolio.xirr * 100 : null;
+  const unpricedCount = portfolio?.unpricedCount ?? 0;
 
   // FD and RD moved to Accounts & deposits; old ?tab=fd / ?tab=rd links follow them.
   if (requestedTab === 'fd' || requestedTab === 'rd') return <Navigate to="/accounts?tab=deposits" replace />;
@@ -451,7 +452,7 @@ export default function InvestmentsPage() {
 
   function holdingSubline(inv: Holding): string {
     const sip = sipByInvestmentId.get(inv.id);
-    const units = Number(inv.unitsOrQuantity).toLocaleString('en-IN', { maximumFractionDigits: 4 });
+    const units = Number(inv.unitsHeld ?? inv.unitsOrQuantity).toLocaleString('en-IN', { maximumFractionDigits: 4 });
     return [
       inv.folioNumber ? `Folio ··${inv.folioNumber.slice(-4)}` : null,
       inv.exchange ?? null,
@@ -463,6 +464,7 @@ export default function InvestmentsPage() {
   }
 
   function returnsCell(inv: Holding): ReactNode {
+    if (inv.priced === false) return <span className="text-muted-foreground">—</span>;
     // Holding XIRR when the server could compute one (it needs two dated cash flows);
     // otherwise the simple gain on cost, signed, so the two can't be mistaken.
     if (inv.xirr != null && Number.isFinite(inv.xirr)) return `${(inv.xirr * 100).toFixed(1)}% XIRR`;
@@ -494,7 +496,24 @@ export default function InvestmentsPage() {
         </span>
       );
     }
+    if (inv.priced === false) {
+      // No price on file and no NAV from a SIP row: ₹0 would read as a loss of everything.
+      return (
+        <button
+          type="button"
+          className="text-xs font-semibold text-primary-text hover:underline"
+          onClick={() => { setEditingInvId(inv.id); setEditInvValue(''); }}
+        >
+          Add a price to see value
+        </button>
+      );
+    }
     return <Rupees amount={inv.currentValueINR} className="font-bold" />;
+  }
+
+  function gainCell(inv: Holding) {
+    if (inv.priced === false) return <span className="font-normal text-muted-foreground">—</span>;
+    return <Rupees amount={inv.gainINR} signed />;
   }
 
   function rowActions(inv: Holding) {
@@ -561,7 +580,14 @@ export default function InvestmentsPage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile label="Current value" dot="bg-primary" value={<Rupees amount={portfolio?.totalCurrentValue ?? 0} />} note="Gold and property are under Assets" />
+        <StatTile
+          label="Current value"
+          dot="bg-primary"
+          value={<Rupees amount={portfolio?.totalCurrentValue ?? 0} />}
+          note={unpricedCount > 0
+            ? `${unpricedCount} ${unpricedCount === 1 ? 'holding has' : 'holdings have'} no price yet`
+            : 'Gold and property are under Assets'}
+        />
         <StatTile label="Invested" value={<Rupees amount={portfolio?.totalInvested ?? 0} />} note="What you put in, at cost" />
         <StatTile
           label="Gain"
@@ -705,7 +731,7 @@ export default function InvestmentsPage() {
                       <td className="hidden py-3.5 md:table-cell">{ownerCell(inv)}</td>
                       <td className="hidden py-3.5 pr-4 text-right md:table-cell"><Rupees amount={inv.investedINR} /></td>
                       <td className="py-3.5 pr-4 text-right">{currentCell(inv)}</td>
-                      <td className={cn('py-3.5 pr-4 text-right font-bold', gainTone(inv.gainINR))}><Rupees amount={inv.gainINR} signed /></td>
+                      <td className={cn('py-3.5 pr-4 text-right font-bold', gainTone(inv.gainINR))}>{gainCell(inv)}</td>
                       <td className="hidden whitespace-nowrap py-3.5 pr-3 text-right md:table-cell">{returnsCell(inv)}</td>
                       <td className="py-3.5">{rowActions(inv)}</td>
                     </tr>

@@ -2,7 +2,7 @@ import { Prisma, type InvestmentNominationGroup, type InvestmentType, type Nomin
 import { prisma } from '../config/prisma';
 import { AppError } from '../utils/AppError';
 import { fdValueOn } from '../utils/depositValue';
-import { investmentCurrentValue } from '../utils/investmentValue';
+import { holdingPosition } from '../utils/investmentValue';
 import { ownerShareMultiplier } from '../utils/ownerShares';
 
 /**
@@ -211,7 +211,8 @@ export async function listNominees(requester: Requester, viewUserId?: string): P
       prisma.investment.findMany({
         where: owned,
         select: {
-          id: true, type: true, name: true, unitsOrQuantity: true, currentPricePerUnit: true, currency: true,
+          id: true, type: true, name: true, unitsOrQuantity: true, purchasePricePerUnit: true, currentPricePerUnit: true, currency: true,
+          sipTransactions: { select: { units: true, nav: true, amount: true, type: true, date: true } },
           user: HOLDER_SELECT, ...WITH_NOMINATION,
         },
         orderBy: { purchaseDate: 'asc' },
@@ -320,7 +321,8 @@ export async function listNominees(requester: Requester, viewUserId?: string): P
   const rows: NomineeLine[] = [];
   const groups = new Map<string, { holder: Holder; group: InvestmentNominationGroup; count: number; value: number }>();
   for (const i of investments) {
-    const value = investmentCurrentValue(i, rateMap);
+    // The same value net worth gives it (debits without units add no value, so none here).
+    const value = holdingPosition(i, rateMap).current ?? 0;
     const group = GROUP_OF[i.type];
     if (group) {
       const key = `${i.user.id}.${group}`;

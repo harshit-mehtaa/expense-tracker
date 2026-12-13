@@ -60,12 +60,12 @@ const PORTFOLIO = {
 };
 
 function investmentHandlers(over: Partial<{
-  investments: unknown[]; sips: unknown[];
+  investments: unknown[]; sips: unknown[]; portfolio: unknown;
 }> = {}) {
   const invs = over.investments ?? [INVESTMENT];
   return [
     http.get(url('/investments/portfolio-summary'), () =>
-      HttpResponse.json({ data: PORTFOLIO })),
+      HttpResponse.json({ data: over.portfolio ?? PORTFOLIO })),
     http.get(url('/investments/80c-summary'), () =>
       HttpResponse.json({ data: { total: 0, limit: 150000, items: [] } })),
     // Pages like the real route does (GET /investments clamps pageSize to 100).
@@ -277,6 +277,39 @@ describe('Investments page — holdings table', () => {
     const edit = screen.getByRole('button', { name: 'Update price of Axis Bluechip Fund' });
     expect(edit.getAttribute('title')).toContain('••••');
     expect(edit.getAttribute('title')).not.toMatch(/\b75\b/);
+  });
+
+  it('never shows ₹0 for a holding with no price: it asks for one, and the gain is blank', async () => {
+    const user = userEvent.setup();
+    const NEW_FUND = {
+      ...INVESTMENT, id: 'inv-5', name: 'New Index Fund', currentPricePerUnit: '0',
+      investedINR: 2000, currentValueINR: 0, gainINR: 0, gainPct: 0, priced: false, unitsHeld: 0, priceUsed: null,
+    };
+    renderPage(<InvestmentsPage />, {
+      route: '/investments',
+      handlers: investmentHandlers({
+        investments: [NEW_FUND],
+        portfolio: { ...PORTFOLIO, unpricedCount: 1, unpricedInvested: 2000 },
+      }),
+    });
+    const row = (await screen.findByText('New Index Fund')).closest('tr')!;
+    expect(within(row).queryByText('₹0')).toBeNull();
+    // Gain and returns are blank, never +₹0 / +0.0%.
+    expect(within(row).getAllByText('—').length).toBeGreaterThanOrEqual(2);
+    expect(within(row).queryByText(/%/)).toBeNull();
+    expect(within(row).queryByText('+₹0')).toBeNull();
+    expect(screen.getByText('1 holding has no price yet')).toBeInTheDocument();
+
+    await user.click(within(row).getByRole('button', { name: 'Add a price to see value' }));
+    expect(within(row).getByRole('spinbutton', { name: /new price per unit for new index fund/i })).toHaveValue(null);
+  });
+
+  it('says how many holdings have no price when there are several', async () => {
+    renderPage(<InvestmentsPage />, {
+      route: '/investments',
+      handlers: investmentHandlers({ portfolio: { ...PORTFOLIO, unpricedCount: 2, unpricedInvested: 2000 } }),
+    });
+    expect(await screen.findByText('2 holdings have no price yet')).toBeInTheDocument();
   });
 
   it('updates a price inline with a PUT of the new per-unit price', async () => {
