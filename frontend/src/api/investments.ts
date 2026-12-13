@@ -231,7 +231,21 @@ export function normalizeRealEstateProperty(p: any): any {
   };
 }
 
+/** GET /investments/invested-trend: cost basis at each month's end against value (from
+ *  snapshots, carried forward; the last month live; null before any snapshot). */
+export interface InvestedTrendPoint {
+  month: string;
+  invested: number;
+  current: number | null;
+  complete: boolean;
+}
+
 export const investmentsApi = {
+  /** Invested vs current for the last `months` months (default 24). */
+  getInvestedTrend: (opts?: { months?: number; targetUserId?: string }) =>
+    api.get<{ data: InvestedTrendPoint[] }>('/investments/invested-trend', {
+      params: { ...(opts?.months ? { months: opts.months } : {}), ...(opts?.targetUserId ? { userId: opts.targetUserId } : {}) },
+    }).then(unwrap),
   getPortfolioSummary: (opts?: { targetUserId?: string }) =>
     api.get<{ data: PortfolioSummary }>('/investments/portfolio-summary', {
       params: opts?.targetUserId ? { userId: opts.targetUserId } : {},

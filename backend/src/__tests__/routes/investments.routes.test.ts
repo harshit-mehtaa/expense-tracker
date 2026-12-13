@@ -23,6 +23,7 @@ vi.mock('../../middleware/auth', () => ({
 
 vi.mock('../../services/investmentService', () => ({
   getPortfolioSummary: vi.fn(),
+  getInvestedTrend: vi.fn(),
   get80CSummary: vi.fn(),
   getExchangeRates: vi.fn(),
   upsertExchangeRate: vi.fn(),
@@ -157,6 +158,24 @@ describe('GET /api/investments/portfolio-summary', () => {
     const res = await request(app).get('/api/investments/portfolio-summary');
     expect(res.status).toBe(200);
     expect(res.body.data.totalCurrentValue).toBe(120_000);
+  });
+});
+
+describe('GET /api/investments/invested-trend', () => {
+  it('defaults to 24 months for the requester', async () => {
+    m(svc.getInvestedTrend).mockResolvedValue([{ month: '2025-06', invested: 1, current: 2, complete: true }]);
+    const res = await request(app).get('/api/investments/invested-trend');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(1);
+    expect(m(svc.getInvestedTrend)).toHaveBeenCalledWith(undefined, 'u1', 'ADMIN', 24);
+  });
+
+  it('passes a month count, and refuses one out of range', async () => {
+    m(svc.getInvestedTrend).mockResolvedValue([]);
+    await request(app).get('/api/investments/invested-trend?months=12');
+    expect(m(svc.getInvestedTrend)).toHaveBeenLastCalledWith(undefined, 'u1', 'ADMIN', 12);
+    const bad = await request(app).get('/api/investments/invested-trend?months=99');
+    expect(bad.status).toBe(422);
   });
 });
 

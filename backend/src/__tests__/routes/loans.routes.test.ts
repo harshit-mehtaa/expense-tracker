@@ -31,6 +31,7 @@ vi.mock('../../services/loanService', () => ({
   recordRateChange: vi.fn(),
   listRateChanges: vi.fn(),
   cancelRateChange: vi.fn(),
+  getInterestPaidInFY: vi.fn(),
 }));
 
 vi.mock('../../services/auditService', () => ({
@@ -637,5 +638,32 @@ describe('loan rate changes and previews', () => {
       ...VALID_LOAN_BODY, rateType: 'FIXED_THEN_FLOATING', fixedUntil: '2029-12-31', rateBenchmark: 'REPO', rateSpread: 2.5,
     });
     expect(ok.status).toBe(201);
+  });
+});
+
+describe('GET /api/loans/interest-paid', () => {
+  const interestMock = svc.getInterestPaidInFY as ReturnType<typeof vi.fn>;
+  const RESULT = { fy: '2025-26', total: 1000, byLoan: [], estimated: true };
+
+  it('answers for the member, defaulting to the current FY', async () => {
+    interestMock.mockResolvedValue(RESULT);
+    const res = await request(app).get('/api/loans/interest-paid');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(RESULT);
+    expect(interestMock).toHaveBeenCalledWith('u1', 'MEMBER', expect.stringMatching(/^\d{4}-\d{2}$/), undefined);
+  });
+
+  it('passes a given FY, and an admin\'s chosen member', async () => {
+    interestMock.mockResolvedValue(RESULT);
+    userFindFirstMock.mockResolvedValue({ id: 'cm1abcdefghijklmnopqrstu' });
+    const res = await request(makeAdminApp()).get('/api/loans/interest-paid?fy=2024-25&targetUserId=cm1abcdefghijklmnopqrstu');
+    expect(res.status).toBe(200);
+    expect(interestMock).toHaveBeenCalledWith('admin-1', 'ADMIN', '2024-25', 'cm1abcdefghijklmnopqrstu');
+  });
+
+  it('rejects a malformed FY', async () => {
+    const res = await request(app).get('/api/loans/interest-paid?fy=2024');
+    expect(res.status).toBe(422);
+    expect(interestMock).not.toHaveBeenCalled();
   });
 });

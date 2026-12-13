@@ -58,6 +58,7 @@ import {
   recordLoanPrepayment,
   previewPrepayment,
   listLoanPrepayments,
+  getInterestPaidInFY,
 } from '../services/loanService';
 
 const loanMock = (prisma as any).loan;
@@ -1028,5 +1029,80 @@ describe('per-user share decoration', () => {
     }]);
     const [loan] = await getLoans('u1');
     expect(loan.owners[0].userName).toBe('');
+  });
+});
+
+// ─── Interest paid in a financial year ───────────────────────────────────────
+
+describe('getInterestPaidInFY', () => {
+  const NOW = new Date('2021-06-30T12:00:00+05:30');
+  const RATE = 8.5;
+  const EMI = computeEmi(1_000_000, RATE, 240)!;
+  const row = (over: Record<string, unknown> = {}) => ({
+    id: 'loan-h', userId: 'u1', lenderName: 'HDFC', loanType: 'HOME',
+    principalAmount: '1000000', interestRate: String(RATE), emiAmount: String(EMI), emiDate: 5, tenureMonths: 240,
+    disbursementDate: new Date('2020-01-10T00:00:00+05:30'), firstEmiDate: null,
+    owners: [], rateChanges: [], prepayments: [],
+    ...over,
+  });
+
+  beforeEach(() => {
+    rateChangeMock.findMany.mockResolvedValue([]);
+  });
+
+  it('replays each loan to today and labels the figure estimated', async () => {
+    loanMock.findMany.mockResolvedValue([row()]);
+    const r = await getInterestPaidInFY('u1', 'MEMBER', '2021-22', undefined, NOW);
+    expect(r.estimated).toBe(true);
+    expect(r.byLoan).toHaveLength(1);
+    expect(r.byLoan[0]).toMatchObject({ loanId: 'loan-h', lenderName: 'HDFC', loanType: 'HOME', emis: 3 });
+    expect(r.total).toBe(r.byLoan[0].interest);
+    expect(r.total).toBeGreaterThan(3 * 6000);
+    // Applied history only; the member sees loans they own or share.
+    expect(loanMock.findMany.mock.calls[0][0]).toMatchObject({
+      where: { OR: [{ userId: 'u1' }, { owners: { some: { userId: 'u1' } } }] },
+      include: { rateChanges: { where: { appliedAt: { not: null }, failedReason: null } } },
+    });
+  });
+
+  it('counts a member\'s share, and the whole loan family-wide', async () => {
+    const shared = row({ owners: [{ userId: 'u1', sharePercent: '50' }, { userId: 'u2', sharePercent: '50' }] });
+    loanMock.findMany.mockResolvedValue([shared]);
+    const mine = await getInterestPaidInFY('u1', 'MEMBER', '2021-22', undefined, NOW);
+    const family = await getInterestPaidInFY('admin-1', 'ADMIN', '2021-22', undefined, NOW);
+    expect(mine.total).toBeCloseTo(family.total / 2, 1);
+    expect(loanMock.findMany.mock.calls[1][0].where).toEqual({});
+
+    await getInterestPaidInFY('admin-1', 'ADMIN', '2021-22', 'u2', NOW);
+    expect(loanMock.findMany.mock.calls[2][0].where).toEqual({ OR: [{ userId: 'u2' }, { owners: { some: { userId: 'u2' } } }] });
+  });
+
+  it('runs a past year to its end, and leaves out loans with nothing in it', async () => {
+    loanMock.findMany.mockResolvedValue([
+      row(),
+      row({ id: 'loan-new', disbursementDate: new Date('2030-01-10T00:00:00+05:30') }),
+    ]);
+    const r = await getInterestPaidInFY('u1', 'MEMBER', '2020-21', undefined, NOW);
+    expect(r.byLoan.map((l) => [l.loanId, l.emis])).toEqual([['loan-h', 12]]);
+  });
+
+  it('shows a loan whose history cannot be replayed with no figure, adding nothing', async () => {
+    loanMock.findMany.mockResolvedValue([
+      row(),
+      row({
+        id: 'loan-x',
+        rateChanges: [{ effectiveFrom: new Date('2021-01-01'), newRate: '9', oldRate: null, newEmi: null, oldEmi: null }],
+      }),
+      row({
+        id: 'loan-p',
+        rateChanges: [{ effectiveFrom: new Date('2021-01-01'), newRate: '9', oldRate: String(RATE), newEmi: '9000', oldEmi: String(EMI) }],
+        prepayments: [{ date: new Date('2021-02-01'), amount: '10000', reducedEmi: '8000' }, { date: new Date('2021-03-01'), amount: '1000', reducedEmi: null }],
+      }),
+    ]);
+    const r = await getInterestPaidInFY('u1', 'MEMBER', '2021-22', undefined, NOW);
+    const x = r.byLoan.find((l) => l.loanId === 'loan-x')!;
+    expect(x).toMatchObject({ interest: null, emis: 0 });
+    const others = r.byLoan.filter((l) => l.interest !== null).reduce((s, l) => s + l.interest!, 0);
+    expect(r.total).toBeCloseTo(others, 2);
   });
 });

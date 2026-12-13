@@ -8,7 +8,9 @@ import { AppError } from '../utils/AppError';
 import { prisma } from '../config/prisma';
 import * as svc from '../services/loanService';
 import { recordAuditLog } from '../services/auditService';
-import { resolveWriteUserId } from '../utils/resolveTargetUserId';
+import { resolveTargetUserId, resolveWriteUserId } from '../utils/resolveTargetUserId';
+import { optionalQueryFY } from '../utils/querySchemas';
+import { getCurrentFY } from '../utils/financialYear';
 import { computeEmi, computePreEmi, computeMonthlyPreEmi, deriveEndDate } from '../utils/loanMath';
 
 const router = Router();
@@ -110,6 +112,13 @@ router.get('/', asyncHandler(async (req, res) => {
   }
   const loans = await svc.getLoans(effectiveUserId);
   sendSuccess(res, loans);
+}));
+
+// Declared before any '/:id' route so 'interest-paid' is never read as a loan id.
+router.get('/interest-paid', asyncHandler(async (req, res) => {
+  const fy = z.object({ fy: optionalQueryFY() }).parse(req.query).fy ?? getCurrentFY();
+  const targetUserId = await resolveTargetUserId(req);
+  sendSuccess(res, await svc.getInterestPaidInFY(req.user!.userId, req.user!.role, fy, targetUserId));
 }));
 
 router.get('/:id/amortization-schedule', asyncHandler(async (req, res) => {

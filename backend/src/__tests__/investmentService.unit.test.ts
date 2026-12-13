@@ -69,6 +69,7 @@ vi.mock('../config/prisma', () => {
     user: {
       findMany: vi.fn().mockResolvedValue([]),
     },
+    netWorthSnapshot: { findMany: vi.fn().mockResolvedValue([]) },
     insurancePolicy: {
       findMany: vi.fn().mockResolvedValue([]),
     },
@@ -89,6 +90,7 @@ import {
   calcFDMaturity,
   calcRDMaturity,
   getPortfolioSummary,
+  getInvestedTrend,
   get80CSummary,
   getInvestments,
   createInvestment,
@@ -2293,5 +2295,94 @@ describe('real-estate write scoping', () => {
       where: { id: 're-1' },
       include: { asset: { select: { id: true, loans: { select: { id: true } } } } },
     });
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// getInvestedTrend
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('getInvestedTrend', () => {
+  const NOW = new Date('2024-06-15T12:00:00+05:30');
+  const snapMock = (prisma as any).netWorthSnapshot;
+  const userMock = (prisma as any).user;
+  const FUND = {
+    ...MOCK_INV, id: 'inv-f', unitsOrQuantity: 0, purchasePricePerUnit: 0, currentPricePerUnit: 0,
+    purchaseDate: new Date('2024-01-20T00:00:00+05:30'),
+    sipTransactions: [
+      { type: 'BUY', units: 10, nav: 100, amount: 1000, date: new Date('2024-02-05T00:00:00+05:30') },
+      { type: 'BUY', units: 10, nav: 110, amount: 1100, date: new Date('2024-04-05T00:00:00+05:30') },
+    ],
+  };
+
+  beforeEach(() => {
+    snapMock.findMany.mockResolvedValue([]);
+    userMock.findMany.mockResolvedValue([]);
+  });
+
+  it('builds invested up month by month, and ends at the portfolio summary', async () => {
+    invMock.findMany.mockResolvedValue([MOCK_INV, FUND]);
+    // A SIP debit that was never given units, in May.
+    txMock.findMany.mockResolvedValue([{ amount: 500, date: new Date('2024-05-05T00:00:00+05:30'), sip: { investmentId: 'inv-f' } }]);
+    snapMock.findMany.mockResolvedValue([
+      { userId: 'u1', snapshotDate: new Date('2024-02-01T00:00:00+05:30'), investments: '2200' },
+      { userId: 'u1', snapshotDate: new Date('2024-04-01T00:00:00+05:30'), investments: '3500' },
+    ]);
+
+    const points = await getInvestedTrend(undefined, 'u1', 'MEMBER', 6, NOW);
+    const summary = await getPortfolioSummary(undefined, 'u1', 'MEMBER');
+
+    expect(points.map((p) => p.month)).toEqual(['2024-01', '2024-02', '2024-03', '2024-04', '2024-05', '2024-06']);
+    // MOCK_INV (₹1,000, bought 1 Jan 2024) is in from January; the SIP rows and the debit as dated.
+    expect(points.map((p) => p.invested)).toEqual([1000, 2000, 2000, 3100, 3600, 3600]);
+    expect(points.map((p) => p.current)).toEqual([null, 2200, 2200, 3500, 3500, summary.totalCurrentValue]);
+    expect(points.map((p) => p.complete)).toEqual([false, true, false, true, false, true]);
+    expect(points[5].invested).toBe(summary.totalInvested);
+    expect(snapMock.findMany.mock.calls[0][0].where).toEqual({ userId: { in: ['u1'] }, investments: { not: null } });
+  });
+
+  it('family-wide, sums the active members\' snapshots and marks a month missing one', async () => {
+    invMock.findMany.mockResolvedValue([]);
+    userMock.findMany.mockResolvedValue([{ id: 'u1' }, { id: 'u2' }]);
+    snapMock.findMany.mockResolvedValue([
+      { userId: 'u1', snapshotDate: new Date('2024-05-01T00:00:00+05:30'), investments: '100' },
+      { userId: 'u2', snapshotDate: new Date('2024-05-01T00:00:00+05:30'), investments: '50' },
+      { userId: 'u1', snapshotDate: new Date('2024-04-01T00:00:00+05:30'), investments: '90' },
+      { userId: 'gone', snapshotDate: new Date('2024-04-01T00:00:00+05:30'), investments: '1' },
+    ].sort((a, b) => a.snapshotDate.getTime() - b.snapshotDate.getTime()));
+
+    const points = await getInvestedTrend(undefined, 'admin-1', 'ADMIN', 3, NOW);
+
+    expect(invMock.findMany.mock.calls[0][0].where).toEqual({ user: { isActive: true, deletedAt: null } });
+    expect(points).toEqual([
+      { month: '2024-04', invested: 0, current: 90, complete: false },
+      { month: '2024-05', invested: 0, current: 150, complete: true },
+      { month: '2024-06', invested: 0, current: 0, complete: true },
+    ]);
+  });
+
+  it('counts a holding only from the month it was bought, and an unpriced one at no value', async () => {
+    const LATE = { ...MOCK_INV, id: 'inv-l', currentPricePerUnit: 0, purchaseDate: new Date('2024-06-10T00:00:00+05:30') };
+    invMock.findMany.mockResolvedValue([LATE]);
+    const points = await getInvestedTrend(undefined, 'u1', 'MEMBER', 2, NOW);
+    expect(points).toEqual([
+      { month: '2024-05', invested: 0, current: null, complete: false },
+      { month: '2024-06', invested: 1000, current: 0, complete: true },
+    ]);
+  });
+
+  it('values a foreign holding at the rate on file, as the summary does', async () => {
+    invMock.findMany.mockResolvedValue([{ ...MOCK_INV, currency: 'USD', purchaseExchangeRate: 80 }]);
+    fxMock.findMany.mockResolvedValue([{ fromCurrency: 'USD', toCurrency: 'INR', rate: 84 }]);
+    const [last] = (await getInvestedTrend(undefined, 'u1', 'MEMBER', 2, NOW)).slice(-1);
+    expect(last).toMatchObject({ invested: 80000, current: 100800 });
+  });
+
+  it('an admin looking at one member reads only that member', async () => {
+    invMock.findMany.mockResolvedValue([]);
+    await getInvestedTrend('u2', 'admin-1', 'ADMIN', 2, NOW);
+    expect(invMock.findMany.mock.calls[0][0].where).toEqual({ userId: 'u2' });
+    expect(snapMock.findMany.mock.calls[0][0].where.userId).toEqual({ in: ['u2'] });
+    expect(userMock.findMany).not.toHaveBeenCalled();
   });
 });

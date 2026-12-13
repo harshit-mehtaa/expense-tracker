@@ -39,6 +39,12 @@ router.get('/portfolio-summary', asyncHandler(async (req, res) => {
   sendSuccess(res, summary);
 }));
 
+router.get('/invested-trend', asyncHandler(async (req, res) => {
+  const { months } = z.object({ months: optionalQueryInt(2, 60) }).parse(req.query);
+  const targetUserId = await resolveTargetUserId(req, { paramName: 'userId' });
+  sendSuccess(res, await svc.getInvestedTrend(targetUserId, req.user!.userId, req.user!.role, months ?? 24));
+}));
+
 router.get('/80c-summary', asyncHandler(async (req, res) => {
   const fy = validateFY(req.query.fy);
   const targetUserId = await resolveTargetUserId(req, { paramName: 'userId' });

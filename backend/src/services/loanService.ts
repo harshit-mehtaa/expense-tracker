@@ -4,7 +4,8 @@ import { normalizeOwnerShares, assertPrimaryOwnerRetained } from '../utils/owner
 import {
   computeEmi, planPrepayment, planRateChange, PLAN_FAILURE_MESSAGES, type LoanState,
 } from '../utils/loanMath';
-import { istDay } from '../utils/financialYear';
+import { getFYRange, istDay } from '../utils/financialYear';
+import { replayLoanInterest } from '../utils/loanInterestReplay';
 import { prepareTransaction, writeTransactionTx, type NewTransactionInput } from './transactionService';
 import { ensureCashAccount, lockAccountsForBalanceWrite } from './accountService';
 import { recordAuditLog } from './auditService';
@@ -145,6 +146,77 @@ export async function getLoans(userId?: string) {
     orderBy: { emiDate: 'asc' },
   });
   return rows.map((row) => decorateLoan(row, userId));
+}
+
+// ─── Interest paid in a financial year (estimated) ───────────────────────────
+
+export interface LoanInterestPaid {
+  fy: string;
+  /** Sum over loans with a figure; a loan with incomplete start data adds nothing. */
+  total: number;
+  byLoan: { loanId: string; lenderName: string; loanType: LoanType; interest: number | null; emis: number }[];
+  /** Always true: replayed monthly from the loan's terms, not read from the bank. */
+  estimated: true;
+}
+
+/**
+ * Interest paid so far in `fy` (to today, or the FY's end if it is over), each loan
+ * replayed forward from its terms and history (utils/loanInterestReplay). Scope as the
+ * loans list: an admin sees the family at full value, or one member at their share; a
+ * member sees their own loans at their share.
+ */
+export async function getInterestPaidInFY(
+  userId: string,
+  role: string,
+  fy: string,
+  targetUserId?: string,
+  now: Date = new Date(),
+): Promise<LoanInterestPaid> {
+  await applyDueRateChanges();
+  const scopedUserId = role === 'ADMIN' ? targetUserId : userId;
+  const loans = await prisma.loan.findMany({
+    where: scopedUserId ? userLoanWhere(scopedUserId) : {},
+    include: {
+      owners: true,
+      rateChanges: { where: { appliedAt: { not: null }, failedReason: null } },
+      prepayments: true,
+    },
+    orderBy: { disbursementDate: 'asc' },
+  });
+  const { start, end } = getFYRange(fy);
+  const to = end < now ? end : now;
+
+  const byLoan: LoanInterestPaid['byLoan'] = [];
+  let total = 0;
+  for (const loan of loans) {
+    const share = decorateLoan({ ...loan, owners: loan.owners }, scopedUserId).sharePercent / 100;
+    const replay = replayLoanInterest({
+      principalAmount: Number(loan.principalAmount),
+      interestRate: Number(loan.interestRate),
+      emiAmount: Number(loan.emiAmount),
+      emiDate: loan.emiDate,
+      tenureMonths: loan.tenureMonths,
+      disbursementDate: loan.disbursementDate,
+      firstEmiDate: loan.firstEmiDate,
+      rateChanges: loan.rateChanges.map((c) => ({
+        effectiveFrom: c.effectiveFrom,
+        newRate: Number(c.newRate),
+        oldRate: c.oldRate === null ? null : Number(c.oldRate),
+        newEmi: c.newEmi === null ? null : Number(c.newEmi),
+        oldEmi: c.oldEmi === null ? null : Number(c.oldEmi),
+      })),
+      prepayments: loan.prepayments.map((p) => ({
+        date: p.date,
+        amount: Number(p.amount),
+        reducedEmi: p.reducedEmi === null ? null : Number(p.reducedEmi),
+      })),
+    }, start, to);
+    if (replay && replay.emis === 0 && replay.interest === 0) continue;
+    const interest = replay ? Math.round(replay.interest * share * 100) / 100 : null;
+    if (interest !== null) total += interest;
+    byLoan.push({ loanId: loan.id, lenderName: loan.lenderName, loanType: loan.loanType, interest, emis: replay?.emis ?? 0 });
+  }
+  return { fy, total: Math.round(total * 100) / 100, byLoan, estimated: true };
 }
 
 /** A rate that is fixed for a while and then floats must say until when. */

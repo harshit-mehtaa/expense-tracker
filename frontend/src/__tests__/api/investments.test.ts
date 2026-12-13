@@ -59,6 +59,8 @@ describe('investmentsApi — reads scope with `userId`', () => {
   const READS: Array<[string, string, (t?: string) => Promise<unknown>, unknown]> = [
     ['getPortfolioSummary', '/investments/portfolio-summary',
       (t) => investmentsApi.getPortfolioSummary(t ? { targetUserId: t } : undefined), { data: { totalInvested: 0 } }],
+    ['getInvestedTrend', '/investments/invested-trend',
+      (t) => investmentsApi.getInvestedTrend(t ? { targetUserId: t } : undefined), { data: [] }],
     ['getSIPs', '/investments/sip',
       (t) => investmentsApi.getSIPs(t ? { targetUserId: t } : undefined), { data: [] }],
   ];
@@ -75,6 +77,12 @@ describe('investmentsApi — reads scope with `userId`', () => {
     const c = capture('get', path, res);
     await call(undefined);
     expect(c.seen?.params.has('userId')).toBe(false);
+  });
+
+  it('getInvestedTrend sends a month count only when given one', async () => {
+    const c = capture('get', '/investments/invested-trend', { data: [{ month: '2026-12', invested: 1, current: null, complete: false }] });
+    expect(await investmentsApi.getInvestedTrend({ months: 12 })).toEqual([{ month: '2026-12', invested: 1, current: null, complete: false }]);
+    expect(c.seen?.params.get('months')).toBe('12');
   });
 
   it('get80CSummary always sends fy, plus userId only when selected', async () => {

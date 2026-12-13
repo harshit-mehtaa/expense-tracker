@@ -204,7 +204,21 @@ export function normalizeLoan(l: Loan): Loan {
   };
 }
 
+/** GET /loans/interest-paid: replayed from each loan's terms and history, so always an
+ *  estimate; a loan whose start data is incomplete has interest null. */
+export interface LoanInterestPaid {
+  fy: string;
+  total: number;
+  byLoan: Array<{ loanId: string; lenderName: string; loanType: string; interest: number | null; emis: number }>;
+  estimated: true;
+}
+
 export const loansApi = {
+  /** Interest paid so far in `fy` (default: the current FY), estimated. */
+  getInterestPaid: (opts?: { fy?: string; targetUserId?: string }) =>
+    api.get<{ data: LoanInterestPaid }>('/loans/interest-paid', {
+      params: { ...(opts?.fy ? { fy: opts.fy } : {}), ...(opts?.targetUserId ? { targetUserId: opts.targetUserId } : {}) },
+    }).then(unwrap),
   getAll: (targetUserId?: string) => api.get<{ data: Loan[] }>('/loans', { params: targetUserId ? { targetUserId } : {} }).then(unwrap).then((loans) => loans.map(normalizeLoan)),
   create: (data: object, opts?: { targetUserId?: string }) =>
     api.post<{ data: Loan }>('/loans', data, { params: opts?.targetUserId ? { targetUserId: opts.targetUserId } : {} }).then(unwrap).then(normalizeLoan),

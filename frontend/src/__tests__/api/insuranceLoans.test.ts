@@ -130,6 +130,19 @@ describe('insuranceApi — writes scope with `targetUserId`', () => {
 });
 
 describe('loansApi', () => {
+  it('getInterestPaid sends fy and targetUserId only when given', async () => {
+    const RESULT = { fy: '2026-27', total: 1000, byLoan: [], estimated: true };
+    const withBoth = capture('get', '/loans/interest-paid', { data: RESULT });
+    expect(await loansApi.getInterestPaid({ fy: '2026-27', targetUserId: TARGET })).toEqual(RESULT);
+    expect(withBoth.seen?.params.get('fy')).toBe('2026-27');
+    expect(withBoth.seen?.params.get('targetUserId')).toBe(TARGET);
+
+    const bare = capture('get', '/loans/interest-paid', { data: RESULT });
+    await loansApi.getInterestPaid();
+    expect(bare.seen?.params.has('fy')).toBe(false);
+    expect(bare.seen?.params.has('targetUserId')).toBe(false);
+  });
+
   it('getAll sends targetUserId — note loans uses targetUserId on READ, unlike insurance', async () => {
     const c = capture('get', '/loans', { data: [] });
     await loansApi.getAll(TARGET);

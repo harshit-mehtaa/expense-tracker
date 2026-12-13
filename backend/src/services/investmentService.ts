@@ -1,7 +1,8 @@
 import { prisma } from '../config/prisma';
 import { AppError } from '../utils/AppError';
 import { normalizeOwnerShares, assertPrimaryOwnerRetained } from '../utils/ownerShares';
-import { getFYRange } from '../utils/financialYear';
+import { getFYRange, shiftMonthKey } from '../utils/financialYear';
+import { istDateKey, roundPaise } from '../utils/refundReporting';
 import { ownerScopedWhere } from '../utils/resolveTargetUserId';
 import { findActiveLoanSecuring, type RecordSaleInput } from './assetService';
 import type { Prisma, InvestmentType, FDStatus, RDStatus, SIPStatus } from '@prisma/client';
@@ -99,12 +100,16 @@ export function calcRDMaturity(monthly: number, annualRatePercent: number, tenur
 
 // ─── Portfolio Summary ────────────────────────────────────────────────────────
 
+/** Whose holdings a portfolio figure covers: one member, or (admin, none named) the
+ *  active family. */
+function portfolioWhere(userId: string | undefined, requesterId: string, requesterRole: string): Prisma.InvestmentWhereInput {
+  return requesterRole === 'ADMIN' && !userId
+    ? { user: { isActive: true, deletedAt: null } }
+    : { userId: userId ?? requesterId };
+}
+
 export async function getPortfolioSummary(userId: string | undefined, requesterId = userId ?? '', requesterRole = 'MEMBER') {
-  const where = (
-    requesterRole === 'ADMIN' && !userId
-      ? { user: { isActive: true, deletedAt: null } }
-      : { userId: userId ?? requesterId }
-  ) as Prisma.InvestmentWhereInput;
+  const where = portfolioWhere(userId, requesterId, requesterRole);
 
   const investments = await prisma.investment.findMany({
     where,
@@ -160,6 +165,112 @@ export async function getPortfolioSummary(userId: string | undefined, requesterI
     unpricedCount,
     unpricedInvested,
   };
+}
+
+// ─── Invested vs current, month by month ─────────────────────────────────────
+
+export interface InvestedTrendPoint {
+  /** IST month, YYYY-MM. */
+  month: string;
+  /** Rupees in at the month's end: the same cost basis as the portfolio's "Invested". */
+  invested: number;
+  /** What it was worth: the month's net-worth snapshots (carried forward from an earlier
+   *  month when a member has none), or today's value for this month; null before any. */
+  current: number | null;
+  /** False when a member's value was carried forward or missing. */
+  complete: boolean;
+}
+
+/**
+ * The last `months` months of invested capital against value, for the Investments chart.
+ * Invested replays each holding's position as of the month's end (holdingPosition over
+ * the rows and SIP debits dated by then), so the last point equals the portfolio summary's
+ * totalInvested. Past values come from snapshots, which hold what was worth then; the
+ * last point is today's live value, so it equals the summary's totalCurrentValue.
+ */
+export async function getInvestedTrend(
+  userId: string | undefined,
+  requesterId: string,
+  requesterRole: string,
+  months: number,
+  now: Date = new Date(),
+): Promise<InvestedTrendPoint[]> {
+  const where = portfolioWhere(userId, requesterId, requesterRole);
+  const scopedUserId = requesterRole === 'ADMIN' ? userId : (userId ?? requesterId);
+  const [investments, exchangeRates, members] = await Promise.all([
+    prisma.investment.findMany({ where, include: { sipTransactions: true } }),
+    prisma.exchangeRate.findMany({ where: { toCurrency: 'INR' } }),
+    scopedUserId
+      ? Promise.resolve([scopedUserId])
+      : prisma.user.findMany({ where: { isActive: true, deletedAt: null }, select: { id: true } }).then((u) => u.map((x) => x.id)),
+  ]);
+  const rateMap: Record<string, number> = {};
+  exchangeRates.forEach((r) => { rateMap[r.fromCurrency] = Number(r.rate); });
+  const debits = await unitlessSipDebits(investments.map((i) => i.id));
+
+  const thisMonth = istDateKey(now).slice(0, 7);
+  const firstMonth = shiftMonthKey(thisMonth, -(months - 1));
+  const snapshots = await prisma.netWorthSnapshot.findMany({
+    where: { userId: { in: members }, investments: { not: null } },
+    orderBy: { snapshotDate: 'asc' },
+    select: { userId: true, snapshotDate: true, investments: true },
+  });
+  const history = new Map<string, Array<{ month: string; value: number }>>(members.map((id) => [id, []]));
+  for (const s of snapshots) {
+    history.get(s.userId)?.push({ month: istDateKey(s.snapshotDate).slice(0, 7), value: Number(s.investments) });
+  }
+
+  const investedBy = (cutoff: Date) => {
+    let total = 0;
+    for (const inv of investments) {
+      const held = inv.purchaseDate < cutoff;
+      const pos = holdingPosition(
+        {
+          ...inv,
+          unitsOrQuantity: held ? inv.unitsOrQuantity : 0,
+          sipTransactions: inv.sipTransactions.filter((t) => t.date < cutoff),
+        },
+        rateMap,
+        sumDebits((debits.get(inv.id) ?? []).filter((d) => d.date < cutoff)),
+      );
+      total += pos.invested;
+    }
+    return roundPaise(total);
+  };
+
+  const points: InvestedTrendPoint[] = [];
+  for (let i = 0; i < months; i++) {
+    const month = shiftMonthKey(firstMonth, i);
+    if (month === thisMonth) {
+      // Today's figures exactly as the portfolio summary works them out.
+      let invested = 0;
+      let current = 0;
+      for (const inv of investments) {
+        const pos = holdingPosition(inv, rateMap, sumDebits(debits.get(inv.id) ?? []));
+        invested += pos.invested;
+        current += pos.current ?? 0;
+      }
+      points.push({ month, invested: roundPaise(invested), current: roundPaise(current), complete: true });
+      continue;
+    }
+    let total = 0;
+    let found = 0;
+    let complete = true;
+    for (const id of members) {
+      let last: { month: string; value: number } | undefined;
+      for (const r of history.get(id)!) {
+        if (r.month <= month) last = r;
+        else break;
+      }
+      if (!last) { complete = false; continue; }
+      total += last.value;
+      found += 1;
+      if (last.month !== month) complete = false;
+    }
+    const cutoff = new Date(`${shiftMonthKey(month, 1)}-01T00:00:00+05:30`);
+    points.push({ month, invested: investedBy(cutoff), current: found ? roundPaise(total) : null, complete: found ? complete : false });
+  }
+  return points;
 }
 
 // ─── 80C Summary ─────────────────────────────────────────────────────────────

@@ -112,6 +112,24 @@ export interface NetWorthTrend {
   sinceFyStart: { change: number; complete: boolean } | null;
 }
 
+/** GET /loans/interest-paid: replayed from each loan's terms and history, so always an
+ *  estimate; a loan whose start data is incomplete has interest null. */
+export interface LoanInterestPaid {
+  fy: string;
+  total: number;
+  byLoan: Array<{ loanId: string; lenderName: string; loanType: string; interest: number | null; emis: number }>;
+  estimated: true;
+}
+
+/** GET /investments/invested-trend: cost basis at each month's end against value (from
+ *  snapshots, carried forward; the last month live). */
+export interface InvestedTrendPoint {
+  month: string;
+  invested: number;
+  current: number | null;
+  complete: boolean;
+}
+
 export interface AssetAllocation {
   label: string;
   value: number;
