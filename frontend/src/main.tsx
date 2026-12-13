@@ -11,6 +11,8 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { ViewMemberProvider } from './contexts/ViewMemberContext';
 import { HideAmountsProvider } from './contexts/HideAmountsContext';
 import './index.css';
+// Before any form schema parses: keeps zod 3's wording for default validation messages.
+import './lib/zodMessages';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -49,7 +49,7 @@ const CTA: Record<Kind, string> = { EXPENSE: 'Save expense', INCOME: 'Save incom
 const txSchema = z.object({
   description: z.string().optional(),
   remark: z.string().optional(),
-  amount: z.coerce.number({ invalid_type_error: 'Enter an amount' }).positive('Enter an amount'),
+  amount: z.coerce.number<number>({ error: 'Enter an amount' }).positive('Enter an amount'),
   type: z.enum(['INCOME', 'EXPENSE', 'TRANSFER']),
   date: z.string().min(1, 'Pick a date'),
   paymentMode: z.string().optional(),

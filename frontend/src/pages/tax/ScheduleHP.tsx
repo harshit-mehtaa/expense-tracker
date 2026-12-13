@@ -19,9 +19,9 @@ const entrySchema = z.object({
   fyYear: z.string(),
   propertyName: z.string().min(1, 'Required'),
   usage: z.enum(['SELF_OCCUPIED', 'LET_OUT', 'DEEMED_LET_OUT']),
-  grossAnnualRent: z.coerce.number().min(0).optional().or(z.literal('')),
-  municipalTaxesPaid: z.coerce.number().min(0).optional().or(z.literal('')),
-  homeLoanInterest: z.coerce.number().min(0).optional().or(z.literal('')),
+  grossAnnualRent: z.coerce.number<number>().min(0).optional().or(z.literal('')),
+  municipalTaxesPaid: z.coerce.number<number>().min(0).optional().or(z.literal('')),
+  homeLoanInterest: z.coerce.number<number>().min(0).optional().or(z.literal('')),
   isPreConstruction: z.boolean().optional(),
   notes: z.string().optional(),
 });

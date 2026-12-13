@@ -2,6 +2,8 @@ import '@testing-library/jest-dom';
 import { server, waitForNetworkIdle, clearInFlight } from './mswServer';
 import { setAccessToken } from '@/lib/api';
 import { setAmountsHidden } from '@/lib/indianFormat';
+// As main.tsx does, so forms show the same default validation messages under test.
+import '@/lib/zodMessages';
 // VITE_API_URL is set via vite.config.ts test.env so it's available at module
 // transform time — more reliable than Object.defineProperty on import.meta.env.
 

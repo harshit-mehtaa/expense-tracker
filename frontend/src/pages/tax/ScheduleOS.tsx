@@ -23,8 +23,8 @@ const entrySchema = z.object({
   fyYear: z.string(),
   sourceType: z.enum(['FD_INTEREST', 'RD_INTEREST', 'SAVINGS_INTEREST', 'DIVIDEND', 'GIFT', 'FOREIGN_DIVIDEND', 'OTHER']),
   description: z.string().min(1, 'Required'),
-  amount: z.coerce.number().positive('Must be positive'),
-  tdsDeducted: z.coerce.number().min(0).optional().or(z.literal('')),
+  amount: z.coerce.number<number>().positive('Must be positive'),
+  tdsDeducted: z.coerce.number<number>().min(0).optional().or(z.literal('')),
   notes: z.string().optional(),
 });
 

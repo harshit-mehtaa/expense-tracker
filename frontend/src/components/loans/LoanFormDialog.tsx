@@ -62,7 +62,7 @@ const defaultTaxBenefit = (loanType: string): TaxBenefit => (loanType === 'HOME'
 
 const ownerSchema = z.object({
   userId: z.string().min(1),
-  sharePercent: z.coerce.number().positive('Each borrower needs a share').max(100, 'Share cannot exceed 100'),
+  sharePercent: z.coerce.number<number>().positive('Each borrower needs a share').max(100, 'Share cannot exceed 100'),
 });
 
 const ownersSchema = z.array(ownerSchema).min(1, 'Choose who borrowed it').superRefine((owners, ctx) => {
@@ -73,18 +73,18 @@ const ownersSchema = z.array(ownerSchema).min(1, 'Choose who borrowed it').super
 /** A number that must be typed: blank, or not a number, says `message`. */
 const requiredNumber = (message: string) => z.preprocess(
   (v) => (v === '' || v == null ? undefined : v),
-  z.coerce.number({ required_error: message, invalid_type_error: message }).positive(message),
+  z.coerce.number<number>({ error: message }).positive(message),
 );
 
 /** A typed number, or undefined when left blank. */
-const optionalNumber = z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().optional());
+const optionalNumber = z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number<number>().optional());
 
 export const loanSchema = z.object({
   loanType: z.string(),
   lenderName: z.string().trim().min(1, 'Enter the lender'),
   owners: ownersSchema,
   principalAmount: requiredNumber('Enter the amount borrowed'),
-  tenureMonths: z.coerce.number().int().min(1, 'Pick the tenure').max(MAX_SCHEDULE_MONTHS),
+  tenureMonths: z.coerce.number<number>().int().min(1, 'Pick the tenure').max(MAX_SCHEDULE_MONTHS),
   firstEmiDate: z.string().min(1, 'Pick the first EMI date'),
   bankAccountId: z.string().optional(),
   rateType: z.enum(['FIXED', 'FLOATING', 'FIXED_THEN_FLOATING']),
@@ -114,6 +114,7 @@ export const loanSchema = z.object({
 });
 
 export type LoanForm = z.infer<typeof loanSchema>;
+export type LoanFormInput = z.input<typeof loanSchema>;
 type LoanValues = LoanForm;
 
 const today = () => toDateInputValue(new Date());
@@ -209,7 +210,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
 
   const {
     register, handleSubmit, setValue, watch, formState: { errors, dirtyFields },
-  } = useForm<LoanForm>({
+  } = useForm<LoanFormInput, unknown, LoanForm>({
     resolver: zodResolver(loanSchema),
     defaultValues: defaults(ownerId, loan),
   });

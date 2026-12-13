@@ -27,7 +27,7 @@ import { profileKey, summaryKey } from './useTaxPeople';
 // previously let a numeric account field slip through unmissed (see Accounts.tsx history).
 const optionalAmount = z.preprocess(
   (v) => (v === '' ? null : v),
-  z.coerce.number().min(0).nullable().optional(),
+  z.coerce.number<number>().min(0).nullable().optional(),
 );
 
 const profileSchema = z.object({
@@ -68,6 +68,7 @@ const profileSchema = z.object({
 });
 
 type ProfileForm = z.infer<typeof profileSchema>;
+type ProfileFormInput = z.input<typeof profileSchema>;
 
 // The ONLY hydration site in this repo that fed a raw server row straight into a form
 // (`values: profile ?? {}`) — every other edit form null-coalesces per field (see
@@ -141,7 +142,7 @@ export function TaxProfileForm({ fy, target, onSaved }: {
   // correct behaviour here — the narrow case this was meant to guard against (a
   // background refetch mid-edit) is far lower-severity than writing one family
   // member's numbers onto another's permanent tax record.
-  const { register, handleSubmit, watch, setValue, formState, reset } = useForm<ProfileForm>({
+  const { register, handleSubmit, watch, setValue, formState, reset } = useForm<ProfileFormInput, unknown, ProfileForm>({
     resolver: zodResolver(profileSchema),
     values: profile ? toProfileFormValues(profile) : {},
   });

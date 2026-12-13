@@ -47,17 +47,17 @@ const policySchema = z.object({
   providerName: z.string().min(1, 'Required'),
   policyNumber: z.string().min(1, 'Required'),
   policyName: z.string().min(1, 'Required'),
-  sumAssured: z.coerce.number().positive(),
-  premiumAmount: z.coerce.number().positive(),
+  sumAssured: z.coerce.number<number>().positive(),
+  premiumAmount: z.coerce.number<number>().positive(),
   premiumFrequency: z.string(),
-  // A blank input posts '' — z.coerce.number() reads that as Number('') === 0 BEFORE
+  // A blank input posts '' — z.coerce.number<number>() reads that as Number('') === 0 BEFORE
   // .optional() ever runs, so leaving this genuinely-optional field blank failed
   // .min(1) with no visible error message (this component never rendered one for this
   // field) and silently blocked every submit.
   //
   // Preprocesses to `null`, not `undefined`: this form always sends every field (never
   // a partial diff), so an `undefined` here would be dropped by JSON.stringify and the
-  // backend's `.partial()` PUT would read the key as "not sent" (no change) rather
+  // backend's partial (`patchOf`) PUT would read the key as "not sent" (no change) rather
   // than "cleared" — silently leaving a stale value in place. `null` survives
   // serialization and the backend now accepts it as an explicit clear
   // (backend/src/routes/insurance.ts).
@@ -76,6 +76,7 @@ const policySchema = z.object({
 });
 
 type PolicyForm = z.infer<typeof policySchema>;
+type PolicyFormInput = z.input<typeof policySchema>;
 
 interface Owner { name: string; color?: string | null }
 
@@ -247,7 +248,7 @@ export default function InsurancePage() {
   });
 
 
-  const { register, handleSubmit, reset, setValue, watch, formState: { errors } } = useForm<PolicyForm>({
+  const { register, handleSubmit, reset, setValue, watch, formState: { errors } } = useForm<PolicyFormInput, unknown, PolicyForm>({
     resolver: zodResolver(policySchema),
     defaultValues: { policyType: 'TERM_LIFE', premiumFrequency: 'ANNUALLY', is80cEligible: false, is80dEligible: false, isForParents: false },
   });

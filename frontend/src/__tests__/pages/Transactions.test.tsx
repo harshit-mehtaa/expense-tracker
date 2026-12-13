@@ -2314,7 +2314,9 @@ describe('Transactions page — edit/delete/import/bulk/convert cache invalidati
     await deleteFromPane(user);
 
     expect(await screen.findByText('Statement balance kept')).toBeInTheDocument();
-    expect(screen.getByText(/ICICI still shows the ₹900\.00 you entered for 30\/11\/2026/)).toBeInTheDocument();
+    // Radix's aria-live announcer repeats the toast text for a moment, and the regex
+    // would match it too whenever it is still mounted; only the visible toast counts.
+    expect(screen.getByText(/ICICI still shows the ₹900\.00 you entered for 30\/11\/2026/, { ignore: '[aria-live], script, style' })).toBeInTheDocument();
   });
 
   it('a bulk delete inside a statement balance says the figure was kept', async () => {

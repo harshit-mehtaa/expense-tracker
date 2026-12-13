@@ -59,7 +59,7 @@ import { Rupees, dayMonth, firstName, gainTone, monthYear } from '@/components/i
 const assetSchema = z.object({
   assetType: z.string(),
   name: z.string().min(1, 'Required'),
-  value: z.coerce.number().nonnegative(),
+  value: z.coerce.number<number>().nonnegative(),
   notes: z.string().optional(),
   purchaseDate: z.string().optional(),
   vehicleType: z.string().optional(),

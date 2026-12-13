@@ -26,13 +26,13 @@ const entrySchema = z.object({
   assetType: z.enum(['EQUITY_LISTED', 'EQUITY_MUTUAL_FUND', 'DEBT_MUTUAL_FUND', 'PROPERTY', 'BONDS', 'GOLD', 'FOREIGN_EQUITY', 'OTHER']),
   purchaseDate: z.string().min(1, 'Required'),
   saleDate: z.string().min(1, 'Required'),
-  purchasePrice: z.coerce.number().positive('Must be positive'),
-  salePrice: z.coerce.number().positive('Must be positive'),
-  indexedCost: z.coerce.number().positive().optional().or(z.literal('')),
+  purchasePrice: z.coerce.number<number>().positive('Must be positive'),
+  salePrice: z.coerce.number<number>().positive('Must be positive'),
+  indexedCost: z.coerce.number<number>().positive().optional().or(z.literal('')),
   isSection112AEligible: z.boolean().optional(),
   isPreApril2023Purchase: z.boolean().optional(),
-  foreignTaxPaid: z.coerce.number().min(0).optional().or(z.literal('')),
-  exchangeRateAtSale: z.coerce.number().positive().optional().or(z.literal('')),
+  foreignTaxPaid: z.coerce.number<number>().min(0).optional().or(z.literal('')),
+  exchangeRateAtSale: z.coerce.number<number>().positive().optional().or(z.literal('')),
   notes: z.string().optional(),
 });
 

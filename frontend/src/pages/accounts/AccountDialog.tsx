@@ -36,12 +36,12 @@ export const isCardType = (type?: string | null) => CARD_TYPES.includes(type ?? 
 // this type"). See accounts.ts's backend `.nullable()` precedent.
 const optionalDaySchema = z.preprocess(
   (value) => (value === '' ? null : value),
-  z.coerce.number().int().min(1, 'Use day 1-31').max(31, 'Use day 1-31').nullable().optional(),
+  z.coerce.number<number>().int().min(1, 'Use day 1-31').max(31, 'Use day 1-31').nullable().optional(),
 );
 
 const optionalPositiveAmountSchema = z.preprocess(
   (value) => (value === '' ? null : value),
-  z.coerce.number().min(0, 'Must be 0 or more').nullable().optional(),
+  z.coerce.number<number>().min(0, 'Must be 0 or more').nullable().optional(),
 );
 
 const accountSchema = z.object({
@@ -59,7 +59,7 @@ const accountSchema = z.object({
     .regex(/^$|^[A-Za-z]{4}0[A-Za-z0-9]{6}$/, 'Enter a valid IFSC code')
     .optional(),
   // Blank means ₹0: the field is optional, and imports move the balance from there.
-  currentBalance: z.coerce.number().default(0),
+  currentBalance: z.coerce.number<number>().default(0),
   /** Credit cards only. Which side of zero the entered amount belongs on. Not sent to the
    *  API — it decides the sign of `currentBalance`. */
   isCreditBalance: z.boolean().default(false),
@@ -75,6 +75,7 @@ const accountSchema = z.object({
 });
 
 type AccountForm = z.infer<typeof accountSchema>;
+type AccountFormInput = z.input<typeof accountSchema>;
 // The wire payload allows explicit `null` on every clearable field — distinct from the
 // RHF form-value type above, whose inputs always read back a plain string/number.
 type AccountPayload = Omit<AccountForm, 'customBankName' | 'isCreditBalance' | 'ownerId' | 'accountNumber' | 'ifscCode' | 'upiId'> & {
@@ -157,7 +158,7 @@ export function AccountDialog({ account, onClose }: {
   const { isAdmin, viewUserId, members } = useMemberSelector();
   const editing = account !== null;
 
-  const { register, handleSubmit, setValue, watch, formState: { errors } } = useForm<AccountForm>({
+  const { register, handleSubmit, setValue, watch, formState: { errors } } = useForm<AccountFormInput, unknown, AccountForm>({
     resolver: zodResolver(accountSchema),
     defaultValues: editing ? editValues(account) : {
       bankName: BANKS[0], accountType: 'SAVINGS', currentBalance: '' as unknown as number, isCreditBalance: false,

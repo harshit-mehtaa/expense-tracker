@@ -33,7 +33,7 @@ const PROPERTY_TYPES: Record<string, string> = {
 
 const ownerSchema = z.object({
   userId: z.string().min(1, 'Owner required'),
-  sharePercent: z.coerce.number().positive('Share must be greater than 0').max(100, 'Share cannot exceed 100'),
+  sharePercent: z.coerce.number<number>().positive('Share must be greater than 0').max(100, 'Share cannot exceed 100'),
 });
 
 const ownersSchema = z.array(ownerSchema).min(1, 'Add at least one owner').superRefine((owners, ctx) => {
@@ -60,12 +60,12 @@ const propertySchema = z.object({
   propertyType: z.string(),
   propertyName: z.string().min(1, 'Required'),
   location: z.string().min(1, 'Required'),
-  purchasePrice: z.coerce.number().positive(),
-  currentValue: z.coerce.number().positive(),
+  purchasePrice: z.coerce.number<number>().positive(),
+  currentValue: z.coerce.number<number>().positive(),
   purchaseDate: z.string(),
   rentalIncomeMonthly: z.preprocess(
     (value) => (value === '' ? null : value),
-    z.coerce.number().nullable().optional(),
+    z.coerce.number<number>().nullable().optional(),
   ),
   notes: z.preprocess((value) => (value === '' ? null : value), z.string().nullable().optional()),
   owners: ownersSchema,
@@ -74,6 +74,7 @@ const propertySchema = z.object({
 const ownersEditorSchema = z.object({ owners: ownersSchema });
 
 type PropertyForm = z.infer<typeof propertySchema>;
+type PropertyFormInput = z.input<typeof propertySchema>;
 type OwnersForm = z.infer<typeof ownersEditorSchema>;
 
 // No standalone route renders this without a parent any more (App.tsx redirects
@@ -125,7 +126,7 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
     queryFn: () => investmentsApi.getRealEstate(viewUserId ? { targetUserId: viewUserId } : undefined),
   });
 
-  const propertyForm = useForm<PropertyForm>({ resolver: zodResolver(propertySchema), defaultValues: getDefaultPropertyValues() });
+  const propertyForm = useForm<PropertyFormInput, unknown, PropertyForm>({ resolver: zodResolver(propertySchema), defaultValues: getDefaultPropertyValues() });
   const propertyOwnerFields = useFieldArray({ control: propertyForm.control, name: 'owners' });
   const ownersForm = useForm<OwnersForm>({ resolver: zodResolver(ownersEditorSchema), defaultValues: { owners: getDefaultOwnerRows() } });
   const editOwnerFields = useFieldArray({ control: ownersForm.control, name: 'owners' });

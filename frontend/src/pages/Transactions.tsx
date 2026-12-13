@@ -258,7 +258,7 @@ const PAYMENT_MODE_ICONS: Record<string, string> = {
 const editTxSchema = z.object({
   description: z.string().min(1, 'Required'),
   remark: z.string().optional(),
-  amount: z.coerce.number().positive('Must be positive'),
+  amount: z.coerce.number<number>().positive('Must be positive'),
   type: z.enum(['INCOME', 'EXPENSE']),
   date: z.string(),
   paymentMode: z.string().transform((v) => v || undefined).optional(),

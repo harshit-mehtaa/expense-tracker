@@ -60,7 +60,7 @@ interface Category {
 
 const categorySchema = z.object({
   name: z.string().min(1, 'Name is required').max(50, 'Maximum 50 characters'),
-  type: z.enum(['INCOME', 'EXPENSE', 'ASSET', 'LIABILITY'], { required_error: 'Type is required' }),
+  type: z.enum(['INCOME', 'EXPENSE', 'ASSET', 'LIABILITY'], { error: 'Type is required' }),
   icon: z.string().trim().max(30, 'Maximum 30 characters').optional(),
   parentId: z.string().optional(),
   color: z

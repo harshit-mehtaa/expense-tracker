@@ -116,7 +116,7 @@ const optionalString = z.preprocess(
 
 const optionalPositiveNumber = z.preprocess(
   (v) => (v === '' || v === null || v === undefined ? undefined : v),
-  z.coerce.number().positive().optional(),
+  z.coerce.number<number>().positive().optional(),
 );
 
 const optionalExchange = z.preprocess(
@@ -146,8 +146,8 @@ const sipSchema = z.object({
     z.string().optional(),
   ),
   fundName: z.string().min(1, 'Required'),
-  monthlyAmount: z.coerce.number().positive(),
-  sipDate: z.coerce.number().int().min(1).max(28),
+  monthlyAmount: z.coerce.number<number>().positive(),
+  sipDate: z.coerce.number<number>().int().min(1).max(28),
   startDate: z.string().min(1, 'Required'),
   endDate: optionalDate,
   status: z.enum(['ACTIVE', 'PAUSED', 'STOPPED']).default('ACTIVE'),
@@ -159,11 +159,11 @@ const invSchema = z.object({
   name: z.string().min(1, 'Required'),
   currency: z.string().default('INR'),
   exchange: optionalExchange,
-  unitsOrQuantity: z.coerce.number().positive(),
-  purchasePricePerUnit: z.coerce.number().positive(),
+  unitsOrQuantity: z.coerce.number<number>().positive(),
+  purchasePricePerUnit: z.coerce.number<number>().positive(),
   purchaseDate: z.string().min(1, 'Required'),
   purchaseExchangeRate: optionalPositiveNumber,
-  currentPricePerUnit: z.coerce.number().positive(),
+  currentPricePerUnit: z.coerce.number<number>().positive(),
   isTaxSaving: z.boolean().default(false),
   folioNumber: optionalString,
   isin: optionalString,
@@ -174,7 +174,9 @@ const invSchema = z.object({
 });
 
 type SIPForm = z.infer<typeof sipSchema>;
+type SIPFormInput = z.input<typeof sipSchema>;
 type InvForm = z.infer<typeof invSchema>;
+type InvFormInput = z.input<typeof invSchema>;
 
 export default function InvestmentsPage() {
   const { selectedFY } = useFY();
@@ -227,8 +229,8 @@ export default function InvestmentsPage() {
   });
   const allInvestments = (allInvData ?? []) as Holding[];
 
-  const invForm = useForm<InvForm>({ resolver: zodResolver(invSchema), defaultValues: DEFAULT_INV_FORM });
-  const sipForm = useForm<SIPForm>({ resolver: zodResolver(sipSchema), defaultValues: DEFAULT_SIP_FORM });
+  const invForm = useForm<InvFormInput, unknown, InvForm>({ resolver: zodResolver(invSchema), defaultValues: DEFAULT_INV_FORM });
+  const sipForm = useForm<SIPFormInput, unknown, SIPForm>({ resolver: zodResolver(sipSchema), defaultValues: DEFAULT_SIP_FORM });
 
   const invalidateInvestments = useCallback(() => {
     qc.invalidateQueries({ queryKey: ['investments'] });

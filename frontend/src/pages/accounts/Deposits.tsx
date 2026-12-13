@@ -47,9 +47,9 @@ const DEFAULT_RD_FORM = {
 
 const rdSchema = z.object({
   bankName: z.string().min(1, 'Required'),
-  monthlyInstallment: z.coerce.number().positive(),
-  interestRate: z.coerce.number().positive(),
-  tenureMonths: z.coerce.number().int().positive(),
+  monthlyInstallment: z.coerce.number<number>().positive(),
+  interestRate: z.coerce.number<number>().positive(),
+  tenureMonths: z.coerce.number<number>().int().positive(),
   startDate: z.string().min(1, 'Required'),
   maturityDate: z.string().min(1, 'Required'),
   status: z.enum(['ACTIVE', 'MATURED', 'CLOSED']).default('ACTIVE'),
@@ -58,9 +58,9 @@ const rdSchema = z.object({
 
 const fdSchema = z.object({
   bankName: z.string().min(1, 'Required'),
-  principalAmount: z.coerce.number().positive(),
-  interestRate: z.coerce.number().positive(),
-  tenureMonths: z.coerce.number().int().positive(),
+  principalAmount: z.coerce.number<number>().positive(),
+  interestRate: z.coerce.number<number>().positive(),
+  tenureMonths: z.coerce.number<number>().int().positive(),
   startDate: z.string().min(1, 'Required'),
   maturityDate: z.string().min(1, 'Required'),
   interestPayoutType: z.enum(['CUMULATIVE', 'MONTHLY', 'QUARTERLY']).default('CUMULATIVE'),
@@ -71,7 +71,9 @@ const fdSchema = z.object({
 });
 
 type RDForm = z.infer<typeof rdSchema>;
+type RDFormInput = z.input<typeof rdSchema>;
 type FDForm = z.infer<typeof fdSchema>;
+type FDFormInput = z.input<typeof fdSchema>;
 
 /** An FD as lib/depositMaths reads it. Money arrives as Decimal strings. */
 export function heldFD(fd: FD): HeldFD {
@@ -399,7 +401,7 @@ function DepositDialog({ editing, onClose }: {
   const fd = editing.kind === 'FD' ? editing.deposit : null;
   const rd = editing.kind === 'RD' ? editing.deposit : null;
 
-  const fdForm = useForm<FDForm>({
+  const fdForm = useForm<FDFormInput, unknown, FDForm>({
     resolver: zodResolver(fdSchema),
     defaultValues: fd ? {
       bankName: fd.bankName,
@@ -415,7 +417,7 @@ function DepositDialog({ editing, onClose }: {
       notes: fd.notes ?? '',
     } : DEFAULT_FD_FORM,
   });
-  const rdForm = useForm<RDForm>({
+  const rdForm = useForm<RDFormInput, unknown, RDForm>({
     resolver: zodResolver(rdSchema),
     defaultValues: rd ? {
       bankName: rd.bankName,

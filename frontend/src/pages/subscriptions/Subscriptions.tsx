@@ -30,7 +30,7 @@ import { useToast } from '@/contexts/ToastContext';
 const subscriptionSchema = z.object({
   name: z.string().min(1, 'Name is required').max(120),
   vendor: z.string().optional(),
-  amount: z.coerce.number().positive('Amount must be greater than 0'),
+  amount: z.coerce.number<number>().positive('Amount must be greater than 0'),
   frequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY']),
   startDate: z.string().min(1, 'Start date is required'),
   trialEndDate: z.string().optional(),
@@ -62,7 +62,7 @@ function blankSubscriptionForm(): SubscriptionForm {
 }
 
 const priceSchema = z.object({
-  amount: z.coerce.number().positive('Amount must be greater than 0'),
+  amount: z.coerce.number<number>().positive('Amount must be greater than 0'),
   effectiveFrom: z.string().min(1, 'Date is required'),
   note: z.string().optional(),
 });

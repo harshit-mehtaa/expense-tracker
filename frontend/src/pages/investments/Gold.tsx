@@ -53,9 +53,9 @@ const SGB_INTEREST_RATE = 0.025;
 const goldSchema = z.object({
   type: z.string(),
   description: z.string().optional(),
-  quantityGrams: z.coerce.number().positive(),
-  purchasePricePerGram: z.coerce.number().positive(),
-  currentPricePerGram: z.coerce.number().positive(),
+  quantityGrams: z.coerce.number<number>().positive(),
+  purchasePricePerGram: z.coerce.number<number>().positive(),
+  currentPricePerGram: z.coerce.number<number>().positive(),
   purchaseDate: z.string(),
   notes: z.string().optional(),
 });

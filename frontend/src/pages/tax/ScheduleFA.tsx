@@ -26,10 +26,10 @@ const entrySchema = z.object({
   category: z.enum(['BANK_ACCOUNT', 'EQUITY_AND_MF', 'DEBT', 'IMMOVABLE_PROPERTY', 'OTHER']),
   country: z.string().min(1, 'Required'),
   assetDescription: z.string().min(1, 'Required'),
-  acquisitionCostINR: z.coerce.number().min(0, 'Must be ≥ 0'),
-  peakValueINR: z.coerce.number().min(0, 'Must be ≥ 0'),
-  closingValueINR: z.coerce.number().min(0, 'Must be ≥ 0'),
-  incomeAccruedINR: z.coerce.number().min(0).optional().or(z.literal('')),
+  acquisitionCostINR: z.coerce.number<number>().min(0, 'Must be ≥ 0'),
+  peakValueINR: z.coerce.number<number>().min(0, 'Must be ≥ 0'),
+  closingValueINR: z.coerce.number<number>().min(0, 'Must be ≥ 0'),
+  incomeAccruedINR: z.coerce.number<number>().min(0).optional().or(z.literal('')),
   notes: z.string().optional(),
 });
 
