@@ -218,3 +218,95 @@ describe('Schedule FA editor', () => {
     expect(calls[2]).toEqual({ method: 'DELETE', path: 'foreign-assets/fa-1' });
   });
 });
+
+describe('Schedule CG editor', () => {
+  const CG_ROW = {
+    id: 'cg-1', userId: 'u-member', fyYear: FY, assetName: 'Infosys', assetType: 'EQUITY_LISTED',
+    purchaseDate: '2024-04-10T00:00:00.000Z', saleDate: '2026-06-15T00:00:00.000Z',
+    purchasePrice: 100000, salePrice: 180000, indexedCost: null, isSection112AEligible: true,
+    isPreApril2023Purchase: false, foreignTaxPaid: null, exchangeRateAtSale: null, notes: null,
+  };
+  const CG_WITH_ENTRIES = {
+    ...CG_SUMMARY,
+    totalTaxableGain: -5000,
+    ltcg: { ...CG_SUMMARY.ltcg, debtMFSlab: 12000, foreign20Pct: 30000 },
+    entries: [
+      { id: 'cg-1', assetName: 'Infosys', assetType: 'EQUITY_LISTED', gain: 80000, taxRate: '12.5% LTCG' },
+      // A summary row whose raw entry isn't in the list (e.g. still loading): no Edit/Delete.
+      { id: 'cg-2', assetName: 'Old bond', assetType: 'BONDS', gain: -5000, taxRate: 'Slab' },
+    ],
+  };
+
+  it('lists, adds, edits and deletes a capital gain, showing the fields each asset type needs', async () => {
+    const user = userEvent.setup();
+    const calls: Call[] = [];
+    renderPage(<TaxCentrePage />, {
+      route: '/tax?tab=itr2', user: MEMBER_USER,
+      handlers: [
+        http.get(url('/tax/capital-gains/summary'), () => HttpResponse.json({ data: CG_WITH_ENTRIES })),
+        http.get(url('/tax/capital-gains'), () => HttpResponse.json({ data: [CG_ROW] })),
+        ...handlers('capital-gains', calls),
+      ],
+    });
+    await user.click(await screen.findByRole('button', { name: 'Edit Schedule CG' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Schedule CG · capital gains' });
+
+    // Summary cards, including the conditional ones and a net loss.
+    expect(await within(dialog).findByText('Debt MF (Slab)')).toBeInTheDocument();
+    expect(within(dialog).getByText('Foreign Equity LTCG (20%)')).toBeInTheDocument();
+    expect(within(dialog).getAllByText(/\(loss\)/)).not.toHaveLength(0);
+    expect(within(dialog).getByText('Infosys')).toBeInTheDocument();
+    expect(within(dialog).getByText('Old bond')).toBeInTheDocument();
+    expect(within(dialog).getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
+
+    // Empty submit: refused, nothing sent.
+    await user.click(within(dialog).getByRole('button', { name: '+ Add Entry' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add Entry' }));
+    expect(await within(dialog).findAllByText(/Required|Must be positive/)).not.toHaveLength(0);
+    expect(calls).toHaveLength(0);
+
+    // Each asset type shows only its own extra fields.
+    await user.selectOptions(field(dialog, 'assetType'), 'DEBT_MUTUAL_FUND');
+    expect(field(dialog, 'isPreApril2023Purchase')).toBeInTheDocument();
+    await user.selectOptions(field(dialog, 'assetType'), 'PROPERTY');
+    expect(field(dialog, 'indexedCost')).toBeInTheDocument();
+    expect(dialog.querySelector('[name="foreignTaxPaid"]')).toBeNull();
+    await user.selectOptions(field(dialog, 'assetType'), 'FOREIGN_EQUITY');
+    expect(dialog.querySelector('[name="indexedCost"]')).toBeNull();
+
+    await user.type(field(dialog, 'assetName'), 'Apple RSU');
+    await user.type(field(dialog, 'purchaseDate'), '2023-01-05');
+    await user.type(field(dialog, 'saleDate'), '2026-05-20');
+    await user.type(field(dialog, 'purchasePrice'), '50000');
+    await user.type(field(dialog, 'salePrice'), '90000');
+    await user.type(field(dialog, 'foreignTaxPaid'), '2500');
+    await user.click(within(dialog).getByRole('button', { name: 'Add Entry' }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({
+      method: 'POST', path: 'capital-gains',
+      body: { fyYear: FY, assetName: 'Apple RSU', assetType: 'FOREIGN_EQUITY', purchasePrice: 50000, salePrice: 90000, foreignTaxPaid: 2500 },
+    });
+    // Blank optional numbers are left out, not sent as ''.
+    expect(calls[0].body).not.toHaveProperty('exchangeRateAtSale');
+
+    // Edit fills the form from the stored row; Update sends a PUT.
+    await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
+    expect(field(dialog, 'assetName')).toHaveValue('Infosys');
+    expect(field(dialog, 'saleDate')).toHaveValue('2026-06-15');
+    expect(field(dialog, 'isSection112AEligible')).toBeChecked();
+    await user.clear(field(dialog, 'salePrice'));
+    await user.type(field(dialog, 'salePrice'), '190000');
+    await user.click(within(dialog).getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toMatchObject({ method: 'PUT', path: 'capital-gains/cg-1', body: { assetName: 'Infosys', salePrice: 190000 } });
+
+    // Cancel closes an open form without sending anything.
+    await user.click(within(dialog).getByRole('button', { name: '+ Add Entry' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(within(dialog).queryByRole('button', { name: 'Add Entry' })).toBeNull();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls[2]).toEqual({ method: 'DELETE', path: 'capital-gains/cg-1' });
+  });
+});

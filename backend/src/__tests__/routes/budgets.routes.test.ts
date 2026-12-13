@@ -312,6 +312,23 @@ describe('POST /api/budgets', () => {
     expect(res.status).toBe(201);
   });
 
+  it('converts startDate/endDate strings into Date objects before persisting', async () => {
+    const res = await request(app).post('/api/budgets').send({
+      categoryId: 'cat-1',
+      amount: 5000,
+      period: 'MONTHLY',
+      startDate: '2026-04-01',
+      endDate: '2027-03-31',
+    });
+    expect(res.status).toBe(201);
+    const { data } = budgetMock.create.mock.calls[0][0];
+    expect(data.startDate).toBeInstanceOf(Date);
+    expect(data.endDate).toBeInstanceOf(Date);
+    expect(data.startDate.toISOString()).toBe('2026-04-01T00:00:00.000Z');
+    expect(data.endDate.toISOString()).toBe('2027-03-31T00:00:00.000Z');
+    expect(data.userId).toBe('u1');
+  });
+
   it('returns 422 when amount is non-positive', async () => {
     const res = await request(app).post('/api/budgets').send({
       categoryId: 'cat-1',

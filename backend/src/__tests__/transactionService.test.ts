@@ -351,6 +351,13 @@ describe('getTransactions — amount filter', () => {
   });
 });
 
+describe('getTransactions — amount filter (max only)', () => {
+  it('applies only maxAmount when minAmount is absent', async () => {
+    const where = await getWhere('user-1', 'MEMBER', { maxAmount: 2500 });
+    expect(where.amount).toEqual({ lte: 2500 });
+  });
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Search filter
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1166,6 +1173,23 @@ describe('createTransaction — TRANSFER', () => {
     expect(creditCall[0].data.type).toBe('INCOME');
     // Both share same transferPairId
     expect(debitCall[0].data.transferPairId).toBe(creditCall[0].data.transferPairId);
+  });
+
+  it('a transfer with no source account only credits the destination', async () => {
+    const { bankAccountId: _omit, ...inbound } = TRANSFER_DATA;
+    acctMock.findFirst.mockResolvedValueOnce({ id: 'acct-dest', userId: 'u1' });
+    txMock.create.mockResolvedValue({ ...MOCK_TX, type: 'EXPENSE' });
+
+    await createTransaction('u1', inbound as any);
+
+    // Only the destination is looked up — there is no source to validate.
+    expect(acctMock.findFirst).toHaveBeenCalledTimes(1);
+    expect(acctMock.findFirst).toHaveBeenCalledWith({ where: { id: 'acct-dest', userId: 'u1', isActive: true } });
+    expect(acctMock.update).toHaveBeenCalledTimes(1);
+    expect(acctMock.update).toHaveBeenCalledWith({
+      where: { id: 'acct-dest' },
+      data: { currentBalance: { increment: 10000 } },
+    });
   });
 
   it('decrements source and increments destination balances', async () => {
@@ -2399,6 +2423,21 @@ describe('updateTransaction', () => {
     });
   });
 
+  it('unlinks a zero-amount cash row without writing a no-op balance update', async () => {
+    txMock.findUnique.mockResolvedValue({
+      ...MOCK_TX, type: 'EXPENSE', amount: 0, bankAccountId: 'cash-1', paymentMode: 'CASH',
+    });
+    acctMock.findUnique.mockResolvedValue({ id: 'cash-1', isCashAccount: true });
+    txMock.update.mockResolvedValue({ ...MOCK_TX, paymentMode: 'UPI', amount: 0, bankAccountId: null });
+
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { paymentMode: 'UPI' });
+
+    expect(txMock.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ bankAccountId: null }) }),
+    );
+    expect(acctMock.update).not.toHaveBeenCalled();
+  });
+
   it('does not double-apply balance changes when paymentMode-away-from-CASH and amount both change in one request', async () => {
     // original: EXPENSE 1000 on the cash account. Edit: paymentMode -> UPI AND amount -> 2000.
     // Correct: reverse the OLD delta only (+1000). The NEW amount (2000) must have zero
@@ -2574,6 +2613,22 @@ describe('updateTransaction', () => {
         data: { outstandingBalance: { increment: 300 } },
       }),
     );
+  });
+
+  it('leaves the loan untouched when a type change on a zero-amount loan row nets to nothing', async () => {
+    // EXPENSE ₹0 → INCOME: old loan decrement 0, new 0 — no write. Only a stored
+    // zero-amount row can get here; the API rejects non-positive amounts on input.
+    txMock.findUnique.mockResolvedValue({
+      ...MOCK_TX, type: 'EXPENSE', amount: 0, bankAccountId: null, loanId: 'loan-1',
+    });
+    txMock.update.mockResolvedValue({ ...MOCK_TX, type: 'INCOME', amount: 0 });
+
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'INCOME' });
+
+    expect(txMock.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ type: 'INCOME' }) }),
+    );
+    expect(loanMock.update).not.toHaveBeenCalled();
   });
 
   it('updates date field when date is provided (line 300 truthy branch)', async () => {
@@ -2894,6 +2949,28 @@ describe('softDeleteTransaction', () => {
     expect(txMock.update).toHaveBeenCalledTimes(2);
     // Should have updated both account balances
     expect(acctMock.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('cascades to an unconfirmed paired leg without reversing a balance it never moved', async () => {
+    // The counterpart leg was never applied to its account (balanceImpactApplied: false),
+    // so deleting the pair reverses only the original leg's account.
+    txMock.findUnique.mockResolvedValue({
+      ...MOCK_TX, id: 'tx-1', type: 'EXPENSE', amount: 10000, bankAccountId: 'acct-src', transferPairId: 'pair-1',
+    });
+    txMock.findFirst.mockResolvedValue({
+      ...MOCK_TX, id: 'tx-2', type: 'INCOME', amount: 10000, bankAccountId: 'acct-dest', transferPairId: 'pair-1',
+      balanceImpactApplied: false,
+    });
+    txMock.update.mockResolvedValue({ ...MOCK_TX, deletedAt: new Date() });
+
+    await softDeleteTransaction('tx-1', 'u1', 'MEMBER');
+
+    expect(txMock.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'tx-2' } }));
+    expect(acctMock.update).toHaveBeenCalledTimes(1);
+    expect(acctMock.update).toHaveBeenCalledWith({
+      where: { id: 'acct-src' },
+      data: { currentBalance: { increment: 10000 } },
+    });
   });
 
   it('skips balance reversal when transaction has no bankAccountId', async () => {

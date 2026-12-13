@@ -815,6 +815,24 @@ describe('generateDueRecurringTransactions — opening-balance anchor', () => {
     expect(result).toEqual({ generated: 1 });
   });
 
+  it('generates an unlinked non-CASH rule without any account lookup or balance write', async () => {
+    vi.setSystemTime(new Date('2024-03-01T12:00:00Z'));
+    const unlinkedRule = { ...MOCK_RULE, bankAccountId: null, paymentMode: 'UPI' };
+    ruleMock.findMany.mockResolvedValue([unlinkedRule]);
+    ruleMock.updateMany.mockResolvedValue({ count: 1 });
+    txMock.create.mockResolvedValue({});
+
+    const result = await generateDueRecurringTransactions('u1');
+    expect(result).toEqual({ generated: 1 });
+    expect(txMock.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ bankAccountId: null, amount: 5000 }) }),
+    );
+    // No cash-account resolution (not CASH), no anchor read and no balance move (no account).
+    expect(acctMock.findFirst).not.toHaveBeenCalled();
+    expect(acctMock.findUnique).not.toHaveBeenCalled();
+    expect(acctMock.update).not.toHaveBeenCalled();
+  });
+
   it('does not check an anchor at all for a CASH rule that never resolves a bank account', async () => {
     vi.setSystemTime(new Date('2024-03-01T12:00:00Z'));
     const cashRule = { ...MOCK_RULE, bankAccountId: null, paymentMode: 'CASH' };

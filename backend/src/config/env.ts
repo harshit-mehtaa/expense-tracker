@@ -21,7 +21,7 @@ const envSchema = z.object({
 
 function parseEnv() {
   const result = envSchema.safeParse(process.env);
-  /* c8 ignore start -- process.exit branch cannot be unit-tested without module reload */
+  /* c8 ignore start -- process.exit branch cannot be unit-tested without module reload @preserve */
   if (!result.success) {
     console.error('❌ Invalid environment variables:');
     result.error.issues.forEach((issue) => {
@@ -29,7 +29,7 @@ function parseEnv() {
     });
     process.exit(1);
   }
-  /* c8 ignore stop */
+  /* c8 ignore stop @preserve */
   return result.data;
 }
 

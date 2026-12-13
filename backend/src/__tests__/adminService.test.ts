@@ -168,6 +168,23 @@ describe('updateUser', () => {
     ).rejects.toThrow(/already in use/i);
   });
 
+  it('checks a changed email for conflicts and saves it when it is free', async () => {
+    userMock.findUnique.mockResolvedValue(null);
+    await updateUser('u1', 'admin-1', { email: 'fresh@example.com' });
+    expect(userMock.findUnique).toHaveBeenCalledWith({ where: { email: 'fresh@example.com' } });
+    expect(userMock.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'u1' }, data: { email: 'fresh@example.com' } }),
+    );
+  });
+
+  it('skips the conflict lookup when the email is unchanged', async () => {
+    await updateUser('u1', 'admin-1', { email: MOCK_USER.email, name: 'Same Email' });
+    expect(userMock.findUnique).not.toHaveBeenCalled();
+    expect(userMock.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'u1' }, data: { email: MOCK_USER.email, name: 'Same Email' } }),
+    );
+  });
+
   it('updates user when all checks pass', async () => {
     userMock.findUnique.mockResolvedValue(null); // no email conflict
     await updateUser('u1', 'admin-1', { name: 'Updated Name' });

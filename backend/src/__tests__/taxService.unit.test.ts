@@ -557,6 +557,75 @@ describe('getAdvanceTaxCalendar', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// getTaxSummary — 80C / 80D auto-aggregation from holdings
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('getTaxSummary — 80C/80D auto-aggregation', () => {
+  const FY = '2025-26';
+  const insuranceFindMany = () => prisma.insurancePolicy.findMany as ReturnType<typeof vi.fn>;
+
+  it('sums tax-saving investments, tax-saver FDs and annualised 80C premiums into s80C', async () => {
+    profileMock.mockResolvedValue(makeProfile(1_000_000));
+    (prisma.investment.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { unitsOrQuantity: 10, purchasePricePerUnit: 2000 }, // 20000
+      { unitsOrQuantity: 5, purchasePricePerUnit: 1000 },  // 5000
+    ]);
+    (prisma.fixedDeposit.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { principalAmount: 30000 },
+    ]);
+    // Promise.all order: 80C-eligible policies first, then 80D-eligible ones.
+    insuranceFindMany()
+      .mockResolvedValueOnce([{ premiumAmount: 1000, premiumFrequency: 'MONTHLY' }]) // 12000
+      .mockResolvedValueOnce([]);
+    const result = await getTaxSummary('u1', FY);
+    expect(result.deductions.s80C).toBe(67_000); // 25000 + 30000 + 12000
+    expect(result.deductions.s80D).toBe(0);
+  });
+
+  it('caps the auto-computed s80C at ₹1.5L', async () => {
+    profileMock.mockResolvedValue(makeProfile(1_000_000));
+    (prisma.investment.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { unitsOrQuantity: 100, purchasePricePerUnit: 1500 }, // 150000
+    ]);
+    (prisma.fixedDeposit.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { principalAmount: 50000 },
+    ]);
+    const result = await getTaxSummary('u1', FY);
+    expect(result.deductions.s80C).toBe(150_000);
+  });
+
+  it('splits health premiums into self and parents, each capped at ₹25K, ignoring non-health policies', async () => {
+    profileMock.mockResolvedValue(makeProfile(1_000_000));
+    insuranceFindMany()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { policyType: 'HEALTH', isForParents: false, premiumAmount: 3000, premiumFrequency: 'QUARTERLY' },          // self 12000
+        { policyType: 'SUPER_TOP_UP', isForParents: false, premiumAmount: 20000, premiumFrequency: 'ANNUALLY' },    // self 20000
+        { policyType: 'CRITICAL_ILLNESS', isForParents: true, premiumAmount: 5000, premiumFrequency: 'HALF_YEARLY' }, // parents 10000
+        { policyType: 'HEALTH', isForParents: true, premiumAmount: 8000, premiumFrequency: 'ANNUALLY' },            // parents 8000
+        { policyType: 'TERM_LIFE', isForParents: true, premiumAmount: 50000, premiumFrequency: 'ANNUALLY' },        // not 80D
+        { policyType: 'TERM_LIFE', isForParents: false, premiumAmount: 40000, premiumFrequency: 'ANNUALLY' },       // not 80D
+      ]);
+    const result = await getTaxSummary('u1', FY);
+    // self 32000 → capped 25000; parents 18000 (under cap)
+    expect(result.deductions.s80D).toBe(43_000);
+    expect(result.deductions.s80C).toBe(0);
+  });
+
+  it('does not cap 80D buckets that are under ₹25K', async () => {
+    profileMock.mockResolvedValue(makeProfile(1_000_000));
+    insuranceFindMany()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { policyType: 'HEALTH', isForParents: false, premiumAmount: 1500, premiumFrequency: 'MONTHLY' }, // self 18000
+        { policyType: 'HEALTH', isForParents: true, premiumAmount: 21000, premiumFrequency: 'ANNUALLY' }, // parents 21000
+      ]);
+    const result = await getTaxSummary('u1', FY);
+    expect(result.deductions.s80D).toBe(39_000);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // get80CTracker
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -641,6 +710,22 @@ describe('get80CTracker', () => {
     ]);
     const result = await get80CTracker('u1', FY);
     expect(result.breakdown.licPremiums).toBeCloseTo(10_000); // 5000 * 2
+  });
+
+  it('splits NPS, EPF and non-80C-category holdings into their own buckets', async () => {
+    (prisma.investment.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { type: 'NPS',  unitsOrQuantity: 50, purchasePricePerUnit: 1000 }, // 50000
+      { type: 'EPF',  unitsOrQuantity: 1,  purchasePricePerUnit: 20000 }, // 20000
+      { type: 'SGB',  unitsOrQuantity: 2,  purchasePricePerUnit: 6000 }, // 12000 → others
+      { type: 'ELSS', unitsOrQuantity: 20, purchasePricePerUnit: 500 },  // 10000
+    ]);
+    const result = await get80CTracker('u1', FY);
+    expect(result.breakdown).toEqual({
+      elss: 10_000, ppf: 0, nps: 50_000, epf: 20_000, fdTaxSaver: 0, licPremiums: 0, others: 12_000,
+    });
+    expect(result.total).toBe(92_000);
+    expect(result.utilized).toBe(92_000);
+    expect(result.remaining).toBe(58_000);
   });
 
   it('unknown/default frequency: premiumAmount returned as-is (×1)', async () => {

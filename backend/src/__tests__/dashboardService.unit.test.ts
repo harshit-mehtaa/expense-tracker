@@ -628,6 +628,29 @@ describe('computeNetWorthStatement', () => {
     expect((r.assets as any).rdItems).toBeUndefined();
   });
 
+  it('orders multiple RD, gold and real-estate lines by amount, largest first', async () => {
+    rdMock.findMany.mockResolvedValue([
+      { bankName: 'Axis', totalDeposited: 20000 },
+      { bankName: 'ICICI', totalDeposited: 75000 },
+      { bankName: 'SBI', totalDeposited: 40000 },
+    ]);
+    goldMock.findMany.mockResolvedValue([
+      { type: 'SGB', description: null, quantityGrams: 5, purchasePricePerGram: 5000, currentPricePerGram: 6000 },        // 25000
+      { type: 'PHYSICAL', description: 'Coins', quantityGrams: 20, purchasePricePerGram: 6000, currentPricePerGram: 7000 }, // 120000
+    ]);
+    reMock.findMany.mockResolvedValue([
+      { propertyName: 'Plot', propertyType: 'LAND', purchasePrice: 1000000, currentValue: 1200000 },
+      { propertyName: 'Flat', propertyType: 'RESIDENTIAL', purchasePrice: 4000000, currentValue: 5000000 },
+    ]);
+    const r = await computeNetWorthStatement('u1');
+    expect(r.rdItems.map((x: any) => x.bankName)).toEqual(['ICICI', 'SBI', 'Axis']);
+    expect(r.assets.recurringDeposits).toBe(135000);
+    expect(r.goldItems.map((x: any) => x.amount)).toEqual([120000, 25000]);
+    expect(r.assets.gold).toBe(170000); // 20*7000 + 5*6000
+    expect(r.realEstateItems.map((x: any) => x.propertyName)).toEqual(['Flat', 'Plot']);
+    expect(r.assets.realEstate).toBe(6200000);
+  });
+
   it('exposes investmentItems as top-level array with invested amount (purchase cost)', async () => {
     invMock.findMany.mockResolvedValue([
       { name: 'HDFC Midcap', type: 'MUTUAL_FUND', unitsOrQuantity: 100, purchasePricePerUnit: 40, purchaseExchangeRate: null, currentPricePerUnit: 50, currency: 'INR' },
@@ -890,6 +913,23 @@ describe('getProfitAndLoss', () => {
     const r = await getProfitAndLoss('u1', 'MEMBER', '2025-26');
     expect(r.expenseCategories[0].categoryName).toBe('Food');
     expect(r.expenseCategories[0].total).toBe(5000);
+  });
+
+  it('keeps the 15 largest expense categories and lists them by name', async () => {
+    // 16 categories: cat-1 (₹1,000) is the smallest and must be the one dropped.
+    const rows = Array.from({ length: 16 }, (_, i) => ({
+      categoryId: `cat-${i + 1}`, _sum: { amount: (i + 1) * 1000 },
+    }));
+    txMock.groupBy.mockResolvedValueOnce(rows).mockResolvedValueOnce([]);
+    catMock.findMany.mockResolvedValue(
+      rows.map((r, i) => ({ id: r.categoryId, name: `Category ${String.fromCharCode(80 - i)}` })), // P, O, … A
+    );
+    const r = await getProfitAndLoss('u1', 'MEMBER', '2025-26');
+    expect(r.expenseCategories).toHaveLength(15);
+    expect(r.expenseCategories.some((c: any) => c.categoryId === 'cat-1')).toBe(false);
+    // Sorted by name: 'Category A' (cat-16, ₹16,000) first … 'Category O' (cat-2) last.
+    expect(r.expenseCategories[0]).toMatchObject({ categoryId: 'cat-16', categoryName: 'Category A', total: 16000 });
+    expect(r.expenseCategories[14]).toMatchObject({ categoryId: 'cat-2', categoryName: 'Category O', total: 2000 });
   });
 
   it('null categoryId maps to "Uncategorized"', async () => {

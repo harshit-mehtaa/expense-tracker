@@ -23,7 +23,7 @@ const authRateLimit = rateLimit({
 const COOKIE_OPTIONS_BASE = {
   httpOnly: true,
   secure: !isDev,
-  /* c8 ignore next -- isDev=true branch only reachable in development */
+  /* c8 ignore next -- isDev=true branch only reachable in development @preserve */
   sameSite: (isDev ? 'lax' : 'strict') as 'lax' | 'strict',
   path: '/',
   maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days in ms

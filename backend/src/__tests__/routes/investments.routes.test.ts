@@ -489,6 +489,14 @@ describe('POST /api/investments/sip', () => {
     expect(m(svc.createSIP)).toHaveBeenCalledWith('u1', expect.not.objectContaining({ investmentId: expect.any(String) }));
   });
 
+  it('converts an endDate string into a Date for the service', async () => {
+    const res = await request(app).post('/api/investments/sip').send({ ...VALID_SIP, endDate: '2030-12-31' });
+    expect(res.status).toBe(201);
+    const data = m(svc.createSIP).mock.calls[0][1];
+    expect(data.endDate).toBeInstanceOf(Date);
+    expect(data.endDate.toISOString()).toBe('2030-12-31T00:00:00.000Z');
+  });
+
   it('returns 422 when sipDate is out of range (>28)', async () => {
     const res = await request(app).post('/api/investments/sip').send({ ...VALID_SIP, sipDate: 31 });
     expect(res.status).toBe(422);
@@ -636,6 +644,17 @@ describe('POST /api/investments', () => {
   it('returns 422 when type is invalid', async () => {
     const res = await request(app).post('/api/investments').send({ ...VALID_INVESTMENT, type: 'BAD_TYPE' });
     expect(res.status).toBe(422);
+  });
+
+  it('converts a lockInEndDate string into a Date for the service', async () => {
+    const res = await request(app)
+      .post('/api/investments')
+      .send({ ...VALID_INVESTMENT, isTaxSaving: true, lockInEndDate: '2029-03-31' });
+    expect(res.status).toBe(201);
+    const data = m(svc.createInvestment).mock.calls[0][1];
+    expect(data.isTaxSaving).toBe(true);
+    expect(data.lockInEndDate).toBeInstanceOf(Date);
+    expect(data.lockInEndDate.toISOString()).toBe('2029-03-31T00:00:00.000Z');
   });
 
   it('returns 422 when unitsOrQuantity is not positive', async () => {

@@ -336,6 +336,21 @@ describe('xirr via getPortfolioSummary', () => {
     expect(result.absoluteReturnPct).toBeCloseTo(20, 1);
   });
 
+  it('accumulates holdings of the same type into one byType bucket', async () => {
+    invMock.findMany.mockResolvedValue([
+      makeInvestment({ id: 'a', type: 'MUTUAL_FUND', unitsOrQuantity: 10, purchasePricePerUnit: 100, currentPricePerUnit: 120 }), // 1000 → 1200
+      makeInvestment({ id: 'b', type: 'MUTUAL_FUND', unitsOrQuantity: 5, purchasePricePerUnit: 200, currentPricePerUnit: 180 }),  // 1000 → 900
+      makeInvestment({ id: 'c', type: 'STOCKS_INDIA', unitsOrQuantity: 2, purchasePricePerUnit: 500, currentPricePerUnit: 600 }), // 1000 → 1200
+    ]);
+    const result = await getPortfolioSummary('u1');
+    expect(result.byType).toEqual({
+      MUTUAL_FUND: { invested: 2000, current: 2100 },
+      STOCKS_INDIA: { invested: 1000, current: 1200 },
+    });
+    expect(result.totalInvested).toBe(3000);
+    expect(result.totalCurrentValue).toBe(3300);
+  });
+
   it('returns zero metrics for empty portfolio', async () => {
     invMock.findMany.mockResolvedValue([]);
     const result = await getPortfolioSummary('u1');
@@ -992,6 +1007,18 @@ describe('getSIPs', () => {
     );
   });
 
+  it('flattens the user relation into userName, falling back to empty string', async () => {
+    sipMock.findMany.mockResolvedValue([
+      { id: 'sip-1', fundName: 'Index Fund', user: { name: 'Alice' } },
+      { id: 'sip-2', fundName: 'Orphan Fund', user: null },
+    ]);
+    const result = await getSIPs('u1');
+    expect(result).toEqual([
+      { id: 'sip-1', fundName: 'Index Fund', userName: 'Alice' },
+      { id: 'sip-2', fundName: 'Orphan Fund', userName: '' },
+    ]);
+  });
+
   it('passes status filter when provided (line 355 truthy branch)', async () => {
     await getSIPs('u1', 'ACTIVE' as any);
     expect(sipMock.findMany).toHaveBeenCalledWith(
@@ -1471,6 +1498,24 @@ describe('getRealEstate', () => {
     await getRealEstate('u2', 'admin-1', 'ADMIN');
     const call = reMock.findMany.mock.calls[0][0];
     expect(call.where).toEqual({ OR: [{ userId: 'u2' }, { owners: { some: { userId: 'u2' } } }] });
+  });
+
+  it('ADMIN with userId: decorates rows with that member\'s ownership share', async () => {
+    reMock.findMany.mockResolvedValue([
+      {
+        id: 're-joint', userId: 'u1', purchasePrice: 4000000, currentValue: 5000000, rentalIncomeMonthly: 20000, loan: null,
+        owners: [
+          { userId: 'u1', sharePercent: 50, user: { id: 'u1', name: 'Alice', email: 'a@b.com', colorTag: null } },
+          { userId: 'u2', sharePercent: 50, user: { id: 'u2', name: 'Bob', email: 'b@b.com', colorTag: null } },
+        ],
+      },
+    ]);
+    const result = await getRealEstate('u2', 'admin-1', 'ADMIN');
+    expect(result.properties).toHaveLength(1);
+    expect(result.properties[0]).toMatchObject({
+      id: 're-joint', sharePercent: 50, purchasePriceShare: 2000000, currentValueShare: 2500000, rentalIncomeMonthlyShare: 10000,
+    });
+    expect(result.summary).toEqual({ totalPurchase: 2000000, totalCurrent: 2500000, unrealisedGain: 500000, totalMonthlyRental: 10000 });
   });
 
   it('ADMIN with undefined userId: family-wide query, includes user name', async () => {

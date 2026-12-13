@@ -1420,6 +1420,24 @@ describe('parsePDF — multi-line block fallback edge cases', () => {
     expect(row!.amount).toBe(40);
   });
 
+  it('treats a two-amount line with trailing text as narration, not as the terminator', async () => {
+    // "ADJ 500.00 600.00 carried over" has two amount tokens but text after the last one, so
+    // it is not a numeric-tail-only terminator; the block ends at the next line instead.
+    const text = [
+      'ICICI Bank Statement with enough padding text to pass the length check',
+      '1 01.07.2026 TRAILING TEXT ROW',
+      'ADJ 500.00 600.00 carried over',
+      '40.00 683783.52',
+    ].join('\n');
+    pdfParseMock.mockResolvedValue({ text, numpages: 1, numrender: 1, info: {}, metadata: {}, version: '1.0' });
+    const result = await parsePDF(Buffer.from('fake'));
+    const row = result.transactions.find((t) => t.description.includes('TRAILING TEXT ROW'));
+    expect(row).toBeDefined();
+    expect(row!.amount).toBe(40);
+    expect(row!.description).toContain('carried over');
+    expect(result.transactions.some((t) => t.amount === 500 || t.amount === 600)).toBe(false);
+  });
+
   it('does not let a reference-number-shaped decimal masquerade as a terminator even when it is line-terminal', async () => {
     // Unlike the case above, this reference fragment has NOTHING after it on the line
     // (tail-empty), so only AMOUNT_RE_WIDE's lookbehind guard — not the tail check —

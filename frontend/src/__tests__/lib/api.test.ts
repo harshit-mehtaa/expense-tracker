@@ -11,15 +11,15 @@
  * `accessToken` persists, so it is explicitly cleared between tests — otherwise a test
  * can pass because of the previous test's token rather than its own.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mswServer';
 import api, { setAccessToken, getAccessToken } from '@/lib/api';
 
 const BASE = 'http://localhost:3000';
 
-let logoutListener: ReturnType<typeof vi.fn>;
-let apiErrorListener: ReturnType<typeof vi.fn>;
+let logoutListener: Mock<(e: Event) => void>;
+let apiErrorListener: Mock<(e: Event) => void>;
 
 beforeEach(() => {
   setAccessToken(null);
@@ -377,7 +377,7 @@ describe('413 from a proxy (nginx rejects the body before the backend sees it)',
 
     expect(err.response.status).toBe(413);
     expect(err.response.data).toEqual({ success: false, message: 'File too large', code: 'FILE_TOO_LARGE' });
-    expect(apiErrorListener.mock.calls[0][0].detail).toEqual({ message: 'File too large' });
+    expect((apiErrorListener.mock.calls[0][0] as CustomEvent).detail).toEqual({ message: 'File too large' });
   });
 
   it('keeps the backend\'s own JSON 413 message untouched', async () => {
@@ -387,6 +387,6 @@ describe('413 from a proxy (nginx rejects the body before the backend sees it)',
     const err = await api.post('/documents', {}).catch((e) => e);
 
     expect(err.response.data.message).toBe('Request body too large');
-    expect(apiErrorListener.mock.calls[0][0].detail).toEqual({ message: 'Request body too large' });
+    expect((apiErrorListener.mock.calls[0][0] as CustomEvent).detail).toEqual({ message: 'Request body too large' });
   });
 });

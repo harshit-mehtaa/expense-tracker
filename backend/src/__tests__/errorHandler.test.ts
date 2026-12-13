@@ -264,6 +264,16 @@ describe('errorHandler — request body errors', () => {
     expect(res.body).toEqual({ success: false, message: 'Range Not Satisfiable', code: 'REQUEST_ERROR' });
   });
 
+  it('keeps an exposed http-error that carries no headers as itself, setting no extra headers', async () => {
+    const app = makeErrorApp(() => {
+      throw Object.assign(new Error('Range Not Satisfiable'), { status: 416, statusCode: 416, expose: true });
+    });
+    const res = await request(app).get('/test');
+    expect(res.status).toBe(416);
+    expect(res.headers['content-range']).toBeUndefined();
+    expect(res.body).toEqual({ success: false, message: 'Range Not Satisfiable', code: 'REQUEST_ERROR' });
+  });
+
   it('maps an unsupported body encoding (415) to INVALID_BODY with its own status', async () => {
     const app = express();
     app.use(express.json());

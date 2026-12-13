@@ -10,7 +10,7 @@
  * The retry predicate is exercised as a pure function rather than by driving a real
  * query, so the 4xx short-circuit is checked directly instead of inferred from timing.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { AxiosError } from 'axios';
 import { queryClient } from '@/lib/queryClient';
 
@@ -19,7 +19,7 @@ type RetryFn = (failureCount: number, error: unknown) => boolean;
 /** The configured retry predicate, read back off the client's defaults. */
 const retry = queryClient.getDefaultOptions().queries?.retry as RetryFn;
 
-let listener: ReturnType<typeof vi.fn>;
+let listener: Mock<(e: Event) => void>;
 
 beforeEach(() => {
   listener = vi.fn();

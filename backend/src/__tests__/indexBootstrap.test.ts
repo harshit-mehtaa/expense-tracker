@@ -24,17 +24,26 @@ vi.mock('../services/recurringScheduler', () => ({
 // NODE_ENV=test comes from setup.ts, so the real env module reports isTest === true.
 await import('../index');
 
+// Vitest 4+ clears every mock's call history before each test (clearMocks defaults to
+// true), and index.ts runs once, at import. Record what it did now; asserting on the live
+// mocks inside the tests would see nothing — and turn the "NOT called" checks vacuous.
+const { createApp } = await import('../app');
+const atImport = {
+  listen: [...listenMock.mock.calls],
+  scheduler: startSchedulerMock.mock.calls.length,
+  createApp: vi.mocked(createApp).mock.calls.length,
+};
+
 describe('index.ts bootstrap under test (isTest = true)', () => {
   it('does NOT bind a port', () => {
-    expect(listenMock).not.toHaveBeenCalled();
+    expect(atImport.listen).toHaveLength(0);
   });
 
   it('does NOT start the recurring scheduler', () => {
-    expect(startSchedulerMock).not.toHaveBeenCalled();
+    expect(atImport.scheduler).toBe(0);
   });
 
-  it('still builds the app, so an import cannot silently skip wiring', async () => {
-    const { createApp } = await import('../app');
-    expect(createApp).toHaveBeenCalledTimes(1);
+  it('still builds the app, so an import cannot silently skip wiring', () => {
+    expect(atImport.createApp).toBe(1);
   });
 });

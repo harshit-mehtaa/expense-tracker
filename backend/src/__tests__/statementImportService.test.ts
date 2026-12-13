@@ -1367,6 +1367,32 @@ describe('persistParsedStatement — fuzzy dedup: no cash account exists yet', (
   });
 });
 
+describe('persistParsedStatement — linked import, no cash account', () => {
+  it('locks and re-reads only the linked account when the user has no cash account', async () => {
+    acctMock.findFirst.mockImplementation(async (args: any) => {
+      if (args?.where?.isCashAccount) return null;
+      return { id: 'acc1', userId: 'u1', openingBalanceDate: null };
+    });
+    // Under the lock an opening balance has appeared on the linked account: the row
+    // predates it, so it must be superseded even though the pre-lock read saw none.
+    txClient.bankAccount.findMany.mockResolvedValue([{ id: 'acc1', openingBalanceDate: new Date('2026-01-01') }]);
+
+    const result = await persistParsedStatement({
+      ...BASE, accountId: 'acc1', transactions: [makeTx({ date: new Date('2025-12-15T00:00:00.000Z') })],
+    });
+
+    expect(txClient.bankAccount.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['acc1'] } },
+      select: { id: true, openingBalanceDate: true },
+    });
+    expect(result.imported).toBe(1);
+    expect(result.supersededByAnchorCount).toBe(1);
+    expect(txClient.transaction.createMany.mock.calls[0][0].data[0]).toEqual(
+      expect.objectContaining({ bankAccountId: 'acc1', balanceSupersededByAnchor: true }),
+    );
+  });
+});
+
 // ─── Opening-balance anchor: rows are still inserted, but excluded from balance deltas ──
 
 describe('persistParsedStatement — opening-balance anchor supersession', () => {

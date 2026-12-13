@@ -110,7 +110,7 @@ function withInferredPaymentMode(transaction: ParsedTransaction): ParsedTransact
   // and the day a parser does set it, an explicitly parsed value must beat an inferred one.
   // No parser populates it today, so the guard is unreachable through the public API and
   // covering it would mean exporting this private helper purely for a test.
-  /* c8 ignore next -- defensive: no parser sets paymentMode yet, see comment above */
+  /* c8 ignore next -- defensive: no parser sets paymentMode yet, see comment above @preserve */
   if (transaction.paymentMode) return transaction;
 
   const text = [transaction.remark, transaction.description, transaction.reference]
@@ -203,13 +203,13 @@ function parseHDFC(rows: string[][]): ParseResult {
 
   for (let i = dataStart; i < rows.length; i++) {
     const row = rows[i];
-    /* c8 ignore next -- row[0] is never null/undefined with PapaParse (defensive optional chain) */
+    /* c8 ignore next -- row[0] is never null/undefined with PapaParse (defensive optional chain) @preserve */
     if (!row[0]?.trim()) continue;
 
     try {
       // HDFC format: Date | Narration | Chq/Ref | Value Dt | Withdrawal | Deposit | Closing Balance
       const dateStr = row[0].trim();
-      /* c8 ignore next -- row[1] is never null/undefined with PapaParse (defensive optional chain) */
+      /* c8 ignore next -- row[1] is never null/undefined with PapaParse (defensive optional chain) @preserve */
       const description = row[1]?.trim() || '';
       const withdrawal = parseFloat(row[4]?.replace(/,/g, '') || '0');
       const deposit = parseFloat(row[5]?.replace(/,/g, '') || '0');
@@ -236,7 +236,7 @@ function parseHDFC(rows: string[][]): ParseResult {
       if (withdrawal > 0) {
         transactions.push({ date, description, remark: description, amount: withdrawal, type: 'EXPENSE', reference: row[2]?.trim() });
       }
-    /* c8 ignore next 3 -- defensive: standard string/array ops in the try body never throw */
+    /* c8 ignore next 3 -- defensive: standard string/array ops in the try body never throw @preserve */
     } catch {
       errors.push({ row: i + 1, message: 'Parse error', raw: row.join(',') });
     }
@@ -260,13 +260,13 @@ function parseSBI(rows: string[][]): ParseResult {
 
   for (let i = dataStart; i < rows.length; i++) {
     const row = rows[i];
-    /* c8 ignore next -- row[0] is never null/undefined with PapaParse (defensive optional chain) */
+    /* c8 ignore next -- row[0] is never null/undefined with PapaParse (defensive optional chain) @preserve */
     if (!row[0]?.trim()) continue;
 
     try {
       // SBI format: Txn Date | Value Date | Description | Ref No | Debit | Credit | Balance
       const dateStr = row[0].trim();
-      /* c8 ignore next -- row[2] is never null/undefined with PapaParse (defensive optional chain) */
+      /* c8 ignore next -- row[2] is never null/undefined with PapaParse (defensive optional chain) @preserve */
       const description = row[2]?.trim() || '';
       let debit = parseFloat(row[4]?.replace(/,/g, '') || '0');
       let credit = parseFloat(row[5]?.replace(/,/g, '') || '0');
@@ -289,7 +289,7 @@ function parseSBI(rows: string[][]): ParseResult {
 
       if (credit > 0) transactions.push({ date, description, remark: description, amount: credit, type: 'INCOME', reference: row[3]?.trim() });
       if (debit > 0) transactions.push({ date, description, remark: description, amount: debit, type: 'EXPENSE', reference: row[3]?.trim() });
-    /* c8 ignore next 3 -- defensive: standard string/array ops in the try body never throw */
+    /* c8 ignore next 3 -- defensive: standard string/array ops in the try body never throw @preserve */
     } catch {
       errors.push({ row: i + 1, message: 'Parse error', raw: row.join(',') });
     }
@@ -357,7 +357,7 @@ function parseICICI(rows: string[][]): ParseResult {
 
       if (credit > 0) transactions.push({ date, description, remark: description, amount: credit, type: 'INCOME', reference: referenceIdx >= 0 ? row[referenceIdx]?.trim() : undefined });
       if (debit > 0) transactions.push({ date, description, remark: description, amount: debit, type: 'EXPENSE', reference: referenceIdx >= 0 ? row[referenceIdx]?.trim() : undefined });
-    /* c8 ignore next 3 -- defensive: standard string/array ops in the try body never throw */
+    /* c8 ignore next 3 -- defensive: standard string/array ops in the try body never throw @preserve */
     } catch {
       errors.push({ row: i + 1, message: 'Parse error', raw: row.join(',') });
     }
@@ -380,12 +380,12 @@ function parseAxis(rows: string[][]): ParseResult {
 
   for (let i = dataStart; i < rows.length; i++) {
     const row = rows[i];
-    /* c8 ignore next -- row[0] is never null/undefined with PapaParse (defensive optional chain) */
+    /* c8 ignore next -- row[0] is never null/undefined with PapaParse (defensive optional chain) @preserve */
     if (!row[0]?.trim()) continue;
 
     try {
       const dateStr = row[0].trim();
-      /* c8 ignore next -- row elements are never null/undefined with PapaParse (defensive optional chain) */
+      /* c8 ignore next -- row elements are never null/undefined with PapaParse (defensive optional chain) @preserve */
       const description = (row[2] || row[1])?.trim() || '';
       const debit = parseFloat(row[3]?.replace(/,/g, '') || '0');
       const credit = parseFloat(row[4]?.replace(/,/g, '') || '0');
@@ -398,7 +398,7 @@ function parseAxis(rows: string[][]): ParseResult {
 
       if (credit > 0) transactions.push({ date, description, remark: description, amount: credit, type: 'INCOME' });
       if (debit > 0) transactions.push({ date, description, remark: description, amount: debit, type: 'EXPENSE' });
-    /* c8 ignore next 3 -- defensive: standard string/array ops in the try body never throw */
+    /* c8 ignore next 3 -- defensive: standard string/array ops in the try body never throw @preserve */
     } catch {
       errors.push({ row: i + 1, message: 'Parse error', raw: row.join(',') });
     }
@@ -421,12 +421,12 @@ function parseKotak(rows: string[][]): ParseResult {
 
   for (let i = dataStart; i < rows.length; i++) {
     const row = rows[i];
-    /* c8 ignore next -- row[0] is never null/undefined with PapaParse (defensive optional chain) */
+    /* c8 ignore next -- row[0] is never null/undefined with PapaParse (defensive optional chain) @preserve */
     if (!row[0]?.trim()) continue;
 
     try {
       const dateStr = row[0].trim();
-      /* c8 ignore next -- row[1] is never null/undefined with PapaParse (defensive optional chain) */
+      /* c8 ignore next -- row[1] is never null/undefined with PapaParse (defensive optional chain) @preserve */
       const description = row[1]?.trim() || '';
       const debit = parseFloat(row[3]?.replace(/,/g, '') || '0');
       const credit = parseFloat(row[4]?.replace(/,/g, '') || '0');
@@ -444,7 +444,7 @@ function parseKotak(rows: string[][]): ParseResult {
 
       if (credit > 0) transactions.push({ date, description, remark: description, amount: credit, type: 'INCOME' });
       if (debit > 0) transactions.push({ date, description, remark: description, amount: debit, type: 'EXPENSE' });
-    /* c8 ignore next 3 -- defensive: standard string/array ops in the try body never throw */
+    /* c8 ignore next 3 -- defensive: standard string/array ops in the try body never throw @preserve */
     } catch {
       errors.push({ row: i + 1, message: 'Parse error', raw: row.join(',') });
     }
@@ -476,7 +476,7 @@ export function parseCSV(buffer: Buffer, bankHint?: string): ParseResult {
     if (text.includes('\uFFFD')) {
       text = iconv.decode(buffer, 'windows-1252');
     }
-  /* c8 ignore next 3 -- defensive fallback: iconv.decode rarely throws in practice */
+  /* c8 ignore next 3 -- defensive fallback: iconv.decode rarely throws in practice @preserve */
   } catch {
     text = buffer.toString('utf-8');
   }
@@ -549,12 +549,14 @@ function parsePDFDate(dateStr: string): Date | null {
   }
   // ISO YYYY-MM-DD
   m = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  // parsePDFDate only receives strings captured by PDF_DATE_PATTERNS, and every one of
+  // them matches a case above, so falling past this `if` is unreachable (defensive null).
+  /* c8 ignore else -- @preserve */
   if (m) {
     const d = new Date(`${m[1]}-${m[2]}-${m[3]}`);
     return isNaN(d.getTime()) ? null : d;
-    /* c8 ignore next -- if body always returns; closing brace is unreachable */
   }
-  /* c8 ignore next 2 -- defensive fallback: parsePDFDate is only called with strings from PDF_DATE_PATTERNS which always match one of the cases above */
+  /* c8 ignore next -- @preserve */
   return null;
 }
 
@@ -636,7 +638,7 @@ function selectAmountForType(type: 'INCOME' | 'EXPENSE', amounts: number[]): num
   // In HDFC/SBI-style: amounts[-3]=withdrawal, amounts[-2]=deposit, amounts[-1]=balance
   if (amounts.length >= 3) {
     let amount = type === 'EXPENSE' ? amounts[amounts.length - 3] : amounts[amounts.length - 2];
-    /* c8 ignore next -- callers only ever pass amounts filtered to val > 0, so amount is never 0 here */
+    /* c8 ignore next -- callers only ever pass amounts filtered to val > 0, so amount is never 0 here @preserve */
     if (amount === 0) amount = amounts[0];
     return amount;
   }
@@ -756,7 +758,7 @@ function resolveTransaction(
   if (amounts.length >= 3) {
     const withdrawal = amounts[amounts.length - 3];
     const deposit = amounts[amounts.length - 2];
-    /* c8 ignore next 2 -- callers only ever pass amounts filtered to val > 0, so withdrawal/deposit are always >0 here; these true branches are unreachable */
+    /* c8 ignore next 2 -- callers only ever pass amounts filtered to val > 0, so withdrawal/deposit are always >0 here; these true branches are unreachable @preserve */
     if (deposit > 0 && withdrawal === 0) return { type: 'INCOME', amount: deposit };
     if (withdrawal > 0 && deposit === 0) return { type: 'EXPENSE', amount: withdrawal };
   }
@@ -1020,7 +1022,7 @@ export async function parsePDF(
 
     const { type, amount } = resolveTransaction(description, amounts, date, rowState, warnings);
 
-    /* c8 ignore next 6 -- amounts only ever contains val > 0, so amount <= 0 is structurally unreachable */
+    /* c8 ignore next 6 -- amounts only ever contains val > 0, so amount <= 0 is structurally unreachable @preserve */
     if (amount <= 0) {
       droppedDatedRows++;
       rowState.prevBalance = null;

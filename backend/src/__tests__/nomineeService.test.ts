@@ -375,6 +375,17 @@ describe('saveNomination', () => {
     await expect(saveNomination(MEMBER, { kind: 'INVESTMENT_GROUP', userId: 'admin-1', group: 'DEMAT' }, body)).rejects.toMatchObject({ statusCode: 404 });
   });
 
+  it('lets an admin save a member\'s mutual-fund group nomination', async () => {
+    db.user.findFirst.mockResolvedValue({ id: 'member-1', name: 'Ravi Mehta' });
+    db.investment.findFirst.mockResolvedValue({ id: 'mf-1' });
+    const out = await saveNomination(ADMIN, { kind: 'INVESTMENT_GROUP', userId: 'member-1', group: 'MUTUAL_FUNDS' }, body);
+    expect(out.after.holdingLabel).toBe('Mutual funds · Ravi');
+    expect(db.user.findFirst.mock.calls[0][0].where).toEqual({ id: 'member-1', deletedAt: null });
+    expect(db.investment.findFirst.mock.calls[0][0].where.userId).toBe('member-1');
+    expect(db.investment.findFirst.mock.calls[0][0].where.type.in).toContain('MUTUAL_FUND');
+    expect(db.nomination.create.mock.calls[0][0].data).toMatchObject({ userId: 'member-1', investmentGroup: 'MUTUAL_FUNDS' });
+  });
+
   it('answers 404 for a group whose holder has left, or who holds nothing of that kind', async () => {
     db.user.findFirst.mockResolvedValue(null);
     await expect(saveNomination(ADMIN, { kind: 'INVESTMENT_GROUP', userId: 'gone', group: 'DEMAT' }, body)).rejects.toMatchObject({ statusCode: 404 });

@@ -34,24 +34,33 @@ const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 // Import AFTER the mocks are in place.
 await import('../index');
 
+// Vitest 4+ clears every mock's call history before each test (clearMocks defaults to
+// true), and index.ts runs once, at import. Record what it did now.
+const { createApp } = await import('../app');
+const atImport = {
+  listen: [...listenMock.mock.calls],
+  log: [...logSpy.mock.calls],
+  scheduler: startSchedulerMock.mock.calls.length,
+  createApp: vi.mocked(createApp).mock.calls.length,
+};
+
 describe('index.ts bootstrap in production (isTest = false)', () => {
   it('binds the configured port exactly once', () => {
-    expect(listenMock).toHaveBeenCalledTimes(1);
-    expect(listenMock).toHaveBeenCalledWith(4567, expect.any(Function));
+    expect(atImport.listen).toHaveLength(1);
+    expect(atImport.listen[0]).toEqual([4567, expect.any(Function)]);
   });
 
   it('runs the startup log callback', () => {
-    expect(logSpy).toHaveBeenCalledWith(
+    expect(atImport.log).toContainEqual([
       '🚀 Family Finance API running on port 4567 [production]',
-    );
+    ]);
   });
 
   it('starts the recurring scheduler', () => {
-    expect(startSchedulerMock).toHaveBeenCalledTimes(1);
+    expect(atImport.scheduler).toBe(1);
   });
 
-  it('builds the app once', async () => {
-    const { createApp } = await import('../app');
-    expect(createApp).toHaveBeenCalledTimes(1);
+  it('builds the app once', () => {
+    expect(atImport.createApp).toBe(1);
   });
 });

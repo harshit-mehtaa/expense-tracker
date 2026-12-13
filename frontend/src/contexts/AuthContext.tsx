@@ -33,16 +33,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // so a member signing in on a shared browser never sees an admin's cached pages.
   const queryClient = useQueryClient();
 
-  const fetchCurrentUser = useCallback(async () => {
-    try {
-      const response = await api.get<{ data: User }>('/auth/me');
-      setUser(response.data.data);
-    } catch {
-      setUser(null);
-      setAccessToken(null);
-    }
-  }, []);
-
   // Re-read a user who is already signed in (after they change their own details). A
   // failure keeps the session: a blip on /auth/me must not sign out someone whose save
   // just succeeded. A real expiry still signs them out, through the api client's 401
@@ -84,7 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     restoreSession();
-  }, [fetchCurrentUser]);
+  }, []);
 
   // Listen for forced logout (e.g., refresh token expired)
   useEffect(() => {

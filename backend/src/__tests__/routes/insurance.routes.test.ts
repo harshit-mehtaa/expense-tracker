@@ -137,6 +137,19 @@ describe('POST /api/insurance', () => {
     expect(createMock).toHaveBeenCalled();
   });
 
+  it('converts endDate/maturityDate strings into Date objects for the service', async () => {
+    const res = await request(app)
+      .post('/api/insurance')
+      .send({ ...VALID_BODY, endDate: '2040-01-01', maturityDate: '2045-06-30' });
+    expect(res.status).toBe(201);
+    const data = createMock.mock.calls[0][1];
+    expect(data.startDate).toBeInstanceOf(Date);
+    expect(data.endDate).toBeInstanceOf(Date);
+    expect(data.maturityDate).toBeInstanceOf(Date);
+    expect(data.endDate.toISOString()).toBe('2040-01-01T00:00:00.000Z');
+    expect(data.maturityDate.toISOString()).toBe('2045-06-30T00:00:00.000Z');
+  });
+
   it('returns 422 when required fields are missing', async () => {
     const res = await request(app).post('/api/insurance').send({ policyType: 'TERM_LIFE' });
     expect(res.status).toBe(422);

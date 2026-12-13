@@ -208,6 +208,15 @@ describe('POST /api/recurring/generate', () => {
     expect(generateMock).toHaveBeenCalledWith('u1');
   });
 
+  it('writes no audit row when the run generates nothing', async () => {
+    generateMock.mockResolvedValue({ generated: 0 });
+    const res = await request(app).post('/api/recurring/generate');
+    expect(res.status).toBe(200);
+    expect(res.body.data.generated).toBe(0);
+    expect(generateMock).toHaveBeenCalledWith('u1');
+    expect(recordAuditLog).not.toHaveBeenCalled();
+  });
+
   it("names the owner in the audit row, so a member sees an admin's run for them", async () => {
     await request(adminApp).post(`/api/recurring/generate?targetUserId=${VALID_TARGET_ID}`);
     expect(recordAuditLog).toHaveBeenCalledWith(expect.objectContaining({

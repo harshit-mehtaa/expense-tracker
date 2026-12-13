@@ -8,7 +8,7 @@
   // `role` to the literal 'ADMIN', making every MEMBER_USER call site a silent error.
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": ["vitest/globals", "@testing-library/jest-dom"],
+    "types": ["vitest/globals", "@testing-library/jest-dom/vitest"],
     // Tests run on Node 24 and use Array/String .at(); app code stays on ES2020 (lib in
     // tsconfig.json) because it ships to browsers. @types/node <= 20 used to declare
     // RelativeIndexable globally and hid this; @types/node 24 no longer does.

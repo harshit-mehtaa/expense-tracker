@@ -273,6 +273,26 @@ describe('refresh cookie Domain attribute', () => {
     expect(await loginFrom('localhost')).not.toContain('Domain=');
   });
 
+  it('logout clears the refresh cookie once (host-only) when COOKIE_DOMAIN is blank', async () => {
+    env.COOKIE_DOMAIN = '';
+    const res = await request(makeApp()).post('/api/auth/logout').set('Host', 'app.example.com');
+    expect(res.status).toBe(200);
+    const cookies = ([] as string[]).concat(res.headers['set-cookie'] ?? []);
+    const cleared = cookies.filter((c) => c.startsWith('refreshToken=;'));
+    expect(cleared).toHaveLength(1);
+    expect(cleared[0]).not.toContain('Domain=');
+  });
+
+  it('logout additionally clears the domain-scoped refresh cookie when COOKIE_DOMAIN is set', async () => {
+    env.COOKIE_DOMAIN = 'example.com';
+    const res = await request(makeApp()).post('/api/auth/logout').set('Host', 'localhost');
+    expect(res.status).toBe(200);
+    const cookies = ([] as string[]).concat(res.headers['set-cookie'] ?? []);
+    const cleared = cookies.filter((c) => c.startsWith('refreshToken=;'));
+    expect(cleared).toHaveLength(2);
+    expect(cleared.filter((c) => c.includes('Domain=example.com'))).toHaveLength(1);
+  });
+
   it('strips IPv6 brackets from the request host before the local-host check', async () => {
     // req.hostname yields "[::1]" for an IPv6 literal; the bracket-strip is what lets
     // "::1" match LOCAL_COOKIE_HOSTS and suppress the Domain attribute.
