@@ -129,19 +129,23 @@ docker compose ps -a
 
 ### 5. First login
 
-Open **http://localhost:8080**.
+Open **http://localhost:8080** and sign in as `harshit@mehta.local`.
 
-| Field | Value |
-|-------|-------|
-| Email | `harshit@mehta.local` |
-| Password | `Admin@1234` |
+The password is the one you put in `.env` as `ADMIN_INITIAL_PASSWORD`. Without it, the seed
+generates one and prints it once, when it creates the account:
 
-> ⚠️ Change the admin password immediately after first login.
+```bash
+docker compose logs migrate | grep "Initial password"
+```
+
+Either way, the first sign-in asks for a new password, and the server refuses every other
+request until it is changed.
 
 The seed creates one family ("Mehta Family"), this single ADMIN user, and the shared
 category tree (Salary, Dividend, Groceries, Subscriptions with Netflix / Amazon Prime /
 Google beneath it, and so on). It creates **no financial data** — no accounts,
-transactions, or investments. Re-running the seed is safe; it upserts.
+transactions, or investments. Re-running the seed is safe: it only creates what is missing
+and never changes an account, a password or the family that already exist.
 
 ### 6. Set up your accounts
 
@@ -427,10 +431,21 @@ breaks the pipeline on every machine that does not run that model.
 
 ---
 
-## Default Credentials
+## First Admin Account
 
-| Role | Email | Password |
-|------|-------|----------|
-| Admin | `harshit@mehta.local` | `Admin@1234` |
+The seed creates `harshit@mehta.local` as the only ADMIN, with `ADMIN_INITIAL_PASSWORD` from
+`.env` or, if that is unset, a generated password it prints once (see "First login" above).
+The account must change it at first sign-in.
 
-> Change the admin password immediately after first login.
+Installs from before this change all shared one built-in password. If the admin account
+still has it, the next start flags the account, and the next sign-in asks for a new one.
+
+**Locked out?** Restarting no longer resets the admin password. Another admin can reset it
+from Family Members. Otherwise, give the account a temporary password that it must change at
+next sign-in (replace `Temp-Pass-1`, and the database user and name if yours differ):
+
+```bash
+HASH=$(docker compose exec -T backend node -e "require('bcryptjs').hash(process.argv[1],12).then(console.log)" 'Temp-Pass-1')
+docker compose exec -T db psql -U familyfinance -d familyfinance -c \
+  "UPDATE \"User\" SET \"passwordHash\"='$HASH', \"mustChangePassword\"=true WHERE email='harshit@mehta.local'"
+```

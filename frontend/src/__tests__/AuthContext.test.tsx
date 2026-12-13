@@ -288,6 +288,35 @@ describe('AuthProvider — auth:logout event', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// auth:password-change-required window event
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('AuthProvider — auth:password-change-required event', () => {
+  it('flags the signed-in user, so the route guard sends them to change it', async () => {
+    mockPost.mockResolvedValueOnce({ data: { data: { accessToken: 'tok' } } });
+    mockGet.mockResolvedValueOnce({ data: { data: MOCK_USER } });
+    const { result } = await renderAuth();
+    expect(result.current.user?.mustChangePassword).toBe(false);
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('auth:password-change-required'));
+    });
+
+    expect(result.current.user?.mustChangePassword).toBe(true);
+    expect(result.current.isAuthenticated).toBe(true);
+  });
+
+  it('does nothing when nobody is signed in', async () => {
+    mockPost.mockRejectedValueOnce(new Error('no session'));
+    const { result } = await renderAuth();
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('auth:password-change-required'));
+    });
+    expect(result.current.user).toBeNull();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // refreshUser()
 // ─────────────────────────────────────────────────────────────────────────────
 

@@ -27,16 +27,8 @@ export default function LoginPage() {
   const {
     register,
     handleSubmit,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormData>({ resolver: zodResolver(loginSchema) });
-
-  const fillDemoAdmin = () => {
-    setValue('email', 'harshit@mehta.local', { shouldValidate: true });
-    setValue('password', 'Admin@1234', { shouldValidate: true });
-    setShowPassword(true);
-    setError(null);
-  };
 
   const onSubmit = async (data: LoginFormData) => {
     setError(null);
@@ -130,11 +122,6 @@ export default function LoginPage() {
               {isSubmitting ? 'Signing in...' : 'Sign in'}
             </Button>
 
-            {import.meta.env.DEV && (
-              <Button type="button" variant="outline" className="w-full" onClick={fillDemoAdmin} disabled={isSubmitting}>
-                Use admin demo
-              </Button>
-            )}
           </form>
 
           {/* Not the design's "Nothing is sent to the cloud": index.html loads its fonts

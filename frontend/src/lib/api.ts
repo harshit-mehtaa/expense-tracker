@@ -144,6 +144,16 @@ api.interceptors.response.use(
       }
     }
 
+    // The server refuses everything but /auth/me and the change itself until a forced
+    // password change is done (an admin reset can land mid-session). Say so once, to
+    // AuthContext, which flags the user so the route guard opens the change page, rather
+    // than toasting the same refusal for every query on screen.
+    const code = (error.response?.data as { code?: unknown } | undefined)?.code;
+    if (error.response?.status === 403 && code === 'PASSWORD_CHANGE_REQUIRED') {
+      window.dispatchEvent(new CustomEvent('auth:password-change-required'));
+      return Promise.reject(error);
+    }
+
     if (error.response && !((isRefreshEndpoint || isLoginEndpoint) && error.response.status === 401)) {
       const data = error.response.data as { message?: string } | undefined;
       const message = data?.message ?? `Request failed (${error.response.status})`;

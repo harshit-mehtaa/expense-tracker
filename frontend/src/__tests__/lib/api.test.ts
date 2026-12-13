@@ -390,3 +390,28 @@ describe('413 from a proxy (nginx rejects the body before the backend sees it)',
     expect((apiErrorListener.mock.calls[0][0] as CustomEvent).detail).toEqual({ message: 'Request body too large' });
   });
 });
+
+describe('403 PASSWORD_CHANGE_REQUIRED (the server refuses everything until the password is changed)', () => {
+  it('announces auth:password-change-required instead of showing an error toast', async () => {
+    server.use(http.get(`${BASE}/accounts`, () =>
+      HttpResponse.json({ success: false, message: 'Change your password to continue', code: 'PASSWORD_CHANGE_REQUIRED' }, { status: 403 })));
+    const required = vi.fn();
+    window.addEventListener('auth:password-change-required', required);
+    const err = await api.get('/accounts').catch((e) => e);
+    window.removeEventListener('auth:password-change-required', required);
+    expect(err.response.status).toBe(403);
+    expect(required).toHaveBeenCalledOnce();
+    expect(apiErrorListener).not.toHaveBeenCalled();
+  });
+
+  it('still toasts an ordinary 403', async () => {
+    server.use(http.get(`${BASE}/accounts`, () =>
+      HttpResponse.json({ success: false, message: 'Admin access required', code: 'FORBIDDEN' }, { status: 403 })));
+    const required = vi.fn();
+    window.addEventListener('auth:password-change-required', required);
+    await api.get('/accounts').catch(() => {});
+    window.removeEventListener('auth:password-change-required', required);
+    expect(required).not.toHaveBeenCalled();
+    expect((apiErrorListener.mock.calls[0][0] as CustomEvent).detail).toEqual({ message: 'Admin access required' });
+  });
+});

@@ -37,6 +37,48 @@ function makeNext() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// requireAuth — a pending forced password change
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('requireAuth with a pending password change', () => {
+  const pending = signAccessToken({ ...TEST_PAYLOAD, mustChangePassword: true });
+  const call = (method: string, originalUrl: string, token = pending) => {
+    const next = makeNext();
+    requireAuth(makeReq({ method, originalUrl, headers: { authorization: `Bearer ${token}` } }), makeRes(), next);
+    return next;
+  };
+
+  it('refuses every other route with 403 PASSWORD_CHANGE_REQUIRED', () => {
+    const err = call('GET', '/api/accounts').mock.calls[0][0];
+    expect(err).toBeInstanceOf(AppError);
+    expect(err.statusCode).toBe(403);
+    expect(err.code).toBe('PASSWORD_CHANGE_REQUIRED');
+  });
+
+  it('lets the account read itself and change its password, query string or not', () => {
+    for (const [method, url] of [['GET', '/api/auth/me'], ['POST', '/api/auth/change-password'], ['GET', '/api/auth/me?x=1']]) {
+      const next = call(method, url);
+      expect(next).toHaveBeenCalledWith();
+    }
+  });
+
+  it('matches the method as well as the path', () => {
+    expect(call('POST', '/api/auth/me').mock.calls[0][0].code).toBe('PASSWORD_CHANGE_REQUIRED');
+    expect(call('GET', '/api/auth/change-password').mock.calls[0][0].code).toBe('PASSWORD_CHANGE_REQUIRED');
+  });
+
+  it('does not let a look-alike path through', () => {
+    expect(call('GET', '/api/auth/me/../../accounts').mock.calls[0][0].code).toBe('PASSWORD_CHANGE_REQUIRED');
+    expect(call('GET', '/api/auth/mexyz').mock.calls[0][0].code).toBe('PASSWORD_CHANGE_REQUIRED');
+  });
+
+  it('still lets an ordinary token through anywhere', () => {
+    const next = call('GET', '/api/accounts', signAccessToken(TEST_PAYLOAD));
+    expect(next).toHaveBeenCalledWith();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // requireAuth
 // ─────────────────────────────────────────────────────────────────────────────
 

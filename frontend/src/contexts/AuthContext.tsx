@@ -88,6 +88,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('auth:logout', handleLogout);
   }, [queryClient]);
 
+  // The server refused a call because this account must change its password first
+  // (see lib/api.ts): flag it, and ProtectedRoute sends the user to /change-password.
+  useEffect(() => {
+    const handleRequired = () => {
+      setUser((current) => (current ? { ...current, mustChangePassword: true } : current));
+    };
+    window.addEventListener('auth:password-change-required', handleRequired);
+    return () => window.removeEventListener('auth:password-change-required', handleRequired);
+  }, []);
+
   const login = useCallback(async (email: string, password: string) => {
     authEpoch.current += 1;
     const response = await api.post<{ data: { user: User; accessToken: string } }>('/auth/login', {

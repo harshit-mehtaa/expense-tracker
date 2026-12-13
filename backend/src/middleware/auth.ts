@@ -9,7 +9,23 @@ export interface AuthPayload {
   userId: string;
   email: string;
   role: Role;
+  /** Present only while the account must change its password: see requireAuth. */
+  mustChangePassword?: true;
 }
+
+/** The claims for an account, read from the account itself rather than an older token. */
+export function authPayloadFor(user: { id: string; email: string; role: Role; mustChangePassword: boolean }): AuthPayload {
+  return {
+    userId: user.id,
+    email: user.email,
+    role: user.role,
+    ...(user.mustChangePassword ? { mustChangePassword: true as const } : {}),
+  };
+}
+
+// The only calls an account with a pending forced password change may make: who am I,
+// and change it. The UI redirects such an account too, but the API is what holds the line.
+const ALLOWED_PENDING_PASSWORD_CHANGE = new Set(['GET /api/auth/me', 'POST /api/auth/change-password']);
 
 // Augment Express Request to carry the auth payload
 declare global {
@@ -33,6 +49,12 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
   const token = authHeader.slice(7);
   try {
     const payload = jwt.verify(token, env.JWT_SECRET) as AuthPayload;
+    if (payload.mustChangePassword) {
+      const path = req.originalUrl.split('?')[0];
+      if (!ALLOWED_PENDING_PASSWORD_CHANGE.has(`${req.method} ${path}`)) {
+        return next(new AppError('Change your password to continue', 403, 'PASSWORD_CHANGE_REQUIRED'));
+      }
+    }
     req.user = payload;
     next();
   } catch (err) {

@@ -35,7 +35,9 @@ vi.mock('../config/prisma', () => {
   return { default: mockPrisma, prisma: mockPrisma };
 });
 
-vi.mock('../middleware/auth', () => ({
+vi.mock('../middleware/auth', async (importOriginal) => ({
+  // authPayloadFor stays real: which claims a token carries is what these tests check.
+  authPayloadFor: (await importOriginal<typeof import('../middleware/auth')>()).authPayloadFor,
   signAccessToken: vi.fn().mockReturnValue('mock-access-token'),
   signRefreshToken: vi.fn().mockReturnValue('mock-refresh-token'),
   verifyRefreshToken: vi.fn().mockReturnValue({ userId: 'u1', email: 'test@x.com', role: 'MEMBER' }),
@@ -402,5 +404,40 @@ describe('sign-in activity', () => {
     tokenMock.findUnique.mockResolvedValue({ ...MOCK_STORED_TOKEN, expiresAt: new Date(Date.now() - 1000) });
     await expect(refreshTokens('old-refresh-token')).rejects.toThrow();
     expect(audit).not.toHaveBeenCalled();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A pending forced password change travels in the token, so the server can enforce it
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('mustChangePassword claim', () => {
+  it('login puts mustChangePassword in the token when the account must change its password', async () => {
+    userMock.findUnique.mockResolvedValue({ ...MOCK_USER, mustChangePassword: true });
+    bcryptCompare.mockResolvedValue(true);
+    await login('test@x.com', 'correct-pass');
+    expect(signAccess).toHaveBeenCalledWith({ userId: 'u1', email: 'test@x.com', role: 'MEMBER', mustChangePassword: true });
+  });
+
+  it('login leaves the claim out otherwise', async () => {
+    userMock.findUnique.mockResolvedValue({ ...MOCK_USER, mustChangePassword: false });
+    bcryptCompare.mockResolvedValue(true);
+    await login('test@x.com', 'correct-pass');
+    expect(signAccess).toHaveBeenCalledWith({ userId: 'u1', email: 'test@x.com', role: 'MEMBER' });
+  });
+
+  it('refresh reads the flag from the account, not from the old token', async () => {
+    // An admin reset sets the flag after the old token was issued without it.
+    userMock.findUnique.mockResolvedValue({ ...MOCK_USER, mustChangePassword: true });
+    tokenMock.deleteMany.mockResolvedValue({ count: 1 });
+    await refreshTokens('old-refresh-token');
+    expect(signAccess).toHaveBeenCalledWith({ userId: 'u1', email: 'test@x.com', role: 'MEMBER', mustChangePassword: true });
+  });
+
+  it('refresh leaves the claim out once the password has been changed', async () => {
+    userMock.findUnique.mockResolvedValue({ ...MOCK_USER, mustChangePassword: false });
+    tokenMock.deleteMany.mockResolvedValue({ count: 1 });
+    await refreshTokens('old-refresh-token');
+    expect(signAccess).toHaveBeenCalledWith({ userId: 'u1', email: 'test@x.com', role: 'MEMBER' });
   });
 });

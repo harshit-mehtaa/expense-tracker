@@ -5,6 +5,7 @@ import { AppError } from '../utils/AppError';
 import { ensureCashAccount } from './accountService';
 import {
   AuthPayload,
+  authPayloadFor,
   signAccessToken,
   signRefreshToken,
   verifyRefreshToken,
@@ -53,8 +54,7 @@ export async function login(email: string, password: string): Promise<{ tokens: 
     throw AppError.forbidden('Your account has been deactivated');
   }
 
-  const payload: AuthPayload = { userId: user.id, email: user.email, role: user.role };
-  const tokens = await createTokenPair(payload);
+  const tokens = await createTokenPair(authPayloadFor(user));
 
   // Update last login timestamp
   await prisma.user.update({
@@ -112,8 +112,7 @@ export async function refreshTokens(oldRefreshToken: string): Promise<TokenPair>
     throw AppError.unauthorized('Refresh token is invalid or expired');
   }
 
-  const newPayload: AuthPayload = { userId: user.id, email: user.email, role: user.role };
-  return createTokenPair(newPayload);
+  return createTokenPair(authPayloadFor(user));
 }
 
 /**

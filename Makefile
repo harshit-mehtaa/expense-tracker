@@ -9,7 +9,8 @@ start:
 	docker compose up -d
 	@port=$$(grep -E "^APP_PORT=" .env 2>/dev/null | cut -d= -f2); \
 	  echo "✓ App running at http://localhost:$${port:-8080}"
-	@echo "  Default login: harshit@mehta.local / Admin@1234"
+	@echo "  First login: harshit@mehta.local, password from ADMIN_INITIAL_PASSWORD in .env"
+	@echo "  (or the one printed by: docker compose logs migrate | grep 'Initial password')"
 
 stop:
 	docker compose down
