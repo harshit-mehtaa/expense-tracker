@@ -14,8 +14,15 @@ export interface RecentTransaction {
   type: 'INCOME' | 'EXPENSE' | 'TRANSFER';
   date: string;
   categoryName?: string;
+  /** The category's own colour (hex), for its chip. */
+  categoryColor?: string | null;
   accountLabel?: string;
   memberName?: string;
+  memberColor?: string | null;
+  /** How it was paid (UPI, card, ...), when recorded. */
+  paymentMode?: string | null;
+  /** Moved between the family's own accounts: neither money in nor out. */
+  isTransfer?: boolean;
 }
 
 interface RawRecent {
@@ -24,9 +31,11 @@ interface RawRecent {
   amount: number | string;
   type: RecentTransaction['type'];
   date: string;
-  category?: { name: string } | null;
+  category?: { name: string; color?: string | null } | null;
   bankAccount?: { bankName: string; accountNumberLast4?: string | null } | null;
-  user?: { name: string } | null;
+  user?: { name: string; colorTag?: string | null } | null;
+  paymentMode?: string | null;
+  transferPairId?: string | null;
 }
 
 export async function fetchRecentTransactions(fy: string, targetUserId?: string, limit = 6): Promise<RecentTransaction[]> {
@@ -40,10 +49,14 @@ export async function fetchRecentTransactions(fy: string, targetUserId?: string,
     type: tx.type,
     date: tx.date,
     categoryName: tx.category?.name,
+    categoryColor: tx.category?.color ?? null,
     accountLabel: tx.bankAccount
       ? [tx.bankAccount.bankName, tx.bankAccount.accountNumberLast4 && `··${tx.bankAccount.accountNumberLast4}`].filter(Boolean).join(' ')
       : undefined,
     memberName: tx.user?.name,
+    memberColor: tx.user?.colorTag ?? null,
+    paymentMode: tx.paymentMode ?? null,
+    isTransfer: tx.type === 'TRANSFER' || !!tx.transferPairId,
   }));
 }
 

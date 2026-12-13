@@ -1,0 +1,210 @@
+import { useState } from 'react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight } from 'lucide-react';
+import { CHART_PALETTE } from '@/lib/chartUtils';
+import type { AllocationSlice } from '@/lib/homeMetrics';
+import { LOAN_LABEL } from '@/lib/memberNetWorth';
+import type { NetWorthTrend } from '@/api/dashboard';
+import { cn } from '@/lib/utils';
+import { Amount, CardLink, HomeCard } from './homeParts';
+
+export interface OwedLine {
+  key: string;
+  name: string;
+  sub: string;
+  amount: number;
+}
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** What is owed, one line a loan (lender and rate under its type) plus the cards. */
+export function owedLines(
+  loans: Array<{ id: string; loanType: string; lenderName: string; interestRate: number; outstandingBalance: number; outstandingBalanceShare?: number; closedAt?: string | null }>,
+  cards: { debt: number; count: number },
+): OwedLine[] {
+  const lines: OwedLine[] = loans
+    .map((l) => ({ l, amount: Number(l.outstandingBalanceShare ?? l.outstandingBalance) }))
+    .filter(({ l, amount }) => !l.closedAt && amount > 0)
+    .sort((a, b) => b.amount - a.amount)
+    .map(({ l, amount }) => ({
+      key: l.id,
+      name: LOAN_LABEL[l.loanType] ?? 'Loan',
+      sub: `${l.lenderName}, ${Number(l.interestRate).toFixed(2).replace(/\.?0+$/, '')}%`,
+      amount,
+    }));
+  if (cards.debt > 0) {
+    lines.push({ key: 'cards', name: 'Credit cards', sub: `${cards.count} ${cards.count === 1 ? 'card' : 'cards'}`, amount: cards.debt });
+  }
+  return lines;
+}
+
+/** "01/12/2026" for the first of the month `YYYY-MM`. */
+function firstOf(month: string): string {
+  const [y, m] = month.split('-');
+  return `01/${m}/${y}`;
+}
+
+function Delta({ change, label }: { change: { change: number; complete: boolean } | null; label: string }) {
+  if (!change) return null;
+  const up = change.change >= 0;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className={cn('inline-flex items-center gap-0.5 font-semibold', up ? 'text-success-ink' : 'text-danger-ink')}>
+        {up ? <ArrowUpRight className="h-[15px] w-[15px]" aria-hidden="true" /> : <ArrowDownRight className="h-[15px] w-[15px]" aria-hidden="true" />}
+        <Amount v={change.change} short signed />
+      </span>
+      <span className="text-muted-foreground">
+        {label}
+        {!change.complete && <span title="A member had no snapshot for a month, so their last earlier figure is used"> (partial)</span>}
+      </span>
+    </span>
+  );
+}
+
+/** The FY's net worth as a line: snapshots carried forward, today at the end. */
+function NetWorthTrendLine({ trend }: { trend: NetWorthTrend }) {
+  const points = trend.points.filter((p): p is { month: string; netWorth: number; complete: boolean } => p.netWorth !== null);
+  if (points.length < 2) {
+    return (
+      <div className="mt-6 border-t border-border pt-5">
+        <p className="text-[13px] text-muted-foreground">Net worth this FY</p>
+        <p className="mt-2 text-[13px] text-muted-foreground">
+          The line fills in month by month: Home records a figure each month it is opened.
+        </p>
+      </div>
+    );
+  }
+  const W = 600;
+  const H = 84;
+  const pad = 6;
+  const values = points.map((p) => p.netWorth);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const x = (i: number) => (i / (points.length - 1)) * W;
+  const y = (v: number) => H - pad - ((v - min) / (max - min || 1)) * (H - pad * 2);
+  const pts = points.map((p, i) => `${x(i).toFixed(1)},${y(p.netWorth).toFixed(1)}`).join(' ');
+  const first = points[0];
+  const last = points[points.length - 1];
+  return (
+    <div className="mt-6 border-t border-border pt-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <p className="text-[13px] text-muted-foreground">Net worth this FY</p>
+        <p className="text-[13px] text-muted-foreground">
+          <Amount v={first.netWorth} short /> on {firstOf(first.month).slice(0, 5)}{' '}
+          <ArrowRight className="inline h-3 w-3 align-[-1px]" aria-hidden="true" />{' '}
+          <Amount v={last.netWorth} short className="font-semibold text-foreground" /> today
+        </p>
+      </div>
+      <div className="relative mt-3 h-[84px]" role="img" aria-label={`Net worth by month, ${points.length} months`}>
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
+          <polygon points={`0,${H} ${pts} ${W},${H}`} className="fill-primary/[0.08]" />
+          <polyline points={pts} fill="none" className="stroke-primary" strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <span
+          aria-hidden="true"
+          className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-[3px] ring-card"
+          style={{ left: '100%', top: `${(y(last.netWorth) / H) * 100}%` }}
+        />
+      </div>
+      <div className="mt-2 flex justify-between text-[11.5px] text-muted-foreground" aria-hidden="true">
+        {points.map((p) => <span key={p.month}>{MONTH_SHORT[Number(p.month.slice(5)) - 1]}</span>)}
+      </div>
+    </div>
+  );
+}
+
+export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, owed, trend }: {
+  title: string;
+  netWorth: number;
+  slices: AllocationSlice[];
+  totalAssets: number;
+  totalOwed: number;
+  owed: OwedLine[];
+  trend: NetWorthTrend | undefined;
+}) {
+  const [focus, setFocus] = useState<string | null>(null);
+  const thisMonth = trend?.points[trend.points.length - 1]?.month;
+  return (
+    <HomeCard labelledBy="home-net-worth" className="xl:col-span-8">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <h2 id="home-net-worth" className="text-[15px] font-medium text-muted-foreground">{title}</h2>
+        <CardLink to="/accounts">See accounts</CardLink>
+      </div>
+      <p className="mt-2 font-display text-[40px] font-semibold leading-none tracking-[-0.035em] sm:text-[58px]">
+        <Amount v={netWorth} />
+      </p>
+      {trend && (trend.sinceMonthStart || trend.sinceFyStart) ? (
+        <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13.5px]">
+          {thisMonth && <Delta change={trend.sinceMonthStart} label={`since ${firstOf(thisMonth)}`} />}
+          <Delta change={trend.sinceFyStart} label="since the FY began" />
+        </div>
+      ) : (
+        <p className="mt-3 text-[13px] text-muted-foreground">No earlier month on record to compare with yet.</p>
+      )}
+
+      {slices.length > 0 && (
+        <div className="mt-7">
+          <div
+            className="flex h-4 w-full gap-[3px]"
+            role="img"
+            aria-label={`Asset mix: ${slices.map((s) => `${s.label} ${Math.round(s.pct)}%`).join(', ')}`}
+          >
+            {slices.map((s, i) => (
+              <div
+                key={s.key}
+                onMouseEnter={() => setFocus(s.key)}
+                onMouseLeave={() => setFocus(null)}
+                className={cn('h-full min-w-[4px] rounded-[5px] transition-opacity', focus && focus !== s.key && 'opacity-30')}
+                style={{ width: `${s.pct}%`, backgroundColor: CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length] }}
+              />
+            ))}
+          </div>
+          <ul className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3" aria-label="What you own, by class">
+            {slices.map((s, i) => (
+              <li
+                key={s.key}
+                className={cn('min-w-0 transition-opacity', focus && focus !== s.key && 'opacity-45')}
+                onMouseEnter={() => setFocus(s.key)}
+                onMouseLeave={() => setFocus(null)}
+              >
+                <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" aria-hidden="true" style={{ backgroundColor: CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length] }} />
+                  <span className="truncate">{s.label}</span>
+                </div>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <span className="font-display text-[19px] font-semibold tracking-[-0.01em]"><Amount v={s.value} short /></span>
+                  <span className="text-[12.5px] text-muted-foreground">{Math.round(s.pct)}%</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="mt-7 grid gap-5 border-t border-border pt-5 sm:grid-cols-2">
+        <div>
+          <p className="text-[13px] text-muted-foreground">What you own</p>
+          <p className="mt-1 font-display text-[22px] font-semibold tracking-[-0.01em]"><Amount v={totalAssets} /></p>
+          <p className="mt-2 text-[13px] leading-snug text-muted-foreground">Property, investments, deposits, gold and other assets at today’s values.</p>
+        </div>
+        <div>
+          <p className="text-[13px] text-muted-foreground">What you owe</p>
+          <p className="mt-1 font-display text-[22px] font-semibold tracking-[-0.01em]"><Amount v={-totalOwed} /></p>
+          {owed.length > 0 ? (
+            <ul className="mt-2 space-y-1.5 text-[13.5px]">
+              {owed.map((l) => (
+                <li key={l.key} className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 truncate"><span className="text-foreground">{l.name}</span> <span className="text-muted-foreground">{l.sub}</span></span>
+                  <Amount v={l.amount} className="font-medium" />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-[13px] text-muted-foreground">Nothing owed.</p>
+          )}
+        </div>
+      </div>
+
+      {trend && <NetWorthTrendLine trend={trend} />}
+    </HomeCard>
+  );
+}

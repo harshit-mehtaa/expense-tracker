@@ -125,6 +125,27 @@ export function monthlyBudgetTotal(budgets: Array<{ period: string; amount: numb
   }, 0);
 }
 
+/** Today's IST day of the month and how many days the month has: the budget ring's
+ *  even-pace tick sits at day / daysInMonth. */
+export function monthDay(now: Date): { day: number; daysInMonth: number } {
+  const p = istParts(now);
+  return { day: p.day, daysInMonth: new Date(Date.UTC(p.year, p.month, 0)).getUTCDate() };
+}
+
+/** "15/12" and "Tue" for an instant's IST day: the Next 30 days date column. */
+export function istDayMonth(value: Date | string): { dm: string; weekday: string } {
+  const p = istParts(new Date(value));
+  const weekday = new Date(Date.UTC(p.year, p.month - 1, p.day)).toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' });
+  return { dm: `${String(p.day).padStart(2, '0')}/${String(p.month).padStart(2, '0')}`, weekday };
+}
+
+/** "Today", "Tomorrow", "In 5 days". */
+export function relativeDays(days: number): string {
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Tomorrow';
+  return `In ${days} days`;
+}
+
 export interface MonthPacing {
   /** Share of the budget spent, 0-100+ (not clamped: overspend shows as >100). */
   pct: number;
@@ -208,16 +229,6 @@ export function monthPaceNote(spent: number, previousSpent: number, previousMont
 export function istDayKey(value: Date | string): string {
   const p = istParts(new Date(value));
   return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
-}
-
-/** "Today", "Yesterday", else "Fri, 4 Dec": the heading for one day of activity. */
-export function dayGroupLabel(value: Date | string, now: Date): string {
-  const p = istParts(new Date(value));
-  const away = daysUntil(now, p.year, p.month, p.day);
-  if (away === 0) return 'Today';
-  if (away === -1) return 'Yesterday';
-  const weekday = new Date(Date.UTC(p.year, p.month - 1, p.day)).toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' });
-  return `${weekday}, ${p.day} ${MONTH_SHORT[p.month - 1]}`;
 }
 
 /** Day number and short month of an instant's IST date, for a calendar tile. */

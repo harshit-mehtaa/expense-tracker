@@ -1,0 +1,133 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { axisTicks, tickLabel } from '@/components/home/CashFlowCard';
+import { owedLines } from '@/components/home/NetWorthCard';
+import { monthlyEnvelopes, joinAnd } from '@/components/home/BudgetCard';
+import { signedAmount } from '@/components/home/Next30Card';
+import { Amount } from '@/components/home/homeParts';
+import { TxnAmount } from '@/components/home/RecentCard';
+import { setAmountsHidden } from '@/lib/indianFormat';
+import type { BudgetActualItem } from '@/hooks/useBudgetsVsActuals';
+import type { UpcomingAlert } from '@/api/dashboard';
+import type { RecentTransaction } from '@/api/transactions';
+
+describe('axisTicks / tickLabel', () => {
+  it('rounds the axis to 1, 2, 2.5 or 5 steps that cover the max', () => {
+    expect(axisTicks(0)).toEqual([0]);
+    expect(axisTicks(-5)).toEqual([0]);
+    expect(axisTicks(Number.NaN)).toEqual([0]);
+    expect(axisTicks(300000)).toEqual([0, 100000, 200000, 300000]);
+    expect(axisTicks(318000)).toEqual([0, 200000, 400000]);
+    expect(axisTicks(70000)).toEqual([0, 25000, 50000, 75000]);
+    expect(axisTicks(9)).toEqual([0, 5, 10]);
+  });
+
+  it('labels ticks short: Cr, L, K, rupees, and a bare 0', () => {
+    expect(tickLabel(0)).toBe('0');
+    expect(tickLabel(25000000)).toBe('₹2.5 Cr');
+    expect(tickLabel(200000)).toBe('₹2 L');
+    expect(tickLabel(25000)).toBe('₹25K');
+    expect(tickLabel(500)).toBe('₹500');
+  });
+});
+
+describe('owedLines', () => {
+  const loan = (over: Partial<Parameters<typeof owedLines>[0][number]>) => ({
+    id: 'l', loanType: 'HOME', lenderName: 'HDFC', interestRate: 8.5, outstandingBalance: 100, ...over,
+  });
+
+  it('lists open loans, largest first, the co-owned share where there is one, then the cards', () => {
+    expect(owedLines([
+      loan({ id: 'car', loanType: 'AUTO', lenderName: 'SBI', interestRate: 9, outstandingBalance: 300000 }),
+      loan({ id: 'home', interestRate: 8.25, outstandingBalance: 4000000, outstandingBalanceShare: 2000000 }),
+      loan({ id: 'closed', outstandingBalance: 5000, closedAt: '2026-01-01' }),
+      loan({ id: 'paid', outstandingBalance: 0 }),
+      loan({ id: 'odd', loanType: 'WHATEVER', interestRate: 10.1, outstandingBalance: 1000 }),
+    ], { debt: 18460, count: 2 })).toEqual([
+      { key: 'home', name: 'Home loan', sub: 'HDFC, 8.25%', amount: 2000000 },
+      { key: 'car', name: 'Car loan', sub: 'SBI, 9%', amount: 300000 },
+      { key: 'odd', name: 'Loan', sub: 'HDFC, 10.1%', amount: 1000 },
+      { key: 'cards', name: 'Credit cards', sub: '2 cards', amount: 18460 },
+    ]);
+  });
+
+  it('names one card in the singular, and leaves cards out when nothing is due on them', () => {
+    expect(owedLines([], { debt: 10, count: 1 })).toEqual([{ key: 'cards', name: 'Credit cards', sub: '1 card', amount: 10 }]);
+    expect(owedLines([], { debt: 0, count: 3 })).toEqual([]);
+  });
+});
+
+describe('monthlyEnvelopes', () => {
+  const b = (over: Partial<BudgetActualItem>): BudgetActualItem => ({
+    id: 'b', userId: 'u', categoryId: 'food', amount: 1000, period: 'MONTHLY', fyYear: '2026-27',
+    category: { id: 'food', name: 'Food', color: '#f00', icon: null }, actual: 400, remaining: 600, pctUsed: 40, ...over,
+  });
+
+  it('folds each member’s monthly budget for a category into one envelope, and skips other periods', () => {
+    expect(monthlyEnvelopes([
+      b({ id: '1', userId: 'a' }),
+      b({ id: '2', userId: 'c', amount: '500' as unknown as number, actual: '100' as unknown as number }),
+      b({ id: '3', categoryId: 'fuel', category: { id: 'fuel', name: 'Fuel', color: null, icon: null }, amount: 300, actual: 350 }),
+      b({ id: '4', period: 'FY', amount: 99999 }),
+    ])).toEqual([
+      { key: 'food', name: 'Food', color: '#f00', spent: 500, budget: 1500 },
+      { key: 'fuel', name: 'Fuel', color: null, spent: 350, budget: 300 },
+    ]);
+  });
+});
+
+describe('joinAnd', () => {
+  it('joins names as a sentence would', () => {
+    expect(joinAnd([])).toBe('');
+    expect(joinAnd(['Food'])).toBe('Food');
+    expect(joinAnd(['Food', 'Fuel'])).toBe('Food and Fuel');
+    expect(joinAnd(['Food', 'Fuel', 'Rent'])).toBe('Food, Fuel and Rent');
+  });
+});
+
+describe('signedAmount', () => {
+  const a = (type: UpcomingAlert['type'], amount: number | null = 100): UpcomingAlert =>
+    ({ type, title: 't', amount, dueDate: '2026-12-20', daysUntilDue: 7, entityId: 'e' }) as UpcomingAlert;
+
+  it('is positive for money coming in, negative going out, and absent for budget alerts', () => {
+    expect(signedAmount(a('FD_MATURITY'))).toBe(100);
+    expect(signedAmount(a('RECURRING_INCOME'))).toBe(100);
+    expect(signedAmount(a('EMI'))).toBe(-100);
+    expect(signedAmount(a('BUDGET_ALERT'))).toBeNull();
+    expect(signedAmount(a('EMI', null))).toBeNull();
+  });
+});
+
+describe('Amount / TxnAmount', () => {
+  afterEach(() => setAmountsHidden(false));
+
+  it('writes whole or short rupees, signed and toned, with the paise in the tooltip', () => {
+    render(<>
+      <Amount v={-1284.5} />
+      <Amount v={318000} short signed tone="auto" />
+      <Amount v={-50} tone="auto" />
+      <Amount v={0} signed tone="auto" />
+      <Amount v={-0.2} />
+    </>);
+    expect(screen.getByText('−₹1,285')).toHaveAttribute('title', '-₹1,284.50');
+    expect(screen.getByText(/^\+₹3\.18/)).toHaveClass('text-success-ink');
+    expect(screen.getByText('−₹50')).toHaveClass('text-warning-ink');
+    expect(screen.getAllByText('₹0')).toHaveLength(2);
+  });
+
+  it('marks a transfer with an icon and no sign', () => {
+    const tx = { id: 't', description: 'Move', amount: -5000, type: 'EXPENSE', date: '2026-12-01', isTransfer: true } as RecentTransaction;
+    render(<MemoryRouter><TxnAmount tx={tx} /></MemoryRouter>);
+    expect(screen.getByLabelText('Transfer')).toBeInTheDocument();
+    expect(screen.getByText('₹5,000')).toBeInTheDocument();
+  });
+
+  it('hides the figures, tick labels too, while amounts are hidden', () => {
+    setAmountsHidden(true);
+    render(<Amount v={318000} />);
+    expect(screen.queryByText(/318/)).toBeNull();
+    expect(tickLabel(200000)).toBe('••');
+    expect(tickLabel(0)).toBe('0');
+  });
+});

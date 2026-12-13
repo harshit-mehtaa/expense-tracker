@@ -25,18 +25,24 @@ describe('fetchRecentTransactions', () => {
   it('flattens the joins and parses Decimal-string amounts', async () => {
     capture('get', '/transactions', {
       data: [
-        { id: 't1', description: 'Swiggy', amount: '1284.50', type: 'EXPENSE', date: '2026-12-10',
-          category: { name: 'Groceries' }, bankAccount: { bankName: 'HDFC', accountNumberLast4: '4021' }, user: { name: 'Ananya' } },
+        { id: 't1', description: 'Swiggy', amount: '1284.50', type: 'EXPENSE', date: '2026-12-10', paymentMode: 'UPI',
+          category: { name: 'Groceries', color: '#c2410c' }, bankAccount: { bankName: 'HDFC', accountNumberLast4: '4021' },
+          user: { name: 'Ananya', colorTag: '#0369a1' } },
         { id: 't2', description: 'Cash', amount: 100, type: 'INCOME', date: '2026-12-09',
           category: null, bankAccount: { bankName: 'SBI', accountNumberLast4: null }, user: null },
         { id: 't3', description: 'Bare', amount: 5, type: 'TRANSFER', date: '2026-12-08' },
+        { id: 't4', description: 'To savings', amount: 50, type: 'EXPENSE', date: '2026-12-07', transferPairId: 'p-1' },
       ],
     });
     const rows = await fetchRecentTransactions('2026-27');
     expect(rows[0]).toEqual({ id: 't1', description: 'Swiggy', amount: 1284.5, type: 'EXPENSE', date: '2026-12-10',
-      categoryName: 'Groceries', accountLabel: 'HDFC ··4021', memberName: 'Ananya' });
-    expect(rows[1]).toMatchObject({ categoryName: undefined, accountLabel: 'SBI', memberName: undefined });
-    expect(rows[2].accountLabel).toBeUndefined();
+      categoryName: 'Groceries', categoryColor: '#c2410c', accountLabel: 'HDFC ··4021', memberName: 'Ananya',
+      memberColor: '#0369a1', paymentMode: 'UPI', isTransfer: false });
+    expect(rows[1]).toMatchObject({ categoryName: undefined, categoryColor: null, accountLabel: 'SBI', memberName: undefined,
+      memberColor: null, paymentMode: null, isTransfer: false });
+    expect(rows[2]).toMatchObject({ accountLabel: undefined, isTransfer: true });
+    // An expense leg of a move between own accounts is a transfer too.
+    expect(rows[3].isTransfer).toBe(true);
   });
 
   it('copes with a missing data array', async () => {

@@ -1,49 +1,36 @@
 import { useQuery } from '@tanstack/react-query';
 import { keepPreviousFYOf } from '@/lib/queryPlaceholders';
-import {
-  AreaChart,
-  Area,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-} from 'recharts';
-import { CHART_PALETTE, useChartGradients, CustomTooltip, AXIS_STYLE, reportCategoryName } from '@/lib/chartUtils';
 import { toDateInputValue } from '@/lib/dateFormat';
-import { ArrowUpRight, ArrowDownRight, EyeOff } from 'lucide-react';
+import { EyeOff } from 'lucide-react';
 import { useFY } from '@/contexts/FYContext';
 import { getCurrentFY } from '@/lib/financialYear';
-import { fetchDashboardSummary, fetchCashflow, fetchUpcomingAlerts, fetchSpendingByCategory, fetchNetWorthStatement, type CashflowMonth, type UpcomingAlert } from '@/api/dashboard';
+import { fetchDashboardSummary, fetchCashflow, fetchUpcomingAlerts, fetchNetWorthStatement, fetchNetWorthTrend, fetchFamilyOverview, type CashflowMonth, type UpcomingAlert } from '@/api/dashboard';
+import { loansApi } from '@/api/loans';
 import { useAuth } from '@/contexts/AuthContext';
 import { useHideAmounts } from '@/contexts/HideAmountsContext';
 import { INRDisplay } from '@/components/shared/INRDisplay';
-import { formatINR, formatINRShort, formatINRWhole, formatINRHeadline } from '@/lib/indianFormat';
-import { fetchRecentTransactions, type RecentTransaction } from '@/api/transactions';
+import { formatINRShort, formatINRHeadline } from '@/lib/indianFormat';
+import { fetchRecentTransactions } from '@/api/transactions';
 import { firstName as memberFirstName } from '@/lib/memberAvatar';
-import { MerchantTile } from '@/components/transactions/MerchantTile';
 import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { HomeLoading } from '@/components/home/HomeLoading';
 import { FYSelect } from '@/components/shared/FYSelect';
 import { SearchField } from '@/components/shared/SearchField';
 import {
   assetClassSlices,
-  dateTile,
-  dayGroupLabel,
   formatLongDate,
   fyMonths,
   fyProgress,
   fyTaxDates,
   greeting,
-  istDayKey,
+  monthDay,
   monthName,
   monthPaceNote,
   monthPacing,
   monthlyBudgetTotal,
 } from '@/lib/homeMetrics';
 import { cn } from '@/lib/utils';
-import { useBudgetsVsActuals } from '@/hooks/useBudgetsVsActuals';
+import { useBudgetsVsActuals, type BudgetActualItem } from '@/hooks/useBudgetsVsActuals';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '@/lib/api';
@@ -52,6 +39,13 @@ import { useNetWorthSnapshots } from '@/components/home/useNetWorthSnapshots';
 import { WelcomeHome } from '@/components/home/WelcomeHome';
 import { MemberHome } from '@/components/home/MemberHome';
 import { alertsQueryKey } from '@/lib/alertMeta';
+import { CardHead } from '@/components/ui/card';
+import { HomeCard, CardLink } from '@/components/home/homeParts';
+import { NetWorthCard, owedLines } from '@/components/home/NetWorthCard';
+import { BudgetCard, monthlyEnvelopes } from '@/components/home/BudgetCard';
+import { CashFlowCard } from '@/components/home/CashFlowCard';
+import { Next30Card } from '@/components/home/Next30Card';
+import { RecentCard } from '@/components/home/RecentCard';
 
 /**
  * Named + exported (not inlined in the AreaChart's onClick prop) so it can be unit
@@ -83,15 +77,6 @@ export function handleCashflowClick(
   // out as 31 Jul -> 30 Aug for "Aug 26".
   navigate(`/transactions?startDate=${toDateInputValue(start)}&endDate=${toDateInputValue(end)}`);
 }
-
-/** Alerts that take money out; FD/RD maturities pay in, budget alerts are not payments. */
-/** How many upcoming and recent rows a phone shows; the rest wait on their own pages. */
-const PHONE_ROWS = 3;
-
-const OUTGOING_ALERTS = new Set<UpcomingAlert['type']>([
-  'EMI', 'SIP', 'INSURANCE_PREMIUM', 'ADVANCE_TAX', 'SUBSCRIPTION_TRIAL', 'SUBSCRIPTION_RENEWAL',
-  'RECURRING_EXPENSE',
-]);
 
 const ALERT_KIND: Record<UpcomingAlert['type'], string> = {
   EMI: 'Loan EMI',
@@ -149,7 +134,6 @@ function AdminDashboard() {
 function AdminHome() {
   const { selectedFY } = useFY();
   const { user } = useAuth();
-  const { gradIds, GradDefs } = useChartGradients();
   const navigate = useNavigate();
   const { isAdmin, viewUserId, isMembersLoading } = useMemberSelector();
   const isViewingFamilyWide = isAdmin && !viewUserId;
@@ -175,39 +159,53 @@ function AdminHome() {
 
   const { data: budgetActuals } = useBudgetsVsActuals(selectedFY, viewUserId);
 
-  // One month of spending by category, for "Where December went". The month joins the
-  // Reports key (['report-spending', fy, viewUserId]) as a 4th part, so it is a separate
-  // entry that every ['report-spending'] invalidation still refreshes.
-  const nowForMonth = new Date();
-  const thisMonth = fyMonths(selectedFY, nowForMonth).find((m) => m.state === 'current');
-  const monthParam = thisMonth ? `${thisMonth.year}-${String(thisMonth.monthIndex).padStart(2, '0')}` : undefined;
-  const {
-    data: spendingByCat = [],
-    isLoading: spendingLoading,
-    isError: spendingError,
-  } = useQuery({
-    queryKey: ['report-spending', selectedFY, viewUserId, monthParam],
-    queryFn: () => fetchSpendingByCategory(selectedFY, isAdmin ? viewUserId : undefined, monthParam),
-    enabled: !!monthParam,
-  });
-
   // What the family owns, by class, for the net-worth bar. Shared with Reports' Net worth tab.
   const { data: statement } = useQuery({
     queryKey: ['report-networth', viewUserId],
     queryFn: () => fetchNetWorthStatement(isAdmin ? viewUserId : undefined),
   });
 
-  const { data: recent, isError: recentError } = useQuery({
-    queryKey: ['dashboard', 'recent', selectedFY, viewUserId],
-    queryFn: () => fetchRecentTransactions(selectedFY, viewUserId),
+  // The month-start and FY-start deltas and the FY line (snapshots, carried forward).
+  const { data: trend } = useQuery({
+    queryKey: ['dashboard', 'net-worth-trend', selectedFY, viewUserId],
+    queryFn: () => fetchNetWorthTrend(selectedFY, viewUserId),
   });
 
-  const netWorthHistory = useNetWorthSnapshots();
+  // Each loan for "What you owe": the Loans page's key, so the two share one fetch.
+  const { data: loans } = useQuery({
+    queryKey: ['loans', viewUserId],
+    queryFn: () => loansApi.getAll(viewUserId),
+  });
 
-  const netWorthChartData = (netWorthHistory ?? []).slice(-12).map((s) => ({
-    month: new Date(s.snapshotDate).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' }),
-    netWorth: Number(s.netWorth ?? 0),
-  }));
+  const nowForMonth = new Date();
+  const fyMonthList = fyMonths(selectedFY, nowForMonth);
+  const thisMonth = fyMonthList.find((m) => m.state === 'current');
+  const lastMonth = thisMonth ? fyMonthList[fyMonthList.indexOf(thisMonth) - 1] : undefined;
+  const lastMonthParam = lastMonth ? `${lastMonth.year}-${String(lastMonth.monthIndex).padStart(2, '0')}` : undefined;
+  // Last month's envelopes, for the overspend banner. A 5th key part under the budgets
+  // page's ['budgets', 'vs-actuals', fy, user], so every budgets invalidation refreshes it.
+  const { data: lastMonthBudgets } = useQuery({
+    queryKey: ['budgets', 'vs-actuals', selectedFY, viewUserId, lastMonthParam],
+    queryFn: () => api.get<{ data: BudgetActualItem[] }>('/budgets/vs-actuals', {
+      params: { fy: selectedFY, month: lastMonthParam, ...(viewUserId ? { targetUserId: viewUserId } : {}) },
+    }).then((r) => r.data.data),
+    enabled: !!lastMonthParam,
+  });
+
+  // "Spent by": each member's spending this month. Admin-only route, family-wide only.
+  const { data: family } = useQuery({
+    queryKey: ['dashboard', 'family-overview', selectedFY],
+    queryFn: () => fetchFamilyOverview(selectedFY),
+    enabled: isViewingFamilyWide && !!thisMonth,
+  });
+
+  const { data: recent, isError: recentError } = useQuery({
+    queryKey: ['dashboard', 'recent', selectedFY, viewUserId],
+    queryFn: () => fetchRecentTransactions(selectedFY, viewUserId, 8),
+  });
+
+  // Records this month's snapshot for the line (it is what fills the trend in).
+  useNetWorthSnapshots();
 
   if (summaryLoading || (isAdmin && isMembersLoading)) return <HomeLoading name={user?.name} />;
 
@@ -233,14 +231,24 @@ function AdminHome() {
     return !m || m.state !== 'future';
   });
   const isCurrentFY = monthOfFY !== null;
-  const dueTotal = (alerts ?? []).reduce((sum, a) => sum + (OUTGOING_ALERTS.has(a.type) && a.amount != null ? Number(a.amount) : 0), 0);
+  const today = monthDay(now);
+  const envelopes = monthlyEnvelopes(budgetActuals ?? []);
+  const overLastMonth = lastMonth ? monthlyEnvelopes(lastMonthBudgets ?? []).filter((e) => e.spent > e.budget) : [];
+  const lastMonthOver = lastMonth && overLastMonth.length > 0
+    ? { monthIndex: lastMonth.monthIndex, names: overLastMonth.map((e) => e.name), by: overLastMonth.reduce((t, e) => t + e.spent - e.budget, 0) }
+    : null;
+  const familyRow = currentMonth ? family?.chartData.find((r) => r.month === currentMonth.label) : undefined;
+  const spentBy = isViewingFamilyWide && family && familyRow
+    ? family.members
+      .map((m) => ({ id: m.id, name: memberFirstName(m.name), color: m.colorTag, amount: Number(familyRow[m.id] ?? 0) }))
+      .filter((m) => m.amount > 0)
+    : null;
+  const owed = owedLines(loans ?? [], {
+    debt: Number(statement?.creditCardDebt ?? 0),
+    count: Array.isArray(statement?.creditCardAccounts) ? statement.creditCardAccounts.length : 0,
+  });
 
   const netWorth = summary?.netWorth ?? 0;
-  const change = summary?.netWorthChangePct;
-  const changeUp = (summary?.netWorthChange ?? change ?? 0) >= 0;
-  const savingsRate = summary?.savingsRate ?? 0;
-  // Blue like the mock; red only when more went out than came in.
-  const savingsTone = savingsRate < 0 ? 'text-danger-ink' : 'text-primary-text';
 
   return (
     <div className="space-y-5">
@@ -263,124 +271,59 @@ function AdminHome() {
 
       <HiddenAmountsNote />
 
-      {/* Net worth + this month. While a newly picked FY loads, the last FY's figures stay
-          (so the page doesn't blank) but are dimmed and marked busy, not passed off as the new year's. */}
-      <div aria-busy={summaryStale || undefined} className={cn('grid gap-5 transition-opacity lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]', summaryStale && 'opacity-50')}>
-        <section data-card="" aria-labelledby="home-net-worth" className="dot-grid rounded-3xl border border-border bg-card p-6 md:p-7 min-w-0">
-          <div className="flex items-center justify-between gap-3">
-            <h2 id="home-net-worth" className="eyebrow">{isViewingFamilyWide ? 'Family net worth' : 'Net worth'}</h2>
-            <Link to="/reports" className="text-sm font-semibold text-primary-text hover:underline">Breakdown</Link>
-          </div>
-          <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3">
-            <p className="font-display font-semibold leading-none tracking-[-0.045em] text-[2.25rem] sm:text-[4.25rem]">
-              <span className="mr-1 align-top text-[0.42em] text-primary-text">₹</span>
-              {formatINRWhole(netWorth)}
-            </p>
-            <div className="space-y-1.5 pb-1.5">
-              {summary?.netWorthChange !== undefined ? (
-                <div className={cn(
-                  'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold',
-                  changeUp ? 'bg-success/[0.12] text-success-ink' : 'bg-danger/[0.12] text-danger-ink',
-                )}>
-                  {changeUp ? <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" /> : <ArrowDownRight className="h-3.5 w-3.5" aria-hidden="true" />}
-                  <span><WholeINR amount={Math.abs(summary.netWorthChange)} /> since 1 April</span>
-                </div>
-              ) : (
-                <p className="text-xs text-faint">No snapshot from 1 April to compare with yet</p>
-              )}
-              <p className="hidden text-sm text-muted-foreground md:block">
-                <INRDisplay amount={netWorth} headline />
-                {change !== undefined && change !== 0 && (
-                  <> · {change > 0 ? 'up' : 'down'} {Math.abs(change).toFixed(1)}% this financial year</>
-                )}
-              </p>
-            </div>
-          </div>
-
-          {netWorthChartData.length > 1 && (
-            <div className="mt-5 hidden min-w-0 overflow-hidden md:block" aria-label="Net worth, monthly snapshots" role="img">
-              <ResponsiveContainer width="100%" height={130}>
-                <AreaChart data={netWorthChartData} margin={{ top: 4, right: 4, left: 4, bottom: 0 }}>
-                  <GradDefs />
-                  <XAxis dataKey="month" {...AXIS_STYLE} interval="preserveStartEnd" />
-                  <YAxis hide domain={['dataMin', 'dataMax']} />
-                  <Tooltip content={<CustomTooltip formatter={(v) => formatINRShort(v)} />} />
-                  <Area type="monotone" dataKey="netWorth" name="Net worth" stroke={CHART_PALETTE.net}
-                    fill={`url(#${gradIds.net})`} strokeWidth={2} dot={false} />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-
-          {slices.length > 0 && (
-            <div className="mt-5">
-              <div className="flex h-2.5 gap-1 overflow-hidden rounded-full" aria-hidden="true">
-                {slices.map((s, i) => (
-                  <div key={s.key} className="h-full rounded-full" style={{ width: `${s.pct}%`, backgroundColor: CHART_PALETTE.categorical[i] }} />
-                ))}
-              </div>
-              <ul className="mt-3 hidden flex-wrap gap-x-5 gap-y-1.5 text-sm text-muted-foreground md:flex" aria-label="What the family owns, by class">
-                {slices.map((s, i) => (
-                  <li key={s.key} className="flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: CHART_PALETTE.categorical[i] }} />
-                    {s.label} {Math.round(s.pct)}%
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <p className="mt-3 hidden text-xs text-faint md:block">
-            Assets <WholeINR amount={summary?.totalAssets ?? 0} /> · Loans and card dues <WholeINR amount={-(summary?.totalLiabilities ?? 0)} />
-          </p>
-        </section>
-
-        <section data-card="" aria-labelledby="home-month" className="rounded-3xl border border-border bg-card p-6 md:p-7 min-w-0">
-          <h2 id="home-month" className="eyebrow">
-            {currentMonth ? `${monthName(currentMonth.monthIndex)} so far` : 'This month'}
-          </h2>
-          {!currentMonth ? (
-            <p className="mt-4 text-sm text-muted-foreground">
-              FY {selectedFY} is not the current financial year. Switch to the current one to see how this month is pacing.
-            </p>
-          ) : monthBudget > 0 ? (
-            <>
-              <div className="mt-5 flex items-center gap-5">
-                <div className="hidden md:block"><BudgetRing pct={pacing.pct} /></div>
-                <div className="min-w-0">
-                  <p className="figure text-[2rem] leading-none"><INRDisplay amount={monthSpent} headline /></p>
-                  <p className="mt-1.5 text-sm text-muted-foreground">of <INRDisplay amount={monthBudget} headline /> monthly budget</p>
-                </div>
-              </div>
-              <div className="mt-4 h-2 overflow-hidden rounded-full bg-track md:hidden" aria-hidden="true">
-                <div className={cn('h-full rounded-full', pacing.pct > 100 ? 'bg-danger' : 'bg-primary')} style={{ width: `${Math.min(100, pacing.pct)}%` }} />
-              </div>
-              <div className="mt-6 hidden grid-cols-2 gap-3 md:grid">
-                <div className="rounded-[18px] bg-muted p-4">
-                  <p className="text-xs text-muted-foreground">Left to spend</p>
-                  <p className="figure mt-1 text-xl"><INRDisplay amount={pacing.left} headline /></p>
-                </div>
-                <div className="rounded-[18px] bg-muted p-4">
-                  <p className="text-xs text-muted-foreground">Per day, {pacing.daysLeft} {pacing.daysLeft === 1 ? 'day' : 'days'}</p>
-                  <p className="figure mt-1 text-xl"><INRDisplay amount={pacing.perDay} headline /></p>
-                </div>
-              </div>
-              <p className="mt-4 hidden text-xs text-faint md:block">
-                {paceNote ?? 'Monthly budget combines every budget, with quarterly and yearly ones spread evenly.'}
-              </p>
-            </>
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div aria-busy={summaryStale || undefined} className={cn('grid min-w-0 gap-5 transition-opacity xl:col-span-12 xl:grid-cols-12', summaryStale && 'opacity-50')}>
+          <NetWorthCard
+            title={isViewingFamilyWide ? 'Family net worth' : 'Net worth'}
+            netWorth={netWorth}
+            slices={slices}
+            totalAssets={summary?.totalAssets ?? 0}
+            totalOwed={summary?.totalLiabilities ?? 0}
+            owed={owed}
+            trend={trend}
+          />
+          {currentMonth && monthBudget > 0 ? (
+            <BudgetCard
+              monthIndex={currentMonth.monthIndex}
+              spent={monthSpent}
+              budget={monthBudget}
+              left={pacing.left}
+              perDay={pacing.perDay}
+              daysLeft={pacing.daysLeft}
+              day={today.day}
+              daysInMonth={today.daysInMonth}
+              scopeLabel={isViewingFamilyWide ? 'Family envelopes' : 'Envelopes'}
+              envelopes={envelopes}
+              spentBy={spentBy}
+              lastMonthOver={lastMonthOver}
+            />
           ) : (
-            <>
-              <p className="figure mt-5 text-[2rem] leading-none"><INRDisplay amount={monthSpent} headline /></p>
-              <p className="mt-1.5 text-sm text-muted-foreground">spent this month</p>
-              <p className="mt-6 text-sm text-muted-foreground">
-                <Link to="/budgets" className="font-semibold text-primary-text hover:underline">Set a budget</Link>{' '}
-                to see what is left and a per-day pace.
-              </p>
-            </>
+            <HomeCard labelledBy="home-month" className="xl:col-span-4">
+              <CardHead
+                id="home-month"
+                title={currentMonth ? `${monthName(currentMonth.monthIndex)} so far` : 'This month'}
+                action={<CardLink to="/budgets">Budgets</CardLink>}
+              />
+              {!currentMonth ? (
+                <p className="mt-4 text-sm text-muted-foreground">
+                  FY {selectedFY} is not the current financial year. Switch to the current one to see how this month is pacing.
+                </p>
+              ) : (
+                <>
+                  <p className="figure mt-5 text-[2rem] leading-none"><INRDisplay amount={monthSpent} headline /></p>
+                  <p className="mt-1.5 text-sm text-muted-foreground">spent this month</p>
+                  {paceNote && <p className="mt-3 text-[13px] text-muted-foreground">{paceNote}</p>}
+                  <p className="mt-6 text-sm text-muted-foreground">
+                    <Link to="/budgets" className="font-semibold text-primary-text hover:underline">Set a budget</Link>{' '}
+                    to see what is left and a per-day pace.
+                  </p>
+                </>
+              )}
+            </HomeCard>
           )}
-        </section>
-      </div>
+        </div>
 
+        <div className="min-w-0 xl:col-span-12">
       {/* The financial year at a glance */}
       <section data-card="" aria-labelledby="home-fy" className="hidden min-w-0 rounded-3xl border border-border bg-card p-6 md:block md:p-7">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -457,280 +400,25 @@ function AdminHome() {
           </div>
         </div>
       </section>
+        </div>
 
-      {/* Cash flow + coming up */}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
-        <section data-card="" aria-labelledby="home-cash" className="hidden min-w-0 rounded-3xl border border-border bg-card p-6 md:block md:p-7">
-          <div className="flex items-center justify-between gap-3">
-            <h2 id="home-cash" className="eyebrow">Cash flow · {isCurrentFY ? 'this FY' : `FY ${selectedFY}`}</h2>
-            <Link to="/reports" className="text-sm font-semibold text-primary-text hover:underline">Monthly report</Link>
-          </div>
-          <dl aria-busy={summaryStale || undefined} className={cn('mt-5 flex flex-wrap gap-x-10 gap-y-4 transition-opacity', summaryStale && 'opacity-50')}>
-            <div>
-              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className="h-2 w-2 rounded-sm bg-success" />Money in</dt>
-              <dd className="figure mt-1 text-[1.75rem] leading-none"><INRDisplay amount={summary?.totalIncome ?? 0} headline /></dd>
-            </div>
-            <div>
-              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className="h-2 w-2 rounded-sm bg-warning" />Spent</dt>
-              <dd className="figure mt-1 text-[1.75rem] leading-none"><INRDisplay amount={summary?.totalExpense ?? 0} headline /></dd>
-            </div>
-            <div>
-              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className="h-2 w-2 rounded-sm bg-primary" />Saved or invested</dt>
-              <dd className={cn('figure mt-1 text-[1.75rem] leading-none', savingsTone)}>{`${Math.round(savingsRate)}%`}</dd>
-            </div>
-          </dl>
-          {cashflowLoading ? (
-            <div className="flex h-56 items-center justify-center">
-              <div className="animate-pulse text-muted-foreground">Loading chart...</div>
-            </div>
-          ) : (
-            <div className="mt-6 min-w-0 overflow-hidden">
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart
-                  data={elapsedCashflow}
-                  margin={{ top: 4, right: 0, left: 0, bottom: 0 }}
-                  barGap={4}
-                  style={{ cursor: 'pointer' }}
-                  onClick={(chartData) => handleCashflowClick(chartData, navigate)}
-                >
-                  <XAxis dataKey="month" {...AXIS_STYLE} />
-                  <YAxis hide />
-                  <Tooltip content={<CustomTooltip formatter={formatINRShort} />} cursor={{ fill: 'hsl(var(--muted))' }} />
-                  <Bar dataKey="income" name="Money in" fill={CHART_PALETTE.income} radius={[4, 4, 0, 0]} maxBarSize={14} />
-                  <Bar dataKey="expense" name="Spent" fill={CHART_PALETTE.expense} radius={[4, 4, 0, 0]} maxBarSize={14} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </section>
-
-        <section data-card="" aria-labelledby="home-upcoming" className="rounded-3xl border border-border bg-card p-6 md:p-7 min-w-0">
-          <div className="flex items-center justify-between gap-3">
-            <h2 id="home-upcoming" className="eyebrow">Next 30 days</h2>
-            {dueTotal > 0 ? (
-              <Link to="/reminders" className="text-sm font-semibold text-muted-foreground hover:underline">
-                <WholeINR amount={dueTotal} /> out
-              </Link>
-            ) : (
-              <Link to="/reminders" className="text-sm font-semibold text-primary-text hover:underline">View all</Link>
-            )}
-          </div>
-          {!alerts || alerts.length === 0 ? (
-            <p className="mt-4 text-sm text-muted-foreground">Nothing due in the next 30 days.</p>
-          ) : (
-            <ul className="mt-4 space-y-4">
-              {alerts.slice(0, 6).map((alert, i) => {
-                const tile = dateTile(alert.dueDate);
-                const soon = alert.daysUntilDue <= 3;
-                return (
-                  <li key={alert.entityId} className={cn('flex items-center gap-3', i >= PHONE_ROWS && 'max-md:hidden')}>
-                    <div className={cn(
-                      'flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl leading-none',
-                      soon ? 'bg-primary text-primary-foreground' : 'bg-primary/[0.08] text-primary-text',
-                    )}>
-                      <span className="font-display text-lg font-bold">{tile.day}</span>
-                      <span className="mt-0.5 text-[10px] font-semibold uppercase">{tile.month}</span>
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold">{alert.title}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {ALERT_KIND[alert.type]} ·{' '}
-                        {alert.daysUntilDue === 0
-                          ? 'due today'
-                          : alert.daysUntilDue === 1
-                          ? 'due tomorrow'
-                          : `in ${alert.daysUntilDue} days`}
-                      </p>
-                    </div>
-                    {alert.amount != null && (
-                      <INRDisplay amount={alert.amount} headline className="text-sm font-bold" />
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+        <CashFlowCard
+          months={elapsedCashflow}
+          totalIn={summary?.totalIncome ?? 0}
+          totalOut={summary?.totalExpense ?? 0}
+          sub={`${isCurrentFY ? `April to ${currentMonth ? monthName(currentMonth.monthIndex) : 'March'}` : `FY ${selectedFY}`}, ${isViewingFamilyWide ? 'whole family' : 'this member'}`}
+          loading={cashflowLoading}
+          currentKey={currentMonth ? `${currentMonth.year}-${currentMonth.monthIndex}` : null}
+          onShowMonth={(m) => handleCashflowClick({ activePayload: [{ payload: m }] }, navigate)}
+        />
+        <Next30Card alerts={alerts} kind={ALERT_KIND} now={now} />
+        <RecentCard rows={recent} isError={recentError} sub={isViewingFamilyWide ? 'Everyone, newest first' : 'Newest first'} />
       </div>
-
-      {/* Recent + where the money went */}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
-        <section data-card="" aria-labelledby="home-recent" className="rounded-3xl border border-border bg-card p-6 md:p-7 min-w-0">
-          <div className="flex items-center justify-between gap-3">
-            <h2 id="home-recent" className="eyebrow">Recent</h2>
-            <Link to="/transactions" className="text-sm font-semibold text-primary-text hover:underline">All transactions</Link>
-          </div>
-          <RecentActivity rows={recent} isError={recentError} showMember={isViewingFamilyWide} now={now} />
-        </section>
-
-        <section data-card="" aria-labelledby="home-where" className="hidden min-w-0 rounded-3xl border border-border bg-card p-6 md:block md:p-7">
-          <div className="flex items-center justify-between gap-3">
-            <h2 id="home-where" className="eyebrow">
-              {currentMonth ? `Where ${monthName(currentMonth.monthIndex)} went` : 'Where the month went'}
-            </h2>
-            <Link to="/budgets" className="text-sm font-semibold text-primary-text hover:underline">Budgets</Link>
-          </div>
-          <div className="mt-4">
-            {(() => {
-              if (!currentMonth) {
-                return (
-                  <p className="text-sm text-muted-foreground">
-                    FY {selectedFY} is not the current financial year. <Link to="/reports" className="font-semibold text-primary-text hover:underline">Reports</Link> has its spending by category.
-                  </p>
-                );
-              }
-              if (spendingLoading) {
-                return (
-                  <div className="h-44 flex items-center justify-center" data-testid="spend-category-loading">
-                    <div className="animate-pulse text-muted-foreground text-sm">Loading spending...</div>
-                  </div>
-                );
-              }
-              if (spendingError) {
-                // A failed BACKGROUND refetch (e.g. after a quick-add's invalidation)
-                // replaces previously-valid rows with this message rather than keeping
-                // them on screen — deliberate, matching Reports.tsx's simpler behavior
-                // rather than adding a stale-data-preserving special case here too.
-                return (
-                  <p className="text-sm text-muted-foreground" data-testid="spend-category-error">
-                    Unable to load spending data.
-                  </p>
-                );
-              }
-              const sorted = [...spendingByCat].sort((a, b) => b.total - a.total);
-              const top = sorted.slice(0, 6);
-              if (top.length === 0) {
-                return (
-                  <p className="text-sm text-muted-foreground">
-                    No spending recorded this month yet.
-                  </p>
-                );
-              }
-              // Floored at 0: a category can legitimately have a negative total
-              // (a refund posted this FY against an expense from a prior FY), and
-              // dividing by a negative or zero denominator would produce
-              // negative-width or NaN CSS. A negative-total row renders a 0-width
-              // bar — "no share of this FY's spend" — rather than garbage.
-              const denominator = Math.max(...top.map((r) => r.total), 0);
-              const rest = sorted.slice(6);
-              return (
-                <div className="space-y-4">
-                  {top.map((row, i) => {
-                    const color = CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length];
-                    const width = denominator > 0 ? (Math.max(0, row.total) / denominator) * 100 : 0;
-                    return (
-                      <div key={row.categoryId ?? `uncategorized-${i}`} data-testid="spend-category-row">
-                        <div className="mb-1.5 flex items-center justify-between gap-3">
-                          <span className="truncate text-sm">{reportCategoryName(row)}</span>
-                          <INRDisplay amount={row.total} headline className="text-sm font-bold" />
-                        </div>
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-track">
-                          <div className="h-2 rounded-full transition-all" data-testid="spend-category-bar" style={{ width: `${width}%`, backgroundColor: color }} />
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {rest.length > 0 && (
-                    <p className="text-xs text-faint">
-                      + {reportCategoryName(rest[0])}{rest.length > 1 ? ` and ${rest.length - 1} more` : ''} · <INRDisplay amount={rest.reduce((s, r) => s + r.total, 0)} headline />
-                    </p>
-                  )}
-                </div>
-              );
-            })()}
-          </div>
-        </section>
-      </div>
-
     </div>
   );
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
-
-/** Share of the month's budget spent, as a ring. Overspend turns it red. */
-function BudgetRing({ pct }: { pct: number }) {
-  const r = 46;
-  const circumference = 2 * Math.PI * r;
-  const shown = Math.min(Math.max(pct, 0), 100);
-  return (
-    <div className="relative h-[116px] w-[116px] shrink-0">
-      <svg viewBox="0 0 116 116" className="h-full w-full -rotate-90" aria-hidden="true">
-        <circle cx="58" cy="58" r={r} fill="none" strokeWidth="11" className="stroke-track" />
-        <circle
-          cx="58" cy="58" r={r} fill="none" strokeWidth="11" strokeLinecap="round"
-          className={pct > 100 ? 'stroke-danger' : 'stroke-primary'}
-          strokeDasharray={`${(shown / 100) * circumference} ${circumference}`}
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="figure text-2xl leading-none">{Math.round(pct)}%</span>
-        <span className="mt-1 text-[11px] text-muted-foreground">of budget</span>
-      </div>
-    </div>
-  );
-}
-
-/** Exact whole rupees ("₹14,26,800", "−₹41,90,722"), paise in the tooltip. */
-function WholeINR({ amount }: { amount: number }) {
-  return <span title={formatINR(amount)}>{amount < 0 ? '−' : ''}₹{formatINRWhole(Math.abs(amount))}</span>;
-}
-
-function RecentActivity({ rows, isError, showMember, now }: {
-  rows: RecentTransaction[] | undefined;
-  isError: boolean;
-  showMember: boolean;
-  now: Date;
-}) {
-  if (isError) return <p className="mt-4 text-sm text-muted-foreground">Unable to load recent transactions.</p>;
-  if (!rows) return null;
-  if (rows.length === 0) {
-    return (
-      <p className="mt-4 text-sm text-muted-foreground">
-        No transactions in this financial year yet.
-      </p>
-    );
-  }
-  const groups: Array<{ key: string; label: string; items: RecentTransaction[]; first: number }> = [];
-  rows.forEach((tx, i) => {
-    const key = istDayKey(tx.date);
-    const last = groups[groups.length - 1];
-    if (last?.key === key) last.items.push(tx);
-    else groups.push({ key, label: dayGroupLabel(tx.date, now), items: [tx], first: i });
-  });
-  return (
-    <div className="mt-3">
-      {groups.map((g) => (
-        <div key={g.key} className={cn(g.first >= PHONE_ROWS && 'max-md:hidden')}>
-          <p className="pb-1 pt-3 text-xs font-semibold text-faint">{g.label}</p>
-          <ul className="divide-y divide-border">
-            {g.items.map((tx, j) => {
-              const income = tx.type === 'INCOME';
-              const transfer = tx.type === 'TRANSFER';
-              return (
-                <li key={tx.id} className={cn('flex items-center gap-3 py-3', g.first + j >= PHONE_ROWS && 'max-md:hidden')}>
-                  <MerchantTile name={tx.description} type={tx.type} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{tx.description}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {[tx.categoryName, tx.accountLabel].filter(Boolean).join(' · ') || '—'}
-                    </p>
-                  </div>
-                  {showMember && tx.memberName && (
-                    <span className="hidden w-20 truncate text-sm text-muted-foreground sm:block">{memberFirstName(tx.memberName)}</span>
-                  )}
-                  <span className={cn('shrink-0 text-sm font-bold', income && 'text-success-ink')}>
-                    {income ? '+' : transfer ? '' : '−'}<INRDisplay amount={Math.abs(tx.amount)} headline />
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 /** While amounts are hidden, Home says so — otherwise "₹ ••••" everywhere reads like a fault. */
 function HiddenAmountsNote() {

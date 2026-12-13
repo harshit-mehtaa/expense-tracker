@@ -12,7 +12,7 @@ export interface NetWorthLine {
   amount: number;
 }
 
-const LOAN_LABEL: Record<string, string> = {
+export const LOAN_LABEL: Record<string, string> = {
   HOME: 'Home loan',
   AUTO: 'Car loan',
   PERSONAL: 'Personal loan',

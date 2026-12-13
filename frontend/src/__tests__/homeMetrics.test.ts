@@ -12,8 +12,10 @@ import {
   assetClassSlices,
   monthPaceNote,
   istDayKey,
-  dayGroupLabel,
   dateTile,
+  monthDay,
+  istDayMonth,
+  relativeDays,
 } from '@/lib/homeMetrics';
 
 // Instants are written in UTC on purpose: every helper must read the IST calendar,
@@ -135,18 +137,11 @@ describe('monthPaceNote', () => {
 });
 
 describe('day grouping', () => {
-  const now = ist('2026-12-10T19:00:00');
 
   it('reads both storage conventions for a date as the same IST day', () => {
     // A date-only value stored as UTC midnight, and one stored as IST midnight.
     expect(istDayKey('2026-12-10T00:00:00.000Z')).toBe('2026-12-10');
     expect(istDayKey('2026-12-09T18:30:00.000Z')).toBe('2026-12-10');
-  });
-
-  it('labels today, yesterday and older days', () => {
-    expect(dayGroupLabel('2026-12-10T00:00:00.000Z', now)).toBe('Today');
-    expect(dayGroupLabel('2026-12-09T00:00:00.000Z', now)).toBe('Yesterday');
-    expect(dayGroupLabel('2026-12-04T00:00:00.000Z', now)).toBe('Fri, 4 Dec');
   });
 
   it('builds a calendar tile', () => {
@@ -173,5 +168,27 @@ describe('statMonth', () => {
 
   it('returns undefined with no data', () => {
     expect(statMonth([], ist('2026-12-10T10:00:00'))).toBeUndefined();
+  });
+});
+
+describe('monthDay / istDayMonth / relativeDays', () => {
+  it('reads the IST day and the length of its month', () => {
+    // 31 Jan 20:00 UTC is 1 Feb in IST; 2028 is a leap year.
+    expect(monthDay(new Date('2028-01-31T20:00:00Z'))).toEqual({ day: 1, daysInMonth: 29 });
+    expect(monthDay(new Date('2026-12-13T06:00:00Z'))).toEqual({ day: 13, daysInMonth: 31 });
+    expect(monthDay(new Date('2027-02-10T06:00:00Z'))).toEqual({ day: 10, daysInMonth: 28 });
+  });
+
+  it('writes an instant as its IST day and month, with the weekday', () => {
+    expect(istDayMonth('2026-12-15T00:00:00.000Z')).toEqual({ dm: '15/12', weekday: 'Tue' });
+    // 18:30 UTC is already the next day in IST.
+    expect(istDayMonth(new Date('2026-12-31T18:30:00Z'))).toEqual({ dm: '01/01', weekday: 'Fri' });
+  });
+
+  it('says today, tomorrow, or in N days', () => {
+    expect(relativeDays(-1)).toBe('Today');
+    expect(relativeDays(0)).toBe('Today');
+    expect(relativeDays(1)).toBe('Tomorrow');
+    expect(relativeDays(12)).toBe('In 12 days');
   });
 });

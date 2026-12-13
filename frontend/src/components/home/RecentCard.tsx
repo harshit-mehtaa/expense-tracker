@@ -1,0 +1,128 @@
+import type { CSSProperties } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowLeftRight } from 'lucide-react';
+import type { RecentTransaction } from '@/api/transactions';
+import { MerchantTile } from '@/components/transactions/MerchantTile';
+import { MemberAvatar } from '@/components/shared/MemberAvatar';
+import { formatDate } from '@/lib/dateFormat';
+import { istDayKey } from '@/lib/homeMetrics';
+import { firstName, softAvatarStyle } from '@/lib/memberAvatar';
+import { paymentModeLabel } from '@/lib/paymentModes';
+import { cn } from '@/lib/utils';
+import { Amount, CardLink, HomeCard } from './homeParts';
+
+/** The transactions list on that IST day, where the row can be opened. */
+function dayLink(date: string): string {
+  const day = istDayKey(date);
+  return `/transactions?startDate=${day}&endDate=${day}`;
+}
+
+/** Money in green with +, money out orange with −, a transfer muted with ⇄ and no sign. */
+export function TxnAmount({ tx, className }: { tx: RecentTransaction; className?: string }) {
+  if (tx.isTransfer) {
+    return (
+      <span className={cn('inline-flex items-center gap-1 text-muted-foreground', className)}>
+        <ArrowLeftRight className="h-3.5 w-3.5" aria-label="Transfer" />
+        <Amount v={Math.abs(tx.amount)} />
+      </span>
+    );
+  }
+  const v = tx.type === 'INCOME' ? Math.abs(tx.amount) : -Math.abs(tx.amount);
+  return <Amount v={v} signed tone={v > 0 ? 'in' : 'out'} className={className} />;
+}
+
+function CategoryChip({ tx }: { tx: RecentTransaction }) {
+  if (!tx.categoryName) return <span className="text-muted-foreground">—</span>;
+  const soft = softAvatarStyle(tx.categoryColor);
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[12.5px] font-medium',
+        soft ? 'bg-[var(--avatar-bg)] text-[color:var(--avatar-ink)] dark:bg-[var(--avatar-bg-dark)] dark:text-[color:var(--avatar-ink-dark)]' : 'bg-muted text-muted-foreground',
+      )}
+      style={(soft ?? undefined) as CSSProperties | undefined}
+    >
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />
+      {tx.categoryName}
+    </span>
+  );
+}
+
+export function RecentCard({ rows, isError, sub }: { rows: RecentTransaction[] | undefined; isError: boolean; sub: string }) {
+  return (
+    <HomeCard labelledBy="home-recent" className="xl:col-span-12">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 id="home-recent" className="font-display text-[18px] font-semibold leading-tight tracking-[-0.01em]">Recent transactions</h2>
+          <p className="mt-1 text-[13px] leading-snug text-muted-foreground">{sub}</p>
+        </div>
+        <CardLink to="/transactions">View all</CardLink>
+      </div>
+      {isError ? (
+        <p className="mt-4 text-sm text-muted-foreground">Unable to load recent transactions.</p>
+      ) : !rows ? null : rows.length === 0 ? (
+        <p className="mt-4 text-sm text-muted-foreground">No transactions in this financial year yet.</p>
+      ) : (
+        <>
+          <ul className="mt-2 divide-y divide-border md:hidden">
+            {rows.map((tx) => (
+              <li key={tx.id}>
+                <Link to={dayLink(tx.date)} className="flex items-center gap-3 py-3">
+                  <MerchantTile name={tx.description} type={tx.type} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] font-medium">{tx.description}</span>
+                    <span className="block truncate text-[12.5px] text-muted-foreground">
+                      {[formatDate(tx.date), tx.categoryName].filter(Boolean).join(', ')}
+                    </span>
+                  </span>
+                  <span className="text-[14px] font-semibold"><TxnAmount tx={tx} /></span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-4 hidden overflow-x-auto md:block">
+            <table className="w-full min-w-[760px] text-left text-[14px]">
+              <thead>
+                <tr className="border-b border-border text-[12.5px] text-muted-foreground">
+                  <th scope="col" className="py-2.5 pr-4 font-medium">Date</th>
+                  <th scope="col" className="py-2.5 pr-4 font-medium">Payee</th>
+                  <th scope="col" className="py-2.5 pr-4 font-medium">Category</th>
+                  <th scope="col" className="py-2.5 pr-4 font-medium">Who</th>
+                  <th scope="col" className="py-2.5 pr-4 font-medium">Account</th>
+                  <th scope="col" className="py-2.5 pl-4 text-right font-medium">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {rows.map((tx) => (
+                  <tr key={tx.id} className="transition-colors hover:bg-muted/60">
+                    <td className="whitespace-nowrap py-3 pr-4 tabular-nums text-muted-foreground">{formatDate(tx.date)}</td>
+                    <td className="py-3 pr-4">
+                      <Link to={dayLink(tx.date)} className="inline-flex items-center gap-3 font-medium underline-offset-4 hover:underline">
+                        <MerchantTile name={tx.description} type={tx.type} />
+                        <span className="truncate">{tx.description}</span>
+                      </Link>
+                    </td>
+                    <td className="py-3 pr-4"><CategoryChip tx={tx} /></td>
+                    <td className="py-3 pr-4">
+                      {tx.memberName ? (
+                        <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                          <MemberAvatar name={tx.memberName} color={tx.memberColor} className="h-[22px] w-[22px] text-[10px]" />
+                          {firstName(tx.memberName)}
+                        </span>
+                      ) : <span className="text-muted-foreground">—</span>}
+                    </td>
+                    <td className="py-3 pr-4">
+                      <span className="block whitespace-nowrap">{tx.accountLabel ?? 'Cash'}</span>
+                      {tx.paymentMode && <span className="block text-[12px] text-muted-foreground">{paymentModeLabel(tx.paymentMode)}</span>}
+                    </td>
+                    <td className="whitespace-nowrap py-3 pl-4 text-right font-semibold"><TxnAmount tx={tx} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </HomeCard>
+  );
+}

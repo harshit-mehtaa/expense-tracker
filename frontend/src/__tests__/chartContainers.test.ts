@@ -18,8 +18,10 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** Walks src/pages rather than globbing, so this works on any Node version. */
-function chartFiles(dir = join(__dirname, '..', 'pages')): string[] {
+/** Walks src/pages and src/components rather than globbing, so this works on any Node
+ *  version. Home has no recharts chart any more; Reports' and the loan schedule's do. */
+function chartFiles(dir?: string): string[] {
+  if (!dir) return ['pages', 'components'].flatMap((d) => chartFiles(join(__dirname, '..', d)));
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) return entry.name === '__tests__' ? [] : chartFiles(full);
@@ -58,7 +60,7 @@ describe('every chart can shrink with its container', () => {
     expect(files.length).toBeGreaterThan(0);
   });
 
-  it.each(files.map((f) => [f.split('/pages/')[1], f]))('%s', (_name, file) => {
+  it.each(files.map((f) => [f.split('/src/')[1], f]))('%s', (_name, file) => {
     const offenders = enclosingClassOf(readFileSync(file, 'utf-8'))
       .filter((c) => !c.className?.includes('min-w-0'))
       .map((c) => `line ${c.line}`);
