@@ -14,7 +14,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, delay } from 'msw';
 import ReportsPage from '@/pages/admin/Reports';
-import { renderPage, failOnConsoleError } from '../support/renderPage';
+import { useNavigate } from 'react-router-dom';
+import { renderPage, failOnConsoleError, SearchParamsProbe } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { MEMBER_USER } from '../support/fixtures';
 import { listFYOptions, getCurrentFY } from '@/lib/financialYear';
@@ -293,7 +294,33 @@ describe('Reports page — budget, members and statements', () => {
   });
 });
 
+/** A link back into the page that is already mounted, as the sidebar or Home would follow. */
+function FollowLink({ to }: { to: string }) {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => navigate(to)}>follow link</button>;
+}
+
 describe('Reports page — deep links', () => {
+  // Each link is handled once (a ref keyed on the query string, so a render that commits
+  // while router 7's clearing navigation is pending can't re-handle it). The same link
+  // followed again later must still work: the ref resets once the URL is cleared.
+  it('handles the same link again when it is followed a second time', async () => {
+    const user = userEvent.setup();
+    renderPage(<><ReportsPage /><SearchParamsProbe /><FollowLink to="/reports?tab=trialbalance" /></>, {
+      route: '/reports?tab=trialbalance',
+      handlers: [http.get(url('/reports/trial-balance'), () => HttpResponse.json({ data: TRIAL_BALANCE })), ...reportHandlers()],
+    });
+    expect(await screen.findByText(/Total debits always equal total credits/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('search-params')).toHaveTextContent(/^$/));
+
+    await user.click(screen.getByRole('button', { name: 'Hide trial balance' }));
+    expect(screen.queryByText(/Total debits always equal total credits/)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'follow link' }));
+    expect(await screen.findByText(/Total debits always equal total credits/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('search-params')).toHaveTextContent(/^$/));
+  });
+
   it('?tab=trialbalance opens the trial balance; ?tab=networth the balance sheet', async () => {
     renderPage(<ReportsPage />, {
       route: '/reports?tab=trialbalance',

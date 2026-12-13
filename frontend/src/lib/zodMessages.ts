@@ -21,15 +21,16 @@ function receivedType(input: unknown): string {
   return typeof input;
 }
 
-type Bound = { origin?: string; inclusive?: boolean };
+type Bound = { origin?: string; inclusive?: boolean; exact?: boolean };
 
 function tooSmall(iss: Bound, minimum: unknown): string | undefined {
   if (iss.origin === 'number') {
     return `Number must be greater than ${iss.inclusive ? 'or equal to ' : ''}${minimum}`;
   }
-  // Length bounds are always inclusive in zod 4 (.min/.max/.length), so no "over"/"under".
-  if (iss.origin === 'string') return `String must contain at least ${minimum} character(s)`;
-  if (iss.origin === 'array') return `Array must contain at least ${minimum} element(s)`;
+  // Length bounds are always inclusive in zod 4 (.min/.max/.length), so no "over"/"under";
+  // `.length(n)` reports both bounds with `exact`.
+  if (iss.origin === 'string') return `String must contain ${iss.exact ? 'exactly' : 'at least'} ${minimum} character(s)`;
+  if (iss.origin === 'array') return `Array must contain ${iss.exact ? 'exactly' : 'at least'} ${minimum} element(s)`;
   return undefined;
 }
 
@@ -37,8 +38,8 @@ function tooBig(iss: Bound, maximum: unknown): string | undefined {
   if (iss.origin === 'number') {
     return `Number must be less than ${iss.inclusive ? 'or equal to ' : ''}${maximum}`;
   }
-  if (iss.origin === 'string') return `String must contain at most ${maximum} character(s)`;
-  if (iss.origin === 'array') return `Array must contain at most ${maximum} element(s)`;
+  if (iss.origin === 'string') return `String must contain ${iss.exact ? 'exactly' : 'at most'} ${maximum} character(s)`;
+  if (iss.origin === 'array') return `Array must contain ${iss.exact ? 'exactly' : 'at most'} ${maximum} element(s)`;
   return undefined;
 }
 

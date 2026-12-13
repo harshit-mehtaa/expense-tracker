@@ -906,7 +906,7 @@ describe('secured loans require an asset', () => {
   });
 
   it('blocks a PARTIAL update that flips an assetless loan to a secured type', async () => {
-    // The route parses updates with .partial(), so the body carries no assetId for a Zod
+    // The route parses updates with patchOf() (all fields optional), so the body carries no assetId for a Zod
     // refinement to inspect. Only the service sees the merged state.
     loanMock.findFirst.mockResolvedValue({ ...MOCK_LOAN, loanType: 'PERSONAL', assetId: null });
     await expect(updateLoan('u1', 'loan-1', { loanType: 'HOME' } as any))

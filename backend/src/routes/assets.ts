@@ -132,8 +132,10 @@ router.post('/', asyncHandler(async (req, res) => {
   sendCreated(res, asset);
 }));
 
+const assetUpdateSchema = patchOf(assetSchema);
+
 router.put('/:id', asyncHandler(async (req, res) => {
-  const data = patchOf(assetSchema).parse(req.body);
+  const data = assetUpdateSchema.parse(req.body);
   const oldAsset = await svc.getAssetForAudit(req.user!.userId, req.params.id, req.user!.role);
   const asset = await svc.updateAsset(req.user!.userId, req.params.id, data as never, req.user!.role);
   await recordAuditLog({

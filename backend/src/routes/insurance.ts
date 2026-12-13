@@ -66,8 +66,10 @@ router.post('/', asyncHandler(async (req, res) => {
   sendCreated(res, policy);
 }));
 
+const policyUpdateSchema = patchOf(policySchema);
+
 router.put('/:id', asyncHandler(async (req, res) => {
-  const data = patchOf(policySchema).parse(req.body);
+  const data = policyUpdateSchema.parse(req.body);
   const oldPolicy = await svc.getInsurancePolicyForAudit(req.user!.userId, req.params.id, req.user!.role);
   const policy = await svc.updateInsurancePolicy(req.user!.userId, req.params.id, data as any, req.user!.role);
   await recordAuditLog({

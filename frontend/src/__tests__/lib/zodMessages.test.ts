@@ -4,6 +4,8 @@
  * schema check names no message of its own.
  */
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { z } from 'zod';
 import '@/lib/zodMessages';
 
@@ -12,6 +14,15 @@ function messageFor(schema: z.ZodType, value: unknown): string {
   if (result.success) throw new Error('expected the parse to fail');
   return result.error.issues[0].message;
 }
+
+describe('installation', () => {
+  // setup.ts installs the map for every test, so a test can't notice it missing from the
+  // app; this checks the app entry itself still loads it.
+  it('main.tsx loads the map', () => {
+    const entry = readFileSync(join(__dirname, '../../main.tsx'), 'utf8');
+    expect(entry).toMatch(/^import '\.\/lib\/zodMessages';$/m);
+  });
+});
 
 describe('zod 3 wording for default messages', () => {
   it.each([
@@ -30,6 +41,10 @@ describe('zod 3 wording for default messages', () => {
     ['string max', z.string().max(2), 'abc', 'String must contain at most 2 character(s)'],
     ['array min', z.array(z.string()).min(1), [], 'Array must contain at least 1 element(s)'],
     ['array max', z.array(z.string()).max(1), ['a', 'b'], 'Array must contain at most 1 element(s)'],
+    ['string length, short', z.string().length(3), 'ab', 'String must contain exactly 3 character(s)'],
+    ['string length, long', z.string().length(3), 'abcd', 'String must contain exactly 3 character(s)'],
+    ['array length, short', z.array(z.string()).length(2), ['a'], 'Array must contain exactly 2 element(s)'],
+    ['array length, long', z.array(z.string()).length(2), ['a', 'b', 'c'], 'Array must contain exactly 2 element(s)'],
     ['email', z.string().email(), 'x', 'Invalid email'],
     ['regex', z.string().regex(/^a$/), 'b', 'Invalid'],
     ['enum', z.enum(['A', 'B']), 'x', "Invalid enum value. Expected 'A' | 'B', received 'x'"],

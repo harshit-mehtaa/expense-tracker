@@ -63,6 +63,17 @@ describe('useMemberSelector — ADMIN', () => {
     expect(result.current.members.map((m) => m.name)).not.toContain('Charlie');
   });
 
+  // Consumers list `members` in effect deps (Reports' deep-link effect): a fresh array per
+  // render re-ran those effects on every render, which under router 7 kept a pending
+  // navigation from ever settling.
+  it('keeps the same members array across re-renders', async () => {
+    const { result, rerender } = renderHook(() => useMemberSelector(), { wrapper: wrapper() });
+    await waitFor(() => expect(result.current.members).toHaveLength(2));
+    const first = result.current.members;
+    rerender();
+    expect(result.current.members).toBe(first);
+  });
+
   it('viewUserId starts as undefined', async () => {
     const { result } = renderHook(() => useMemberSelector(), { wrapper: wrapper() });
     expect(result.current.viewUserId).toBeUndefined();

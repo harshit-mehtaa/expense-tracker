@@ -129,10 +129,12 @@ router.post('/', asyncHandler(async (req, res) => {
   sendCreated(res, budget);
 }));
 
+const budgetUpdateSchema = patchOf(budgetSchema);
+
 router.put('/:id', asyncHandler(async (req, res) => {
   const b = await prisma.budget.findFirst({ where: ownerScopedWhere(req.params.id, req.user!.userId, req.user!.role) });
   if (!b) throw AppError.notFound('Budget');
-  const data = patchOf(budgetSchema).parse(req.body);
+  const data = budgetUpdateSchema.parse(req.body);
   const updated = await prisma.budget.update({ where: { id: req.params.id }, data });
   await recordAuditLog({
     performedByUserId: req.user!.userId,

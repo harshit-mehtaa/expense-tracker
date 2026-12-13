@@ -15,6 +15,9 @@ export type PatchShape<S extends z.ZodRawShape> = {
  * mention the balance would parse to `currentBalance: 0` and overwrite the stored
  * figure. (zod 3 left the key out.) A default belongs to creating a record; an update
  * changes only what it was sent. A guard test fails on any `.partial()` in src/.
+ *
+ * Call it once at module scope (`const xUpdateSchema = patchOf(xSchema)`), not inside a
+ * handler: the checks below then fail the server at startup, not one request later.
  */
 export function patchOf<S extends z.ZodRawShape>(schema: z.ZodObject<S>): z.ZodObject<PatchShape<S>> {
   // The patch is rebuilt from `.shape`, so object-level refinements would be dropped
@@ -22,6 +25,10 @@ export function patchOf<S extends z.ZodRawShape>(schema: z.ZodObject<S>): z.ZodO
   // the service instead (see loanCreateSchema in routes/loans.ts).
   if (schema._zod.def.checks?.length) {
     throw new Error('patchOf: the schema has refinements, which a patch schema would silently drop');
+  }
+  // Likewise .strict()/.passthrough()/.catchall(): the rebuilt object strips unknown keys.
+  if (schema._zod.def.catchall) {
+    throw new Error('patchOf: the schema sets an unknown-key mode, which a patch schema would silently drop');
   }
   const shape: Record<string, z.ZodType> = {};
   for (const [key, field] of Object.entries(schema.shape)) {

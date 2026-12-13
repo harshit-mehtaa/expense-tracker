@@ -52,6 +52,14 @@ describe('patchOf', () => {
     expect(() => patchOf(refined)).toThrow(/refinements/);
   });
 
+  it.each([
+    ['strict', base.strict()],
+    ['passthrough', base.passthrough()],
+    ['catchall', base.catchall(z.string())],
+  ])('refuses a %s schema, whose unknown-key mode it would silently drop', (_mode, schema) => {
+    expect(() => patchOf(schema)).toThrow(/unknown-key mode/);
+  });
+
   it('refuses a default nested under another wrapper, which would still fill in a value', () => {
     const nested = z.object({ rate: z.number().default(7).nullable() });
     expect(() => patchOf(nested)).toThrow(/nested default/);
@@ -76,6 +84,19 @@ describe('.partial() guard', () => {
         .map((line, i) => ({ line, at: `${relative(srcDir, file)}:${i + 1}` }))
         // Comments may talk about `.partial()`; only code may not call it.
         .filter(({ line }) => !/^\s*(\/\/|\*|\/\*)/.test(line) && /\.partial\s*\(/.test(line))
+        .map(({ at }) => at),
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it('every patch schema is built at module scope, so its checks run at startup', () => {
+    const srcDir = join(__dirname, '..');
+    const offenders = sourceFiles(srcDir).flatMap((file) =>
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .map((line, i) => ({ line, at: `${relative(srcDir, file)}:${i + 1}` }))
+        // An indented patchOf( is inside a function body (a handler), not at module scope.
+        .filter(({ line }) => /^\s+.*\bpatchOf\(/.test(line) && !/^\s*(\/\/|\*|\/\*)/.test(line))
         .map(({ at }) => at),
     );
     expect(offenders).toEqual([]);

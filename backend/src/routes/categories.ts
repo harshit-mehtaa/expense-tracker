@@ -58,8 +58,10 @@ router.post('/', asyncHandler(async (req, res) => {
   sendCreated(res, category);
 }));
 
+const categoryUpdateSchema = patchOf(categorySchema);
+
 router.put('/:id', asyncHandler(async (req, res) => {
-  const parsed = patchOf(categorySchema).parse(req.body);
+  const parsed = categoryUpdateSchema.parse(req.body);
   const { before, after } = await svc.updateCategory(req.params.id, parsed as never);
   await recordAuditLog({
     performedByUserId: req.user!.userId,

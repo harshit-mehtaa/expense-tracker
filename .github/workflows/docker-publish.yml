@@ -106,9 +106,6 @@ jobs:
           docker buildx imagetools create \
             --tag ${{ env.REGISTRY }}/${{ env.OWNER }}/postgres:16-alpine \
             postgres:16-alpine
-          docker buildx imagetools create \
-            --tag ${{ env.REGISTRY }}/${{ env.OWNER }}/node:24-alpine \
-            node:24-alpine
           # Pinned Alpine for the Dockerfiles: the backend needs postgresql16-client
           # (matching postgres:16), which Alpine 3.25+ no longer ships.
           docker buildx imagetools create \

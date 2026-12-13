@@ -1,7 +1,4 @@
 {
   "extends": "./tsconfig.json",
-  "exclude": ["node_modules", "dist", "src/__tests__"],
-  "compilerOptions": {
-    "noEmitOnError": false
-  }
+  "exclude": ["node_modules", "dist", "src/__tests__"]
 }
