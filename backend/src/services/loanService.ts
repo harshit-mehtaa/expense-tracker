@@ -68,7 +68,7 @@ async function assertActiveLoanOwners(owners: LoanOwnerInput[]) {
  * Secured loans must name their collateral.
  *
  * Enforced here rather than only in the route's Zod schema because the update route
- * parses with `.partial()`, so a PUT body of `{ loanType: 'HOME' }` carries no assetId
+ * parses with `patchOf()` (every field optional), so a PUT body of `{ loanType: 'HOME' }` carries no assetId
  * for a refinement to inspect — the check has to see the MERGED state, which only the
  * service has.
  */

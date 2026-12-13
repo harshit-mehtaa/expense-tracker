@@ -33,7 +33,7 @@ export function errorHandler(
   // Zod validation errors
   if (err instanceof ZodError) {
     const errors: Record<string, string[]> = {};
-    err.errors.forEach((e) => {
+    err.issues.forEach((e) => {
       const key = e.path.join('.');
       errors[key] = errors[key] ?? [];
       errors[key].push(e.message);

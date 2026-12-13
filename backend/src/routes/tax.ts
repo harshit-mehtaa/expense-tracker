@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { patchOf } from '../utils/patchSchema';
 import { requireAuth } from '../middleware/auth';
 import { asyncHandler } from '../utils/asyncHandler';
 import { sendSuccess, sendCreated } from '../utils/response';
@@ -157,7 +158,7 @@ router.post('/capital-gains', asyncHandler(async (req, res) => {
 }));
 
 router.put('/capital-gains/:id', asyncHandler(async (req, res) => {
-  const data = cgEntrySchema.partial().parse(req.body);
+  const data = patchOf(cgEntrySchema).parse(req.body);
   const oldEntry = await cgSvc.getCapitalGain(req.user!.userId, req.params.id, req.user!.role);
   const entry = await cgSvc.updateCapitalGain(req.user!.userId, req.params.id, data as any, req.user!.role);
   if (!entry) { res.status(404).json({ error: 'Not found' }); return; }
@@ -214,7 +215,7 @@ router.post('/other-income', asyncHandler(async (req, res) => {
 }));
 
 router.put('/other-income/:id', asyncHandler(async (req, res) => {
-  const data = osEntrySchema.partial().parse(req.body);
+  const data = patchOf(osEntrySchema).parse(req.body);
   const oldEntry = await osSvc.getOtherIncome(req.user!.userId, req.params.id, req.user!.role);
   const entry = await osSvc.updateOtherIncome(req.user!.userId, req.params.id, data as any, req.user!.role);
   if (!entry) { res.status(404).json({ error: 'Not found' }); return; }
@@ -274,7 +275,7 @@ router.post('/house-property', asyncHandler(async (req, res) => {
 }));
 
 router.put('/house-property/:id', asyncHandler(async (req, res) => {
-  const data = hpEntrySchema.partial().parse(req.body);
+  const data = patchOf(hpEntrySchema).parse(req.body);
   const oldEntry = await hpSvc.getHouseProperty(req.user!.userId, req.params.id, req.user!.role);
   const entry = await hpSvc.updateHouseProperty(req.user!.userId, req.params.id, data as any, req.user!.role);
   if (!entry) { res.status(404).json({ error: 'Not found' }); return; }
@@ -331,7 +332,7 @@ router.post('/foreign-assets', asyncHandler(async (req, res) => {
 }));
 
 router.put('/foreign-assets/:id', asyncHandler(async (req, res) => {
-  const data = faEntrySchema.partial().parse(req.body);
+  const data = patchOf(faEntrySchema).parse(req.body);
   const oldEntry = await faSvc.getForeignAsset(req.user!.userId, req.params.id, req.user!.role);
   const entry = await faSvc.updateForeignAsset(req.user!.userId, req.params.id, data as any, req.user!.role);
   if (!entry) { res.status(404).json({ error: 'Not found' }); return; }

@@ -67,6 +67,26 @@ describe('errorHandler — ZodError', () => {
     expect(Array.isArray(res.body.errors.age)).toBe(true);
   });
 
+  // The frontend and any API client read this body; pin its exact shape and messages so a
+  // zod upgrade that renames ZodError fields or rewords issues shows up here.
+  it('returns the exact 422 body, one message array per field', async () => {
+    const schema = z.object({ name: z.string(), age: z.number().positive(), email: z.string().email() });
+    const app = makeErrorApp(() => { throw makeZodError(schema, { name: 123, age: 0, email: 'nope' }); });
+
+    const res = await request(app).get('/test');
+    expect(res.status).toBe(422);
+    expect(res.body).toEqual({
+      success: false,
+      message: 'Validation failed',
+      code: 'VALIDATION_ERROR',
+      errors: {
+        name: ['Invalid input: expected string, received number'],
+        age: ['Too small: expected number to be >0'],
+        email: ['Invalid email address'],
+      },
+    });
+  });
+
   it('handles nested field paths with dot notation', async () => {
     const schema = z.object({ address: z.object({ city: z.string() }) });
     const app = makeErrorApp(() => { throw makeZodError(schema, { address: { city: 99 } }); });

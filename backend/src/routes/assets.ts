@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { patchOf } from '../utils/patchSchema';
 import { requireAuth } from '../middleware/auth';
 import { asyncHandler } from '../utils/asyncHandler';
 import { AppError } from '../utils/AppError';
@@ -43,8 +44,8 @@ const optionalVehicleType = z
 
 // For a genuinely optional field (unlike vehicleType): `'' -> null` is an explicit
 // clear, not "no change". A key that's absent from the input never reaches the
-// transform on a `.partial()` schema (zod short-circuits `.optional()` on a missing key
-// before running it), so PUT omitting the field leaves it untouched either way.
+// transform on the `patchOf()` update schema (zod short-circuits `.optional()` on a
+// missing key before running it), so PUT omitting the field leaves it untouched either way.
 const optionalFuelType = z
   .union([z.enum(['PETROL', 'DIESEL', 'ELECTRIC', 'HYBRID', 'CNG', 'OTHER']), z.literal(''), z.null()])
   .optional()
@@ -90,8 +91,8 @@ const assetSchema = z.object({
   insurancePolicyId: optionalLinkId,
 });
 
-// `.superRefine()` returns a ZodEffects, which has no `.partial()` — chaining them would
-// throw at module load. And a partial PUT body may omit assetType entirely, so the
+// The update schema is `patchOf(assetSchema)`, which rebuilds from `.shape` and would
+// silently drop a refinement on assetSchema itself. And a PUT body may omit assetType, so the
 // refinement can't see enough to judge; svc.updateAsset re-checks against the merged
 // row instead (same split as loanCreateSchema/loanUpdateSchema in routes/loans.ts).
 const assetCreateSchema = assetSchema.superRefine((val, ctx) => {
@@ -132,7 +133,7 @@ router.post('/', asyncHandler(async (req, res) => {
 }));
 
 router.put('/:id', asyncHandler(async (req, res) => {
-  const data = assetSchema.partial().parse(req.body);
+  const data = patchOf(assetSchema).parse(req.body);
   const oldAsset = await svc.getAssetForAudit(req.user!.userId, req.params.id, req.user!.role);
   const asset = await svc.updateAsset(req.user!.userId, req.params.id, data as never, req.user!.role);
   await recordAuditLog({

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { patchOf } from '../utils/patchSchema';
 import { requireAuth } from '../middleware/auth';
 import { asyncHandler } from '../utils/asyncHandler';
 import { sendSuccess, sendCreated, sendNoContent } from '../utils/response';
@@ -131,7 +132,7 @@ router.post('/', asyncHandler(async (req, res) => {
 router.put('/:id', asyncHandler(async (req, res) => {
   const b = await prisma.budget.findFirst({ where: ownerScopedWhere(req.params.id, req.user!.userId, req.user!.role) });
   if (!b) throw AppError.notFound('Budget');
-  const data = budgetSchema.partial().parse(req.body);
+  const data = patchOf(budgetSchema).parse(req.body);
   const updated = await prisma.budget.update({ where: { id: req.params.id }, data });
   await recordAuditLog({
     performedByUserId: req.user!.userId,

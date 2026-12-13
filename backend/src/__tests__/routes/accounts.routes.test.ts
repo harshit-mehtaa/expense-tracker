@@ -209,6 +209,21 @@ describe('POST /api/accounts', () => {
 });
 
 describe('PUT /api/accounts/:id', () => {
+  // zod 4's .partial() fills a field's .default() in when the key is missing, which would
+  // overwrite the stored balance with 0 and the currency with INR on every edit. patchOf
+  // strips defaults: an update carries only what it was sent.
+  it('does not fill create-time defaults (currentBalance, currency) into an update', async () => {
+    await request(app).put('/api/accounts/acc-1').send({ bankName: 'ICICI' });
+    const sent = updateMock.mock.calls[0][3];
+    expect(sent).not.toHaveProperty('currentBalance');
+    expect(sent).not.toHaveProperty('currency');
+  });
+
+  it('still validates and coerces a balance that is sent', async () => {
+    await request(app).put('/api/accounts/acc-1').send({ currentBalance: '1250.50' });
+    expect(updateMock.mock.calls[0][3]).toEqual({ currentBalance: 1250.5 });
+  });
+
   it('returns 200 on successful update', async () => {
     const res = await request(app).put('/api/accounts/acc-1').send({ bankName: 'ICICI' });
     expect(res.status).toBe(200);

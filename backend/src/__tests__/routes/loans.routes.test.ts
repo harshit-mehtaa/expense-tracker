@@ -173,6 +173,13 @@ describe('POST /api/loans', () => {
 });
 
 describe('PUT /api/loans/:id', () => {
+  it('does not fill create-time defaults into an update (tax flags, prepayment charge)', async () => {
+    await request(app).put('/api/loans/loan-1').send({ interestRate: 8.4 });
+    const sent = updateMock.mock.calls[0][2];
+    expect(sent).toEqual({ interestRate: 8.4 });
+    for (const k of ['isTaxDeductible', 'section24bEligible', 'prepaymentChargesAmount']) expect(sent).not.toHaveProperty(k);
+  });
+
   it('returns 200 on valid update', async () => {
     const res = await request(app).put('/api/loans/loan-1').send({ emiAmount: 46000 });
     expect(res.status).toBe(200);

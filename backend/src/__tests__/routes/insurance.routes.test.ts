@@ -175,6 +175,12 @@ describe('POST /api/insurance', () => {
 // ─── PUT /api/insurance/:id ───────────────────────────────────────────────────
 
 describe('PUT /api/insurance/:id', () => {
+  it('does not fill create-time defaults (80C/80D/parents flags) into an update', async () => {
+    await request(app).put('/api/insurance/pol-1').send({ premiumAmount: 24000 });
+    const sent = updateMock.mock.calls[0].find((a: unknown) => a && typeof a === 'object' && 'premiumAmount' in (a as object));
+    expect(sent).toEqual({ premiumAmount: 24000 });
+  });
+
   it('returns 200 on successful update', async () => {
     const res = await request(app).put('/api/insurance/pol-1').send({ providerName: 'HDFC Life' });
     expect(res.status).toBe(200);

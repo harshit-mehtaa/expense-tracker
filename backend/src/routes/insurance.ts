@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { patchOf } from '../utils/patchSchema';
 import { requireAuth } from '../middleware/auth';
 import { asyncHandler } from '../utils/asyncHandler';
 import { sendSuccess, sendCreated, sendNoContent } from '../utils/response';
@@ -19,7 +20,7 @@ const policySchema = z.object({
   premiumAmount: z.number().positive(),
   premiumFrequency: z.enum(['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'ANNUALLY', 'SINGLE']),
   // `.nullable()` alongside `.optional()`: the frontend always sends this key (it
-  // never omits fields), so a `.partial()` PUT relying on "omitted key = no change"
+  // never omits fields), so a partial (`patchOf`) PUT relying on "omitted key = no change"
   // never actually applies here — the only way to represent "clear this" is an
   // explicit `null`, which needs its own accepted value distinct from "not provided."
   premiumDueDate: z.number().int().min(1).max(31).nullable().optional(),
@@ -66,7 +67,7 @@ router.post('/', asyncHandler(async (req, res) => {
 }));
 
 router.put('/:id', asyncHandler(async (req, res) => {
-  const data = policySchema.partial().parse(req.body);
+  const data = patchOf(policySchema).parse(req.body);
   const oldPolicy = await svc.getInsurancePolicyForAudit(req.user!.userId, req.params.id, req.user!.role);
   const policy = await svc.updateInsurancePolicy(req.user!.userId, req.params.id, data as any, req.user!.role);
   await recordAuditLog({

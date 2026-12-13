@@ -291,6 +291,21 @@ describe('POST /api/investments/fd', () => {
 });
 
 describe('PUT /api/investments/fd/:id', () => {
+  // zod 4's .partial() would fill each .default() in for a missing key — resetting an
+  // FD's status to ACTIVE, tdsApplicable to true, a SIP's status, an investment's
+  // currency — on every edit. patchOf strips the defaults.
+  it.each([
+    ['fd/fd-1', 'updateFD', { interestRate: 8 }, ['interestPayoutType', 'isTaxSaver', 'tdsApplicable', 'status']],
+    ['rd/rd-1', 'updateRD', { interestRate: 7 }, ['status']],
+    ['sip/sip-1', 'updateSIP', { monthlyAmount: 6000 }, ['status']],
+    ['inv-1', 'updateInvestment', { name: 'Index fund' }, ['currency', 'isTaxSaving']],
+  ] as const)('PUT %s sends only the fields it was given (no defaults)', async (path, fn, body, defaulted) => {
+    await request(app).put(`/api/investments/${path}`).send(body);
+    const sent = m((svc as Record<string, unknown>)[fn]).mock.calls[0][2];
+    expect(sent).toEqual(body);
+    for (const k of defaulted) expect(sent).not.toHaveProperty(k);
+  });
+
   it('returns 200 on successful FD update', async () => {
     const res = await request(app).put('/api/investments/fd/fd-1').send({ interestRate: 8.0 });
     expect(res.status).toBe(200);

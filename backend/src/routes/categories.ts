@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { patchOf } from '../utils/patchSchema';
 import { requireAuth } from '../middleware/auth';
 import { asyncHandler } from '../utils/asyncHandler';
 import { sendSuccess, sendCreated, sendNoContent } from '../utils/response';
@@ -58,7 +59,7 @@ router.post('/', asyncHandler(async (req, res) => {
 }));
 
 router.put('/:id', asyncHandler(async (req, res) => {
-  const parsed = categorySchema.partial().parse(req.body);
+  const parsed = patchOf(categorySchema).parse(req.body);
   const { before, after } = await svc.updateCategory(req.params.id, parsed as never);
   await recordAuditLog({
     performedByUserId: req.user!.userId,

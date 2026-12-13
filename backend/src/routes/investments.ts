@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { patchOf } from '../utils/patchSchema';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { asyncHandler } from '../utils/asyncHandler';
 import { sendSuccess, sendCreated, sendNoContent, sendPaginated } from '../utils/response';
@@ -107,7 +108,7 @@ router.post('/fd', asyncHandler(async (req, res) => {
 }));
 
 router.put('/fd/:id', asyncHandler(async (req, res) => {
-  const data = fdSchema.partial().parse(req.body);
+  const data = patchOf(fdSchema).parse(req.body);
   const oldFd = await svc.getFDForAudit(req.user!.userId, req.params.id, req.user!.role);
   const fd = await svc.updateFD(req.user!.userId, req.params.id, data as any, req.user!.role);
   await recordAuditLog({ performedByUserId: req.user!.userId, action: 'UPDATE', entityType: 'FixedDeposit', entityId: fd.id, oldValue: oldFd, newValue: fd });
@@ -151,7 +152,7 @@ router.post('/rd', asyncHandler(async (req, res) => {
 }));
 
 router.put('/rd/:id', asyncHandler(async (req, res) => {
-  const data = rdSchema.partial().parse(req.body);
+  const data = patchOf(rdSchema).parse(req.body);
   const oldRd = await svc.getRDForAudit(req.user!.userId, req.params.id, req.user!.role);
   const rd = await svc.updateRD(req.user!.userId, req.params.id, data as any, req.user!.role);
   await recordAuditLog({ performedByUserId: req.user!.userId, action: 'UPDATE', entityType: 'RecurringDeposit', entityId: rd.id, oldValue: oldRd, newValue: rd });
@@ -207,7 +208,7 @@ router.post('/sip', asyncHandler(async (req, res) => {
 }));
 
 router.put('/sip/:id', asyncHandler(async (req, res) => {
-  const data = sipSchema.omit({ investmentType: true }).partial().parse(req.body);
+  const data = patchOf(sipSchema.omit({ investmentType: true })).parse(req.body);
   const oldSip = await svc.getSIPForAudit(req.user!.userId, req.params.id, req.user!.role);
   const sip = await svc.updateSIP(req.user!.userId, req.params.id, data as any, req.user!.role);
   await recordAuditLog({ performedByUserId: req.user!.userId, action: 'UPDATE', entityType: 'SIP', entityId: sip.id, oldValue: oldSip, newValue: sip });
@@ -279,7 +280,7 @@ router.post('/', asyncHandler(async (req, res) => {
 }));
 
 router.put('/:id', asyncHandler(async (req, res) => {
-  const data = investmentSchema.partial().parse(req.body);
+  const data = patchOf(investmentSchema).parse(req.body);
   const oldInv = await svc.getInvestmentForAudit(req.user!.userId, req.params.id, req.user!.role);
   const inv = await svc.updateInvestment(req.user!.userId, req.params.id, data as any, req.user!.role);
   await recordAuditLog({ performedByUserId: req.user!.userId, action: 'UPDATE', entityType: 'Investment', entityId: inv.id, oldValue: oldInv, newValue: inv });
@@ -341,7 +342,7 @@ router.put('/gold/price', asyncHandler(async (req, res) => {
 }));
 
 router.put('/gold/:id', asyncHandler(async (req, res) => {
-  const data = goldSchema.partial().parse(req.body);
+  const data = patchOf(goldSchema).parse(req.body);
   const oldHolding = await svc.getGoldHoldingForAudit(req.user!.userId, req.params.id, req.user!.role);
   const holding = await svc.updateGoldHolding(req.user!.userId, req.params.id, data as any, req.user!.role);
   await recordAuditLog({ performedByUserId: req.user!.userId, action: 'UPDATE', entityType: 'GoldHolding', entityId: holding.id, oldValue: oldHolding, newValue: holding });
@@ -398,7 +399,7 @@ router.post('/real-estate', asyncHandler(async (req, res) => {
 }));
 
 router.put('/real-estate/:id', asyncHandler(async (req, res) => {
-  const data = reSchema.partial().parse(req.body);
+  const data = patchOf(reSchema).parse(req.body);
   const oldProp = await svc.getRealEstateForAudit(req.user!.userId, req.params.id, req.user!.role);
   const prop = await svc.updateRealEstate(req.user!.userId, req.params.id, data as any, req.user!.role);
   await recordAuditLog({ performedByUserId: req.user!.userId, action: 'UPDATE', entityType: 'RealEstate', entityId: prop.id, oldValue: oldProp, newValue: prop });

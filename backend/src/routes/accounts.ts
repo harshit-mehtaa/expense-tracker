@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import { patchOf } from '../utils/patchSchema';
 import { asyncHandler } from '../utils/asyncHandler';
 import { sendSuccess, sendCreated, sendNoContent } from '../utils/response';
 import { requireAuth } from '../middleware/auth';
@@ -38,7 +39,7 @@ const optionalIfscCode = z.preprocess(
 // Unlike the string preprocessors above, this ONE used to also swallow an incoming
 // `null` back to `undefined` before validation — silently making `.nullable()` on the
 // inner schema a no-op for every numeric field it backs. Narrowed to `''` only.
-const optionalNumber = (schema: z.ZodNumber) =>
+const optionalNumber = (schema: z.ZodType<number, unknown>) =>
   z.preprocess(
     (value) => (value === '' ? undefined : value),
     schema.nullable().optional(),
@@ -79,7 +80,7 @@ const createAccountSchema = z.object({
   upiId: optionalTrimmedString,
 });
 
-const updateAccountSchema = createAccountSchema.partial().extend({
+const updateAccountSchema = patchOf(createAccountSchema).extend({
   isActive: z.boolean().optional(),
 });
 
@@ -233,7 +234,7 @@ const balanceAsOfSchema = z.object({
   balance: z.preprocess(
     (v) => (typeof v === 'string' && v.trim() !== '' ? Number(v) : v),
     // The column is Decimal(15,2): anything wider is a typo, and would 500 on write.
-    z.number({ invalid_type_error: 'Balance must be a number' }).finite()
+    z.number({ error: 'Balance must be a number' }).finite()
       .gt(-1e13, 'Balance is too large').lt(1e13, 'Balance is too large'),
   ),
   asOf: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format')

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { patchOf } from '../utils/patchSchema';
 import { requireAuth } from '../middleware/auth';
 import { asyncHandler } from '../utils/asyncHandler';
 import { sendSuccess, sendCreated, sendNoContent } from '../utils/response';
@@ -78,10 +79,9 @@ const loanSchema = z.object({
 });
 
 // Separate create/update schemas rather than one refined schema.
-// `.superRefine()` returns a ZodEffects, which has no `.partial()` at all — chaining
-// them would throw at module load. And a partial body may omit `loanType` entirely, so
-// the refinement cannot see enough to judge; loanService re-checks against the merged
-// row, which is where the rule is actually enforced.
+// `patchOf()` rebuilds the schema from `.shape`, so it would silently drop a refinement.
+// And a partial body may omit `loanType` entirely, so the refinement cannot see enough
+// to judge; loanService re-checks against the merged row, where the rule is enforced.
 const loanCreateSchema = loanSchema.superRefine((val, ctx) => {
   if ((SECURED_TYPES as readonly string[]).includes(val.loanType) && !val.assetId) {
     ctx.addIssue({
@@ -95,7 +95,7 @@ const loanCreateSchema = loanSchema.superRefine((val, ctx) => {
   }
 });
 
-const loanUpdateSchema = loanSchema.partial();
+const loanUpdateSchema = patchOf(loanSchema);
 
 router.get('/', asyncHandler(async (req, res) => {
   let effectiveUserId: string | undefined = req.user!.userId;
