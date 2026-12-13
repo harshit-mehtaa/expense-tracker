@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fetchRecentTransactions, downloadTransactionsCsv, assignAccount, describeAssignResult } from '@/api/transactions';
+import {
+  fetchRecentTransactions, downloadTransactionsCsv, assignAccount, describeAssignResult,
+  fetchTransactionSummary, fetchPayeeHistory,
+} from '@/api/transactions';
 import * as download from '@/lib/download';
 import { capture } from './captureRequest';
 
@@ -136,5 +139,25 @@ describe('describeAssignResult — duplicates', () => {
       skipped: { alreadyLinked: 0, linked: 0, otherOwner: 0, notFound: 0, duplicate: 1 },
     }, 'HDFC');
     expect(d.description).toBe('Skipped: 1 is already in that account (imported there too).');
+  });
+});
+
+describe('fetchTransactionSummary', () => {
+  it('sends the list\'s params and returns the totals', async () => {
+    const summary = { count: 2, spent: 10, received: 0, byDay: [] };
+    const c = capture('get', '/transactions/summary', { data: summary });
+    expect(await fetchTransactionSummary({ fy: '2026-27', type: 'EXPENSE', targetUserId: 'user-2' })).toEqual(summary);
+    expect(c.seen?.params.get('fy')).toBe('2026-27');
+    expect(c.seen?.params.get('type')).toBe('EXPENSE');
+    expect(c.seen?.params.get('targetUserId')).toBe('user-2');
+  });
+});
+
+describe('fetchPayeeHistory', () => {
+  it('asks for one transaction\'s history', async () => {
+    const history = { merchant: 'swiggy', thisFY: 1, last6Months: [], monthsSeen: 1, recent: [] };
+    const c = capture('get', '/transactions/t%2F1/payee-history', { data: history });
+    expect(await fetchPayeeHistory('t/1')).toEqual(history);
+    expect(c.seen?.method).toBe('GET');
   });
 });

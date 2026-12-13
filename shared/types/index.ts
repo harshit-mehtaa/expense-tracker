@@ -83,6 +83,25 @@ export interface CashflowMonth {
   net: number;
 }
 
+/** GET /dashboard/daily-spend: net spending per IST day; days[0] is the 1st. */
+export interface DailySpend {
+  month: string;                   // "YYYY-MM"
+  days: number[];                  // 31 entries; days past the month's end are 0
+  total: number;
+}
+
+/** GET /dashboard/flow-breakdown: committed outflows over an FY or one month of it. */
+export interface FlowBreakdown {
+  fy: string;
+  month: string | null;
+  emi: number;                     // loan-linked expenses less prepayments
+  prepayments: number;
+  premiums: number;
+  advanceTax: number | null;       // per FY only; null for a month
+  transfersOut: number;
+  sipInvested: number;
+}
+
 export interface AssetAllocation {
   label: string;
   value: number;
@@ -155,6 +174,23 @@ export interface CreateTransactionRequest {
   isRecurring?: boolean;
   recurringFrequency?: string;
   gstAmount?: number;
+}
+
+/** GET /transactions/summary: totals for the list as filtered. */
+export interface TransactionSummary {
+  count: number;
+  spent: number;                   // expenses net of refunds
+  received: number;                // income, refunds excluded
+  byDay: Array<{ date: string; spent: number }>;  // IST "YYYY-MM-DD", oldest first
+}
+
+/** GET /transactions/:id/payee-history: the same owner's year with this merchant. */
+export interface PayeeHistory {
+  merchant: string | null;
+  thisFY: number;
+  last6Months: Array<{ month: string; total: number }>;
+  monthsSeen: number;              // of the last twelve months
+  recent: Array<{ id: string; date: string; amount: number; description: string }>;
 }
 
 // ─── Investment DTOs ──────────────────────────────────────────────────────────

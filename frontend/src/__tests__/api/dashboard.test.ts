@@ -16,6 +16,8 @@ import {
   fetchFamilyOverview,
   fetchProfitAndLoss,
   fetchTrialBalance,
+  fetchDailySpend,
+  fetchFlowBreakdown,
 } from '@/api/dashboard';
 import { capture } from './captureRequest';
 
@@ -149,5 +151,37 @@ describe('dashboard API — payload unwrapping', () => {
     };
     capture('get', '/reports/trial-balance', { data: tb });
     expect(await fetchTrialBalance(FY)).toEqual(tb);
+  });
+});
+
+describe('fetchDailySpend', () => {
+  it('sends month, budgeted and the member when given', async () => {
+    const c = capture('get', '/dashboard/daily-spend', { data: { month: '2026-12', days: [], total: 0 } });
+    await fetchDailySpend({ month: '2026-12', budgeted: true, targetUserId: TARGET });
+    expect(c.seen?.params.get('month')).toBe('2026-12');
+    expect(c.seen?.params.get('budgeted')).toBe('true');
+    expect(c.seen?.params.get('targetUserId')).toBe(TARGET);
+  });
+
+  it('sends nothing by default (this month, every category, whole scope)', async () => {
+    const c = capture('get', '/dashboard/daily-spend', { data: {} });
+    await fetchDailySpend();
+    expect([...(c.seen?.params.keys() ?? [])]).toEqual([]);
+  });
+});
+
+describe('fetchFlowBreakdown', () => {
+  it('sends fy, month and the member when given', async () => {
+    const c = capture('get', '/dashboard/flow-breakdown', { data: {} });
+    await fetchFlowBreakdown({ fy: FY, month: '2026-01', targetUserId: TARGET });
+    expect(c.seen?.params.get('fy')).toBe(FY);
+    expect(c.seen?.params.get('month')).toBe('2026-01');
+    expect(c.seen?.params.get('targetUserId')).toBe(TARGET);
+  });
+
+  it('sends nothing by default', async () => {
+    const c = capture('get', '/dashboard/flow-breakdown', { data: {} });
+    await fetchFlowBreakdown();
+    expect([...(c.seen?.params.keys() ?? [])]).toEqual([]);
   });
 });

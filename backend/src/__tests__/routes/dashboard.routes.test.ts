@@ -22,6 +22,11 @@ vi.mock('../../services/dashboardService', () => ({
   getFamilyOverview: vi.fn(),
 }));
 
+vi.mock('../../services/moneyFlowService', () => ({
+  getDailySpend: vi.fn(),
+  getFlowBreakdown: vi.fn(),
+}));
+
 vi.mock('../../config/prisma', () => {
   const prisma = { user: { findFirst: vi.fn() } };
   return { default: prisma, prisma };
@@ -29,6 +34,8 @@ vi.mock('../../config/prisma', () => {
 
 import dashboardRouter from '../../routes/dashboard';
 import * as svc from '../../services/dashboardService';
+import * as flowSvc from '../../services/moneyFlowService';
+import { defaultMonthInFY, getCurrentFY } from '../../utils/financialYear';
 import prisma from '../../config/prisma';
 import { makeApp } from '../helpers/makeApp';
 
@@ -41,8 +48,13 @@ const cashflowSvc = svc.getCashflow as ReturnType<typeof vi.fn>;
 const alertsSvc = svc.getUpcomingAlerts as ReturnType<typeof vi.fn>;
 const familySvc = svc.getFamilyOverview as ReturnType<typeof vi.fn>;
 
+const dailySvc = flowSvc.getDailySpend as ReturnType<typeof vi.fn>;
+const breakdownSvc = flowSvc.getFlowBreakdown as ReturnType<typeof vi.fn>;
+
 beforeEach(() => {
   vi.clearAllMocks();
+  dailySvc.mockResolvedValue({ month: '2026-12', days: [], total: 0 });
+  breakdownSvc.mockResolvedValue({ emi: 0 });
   summarySvc.mockResolvedValue({ income: 0, expense: 0 });
   cashflowSvc.mockResolvedValue([]);
   alertsSvc.mockResolvedValue([]);
@@ -156,3 +168,54 @@ describe('dashboard — fy validation', () => {
   });
 });
 
+
+// ─── GET /api/dashboard/daily-spend ───────────────────────────────────────────
+
+describe('GET /api/dashboard/daily-spend', () => {
+  it('defaults to this month, every category', async () => {
+    const res = await request(app).get('/api/dashboard/daily-spend');
+    expect(res.status).toBe(200);
+    expect(res.body.data.month).toBe('2026-12');
+    expect(dailySvc).toHaveBeenCalledWith('u1', 'ADMIN', defaultMonthInFY(getCurrentFY()), false, undefined);
+  });
+
+  it('passes the month, budgeted and target member through', async () => {
+    const res = await request(app)
+      .get('/api/dashboard/daily-spend?month=2026-11&budgeted=true&targetUserId=clxyz1234567890abcdefgh');
+    expect(res.status).toBe(200);
+    expect(dailySvc).toHaveBeenCalledWith('u1', 'ADMIN', '2026-11', true, 'clxyz1234567890abcdefgh');
+  });
+
+  it.each(['month=2026-13', 'month=Dec', 'budgeted=yes'])('rejects %s with 422', async (qs) => {
+    const res = await request(app).get(`/api/dashboard/daily-spend?${qs}`);
+    expect(res.status).toBe(422);
+    expect(dailySvc).not.toHaveBeenCalled();
+  });
+});
+
+// ─── GET /api/dashboard/flow-breakdown ────────────────────────────────────────
+
+describe('GET /api/dashboard/flow-breakdown', () => {
+  it('defaults to the current FY, whole year', async () => {
+    const res = await request(app).get('/api/dashboard/flow-breakdown');
+    expect(res.status).toBe(200);
+    expect(breakdownSvc).toHaveBeenCalledWith('u1', 'ADMIN', getCurrentFY(), undefined, undefined);
+  });
+
+  it('passes a month inside the FY', async () => {
+    const res = await request(app).get('/api/dashboard/flow-breakdown?fy=2026-27&month=2027-01');
+    expect(res.status).toBe(200);
+    expect(breakdownSvc).toHaveBeenCalledWith('u1', 'ADMIN', '2026-27', '2027-01', undefined);
+  });
+
+  it('checks a month against the current FY when none is given', async () => {
+    const res = await request(app).get(`/api/dashboard/flow-breakdown?month=${defaultMonthInFY(getCurrentFY())}`);
+    expect(res.status).toBe(200);
+  });
+
+  it('rejects a month outside the FY with 422', async () => {
+    const res = await request(app).get('/api/dashboard/flow-breakdown?fy=2026-27&month=2026-03');
+    expect(res.status).toBe(422);
+    expect(breakdownSvc).not.toHaveBeenCalled();
+  });
+});

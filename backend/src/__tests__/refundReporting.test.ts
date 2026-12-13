@@ -31,7 +31,11 @@ import {
   getNetExpenseTotal,
   getNetExpenseByUserCategory,
   getNetExpenseByUserCategoryMonth,
+  getNetExpenseByUserCategoryDay,
   fyMonthIndex,
+  istDateKey,
+  istDayIndex,
+  roundPaise,
 } from '../utils/refundReporting';
 
 const txMock = (prisma as any).transaction;
@@ -320,5 +324,44 @@ describe('getNetExpenseByUserCategoryMonth', () => {
     expect(await getNetExpenseByUserCategoryMonth(USER_FILTER, DATE_FILTER)).toEqual([]);
     expect(txMock.findMany.mock.calls[0][0].where).toEqual(reportingExpenseWhere(USER_FILTER, DATE_FILTER));
     expect(txMock.findMany.mock.calls[1][0].where).toEqual(reportingRefundWhere(USER_FILTER, DATE_FILTER));
+  });
+});
+
+// ─── IST day helpers / getNetExpenseByUserCategoryDay ─────────────────────────
+
+describe('IST day helpers', () => {
+  it('read the calendar day in IST, not UTC', () => {
+    // 30 Nov 19:00 UTC is already 1 December in India.
+    expect(istDateKey(new Date('2026-11-30T19:00:00Z'))).toBe('2026-12-01');
+    expect(istDayIndex(new Date('2026-11-30T19:00:00Z'))).toBe(0);
+    expect(istDateKey(new Date('2026-12-31T18:29:00Z'))).toBe('2026-12-31');
+    expect(istDayIndex(new Date('2026-12-31T18:29:00Z'))).toBe(30);
+  });
+
+  it('roundPaise drops float noise', () => {
+    expect(roundPaise(0.1 + 0.2)).toBe(0.3);
+  });
+});
+
+describe('getNetExpenseByUserCategoryDay', () => {
+  it('buckets by IST day, netting a refund on the day it landed', async () => {
+    txMock.findMany
+      .mockResolvedValueOnce([
+        // 1 Dec in IST, though 30 Nov in UTC.
+        { amount: 200, userId: 'u1', categoryId: 'food', date: new Date('2026-11-30T19:00:00Z') },
+        { amount: '99.90', userId: 'u1', categoryId: 'food', date: new Date('2026-12-05T06:00:00Z') },
+      ])
+      .mockResolvedValueOnce([
+        { amount: 50, userId: 'u1', date: new Date('2026-12-09T06:00:00Z'), refundFor: { userId: 'u1', categoryId: 'food' } },
+      ]);
+
+    const rows = await getNetExpenseByUserCategoryDay(USER_FILTER, DATE_FILTER);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ userId: 'u1', categoryId: 'food' });
+    expect(rows[0].days).toHaveLength(31);
+    expect(rows[0].days[0]).toBe(200);
+    expect(rows[0].days[4]).toBe(99.9);
+    expect(rows[0].days[8]).toBe(-50);
   });
 });

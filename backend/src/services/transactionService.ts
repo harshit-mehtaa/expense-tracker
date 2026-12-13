@@ -204,11 +204,16 @@ export async function getTransferCounterpartCandidates(
   });
 }
 
-export async function getTransactions(
+/**
+ * The where-clause of the transaction list for `filters`, scoped to what the requester
+ * may see: a MEMBER their own rows, an ADMIN one member's (filters.userId) or, with
+ * none, the family's. Shared by the list and its summary so the two always agree.
+ */
+export function buildTransactionWhere(
   requesterId: string,
   requesterRole: string,
   filters: TransactionFilters,
-) {
+): Prisma.TransactionWhereInput {
   // MEMBER: own data only. ADMIN + userId: specific member. ADMIN + no userId: family-wide.
   const effectiveUserId = requesterRole !== 'ADMIN' ? requesterId : filters.userId;
 
@@ -257,6 +262,16 @@ export async function getTransactions(
     if (filters.minAmount !== undefined) where.amount.gte = filters.minAmount;
     if (filters.maxAmount !== undefined) where.amount.lte = filters.maxAmount;
   }
+
+  return where;
+}
+
+export async function getTransactions(
+  requesterId: string,
+  requesterRole: string,
+  filters: TransactionFilters,
+) {
+  const where = buildTransactionWhere(requesterId, requesterRole, filters);
 
   const paginationArgs = buildPaginationArgs({
     cursor: filters.cursor,

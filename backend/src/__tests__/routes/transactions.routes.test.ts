@@ -40,6 +40,11 @@ vi.mock('../../services/transactionService', () => ({
   assignAccountToTransactions: vi.fn(),
 }));
 
+vi.mock('../../services/transactionInsightsService', () => ({
+  getTransactionSummary: vi.fn(),
+  getPayeeHistory: vi.fn(),
+}));
+
 vi.mock('../../services/merchantHabitsService', () => ({
   suggestForNewTransaction: vi.fn(),
   suggestLinksForTransaction: vi.fn(),
@@ -57,6 +62,7 @@ vi.mock('../../config/prisma', () => {
 
 import transactionsRouter from '../../routes/transactions';
 import * as txSvc from '../../services/transactionService';
+import * as insightsSvc from '../../services/transactionInsightsService';
 import { recordAuditLog } from '../../services/auditService';
 import { suggestForNewTransaction, suggestLinksForTransaction } from '../../services/merchantHabitsService';
 import { prisma } from '../../config/prisma';
@@ -105,8 +111,13 @@ function makeMemberApp() {
 const MOCK_TX = { id: 'tx-1', amount: 1000, type: 'EXPENSE', description: 'Coffee', date: new Date().toISOString() };
 const MOCK_META = { total: 1, limit: 20, hasMore: false, nextCursor: null };
 
+const summaryMock = insightsSvc.getTransactionSummary as ReturnType<typeof vi.fn>;
+const payeeHistoryMock = insightsSvc.getPayeeHistory as ReturnType<typeof vi.fn>;
+
 beforeEach(() => {
   vi.clearAllMocks();
+  summaryMock.mockResolvedValue({ count: 3, spent: 100, received: 0, byDay: [] });
+  payeeHistoryMock.mockResolvedValue({ merchant: 'swiggy', thisFY: 0, last6Months: [], monthsSeen: 0, recent: [] });
   getTransactionsMock.mockResolvedValue({ items: [MOCK_TX], meta: MOCK_META });
   getByIdMock.mockResolvedValue(MOCK_TX);
   createMock.mockResolvedValue({ ...MOCK_TX, id: 'tx-new' });
@@ -811,5 +822,52 @@ describe('GET /api/transactions/:id/suggestion', () => {
     const res = await request(makeMemberApp()).get('/api/transactions/tx-9/suggestion');
     expect(res.status).toBe(403);
     expect(linksMock).not.toHaveBeenCalled();
+  });
+});
+
+// ─── GET /api/transactions/summary ────────────────────────────────────────────
+
+describe('GET /api/transactions/summary', () => {
+  it('passes the list\'s filters, without paging', async () => {
+    const res = await request(makeApp()).get('/api/transactions/summary?fy=2026-27&type=EXPENSE&categoryId=clm1234567890abcdefghij&search=swiggy&limit=50');
+    expect(res.status).toBe(200);
+    expect(res.body.data.count).toBe(3);
+    const filters = summaryMock.mock.calls[0][2];
+    expect(summaryMock.mock.calls[0].slice(0, 2)).toEqual(['admin-id', 'ADMIN']);
+    expect(filters).toMatchObject({
+      fy: '2026-27', types: ['EXPENSE'], categoryIds: ['clm1234567890abcdefghij'], search: 'swiggy', userId: undefined,
+    });
+    expect(filters).not.toHaveProperty('limit');
+    expect(filters).not.toHaveProperty('cursor');
+    expect(getByIdMock).not.toHaveBeenCalled(); // not swallowed by GET /:id
+  });
+
+  it('scopes a member to their own rows', async () => {
+    await request(makeMemberApp()).get('/api/transactions/summary?targetUserId=clm1234567890abcdefghij');
+    expect(summaryMock.mock.calls[0][2].userId).toBe('member-id');
+  });
+
+  it('lets an admin pick a member, and rejects a bad id', async () => {
+    await request(makeApp()).get('/api/transactions/summary?userId=clm1234567890abcdefghij');
+    expect(summaryMock.mock.calls[0][2].userId).toBe('clm1234567890abcdefghij');
+    const bad = await request(makeApp()).get('/api/transactions/summary?targetUserId=nope');
+    expect(bad.status).toBe(400);
+  });
+
+  it('rejects an invalid filter with 422', async () => {
+    const res = await request(makeApp()).get('/api/transactions/summary?type=NOPE');
+    expect(res.status).toBe(422);
+    expect(summaryMock).not.toHaveBeenCalled();
+  });
+});
+
+// ─── GET /api/transactions/:id/payee-history ──────────────────────────────────
+
+describe('GET /api/transactions/:id/payee-history', () => {
+  it('returns the history for the requester', async () => {
+    const res = await request(makeMemberApp()).get('/api/transactions/tx-1/payee-history');
+    expect(res.status).toBe(200);
+    expect(res.body.data.merchant).toBe('swiggy');
+    expect(payeeHistoryMock).toHaveBeenCalledWith('tx-1', 'member-id', 'MEMBER');
   });
 });

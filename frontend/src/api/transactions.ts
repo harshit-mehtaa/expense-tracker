@@ -47,6 +47,42 @@ export async function fetchRecentTransactions(fy: string, targetUserId?: string,
   }));
 }
 
+/** Totals for the transaction list as filtered. */
+export interface TransactionSummary {
+  count: number;
+  /** Expenses net of their refunds. */
+  spent: number;
+  /** Income, refunds excluded. */
+  received: number;
+  /** Net spending per IST day ("YYYY-MM-DD"), days with none left out, oldest first. */
+  byDay: Array<{ date: string; spent: number }>;
+}
+
+/** The list's own query params minus paging (cursor, limit, sort are ignored if sent). */
+export async function fetchTransactionSummary(
+  params: Record<string, string | number | boolean | undefined>,
+): Promise<TransactionSummary> {
+  const res = await api.get<{ data: TransactionSummary }>('/transactions/summary', { params });
+  return res.data.data;
+}
+
+/** What the same owner has paid this transaction's merchant over the last year. */
+export interface PayeeHistory {
+  /** The recognised merchant, or null when the narration is too vague (or a transfer). */
+  merchant: string | null;
+  thisFY: number;
+  /** The last six IST months, oldest first, this month last. */
+  last6Months: Array<{ month: string; total: number }>;
+  /** Of the last twelve months, how many it appeared in. */
+  monthsSeen: number;
+  recent: Array<{ id: string; date: string; amount: number; description: string }>;
+}
+
+export async function fetchPayeeHistory(transactionId: string): Promise<PayeeHistory> {
+  const res = await api.get<{ data: PayeeHistory }>(`/transactions/${encodeURIComponent(transactionId)}/payee-history`);
+  return res.data.data;
+}
+
 /** One FY's transactions as CSV, for one member or (no targetUserId) the caller's whole scope. */
 export async function downloadTransactionsCsv(fy: string, targetUserId?: string): Promise<void> {
   const res = await api.get('/transactions/export', {

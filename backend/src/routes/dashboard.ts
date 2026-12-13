@@ -3,15 +3,30 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { sendSuccess } from '../utils/response';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import * as dashboardService from '../services/dashboardService';
+import * as moneyFlowService from '../services/moneyFlowService';
 import { z } from 'zod';
-import { getCurrentFY } from '../utils/financialYear';
-import { optionalQueryFY } from '../utils/querySchemas';
+import { defaultMonthInFY, getCurrentFY, isMonthInFY } from '../utils/financialYear';
+import { optionalQuery, optionalQueryFY } from '../utils/querySchemas';
 import { resolveTargetUserId } from '../utils/resolveTargetUserId';
 
 const router = Router();
 router.use(requireAuth);
 
 const fyQuery = z.object({ fy: optionalQueryFY() });
+
+const MONTH = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Expected YYYY-MM');
+
+const dailySpendQuery = z.object({
+  month: optionalQuery(MONTH),
+  // Only `true` means anything, so any other value is a typo worth a 422.
+  budgeted: optionalQuery(z.literal('true')).transform((v) => v === 'true'),
+});
+
+const flowBreakdownQuery = z.object({ fy: optionalQueryFY(), month: optionalQuery(MONTH) })
+  .refine((q) => !q.month || isMonthInFY(q.month, q.fy ?? getCurrentFY()), {
+    message: 'month must be within the financial year',
+    path: ['month'],
+  });
 
 router.get(
   '/summary',
@@ -51,6 +66,40 @@ router.get(
       targetUserId,
     );
     sendSuccess(res, alerts);
+  }),
+);
+
+// Net spending per IST day of one month (this month by default), for Home's strip.
+router.get(
+  '/daily-spend',
+  asyncHandler(async (req: Request, res: Response) => {
+    const q = dailySpendQuery.parse(req.query);
+    const targetUserId = await resolveTargetUserId(req);
+    const result = await moneyFlowService.getDailySpend(
+      req.user!.userId,
+      req.user!.role,
+      q.month ?? defaultMonthInFY(getCurrentFY()),
+      q.budgeted,
+      targetUserId,
+    );
+    sendSuccess(res, result);
+  }),
+);
+
+// Committed outflows (EMIs, prepayments, premiums, advance tax, transfers, SIPs).
+router.get(
+  '/flow-breakdown',
+  asyncHandler(async (req: Request, res: Response) => {
+    const q = flowBreakdownQuery.parse(req.query);
+    const targetUserId = await resolveTargetUserId(req);
+    const result = await moneyFlowService.getFlowBreakdown(
+      req.user!.userId,
+      req.user!.role,
+      q.fy ?? getCurrentFY(),
+      q.month,
+      targetUserId,
+    );
+    sendSuccess(res, result);
   }),
 );
 

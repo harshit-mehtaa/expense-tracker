@@ -5,6 +5,7 @@ import { sendSuccess, sendCreated, sendNoContent, sendPaginated } from '../utils
 import { requireAuth } from '../middleware/auth';
 import { getCurrentFY } from '../utils/financialYear';
 import * as transactionService from '../services/transactionService';
+import * as transactionInsightsService from '../services/transactionInsightsService';
 import { AppError } from '../utils/AppError';
 import { prisma } from '../config/prisma';
 import { recordAuditLog } from '../services/auditService';
@@ -73,47 +74,70 @@ const listTransactionsQuery = transactionFilterQuery.extend({
   uncategorized: optionalQuery(z.literal('true')).transform((v) => (v ? true : undefined)),
 });
 
+/**
+ * Whose rows the list (and its summary) shows: a member their own; an admin one
+ * member's, by ?targetUserId= or ?userId=, or with neither the whole family's.
+ */
+async function resolveListUserId(req: Request): Promise<string | undefined> {
+  if (req.user!.role !== 'ADMIN') return req.user!.userId;
+  const rawTarget = (req.query.targetUserId as string) || (req.query.userId as string);
+  if (!rawTarget) return undefined;
+  if (!CUID_RE.test(rawTarget)) throw AppError.badRequest('Invalid targetUserId format');
+  const target = await prisma.user.findFirst({ where: { id: rawTarget, deletedAt: null } });
+  if (!target) throw AppError.notFound('User');
+  return rawTarget;
+}
+
+/** The filters the list and its summary share (everything but paging). */
+function listFilters(q: z.infer<typeof listTransactionsQuery>): transactionService.TransactionFilters {
+  return {
+    bankAccountId: q.bankAccountId,
+    categoryIds: q.categoryId,
+    types: q.type,
+    paymentModes: q.paymentMode,
+    startDate: q.startDate,
+    endDate: q.endDate,
+    fy: q.fy,
+    search: q.search,
+    minAmount: q.minAmount,
+    maxAmount: q.maxAmount,
+    uncategorized: q.uncategorized,
+  };
+}
+
 router.get(
   '/',
   asyncHandler(async (req: Request, res: Response) => {
-    // Resolve effective user filter — ADMIN can view per-member or family-wide
-    let effectiveUserId: string | undefined;
-    if (req.user!.role === 'ADMIN') {
-      const rawTarget = (req.query.targetUserId as string) || (req.query.userId as string);
-      if (rawTarget) {
-        if (!CUID_RE.test(rawTarget)) throw AppError.badRequest('Invalid targetUserId format');
-        const target = await prisma.user.findFirst({ where: { id: rawTarget, deletedAt: null } });
-        if (!target) throw AppError.notFound('User');
-        effectiveUserId = rawTarget;
-      }
-      // else family-wide: effectiveUserId stays undefined
-    } else {
-      effectiveUserId = req.user!.userId;
-    }
-
+    const effectiveUserId = await resolveListUserId(req);
     const q = listTransactionsQuery.parse(req.query);
     const { items, meta } = await transactionService.getTransactions(
       req.user!.userId,
       req.user!.role,
       {
+        ...listFilters(q),
         userId: effectiveUserId,
-        bankAccountId: q.bankAccountId,
-        categoryIds: q.categoryId,
-        types: q.type,
-        paymentModes: q.paymentMode,
-        startDate: q.startDate,
-        endDate: q.endDate,
-        fy: q.fy,
-        search: q.search,
-        minAmount: q.minAmount,
-        maxAmount: q.maxAmount,
         cursor: q.cursor,
         limit: q.limit,
         sort: q.sort,
-        uncategorized: q.uncategorized,
       },
     );
     sendPaginated(res, items, meta);
+  }),
+);
+
+// Totals for the list as filtered: the same query as GET /, minus paging.
+// Declared before GET /:id, which would otherwise take "summary" as an id.
+router.get(
+  '/summary',
+  asyncHandler(async (req: Request, res: Response) => {
+    const effectiveUserId = await resolveListUserId(req);
+    const q = listTransactionsQuery.parse(req.query);
+    const summary = await transactionInsightsService.getTransactionSummary(
+      req.user!.userId,
+      req.user!.role,
+      { ...listFilters(q), userId: effectiveUserId },
+    );
+    sendSuccess(res, summary);
   }),
 );
 
@@ -167,6 +191,19 @@ router.get(
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="transactions-${fy}.csv"`);
     res.send(transactionService.buildCsv(rows));
+  }),
+);
+
+// What the same owner has paid this transaction's merchant over the last year.
+router.get(
+  '/:id/payee-history',
+  asyncHandler(async (req: Request, res: Response) => {
+    const history = await transactionInsightsService.getPayeeHistory(
+      req.params.id,
+      req.user!.userId,
+      req.user!.role,
+    );
+    sendSuccess(res, history);
   }),
 );
 

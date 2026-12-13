@@ -64,6 +64,51 @@ export async function fetchUpcomingAlerts(targetUserId?: string): Promise<Upcomi
   return res.data.data;
 }
 
+/** Net spending per IST day of one month: `days[0]` is the 1st; days past the month's end are 0. */
+export interface DailySpend {
+  month: string;
+  days: number[];
+  total: number;
+}
+
+/** Net spending per day of `month` ("YYYY-MM", this month when omitted); `budgeted` keeps
+ *  only categories with a monthly budget. */
+export async function fetchDailySpend(
+  opts: { month?: string; budgeted?: boolean; targetUserId?: string } = {},
+): Promise<DailySpend> {
+  const params: Record<string, string> = {};
+  if (opts.month) params.month = opts.month;
+  if (opts.budgeted) params.budgeted = 'true';
+  if (opts.targetUserId) params.targetUserId = opts.targetUserId;
+  const res = await api.get<{ data: DailySpend }>('/dashboard/daily-spend', { params });
+  return res.data.data;
+}
+
+/** Committed outflows over an FY, or one month of it. */
+export interface FlowBreakdown {
+  fy: string;
+  month: string | null;
+  /** Loan-linked expenses less the prepayments recorded in the same range. */
+  emi: number;
+  prepayments: number;
+  premiums: number;
+  /** Recorded per FY, so null for a single month. */
+  advanceTax: number | null;
+  transfersOut: number;
+  sipInvested: number;
+}
+
+export async function fetchFlowBreakdown(
+  opts: { fy?: string; month?: string; targetUserId?: string } = {},
+): Promise<FlowBreakdown> {
+  const params: Record<string, string> = {};
+  if (opts.fy) params.fy = opts.fy;
+  if (opts.month) params.month = opts.month;
+  if (opts.targetUserId) params.targetUserId = opts.targetUserId;
+  const res = await api.get<{ data: FlowBreakdown }>('/dashboard/flow-breakdown', { params });
+  return res.data.data;
+}
+
 export async function fetchNetWorthHistory(): Promise<NetWorthSnapshot[]> {
   const res = await api.get<{ data: NetWorthSnapshot[] }>('/snapshots/net-worth');
   return res.data.data;
