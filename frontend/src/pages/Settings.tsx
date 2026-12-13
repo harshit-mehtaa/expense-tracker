@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { RecentImports } from '@/components/imports/RecentImports';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { Globe, RefreshCw, Download, DatabaseBackup, Plus } from 'lucide-react';
+import { Globe, RefreshCw, Download, DatabaseBackup } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,7 +14,7 @@ import api from '@/lib/api';
 import { formatDate } from '@/lib/dateFormat';
 import CategoriesPage from '@/pages/admin/Categories';
 import FamilyMembersPage from '@/pages/admin/FamilyMembers';
-import { PageHeader } from '@/components/shared/PageHeader';
+import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { FYSelect } from '@/components/shared/FYSelect';
 import { PageTabs, tabPanelProps, usePanelId } from '@/components/shared/PageTabs';
 import { PermissionsCard } from '@/components/settings/PermissionsCard';
@@ -128,18 +128,11 @@ export default function SettingsPage() {
       <PageHeader
         // Not "only admins can change these": any member may edit categories (the
         // category routes have no admin guard). Members and backups are admin-only.
-        eyebrow={isAdmin ? 'Shared by the whole family · members and backups are admin-only' : 'Shared by the whole family'}
+        subtitle={isAdmin ? 'Shared by the whole family · members and backups are admin-only' : 'Shared by the whole family'}
         title="Family settings"
-        actions={activeTab === 'data'
-          // The CSV export on Data & backup is per financial year.
-          ? <FYSelect />
-          : activeTab === 'members' && isAdmin
-            ? (
-              <Button className="h-11 rounded-xl px-5" onClick={() => setInviting(true)}>
-                <Plus className="mr-2 h-4 w-4" aria-hidden="true" /> Add member
-              </Button>
-            )
-            : undefined}
+        // The CSV export on Data & backup is per financial year.
+        controls={activeTab === 'data' && <FYSelect />}
+        action={activeTab === 'members' && isAdmin && <HeaderAction label="Add member" onClick={() => setInviting(true)} />}
       />
 
       <PageTabs

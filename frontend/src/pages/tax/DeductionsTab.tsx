@@ -56,9 +56,9 @@ export default function DeductionsTab() {
 
   return (
     <TaxFrame
-      eyebrow={`Tax Centre · ${fyShortLabel(fy, 'tax year')}`}
+      subtitle={`Tax Centre · ${fyShortLabel(fy, 'tax year')}`}
       title="Tax Centre"
-      actions={<MemberScopeSelect allowEveryone />}
+      controls={<MemberScopeSelect allowEveryone />}
     >
       {earners.length > 0 && (
         <div className="flex gap-3 rounded-3xl bg-caution/[0.14] px-5 py-4 text-sm">

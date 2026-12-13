@@ -137,9 +137,11 @@ async function card(name: string | RegExp) {
 }
 
 async function settled() {
-  // The greeting needs the restored session (so isAdmin is final) AND the page past its
-  // `summaryLoading || (isAdmin && isMembersLoading)` loader, so it marks the true end.
-  return screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), \S+\.$/ });
+  // The greeting needs the restored session, but it also heads the loading view
+  // (HomeLoading), so the true end is the greeting with the page's loader gone.
+  const heading = await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), \S+\.$/ });
+  await waitFor(() => expect(screen.queryByRole('status', { name: 'Loading...' })).toBeNull());
+  return heading;
 }
 
 describe('Dashboard page — smoke', () => {
@@ -160,7 +162,7 @@ describe('Dashboard page — smoke', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), Asha\.$/ }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/· FY \d{4}-\d{2}, month \d+ of 12$/)).toBeInTheDocument();
+    expect(await screen.findByText(/· FY \d{4}-\d{2}, month \d+ of 12$/)).toBeInTheDocument();
   });
 
   it('renders upcoming alerts from the API', async () => {

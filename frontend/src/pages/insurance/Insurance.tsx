@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Shield, Plus, Phone, User, Car } from 'lucide-react';
+import { Shield, Phone, User, Car } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,7 +23,7 @@ import {
   GROUP_LOOK, STATUS_LOOK, annualPremium, coverAmount, coverGroup, firstName, policyStatus,
   taxChips, typeIcon, typeNoun, yearlyPremiums, type CoverGroup,
 } from '@/components/insurance/insuranceDisplay';
-import { PageHeader } from '@/components/shared/PageHeader';
+import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { FYSelect } from '@/components/shared/FYSelect';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { EmptyState } from '@/components/shared/EmptyState';
@@ -418,18 +418,12 @@ export default function InsurancePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={`${policies.length} ${policies.length === 1 ? 'policy' : 'policies'} · ₹${formatINRWhole(yearly)} in premiums a year`}
+        subtitle={`${policies.length} ${policies.length === 1 ? 'policy' : 'policies'} · ₹${formatINRWhole(yearly)} in premiums a year`}
         title="Insurance"
-        actions={<>
-          {/* The mock has no FY picker, but the premium calendar is per FY and this is
-              the only way to look at another year's. */}
-          <FYSelect />
-          {!isViewingFamilyWide && (
-            <Button className="h-11" onClick={openAdd}>
-              <Plus aria-hidden="true" className="mr-2 h-4 w-4" /> Add policy
-            </Button>
-          )}
-        </>}
+        // The mock has no FY picker, but the premium calendar is per FY and this is the
+        // only way to look at another year's.
+        controls={<FYSelect />}
+        action={!isViewingFamilyWide && <HeaderAction label="Add policy" onClick={openAdd} />}
       />
 
       {isLoading ? (

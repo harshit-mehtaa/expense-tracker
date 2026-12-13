@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Landmark, Plus, Trash2, Edit2, X } from 'lucide-react';
+import { Landmark, Trash2, Edit2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { loansApi, type Loan, type AmortizationRow, type LoanRateChange } from '@/api/loans';
 import { formatINRWhole } from '@/lib/indianFormat';
@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
-import { PageHeader } from '@/components/shared/PageHeader';
+import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { EmptyState } from '@/components/shared/EmptyState';
 import {
   failedRateChanges, firstEmiOf, loanLook, loanName, loanSubline, loanTitle, localDay,
@@ -383,25 +383,17 @@ export default function LoansPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow={`${activeLoans.length} active loan${activeLoans.length === 1 ? '' : 's'} · ${rupees(totalEMI)} a month in EMIs`}
+        subtitle={`${activeLoans.length} active loan${activeLoans.length === 1 ? '' : 's'} · ${rupees(totalEMI)} a month in EMIs`}
         title="Loans & EMIs"
-        actions={<>
-          {activeLoans.length > 0 && (
-            <Button variant="outline" className="h-11" onClick={() => setShowRateChange(true)}>
-              Record a rate change
-            </Button>
-          )}
-          {activeLoans.length > 0 && (
-            <Button variant="outline" className="h-11" onClick={() => setShowPrepayment(true)}>
-              Record prepayment
-            </Button>
-          )}
-          {!isViewingFamilyWide && (
-            <Button className="h-11" onClick={() => setFormLoan(null)}>
-              <Plus className="mr-2 h-4 w-4" aria-hidden="true" /> Add loan
-            </Button>
-          )}
+        controls={activeLoans.length > 0 && <>
+          <Button variant="outline" className="h-11" onClick={() => setShowRateChange(true)}>
+            Record a rate change
+          </Button>
+          <Button variant="outline" className="h-11" onClick={() => setShowPrepayment(true)}>
+            Record prepayment
+          </Button>
         </>}
+        action={!isViewingFamilyWide && <HeaderAction label="Add loan" onClick={() => setFormLoan(null)} />}
       />
 
       {isLoading ? (

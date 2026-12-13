@@ -12,19 +12,19 @@ import {
 } from 'recharts';
 import { CHART_PALETTE, useChartGradients, CustomTooltip, AXIS_STYLE, reportCategoryName } from '@/lib/chartUtils';
 import { toDateInputValue } from '@/lib/dateFormat';
-import { ArrowUpRight, ArrowDownRight, Plus, EyeOff } from 'lucide-react';
+import { ArrowUpRight, ArrowDownRight, EyeOff } from 'lucide-react';
 import { useFY } from '@/contexts/FYContext';
 import { getCurrentFY } from '@/lib/financialYear';
 import { fetchDashboardSummary, fetchCashflow, fetchUpcomingAlerts, fetchSpendingByCategory, fetchNetWorthStatement, type CashflowMonth, type UpcomingAlert } from '@/api/dashboard';
 import { useAuth } from '@/contexts/AuthContext';
 import { useHideAmounts } from '@/contexts/HideAmountsContext';
 import { INRDisplay } from '@/components/shared/INRDisplay';
-import { PageLoader } from '@/components/shared/LoadingSpinner';
 import { formatINR, formatINRShort, formatINRWhole, formatINRHeadline } from '@/lib/indianFormat';
 import { fetchRecentTransactions, type RecentTransaction } from '@/api/transactions';
 import { firstName as memberFirstName } from '@/lib/memberAvatar';
 import { MerchantTile } from '@/components/transactions/MerchantTile';
-import { PageHeader } from '@/components/shared/PageHeader';
+import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
+import { HomeLoading } from '@/components/home/HomeLoading';
 import { FYSelect } from '@/components/shared/FYSelect';
 import { SearchField } from '@/components/shared/SearchField';
 import {
@@ -46,7 +46,6 @@ import { cn } from '@/lib/utils';
 import { useBudgetsVsActuals } from '@/hooks/useBudgetsVsActuals';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { Link, useNavigate } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
 import api from '@/lib/api';
 import { isNewFamily, type WelcomeAccount } from '@/lib/welcomeSteps';
 import { useNetWorthSnapshots } from '@/components/home/useNetWorthSnapshots';
@@ -115,12 +114,13 @@ const ALERT_KIND: Record<UpcomingAlert['type'], string> = {
 export default function DashboardPage() {
   const { user } = useAuth();
   // ProtectedRoute only renders Home with a user; this covers the restore in between.
-  if (!user) return <PageLoader />;
+  if (!user) return <HomeLoading />;
   if (user.role === 'MEMBER') return <MemberHome />;
   return <AdminDashboard />;
 }
 
 function AdminDashboard() {
+  const { user } = useAuth();
   // Family-wide on purpose (no userId): Welcome is about the family being empty, not
   // whichever member the Showing switch is on. ['accounts', undefined] is the Accounts
   // page's family-wide key, so the two share one fetch.
@@ -134,7 +134,7 @@ function AdminDashboard() {
     queryKey: ['dashboard', 'has-transactions'],
     queryFn: () => api.get<{ data: unknown[] }>('/transactions', { params: { limit: 1 } }).then((r) => (r.data.data ?? []).length > 0),
   });
-  if (accounts.isLoading || anyTransaction.isLoading) return <PageLoader />;
+  if (accounts.isLoading || anyTransaction.isLoading) return <HomeLoading name={user?.name} />;
   // A failed check shows the dashboard: better than a checklist over real data.
   if (accounts.data && anyTransaction.data !== undefined && isNewFamily(accounts.data, anyTransaction.data)) {
     return <WelcomeHome accounts={accounts.data} />;
@@ -205,7 +205,7 @@ function AdminHome() {
     netWorth: Number(s.netWorth ?? 0),
   }));
 
-  if (summaryLoading || (isAdmin && isMembersLoading)) return <PageLoader />;
+  if (summaryLoading || (isAdmin && isMembersLoading)) return <HomeLoading name={user?.name} />;
 
   const now = new Date();
   const firstName = (user?.name ?? '').trim().split(/\s+/)[0];
@@ -241,27 +241,21 @@ function AdminHome() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow={<>{formatLongDate(now)}<span className="hidden sm:inline"> · FY {selectedFY}{monthOfFY ? `, month ${monthOfFY} of 12` : ''}</span></>}
-        // A phone drops the name so the toggle and avatar stay on the title's row; the
-        // heading's name keeps it on every screen.
+        subtitle={<>{formatLongDate(now)} · FY {selectedFY}{monthOfFY ? `, month ${monthOfFY} of 12` : ''}</>}
+        // A phone drops the name so the title stays on one row; the heading's name keeps it
+        // on every screen.
         title={<>{greeting(now)}{firstName && <span className="hidden sm:inline">, {firstName}</span>}.</>}
         titleLabel={`${greeting(now)}${firstName ? `, ${firstName}` : ''}.`}
-        lead={<SearchField className="hidden w-full sm:w-[300px] md:flex" />}
-        actions={<>
-          {/* A phone hides the year for the current one; another year stays in view so
-              the page never shows last year's figures without saying so. */}
+        // A phone hides the year for the current one; another year stays in view so the
+        // page never shows last year's figures without saying so.
+        controls={<>
+          <SearchField compact className="hidden md:inline-flex" />
           <FYSelect className={selectedFY === getCurrentFY() ? 'hidden md:flex' : 'flex'} />
-          {/* Moved here from the old app-wide top bar: always available, even family-wide
-              (Transactions decides whose row it is). */}
-          <Button asChild className="hidden h-11 px-[18px] md:inline-flex">
-            <Link to="/transactions?add=1" aria-label="Add transaction">
-              <Plus className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" />
-              Add
-            </Link>
-          </Button>
         </>}
-      >
-      </PageHeader>
+        // Always available, even family-wide (Transactions decides whose row it is). A phone
+        // has the tab bar's Quick add instead.
+        action={<HeaderAction label="Add transaction" to="/transactions?add=1" className="hidden md:inline-flex" />}
+      />
 
       <HiddenAmountsNote />
 

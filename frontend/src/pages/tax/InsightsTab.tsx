@@ -110,7 +110,7 @@ export default function InsightsTab() {
   };
 
   return (
-    <TaxFrame eyebrow="Tax Centre · what Family Finance noticed this year" title="Tax Centre">
+    <TaxFrame subtitle="Tax Centre · what Family Finance noticed this year" title="Tax Centre">
       {loading && insights.length === 0 ? (
         <div data-card="" className="rounded-3xl border border-border bg-card p-7 text-sm text-muted-foreground" aria-busy="true">Looking through this year’s figures…</div>
       ) : insights.length === 0 ? (

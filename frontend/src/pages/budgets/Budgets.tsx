@@ -14,7 +14,7 @@ import {
   defaultMonthInFY, fyOfMonth, getISTDateKey, getISTMonthKey, monthLabel, monthsInFY,
   previousMonth, getPreviousFY,
 } from '@/lib/financialYear';
-import { PageHeader } from '@/components/shared/PageHeader';
+import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { SetBudgetsDialog } from '@/components/budgets/SetBudgetsDialog';
 
 type Period = 'MONTHLY' | 'QUARTERLY' | 'YEARLY' | 'FY';
@@ -181,22 +181,18 @@ export default function BudgetsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={`${monthLabel(month)} · ${status.note}`}
+        subtitle={`${monthLabel(month)} · ${status.note}`}
         title="Budgets"
-        actions={<>
+        controls={
           <label className="flex h-11 items-center rounded-xl border border-border bg-card px-3.5 text-sm font-semibold focus-within:ring-2 focus-within:ring-ring">
             <span className="sr-only">Month</span>
             <select value={month} onChange={(e) => setMonthChoice(e.target.value)} className="h-full cursor-pointer bg-transparent focus:outline-none">
               {monthOptions.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
             </select>
           </label>
-          {!isViewingFamilyWide && (
-            // Not before they load: the dialog starts from the budgets already set.
-            <Button className="h-11" disabled={isLoading} onClick={() => setSetting(true)}>
-              <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Set budgets
-            </Button>
-          )}
-        </>}
+        }
+        // Not before they load: the dialog starts from the budgets already set.
+        action={!isViewingFamilyWide && <HeaderAction label="Set budgets" disabled={isLoading} onClick={() => setSetting(true)} />}
       />
 
       {isLoading ? (

@@ -4,13 +4,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Coins, Plus, SquarePen, Trash2 } from 'lucide-react';
+import { Coins, SquarePen, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { StatTile } from '@/components/shared/StatTile';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
-import { PageHeader } from '@/components/shared/PageHeader';
+import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -234,14 +234,10 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Assets › Gold · all four kinds in one place"
+        subtitle="Assets › Gold · all four kinds in one place"
         title="Gold"
-        actions={<>
-          <Button variant="outline" className="h-11" onClick={() => setSaleKey('')} disabled={held.length === 0}>Record a sale</Button>
-          {!isViewingFamilyWide && (
-            <Button className="h-11" onClick={() => setShowGoldForm(true)}><Plus className="h-4 w-4" aria-hidden="true" /> Add gold</Button>
-          )}
-        </>}
+        controls={<Button variant="outline" className="h-11" onClick={() => setSaleKey('')} disabled={held.length === 0}>Record a sale</Button>}
+        action={!isViewingFamilyWide && <HeaderAction label="Add gold" onClick={() => setShowGoldForm(true)} />}
       >
         {tabs}
       </PageHeader>

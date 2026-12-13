@@ -16,7 +16,7 @@ import { useTheme, type ThemePreference } from '@/contexts/ThemeContext';
 import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { meetsPasswordRules } from '@/lib/passwordRules';
-import { PageHeader } from '@/components/shared/PageHeader';
+import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { PasswordStrength } from '@/components/auth/PasswordStrength';
 
@@ -311,13 +311,11 @@ export default function MySettingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Only you see these. Family-wide options are in Family settings."
+        subtitle="Only you see these. Family-wide options are in Family settings."
         title="My settings"
         // Saves the profile: the only part of this page with a save of its own to do
         // (password and theme apply at once). A Member's profile is read-only.
-        actions={user?.role === 'ADMIN' && (
-          <Button type="submit" form={PROFILE_FORM_ID} className="h-11 px-[18px]">Save changes</Button>
-        )}
+        action={user?.role === 'ADMIN' && <HeaderAction label="Save changes" icon={null} type="submit" form={PROFILE_FORM_ID} />}
       />
 
       <div className="grid items-start gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">

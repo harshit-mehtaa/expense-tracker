@@ -57,9 +57,9 @@ export default function TaxCalendarTab() {
 
   return (
     <TaxFrame
-      eyebrow={`Tax Centre · ${fyShortLabel(fy, 'tax year')}`}
+      subtitle={`Tax Centre · ${fyShortLabel(fy, 'tax year')}`}
       title="Tax Centre"
-      actions={
+      controls={
         <Button variant="outline" className="h-11" onClick={download} disabled={ahead.length === 0 || isLoading || itr2.some((q) => q.isLoading)}>
           <Download className="h-4 w-4" aria-hidden="true" /> Add to my calendar
         </Button>

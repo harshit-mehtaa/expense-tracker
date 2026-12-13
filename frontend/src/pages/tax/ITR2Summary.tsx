@@ -92,9 +92,9 @@ export default function ITR2Summary() {
 
   return (
     <TaxFrame
-      eyebrow={<>Tax Centre · {name} · {fyShortLabel(fy, 'tax year')} · estimates</>}
+      subtitle={<>Tax Centre · {name} · {fyShortLabel(fy, 'tax year')} · estimates</>}
       title="Tax Centre"
-      actions={<>
+      controls={<>
         <MemberScopeSelect allowEveryone={false} />
         {/* The printout is what the screen shows, so with amounts hidden the CA would get a
             page of dots. Say so rather than print it; showing the amounts is the user's call. */}

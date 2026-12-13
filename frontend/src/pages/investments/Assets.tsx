@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { StatTile } from '@/components/shared/StatTile';
 import { EmptyState } from '@/components/shared/EmptyState';
-import { PageHeader } from '@/components/shared/PageHeader';
+import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { PageTabs, tabPanelProps, usePanelId } from '@/components/shared/PageTabs';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { useAuth } from '@/contexts/AuthContext';
@@ -670,16 +670,12 @@ export default function AssetsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={onOverview ? 'Things you own outside bank and market accounts' : `Assets › Vehicles · ${heldVehicles.length} vehicle${heldVehicles.length === 1 ? '' : 's'}`}
+        subtitle={onOverview ? 'Things you own outside bank and market accounts' : `Assets › Vehicles · ${heldVehicles.length} vehicle${heldVehicles.length === 1 ? '' : 's'}`}
         title={onOverview ? 'Assets' : 'Vehicles'}
-        actions={<>
-          <Button variant="outline" className="h-11" onClick={() => setSaleKey('')} disabled={saleOptions.length === 0}>Record a sale</Button>
-          {!isViewingFamilyWide && (
-            <Button className="h-11" onClick={() => openAdd(onOverview ? 'GOLD' : 'VEHICLE')}>
-              <Plus className="h-4 w-4" aria-hidden="true" /> {onOverview ? 'Add asset' : 'Add vehicle'}
-            </Button>
-          )}
-        </>}
+        controls={<Button variant="outline" className="h-11" onClick={() => setSaleKey('')} disabled={saleOptions.length === 0}>Record a sale</Button>}
+        action={!isViewingFamilyWide && (
+          <HeaderAction label={onOverview ? 'Add asset' : 'Add vehicle'} onClick={() => openAdd(onOverview ? 'GOLD' : 'VEHICLE')} />
+        )}
       >
         {tabs}
       </PageHeader>

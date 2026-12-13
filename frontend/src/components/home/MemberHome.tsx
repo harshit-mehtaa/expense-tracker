@@ -1,9 +1,8 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Lock, Plus } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { PageHeader } from '@/components/shared/PageHeader';
-import { PageLoader } from '@/components/shared/LoadingSpinner';
+import { Lock } from 'lucide-react';
+import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
+import { HomeLoading } from './HomeLoading';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { useAuth } from '@/contexts/AuthContext';
 import { fetchCashflow, fetchNetWorthStatement, fetchSpendingByCategory, fetchUpcomingAlerts } from '@/api/dashboard';
@@ -67,7 +66,7 @@ export function MemberHome() {
     queryFn: () => fetchUpcomingAlerts(),
   });
 
-  if (isLoading) return <PageLoader />;
+  if (isLoading) return <HomeLoading name={user?.name} />;
 
   const firstName = (user?.name ?? '').trim().split(/\s+/)[0];
   const lines = netWorthLines(statement);
@@ -81,17 +80,10 @@ export function MemberHome() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow={<>{formatLongDate(now)} · signed in as a Member</>}
+        subtitle={<>{formatLongDate(now)} · signed in as a Member</>}
         title={<>{greeting(now)}{firstName && <span className="hidden sm:inline">, {firstName}</span>}.</>}
         titleLabel={`${greeting(now)}${firstName ? `, ${firstName}` : ''}.`}
-        actions={
-          <Button asChild className="hidden h-11 px-[18px] md:inline-flex">
-            <Link to="/transactions?add=1" aria-label="Add transaction">
-              <Plus className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" />
-              Add
-            </Link>
-          </Button>
-        }
+        action={<HeaderAction label="Add transaction" to="/transactions?add=1" className="hidden md:inline-flex" />}
       />
 
       {/* "Shared" in the design is co-ownership here: the only thing members share. The

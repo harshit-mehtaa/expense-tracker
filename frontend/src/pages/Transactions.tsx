@@ -8,7 +8,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
-import { Search, Receipt, Landmark, Upload, X, Download, Trash2, SlidersHorizontal, ChevronDown, Repeat, TrendingUp, Shield, Undo2, CreditCard, Plus } from 'lucide-react';
+import { Search, Receipt, Landmark, Upload, X, Download, Trash2, SlidersHorizontal, ChevronDown, Repeat, TrendingUp, Shield, Undo2, CreditCard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -45,7 +45,7 @@ import {
 } from '@/api/transactions';
 import { draftFromParams, type QuickAddDraft } from '@/lib/quickAdd';
 import { formatTagInput, parseTagInput } from '@/lib/tags';
-import { PageHeader } from '@/components/shared/PageHeader';
+import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { MerchantTile } from '@/components/transactions/MerchantTile';
 import { TxAmount } from '@/components/transactions/TxAmount';
 import { groupByDay } from '@/lib/txDays';
@@ -2086,7 +2086,7 @@ export default function TransactionsPage() {
   return (
     <div className="min-w-0 space-y-4">
       <PageHeader
-        eyebrow={activeTab === 'import' ? 'Transactions › Import'
+        subtitle={activeTab === 'import' ? 'Transactions › Import'
           : activeTab === 'recurring' ? 'Entries added for you on a schedule'
           : activeTab === 'subscriptions' ? 'Things you pay for again and again' : activeTab === 'transactions' ? (
           <>
@@ -2098,36 +2098,25 @@ export default function TransactionsPage() {
           </>
         ) : undefined}
         title={activeTab === 'import' ? 'Import a bank statement' : 'Transactions'}
-        actions={activeTab === 'import' ? (
+        controls={activeTab === 'import' ? (
           <Button variant="outline" className="h-11" onClick={() => setActiveTab('transactions')} disabled={importing}>Cancel</Button>
-        ) : activeTab === 'recurring' ? (
-          <Button className="h-11 px-[18px]" onClick={() => setCreatingRule(true)}>
-            <Plus className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" />
-            New recurring rule
-          </Button>
-        ) : activeTab === 'subscriptions' ? (
-          // A new subscription needs one owner, so the family-wide view has no Add (the
-          // tab says why).
-          !(isAdmin && !viewUserId) && (
-            <Button className="h-11 px-[18px]" onClick={() => setCreatingSubscription(true)}>
-              <Plus className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" />
-              Add subscription
-            </Button>
-          )
-        ) : activeTab === 'transactions' && <>
-          {/* On a phone, Add is the tab bar's + and Import is a tab of its own. */}
+        ) : activeTab === 'transactions' && (
+          // On a phone Import is a tab of its own.
           <Button variant="outline" className="hidden h-11 md:inline-flex" onClick={() => setActiveTab('import')}>
             <Upload className="mr-2 h-4 w-4" />
             Import
           </Button>
-          {/* Same ?add=1 deep link as the Home page's Add. */}
-          <Button asChild className="hidden h-11 px-[18px] md:inline-flex">
-            <Link to="/transactions?add=1" aria-label="Add transaction">
-              <Plus className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" />
-              Add
-            </Link>
-          </Button>
-        </>}
+        )}
+        action={activeTab === 'recurring' ? (
+          <HeaderAction label="New recurring rule" onClick={() => setCreatingRule(true)} />
+        ) : activeTab === 'subscriptions' ? (
+          // A new subscription needs one owner, so the family-wide view has no Add (the
+          // tab says why).
+          !(isAdmin && !viewUserId) && <HeaderAction label="Add subscription" onClick={() => setCreatingSubscription(true)} />
+        ) : activeTab === 'transactions' && (
+          // Same ?add=1 deep link as Home's. On a phone, Add is the tab bar's +.
+          <HeaderAction label="Add transaction" to="/transactions?add=1" className="hidden md:inline-flex" />
+        )}
       >
         {isAdmin && !viewUserId && OWN_DATA_WHEN_EVERYONE[activeTab] && (
           <OwnDataNote

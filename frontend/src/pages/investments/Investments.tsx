@@ -18,7 +18,7 @@ import { INRDisplay } from '@/components/shared/INRDisplay';
 import { StatTile } from '@/components/shared/StatTile';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
-import { PageHeader } from '@/components/shared/PageHeader';
+import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { FYSelect } from '@/components/shared/FYSelect';
 import { investmentsApi, type Investment, type SIP } from '@/api/investments';
 import { useFY } from '@/contexts/FYContext';
@@ -520,13 +520,11 @@ export default function InvestmentsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={allInvestments.length > 0
+        subtitle={allInvestments.length > 0
           ? <>{kinds} kind{kinds === 1 ? '' : 's'} of investment{lastUpdated && <> · prices updated {dayMonth(lastUpdated)}</>}</>
           : undefined}
         title="Investments"
-        actions={!isViewingFamilyWide && (
-          <Button className="h-11" onClick={openAddInvestment}><Plus className="h-4 w-4" aria-hidden="true" /> Add investment</Button>
-        )}
+        action={!isViewingFamilyWide && <HeaderAction label="Add investment" onClick={openAddInvestment} />}
       />
 
       {/* Filters: everything here narrows the HOLDINGS table below, client-side. */}

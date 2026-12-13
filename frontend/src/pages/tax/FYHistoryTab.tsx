@@ -50,9 +50,9 @@ export default function FYHistoryTab() {
 
   return (
     <TaxFrame
-      eyebrow={<>Tax Centre · {name} · last {fyOptions.length} years</>}
+      subtitle={<>Tax Centre · {name} · last {fyOptions.length} years</>}
       title="Tax Centre"
-      actions={<MemberScopeSelect allowEveryone={false} />}
+      controls={<MemberScopeSelect allowEveryone={false} />}
       note={familyWide && <OwnDataNote reason="tax history is one person’s." />}
     >
       <section data-card="" aria-labelledby="fy-chart-title" className="rounded-3xl border border-border bg-card p-5 sm:p-7">

@@ -86,7 +86,7 @@ export default function RemindersPage() {
     <div className="space-y-6">
       {/* Not FY-scoped — getUpcomingAlerts is a rolling ~30-day window off today's
           date, so there is no FY select. */}
-      <PageHeader eyebrow="Everything due in the next 30 days" title="Reminders" />
+      <PageHeader subtitle="Everything due in the next 30 days" title="Reminders" />
 
       {isLoading ? (
         <PageLoader />

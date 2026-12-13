@@ -119,10 +119,10 @@ export default function OverviewTab() {
 
   return (
     <TaxFrame
-      eyebrow={`Tax Centre · ${fyShortLabel(fy, 'Tax year')}`}
+      subtitle={`Tax Centre · ${fyShortLabel(fy, 'Tax year')}`}
       title={title}
       titleLabel={titleLabel}
-      actions={<>
+      controls={<>
         <Button variant="outline" className="h-11" onClick={() => setTab('hra')}>HRA calculator</Button>
         <FYSelect prefix="Tax year" />
       </>}

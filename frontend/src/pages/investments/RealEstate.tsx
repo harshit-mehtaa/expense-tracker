@@ -14,7 +14,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { formatDate } from '@/lib/dateFormat';
 import { CHIP_COLOR_FALLBACK, PROPERTY_TYPE_COLORS } from '@/lib/chipColors';
 import { StatTile } from '@/components/shared/StatTile';
-import { PageHeader } from '@/components/shared/PageHeader';
+import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { useFY } from '@/contexts/FYContext';
 import { taxApi } from '@/api/tax';
@@ -258,16 +258,10 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={<>Assets › Real estate · {plural(owned.length)}</>}
+        subtitle={<>Assets › Real estate · {plural(owned.length)}</>}
         title="Real estate"
-        actions={<>
-          {owned.length > 0 && (
-            <Button variant="outline" className="h-11" onClick={() => setSaleFor('all')}>Record a sale</Button>
-          )}
-          {!isViewingFamilyWide && (
-            <Button className="h-11" onClick={openAddPropertyForm}><Plus className="h-4 w-4" aria-hidden="true" /> Add property</Button>
-          )}
-        </>}
+        controls={owned.length > 0 && <Button variant="outline" className="h-11" onClick={() => setSaleFor('all')}>Record a sale</Button>}
+        action={!isViewingFamilyWide && <HeaderAction label="Add property" onClick={openAddPropertyForm} />}
       >
         {tabs}
       </PageHeader>

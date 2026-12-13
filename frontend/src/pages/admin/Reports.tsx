@@ -149,7 +149,16 @@ export default function ReportsPage() {
     setScrollToSpending(false);
   }, [scrollToSpending, spendingReady]);
 
-  if (isPnLLoading || (isAdmin && isMembersLoading)) return <PageLoader />;
+  if (isPnLLoading || (isAdmin && isMembersLoading)) {
+    return (
+      <div className="space-y-6">
+        {/* The same shape as the loaded header's controls (a fragment, FY select first), so
+            React keeps the one select element and a focused select stays focused. */}
+        <PageHeader title="Reports" controls={<><FYSelect /></>} />
+        <PageLoader />
+      </div>
+    );
+  }
 
   const totals = pnl?.summary;
   const income = totals?.totalIncome ?? 0;
@@ -202,9 +211,9 @@ export default function ReportsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={eyebrow}
+        subtitle={eyebrow}
         title="Reports"
-        actions={(
+        controls={(
           <>
             <FYSelect />
             {/* The FY's transactions, the only export the server has; there is no PDF. */}

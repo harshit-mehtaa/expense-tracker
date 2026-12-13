@@ -64,9 +64,9 @@ export default function HRATab() {
 
   return (
     <TaxFrame
-      eyebrow={<>Tax Centre <span aria-hidden="true">›</span><span className="sr-only">,</span> HRA</>}
+      subtitle={<>Tax Centre <span aria-hidden="true">›</span><span className="sr-only">,</span> HRA</>}
       title="HRA calculator"
-      actions={<>
+      controls={<>
         <MemberScopeSelect allowEveryone={false} />
         <Button variant="outline" className="h-11" onClick={() => setTab('overview')}>
           <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to Tax Centre

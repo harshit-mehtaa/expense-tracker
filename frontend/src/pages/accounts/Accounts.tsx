@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, Building2, CalendarClock, CreditCard, Eye, EyeOff, FileText, Landmark, Lock, Pencil,
-  Plus, RefreshCw, Trash2, TrendingUp, Wallet, type LucideIcon,
+  RefreshCw, Trash2, TrendingUp, Wallet, type LucideIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,7 +20,7 @@ import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import { daysUntil, fdValueOn } from '@/lib/depositMaths';
 import { BalanceFromStatement } from '@/components/accounts/BalanceFromStatement';
 import { balanceWarning } from '@/lib/accountWarnings';
-import { PageHeader } from '@/components/shared/PageHeader';
+import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { PageTabs, tabPanelProps, usePanelId, type PageTab } from '@/components/shared/PageTabs';
 import { DepositsPanel, DepositCard, heldFD, useDeposits } from './Deposits';
 import { AccountDialog, BANK_TYPES, CARD_TYPES } from './AccountDialog';
@@ -378,10 +378,10 @@ export default function AccountsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow={tab === 'deposits' ? depositsEyebrow : accountsEyebrow}
+        subtitle={tab === 'deposits' ? depositsEyebrow : accountsEyebrow}
         title="Accounts & deposits"
-        actions={tab === 'accounts' ? <>
-          {/* The page's own eye, for balances only. While the header's eye hides every
+        controls={tab === 'accounts' && <>
+          {/* The page's own eye, for balances only. While the sidebar's eye hides every
               amount it has nothing to show, so it steps aside: one eye, not two. */}
           {!amountsHiddenEverywhere && <button
             type="button"
@@ -394,15 +394,11 @@ export default function AccountsPage() {
               ? <Eye className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
               : <EyeOff className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />}
           </button>}
-          {/* Anyone can add: an admin viewing the whole family picks whose it is in the form. */}
-          <Button className="h-11 px-[18px]" onClick={() => setDialogAccount(null)}>
-            <Plus className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" /> Add account
-          </Button>
-        </> : (
-          <Button className="h-11 px-[18px]" onClick={() => setAddingDeposit(true)}>
-            <Plus className="h-[18px] w-[18px]" strokeWidth={2.2} aria-hidden="true" /> Add deposit
-          </Button>
-        )}
+        </>}
+        // Anyone can add: an admin viewing the whole family picks whose it is in the form.
+        action={tab === 'accounts'
+          ? <HeaderAction label="Add account" onClick={() => setDialogAccount(null)} />
+          : <HeaderAction label="Add deposit" onClick={() => setAddingDeposit(true)} />}
       />
 
       <PageTabs label="Accounts and deposits sections" tabs={ACCOUNT_TABS} value={tab} onChange={setTab} panelId={panelId} />

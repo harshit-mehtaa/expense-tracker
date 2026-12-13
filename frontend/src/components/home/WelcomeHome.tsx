@@ -73,7 +73,7 @@ export function WelcomeHome({ accounts }: { accounts: WelcomeAccount[] }) {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={setUp ? `Set up ${setUp}` : formatLongDate(new Date())}
+        subtitle={setUp ? `Set up ${setUp}` : formatLongDate(new Date())}
         title={<>Welcome to Family Finance{firstName && <span className="hidden sm:inline">, {firstName}</span>}.</>}
         titleLabel={`Welcome to Family Finance${firstName ? `, ${firstName}` : ''}.`}
       >

@@ -48,11 +48,14 @@ export function useTaxTabs(): TaxTabsValue {
  * One tab's page: its own header (each tab's mock titles and actions differ), the tab
  * row, then the tab's body as the tabpanel.
  */
-export function TaxFrame({ eyebrow, title, titleLabel, actions, note, children }: {
-  eyebrow: ReactNode;
+export function TaxFrame({ subtitle, title, titleLabel, controls, action, note, children }: {
+  subtitle: ReactNode;
   title: ReactNode;
   titleLabel?: string;
-  actions?: ReactNode;
+  /** The tab's pickers and secondary buttons, before the header's shared tools. */
+  controls?: ReactNode;
+  /** The tab's primary action, last on the right. */
+  action?: ReactNode;
   /** Under the title row: the Overview's lead line, the own-data note. */
   note?: ReactNode;
   children: ReactNode;
@@ -60,7 +63,7 @@ export function TaxFrame({ eyebrow, title, titleLabel, actions, note, children }
   const { tab, setTab, panelId } = useTaxTabs();
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow={eyebrow} title={title} titleLabel={titleLabel} actions={actions}>
+      <PageHeader subtitle={subtitle} title={title} titleLabel={titleLabel} controls={controls} action={action}>
         {note}
       </PageHeader>
       <div className="print:hidden">

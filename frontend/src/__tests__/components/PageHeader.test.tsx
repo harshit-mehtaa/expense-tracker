@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { PageHeader } from '@/components/shared/PageHeader';
+import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { FYSelect } from '@/components/shared/FYSelect';
 import { SearchField } from '@/components/shared/SearchField';
 import { CommandPaletteContext } from '@/contexts/CommandPaletteContext';
@@ -82,13 +82,6 @@ describe('PageHeader', () => {
     ]);
   });
 
-  it('still accepts the old eyebrow and actions props while pages move over', async () => {
-    renderPage(<PageHeader eyebrow="Old summary" title="Budgets" actions={<button type="button">Old action</button>} />);
-    const banner = await findRow();
-    expect(within(banner).getByText('Old summary')).toBeInTheDocument();
-    expect(within(banner).getByRole('button', { name: 'Old action' })).toBeInTheDocument();
-  });
-
   it('puts page controls before the shared tools', async () => {
     renderPage(<PageHeader title="Reports" controls={<button type="button">FY</button>} action={<button type="button">Export</button>} />);
     const banner = await findRow();
@@ -97,13 +90,39 @@ describe('PageHeader', () => {
     ]);
   });
 
-  it('places lead controls first, then the bell and the theme toggle, then the actions', async () => {
-    renderPage(<PageHeader title="Home" lead={<button type="button">Search</button>} actions={<button type="button">Add</button>} />);
-    const banner = await findRow();
-    expect(within(banner).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
-      'Search', expect.stringMatching(/^Reminders/), 'Switch to dark mode', 'Add',
-    ]);
-    expect(within(banner).queryByRole('button', { name: 'Hide amounts' })).toBeNull();
+  it('gives page controls a line of their own on a phone, and none when there are none', async () => {
+    const { container, unmount } = renderPage(<PageHeader title="Loans" controls={<button type="button">Record prepayment</button>} />);
+    await findRow();
+    const box = container.querySelector('[data-header-controls]') as HTMLElement;
+    expect(box).toContainElement(screen.getByRole('button', { name: 'Record prepayment' }));
+    // Second line (order-3, full width) on a phone; inline before the tools from sm up.
+    expect(box).toHaveClass('order-3', 'sm:order-2', 'overflow-x-auto', 'print:hidden');
+    unmount();
+    const again = renderPage(<PageHeader title="Reminders" />);
+    await findRow();
+    expect(again.container.querySelector('[data-header-controls]')).toBeNull();
+  });
+
+  it('makes the primary action icon-only on a phone, keeping its label as its name', async () => {
+    const onClick = vi.fn();
+    const user = userEvent.setup();
+    renderPage(<PageHeader title="Loans" action={<HeaderAction label="Add loan" onClick={onClick} />} />);
+    const add = await screen.findByRole('button', { name: 'Add loan' });
+    expect(add).toHaveClass('w-11', 'px-0', 'sm:w-auto');
+    expect(within(add).getByText('Add loan')).toHaveClass('hidden', 'sm:inline');
+    await user.click(add);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders a link action, and a label-only action that shows its label everywhere', async () => {
+    const { unmount } = renderPage(<PageHeader title="Home" action={<HeaderAction label="Add transaction" to="/transactions?add=1" />} />);
+    expect(await screen.findByRole('link', { name: 'Add transaction' })).toHaveAttribute('href', '/transactions?add=1');
+    unmount();
+    renderPage(<PageHeader title="Me" action={<HeaderAction label="Save changes" icon={null} type="submit" form="f" />} />);
+    const save = await screen.findByRole('button', { name: 'Save changes' });
+    expect(save).toHaveAttribute('type', 'submit');
+    expect(save).toHaveAttribute('form', 'f');
+    expect(within(save).getByText('Save changes')).not.toHaveClass('hidden');
   });
 
   it('omits the summary line when none is given, and renders children below the row', async () => {
