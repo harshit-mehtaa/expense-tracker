@@ -9,6 +9,10 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "types": ["vitest/globals", "@testing-library/jest-dom"],
+    // Tests run on Node 24 and use Array/String .at(); app code stays on ES2020 (lib in
+    // tsconfig.json) because it ships to browsers. @types/node <= 20 used to declare
+    // RelativeIndexable globally and hid this; @types/node 24 no longer does.
+    "lib": ["ES2020", "ES2022.Array", "ES2022.String", "DOM", "DOM.Iterable"],
     // Test files legitimately declare helper props they don't consume in every branch.
     "noUnusedLocals": true,
     "noUnusedParameters": false
