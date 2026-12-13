@@ -472,7 +472,8 @@ export function parseCSV(buffer: Buffer, bankHint?: string): ParseResult {
   let text: string;
   try {
     text = iconv.decode(buffer, 'utf-8');
-    if (text.includes('')) {
+    // U+FFFD is what a failed UTF-8 decode leaves behind: only then retry as Windows-1252.
+    if (text.includes('\uFFFD')) {
       text = iconv.decode(buffer, 'windows-1252');
     }
   /* c8 ignore next 3 -- defensive fallback: iconv.decode rarely throws in practice */

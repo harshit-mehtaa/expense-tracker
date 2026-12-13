@@ -94,6 +94,32 @@ describe('parseCSV — empty input', () => {
 
 // ─── parseCSV — HDFC format ───────────────────────────────────────────────────
 
+describe('parseCSV — text encoding', () => {
+  const csv = (narration: string) => [
+    'HDFC Bank Statement',
+    'Date,Narration,Chq/Ref No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance',
+    `05/04/25,${narration},REF002,05/04/25,2500.00,,147500.00`,
+  ].join('\n');
+
+  it('keeps valid UTF-8 as UTF-8 (₹, accents and Devanagari survive)', () => {
+    // Regression: the check used to be includes('') — always true — so every file was
+    // re-decoded as Windows-1252 and UTF-8 text came out as mojibake ("â‚¹").
+    const result = parseCSV(Buffer.from(csv('CAFÉ ₹ दूध'), 'utf-8'));
+    expect(result.transactions[0].description).toBe('CAFÉ ₹ दूध');
+  });
+
+  it('falls back to Windows-1252 when the bytes are not valid UTF-8', () => {
+    // 0xC9 is É in Windows-1252, and an invalid lone byte in UTF-8.
+    const bytes = Buffer.concat([
+      Buffer.from(csv('CAF').split('CAF')[0], 'ascii'),
+      Buffer.from('CAF', 'ascii'), Buffer.from([0xc9]),
+      Buffer.from(csv('CAF').split('CAF')[1], 'ascii'),
+    ]);
+    const result = parseCSV(bytes);
+    expect(result.transactions[0].description).toBe('CAFÉ');
+  });
+});
+
 describe('parseCSV — HDFC format', () => {
   // HDFC format: Date | Narration | Chq/Ref | Value Dt | Withdrawal | Deposit | Closing Balance
   const HDFC_CSV = [
