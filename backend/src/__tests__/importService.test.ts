@@ -142,6 +142,22 @@ describe('parseCSV — text encoding', () => {
     expect(result.transactions).toHaveLength(1);
     expect(result.transactions[0].description).toBe('CAFE â‚¹');
   });
+
+  it('decodes a UTF-16LE export (Excel "Unicode" CSV) with its byte order mark', () => {
+    const utf16le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(csv('CAFÉ ₹'), 'utf16le')]);
+    const result = parseCSV(utf16le);
+    expect(result.bank).toBe('HDFC');
+    expect(result.transactions).toHaveLength(1);
+    expect(result.transactions[0].description).toBe('CAFÉ ₹');
+  });
+
+  it('decodes a UTF-16BE export with its byte order mark', () => {
+    const le = Buffer.from(csv('CAFÉ ₹'), 'utf16le');
+    const be = Buffer.from(le).swap16();
+    const result = parseCSV(Buffer.concat([Buffer.from([0xfe, 0xff]), be]));
+    expect(result.bank).toBe('HDFC');
+    expect(result.transactions[0].description).toBe('CAFÉ ₹');
+  });
 });
 
 describe('parseCSV — HDFC format', () => {

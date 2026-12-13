@@ -468,14 +468,23 @@ function detectBank(header: string): string | null {
 // ─── Main Parse Function ──────────────────────────────────────────────────────
 
 export function parseCSV(buffer: Buffer, bankHint?: string): ParseResult {
-  // Some banks export in Windows-1252. A fatal decoder throws exactly when the bytes are
-  // not valid UTF-8, unlike searching the decoded text for U+FFFD, which a valid file can
-  // legitimately contain. It also strips a UTF-8 byte order mark.
   let text: string;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
-  } catch {
-    text = iconv.decode(buffer, 'windows-1252');
+  if (buffer[0] === 0xff && buffer[1] === 0xfe) {
+    // UTF-16 says so with a byte order mark (Excel's "Unicode" CSV). Checked first: FF and FE
+    // are invalid UTF-8, so the fallback below would read it as Windows-1252 and every other
+    // character as NUL. iconv strips the mark.
+    text = iconv.decode(buffer, 'utf-16le');
+  } else if (buffer[0] === 0xfe && buffer[1] === 0xff) {
+    text = iconv.decode(buffer, 'utf-16be');
+  } else {
+    // Some banks export in Windows-1252. A fatal decoder throws exactly when the bytes are
+    // not valid UTF-8, unlike searching the decoded text for U+FFFD, which a valid file can
+    // legitimately contain. It also strips a UTF-8 byte order mark.
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+    } catch {
+      text = iconv.decode(buffer, 'windows-1252');
+    }
   }
 
   const parsed = Papa.parse<string[]>(text, { skipEmptyLines: true });
