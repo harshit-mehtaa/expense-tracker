@@ -4,28 +4,28 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-semibold ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 select-none',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-[14px] font-semibold transition-colors disabled:pointer-events-none disabled:opacity-45 select-none',
   {
     variants: {
       variant: {
         default:
-          'bg-primary font-bold text-primary-foreground hover:bg-primary-hover active:scale-[0.98]',
+          'bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/85',
         destructive:
-          'bg-destructive text-destructive-foreground hover:bg-destructive/90 active:scale-[0.98]',
+          'bg-destructive text-destructive-foreground hover:bg-destructive/90 active:bg-destructive/85',
         outline:
-          'border border-border bg-card text-foreground hover:bg-muted active:scale-[0.98]',
+          'border border-border bg-card text-foreground hover:bg-muted',
         secondary:
-          'bg-secondary text-secondary-foreground hover:bg-secondary/70 active:scale-[0.98]',
+          'border border-border bg-card text-foreground hover:bg-muted',
         ghost:
           'text-muted-foreground hover:bg-muted hover:text-foreground',
         link:
           'text-primary-text underline-offset-4 hover:text-primary-hover hover:underline p-0 h-auto',
       },
       size: {
-        default: 'h-10 px-4',
-        sm: 'h-8 rounded-lg px-3 text-xs',
+        default: 'h-11 px-4 sm:h-10',
+        sm: 'h-9 rounded-lg px-3 text-[13px]',
         lg: 'h-11 px-5',
-        icon: 'h-10 w-10',
+        icon: 'h-11 w-11 sm:h-10 sm:w-10',
       },
     },
     defaultVariants: {
@@ -51,4 +51,44 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 );
 Button.displayName = 'Button';
 
-export { Button, buttonVariants };
+/** A square icon-only button with a border (header tools, row menus). `label` names it. */
+const IconButton = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string }>(
+  ({ label, className, type = 'button', ...props }, ref) => (
+    <button
+      ref={ref}
+      type={type}
+      aria-label={label}
+      title={label}
+      className={cn(
+        'relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-45 sm:h-10 sm:w-10',
+        className,
+      )}
+      {...props}
+    />
+  ),
+);
+IconButton.displayName = 'IconButton';
+
+/** The compact 36px button used inside cards ("Edit", "Record payment"). `tone="brand"` tints it. */
+const SmallButton = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: 'brand' }>(
+  ({ tone, className, type = 'button', ...props }, ref) => (
+    <button
+      ref={ref}
+      type={type}
+      className={cn(
+        'inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-semibold transition-colors disabled:pointer-events-none disabled:opacity-45',
+        tone === 'brand'
+          ? 'border-primary/30 bg-primary/10 text-primary-text hover:bg-primary/15'
+          : 'border-border bg-card text-foreground hover:bg-muted',
+        className,
+      )}
+      {...props}
+    />
+  ),
+);
+SmallButton.displayName = 'SmallButton';
+
+/** Classes for a card's text link ("Monthly report", "View all"). Use on a router Link or a button. */
+const textLinkClass = 'shrink-0 rounded-md text-[13.5px] font-semibold text-primary-text underline-offset-4 hover:underline';
+
+export { Button, buttonVariants, IconButton, SmallButton, textLinkClass };

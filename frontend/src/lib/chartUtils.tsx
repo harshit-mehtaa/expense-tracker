@@ -118,19 +118,23 @@ export function CustomTooltip({ active, payload, label, formatter }: CustomToolt
 
 // ── Shared axis + grid props ──────────────────────────────────────────────────
 
-// slate-400 (#94a3b8) is legible on both light and dark backgrounds without
-// requiring dynamic theme detection, since recharts SVG attrs can't use CSS vars.
+// The mock's chart furniture: 11.5px muted labels, dashed hairline grid, no axis lines.
+// Theme tokens work in Recharts' SVG attributes (CHART_PALETTE already relies on it),
+// so the colours follow light and dark mode.
 export const AXIS_STYLE = {
   axisLine: false,
   tickLine: false,
-  tick: { fontSize: 11, fill: '#94a3b8' }, // slate-400 — works light + dark
+  tick: { fontSize: 11.5, fill: 'hsl(var(--muted-foreground))' },
 } as const;
 
 export const GRID_STYLE = {
-  strokeDasharray: '3 3',
-  stroke: 'rgba(148, 163, 184, 0.25)', // slate-400 at 25% opacity — subtle in both modes
+  strokeDasharray: '4 4',
+  stroke: 'hsl(var(--border))',
   vertical: false,
 } as const;
+
+/** Line width and area opacity used for every series, as in the mock. */
+export const SERIES_STYLE = { strokeWidth: 2.25, areaOpacity: 0.08 } as const;
 
 // ── Category-report helpers (shared by Reports.tsx and Dashboard.tsx) ─────────
 

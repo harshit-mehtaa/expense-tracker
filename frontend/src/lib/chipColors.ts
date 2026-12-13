@@ -79,3 +79,24 @@ export const INVESTMENT_TYPE_COLORS: Record<string, string> = {
 };
 
 export const CHIP_COLOR_FALLBACK = FALLBACK;
+
+/**
+ * The Kosh mock's tone map, translated to this app's semantic tokens: brand → primary,
+ * green → success, orange → warning (outflows), red → danger (over budget, overdue),
+ * amber → caution. Full class strings so Tailwind's scanner sees every one.
+ * `fill` is a solid dot or bar, `tint` a chip background, `soft` an avatar or icon tile,
+ * `ink` text on any of them.
+ */
+export const TONE = {
+  brand: { fill: 'bg-primary', tint: 'bg-primary/10', soft: 'bg-primary/15', ink: 'text-primary-text' },
+  green: { fill: 'bg-success', tint: 'bg-success/10', soft: 'bg-success/15', ink: 'text-success-ink' },
+  orange: { fill: 'bg-warning', tint: 'bg-warning/10', soft: 'bg-warning/15', ink: 'text-warning-ink' },
+  red: { fill: 'bg-danger', tint: 'bg-danger/10', soft: 'bg-danger/15', ink: 'text-danger-ink' },
+  amber: { fill: 'bg-caution', tint: 'bg-caution/10', soft: 'bg-caution/15', ink: 'text-caution-ink' },
+  violet: { fill: 'bg-violet', tint: 'bg-violet/10', soft: 'bg-violet/15', ink: 'text-violet-ink' },
+  pink: { fill: 'bg-pink', tint: 'bg-pink/10', soft: 'bg-pink/15', ink: 'text-pink-ink' },
+  cyan: { fill: 'bg-cyan', tint: 'bg-cyan/10', soft: 'bg-cyan/15', ink: 'text-cyan-ink' },
+  slate: { fill: 'bg-slate', tint: 'bg-slate/15', soft: 'bg-slate/20', ink: 'text-slate-ink' },
+} as const;
+
+export type Tone = keyof typeof TONE;

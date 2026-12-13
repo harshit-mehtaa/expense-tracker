@@ -27,16 +27,18 @@ function Harness() {
 }
 
 describe('PageTabs', () => {
-  // The strip scrolls sideways on narrow screens (overflow-x-auto), which in CSS also
-  // makes it scroll vertically. Tabs pulled 1px past its bottom (-mb-px, to sit the
-  // underline on a border) overflowed it by that pixel and showed a stray vertical
-  // scrollbar. The line is an inset shadow instead, which the underline paints over.
-  it('draws its bottom line without letting the tabs overflow the strip', () => {
+  // Pill tabs as in the mock: the strip itself is a bordered pill, and the sideways
+  // scrolling lives on a wrapper so a narrow screen scrolls the strip, never the tabs
+  // out of it. The selected tab is tinted, not underlined.
+  it('draws a pill strip that scrolls inside a wrapper, with the selected tab tinted', () => {
     render(<Harness />);
     const list = screen.getByRole('tablist');
-    expect(list.className).not.toMatch(/(^|\s)border-b(\s|$)/);
-    expect(list.className).toMatch(/shadow-\[inset_0_-1px_0/);
-    for (const tab of screen.getAllByRole('tab')) expect(tab.className).not.toMatch(/-mb-px/);
+    expect(list.className).toMatch(/rounded-2xl/);
+    expect(list.className).not.toMatch(/overflow-x-auto/);
+    expect(list.parentElement?.className).toMatch(/overflow-x-auto/);
+    const selected = screen.getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true');
+    expect(selected?.className).toMatch(/bg-primary\/10/);
+    for (const tab of screen.getAllByRole('tab')) expect(tab.className).not.toMatch(/border-b-2/);
   });
 
   it('puts only the selected tab in the Tab order and wires it to the panel', () => {
@@ -75,5 +77,20 @@ describe('PageTabs', () => {
     render(<Harness />);
     await ue.click(screen.getByRole('tab', { name: 'Gamma' }));
     expect(screen.getByRole('tabpanel')).toHaveTextContent('panel c');
+  });
+
+  it('shows a count pill after the label when a tab has one', () => {
+    render(
+      <PageTabs
+        label="Assets"
+        tabs={[{ id: 'all', label: 'All', count: 7 }, { id: 'gold', label: 'Gold', count: 0 }, { id: 'land', label: 'Land' }]}
+        value="all"
+        onChange={() => {}}
+        panelId="p"
+      />,
+    );
+    expect(screen.getByRole('tab', { name: 'All 7' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Gold 0' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Land' })).toBeInTheDocument();
   });
 });

@@ -5,10 +5,12 @@ export interface PageTab<T extends string> {
   id: T;
   label: string;
   icon?: ElementType;
+  /** A count shown in a small pill after the label ("Deposits 7"). */
+  count?: number;
 }
 
 /**
- * The reskin's underline tabs under a page header (Family settings, Accounts & deposits,
+ * The mock's pill tabs (a bordered strip of rounded buttons, counts optional) under a page header (Family settings, Accounts & deposits,
  * Investments, Transactions). Selection is the caller's: pages keep it in the URL (?tab=)
  * so Back, reload and links land on the right tab.
  *
@@ -43,12 +45,13 @@ export function PageTabs<T extends string>({ tabs, value, onChange, label, panel
   };
 
   return (
+    <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
     <div
       ref={listRef}
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className="flex gap-2 overflow-x-auto shadow-[inset_0_-1px_0_hsl(var(--border))]"
+      className="inline-flex min-w-max gap-1 rounded-2xl border border-border bg-card p-1"
     >
       {tabs.map((tab) => {
         const selected = value === tab.id;
@@ -64,17 +67,21 @@ export function PageTabs<T extends string>({ tabs, value, onChange, label, panel
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.id)}
             className={cn(
-              'flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-1 pb-3 pt-1 text-[15px] transition-colors sm:mr-5',
+              'inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-[14px] font-semibold transition-colors',
               selected
-                ? 'border-primary font-bold text-foreground'
-                : 'border-transparent font-medium text-muted-foreground hover:text-foreground',
+                ? 'bg-primary/10 text-primary-text'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
             )}
           >
             {Icon && <Icon className="h-4 w-4" aria-hidden="true" />}
             {tab.label}
+            {tab.count != null && (
+              <span className={cn('rounded-full px-1.5 text-[12px]', selected ? 'bg-primary/15' : 'bg-muted')}>{tab.count}</span>
+            )}
           </button>
         );
       })}
+    </div>
     </div>
   );
 }

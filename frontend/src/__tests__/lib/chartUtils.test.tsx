@@ -216,15 +216,15 @@ describe('CustomTooltip', () => {
 // ─── Shared axis / grid style ─────────────────────────────────────────────────
 
 describe('shared chart styles', () => {
-  it('AXIS_STYLE hides the axis and tick lines and uses a theme-neutral tick fill', () => {
+  it('AXIS_STYLE hides the axis and tick lines and takes its tick colour from the theme', () => {
     expect(AXIS_STYLE.axisLine).toBe(false);
     expect(AXIS_STYLE.tickLine).toBe(false);
-    expect(AXIS_STYLE.tick).toEqual({ fontSize: 11, fill: '#94a3b8' });
+    expect(AXIS_STYLE.tick).toEqual({ fontSize: 11.5, fill: 'hsl(var(--muted-foreground))' });
   });
 
-  it('GRID_STYLE draws dashed horizontal-only lines', () => {
-    expect(GRID_STYLE.strokeDasharray).toBe('3 3');
+  it('GRID_STYLE draws dashed horizontal-only hairlines in the border colour', () => {
+    expect(GRID_STYLE.strokeDasharray).toBe('4 4');
     expect(GRID_STYLE.vertical).toBe(false);
-    expect(GRID_STYLE.stroke).toBe('rgba(148, 163, 184, 0.25)');
+    expect(GRID_STYLE.stroke).toBe('hsl(var(--border))');
   });
 });

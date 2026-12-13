@@ -11,6 +11,12 @@ interface INRDisplayProps {
   negative?: boolean;     // Force red color
   colorCode?: boolean;    // Auto-color: positive=green, negative=red
   fallback?: string;      // Display when amount is null/undefined
+  /**
+   * The mock's money tones: 'in' green, 'out' orange (spending is not a loss), 'over' red
+   * (past a limit), 'auto' green above zero and orange below. Use colorCode instead where
+   * a negative number means a loss (returns, P&L), which stays red.
+   */
+  tone?: 'in' | 'out' | 'over' | 'auto';
 }
 
 /**
@@ -27,6 +33,7 @@ export function INRDisplay({
   negative,
   colorCode = false,
   fallback = '—',
+  tone,
 }: INRDisplayProps) {
   if (amount === null || amount === undefined) {
     return <span className={cn('text-muted-foreground', className)}>{fallback}</span>;
@@ -40,6 +47,11 @@ export function INRDisplay({
     colorCode && amount > 0 && 'text-success-ink',
     colorCode && amount < 0 && 'text-danger-ink',
     colorCode && amount === 0 && 'text-muted-foreground',
+    tone === 'in' && 'text-success-ink',
+    tone === 'out' && 'text-warning-ink',
+    tone === 'over' && 'text-danger-ink',
+    tone === 'auto' && amount > 0 && 'text-success-ink',
+    tone === 'auto' && amount < 0 && 'text-warning-ink',
   );
 
   if (headline) {

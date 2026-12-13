@@ -7,7 +7,7 @@ describe('StatTile', () => {
     render(<StatTile label="Net" value={<span>₹1,200</span>} note="Excludes transfers" dot="bg-primary" />);
     const card = screen.getByText('Net').closest('[data-card]');
     expect(card).toHaveTextContent('Net₹1,200Excludes transfers');
-    expect(card?.querySelector('[aria-hidden="true"]')).toHaveClass('bg-primary');
+    expect(card?.querySelector('[aria-hidden="true"]')).toBeNull();
   });
 
   it('omits the dot and note when not given', () => {

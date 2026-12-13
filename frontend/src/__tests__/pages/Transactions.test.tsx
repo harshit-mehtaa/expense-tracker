@@ -721,7 +721,7 @@ describe('Transactions page — URL-driven tabs', () => {
     expect(screen.queryByRole('heading', { level: 2, name: 'Rules' })).not.toBeInTheDocument();
     // "Recurring" also appears as the tab-switcher button's own label, so absence of
     // that heading (not absence of the text "recurring") is the real signal here.
-    expect(screen.getByRole('tab', { name: /^transactions$/i })).toHaveClass('border-primary');
+    expect(screen.getByRole('tab', { name: /^transactions$/i })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('?tab=constructor also falls back — an object-key lookup would wrongly accept it', async () => {
