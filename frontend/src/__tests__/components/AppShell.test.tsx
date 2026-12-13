@@ -61,4 +61,28 @@ describe('AppShell', () => {
     expect(screen.getByRole('button', { name: 'Hide amounts' })).toHaveFocus();
     expect(screen.getByTestId('figure')).toHaveTextContent('₹1,500.00');
   });
+
+  it('opens the phone drawer as a labelled dialog with focus inside it, and Escape gives focus back', async () => {
+    const user = userEvent.setup();
+    renderPage(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<MoneyPage />} />
+        </Route>
+      </Routes>,
+    );
+    await screen.findByTestId('figure');
+    const more = screen.getByRole('button', { name: 'More' });
+    await user.click(more);
+
+    const drawer = screen.getByRole('dialog', { name: 'Navigation' });
+    expect(drawer).toHaveAttribute('aria-modal', 'true');
+    // Not the full-screen backdrop: that is for the mouse and stays out of the Tab order.
+    expect(drawer).toContainElement(document.activeElement as HTMLElement);
+    expect(screen.getByRole('button', { name: 'Close navigation' })).toHaveAttribute('tabindex', '-1');
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull();
+    expect(more).toHaveFocus();
+  });
 });

@@ -84,7 +84,7 @@ shell-db:
 PROD = docker compose -p expense-tracker-prod -f docker-compose.deploy.yml -f docker-compose.prod.yml
 
 start-prod:
-	$(PROD) up -d
+	$(PROD) up -d --build
 
 build-prod:
 	$(PROD) build --no-cache

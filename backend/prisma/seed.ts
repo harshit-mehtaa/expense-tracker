@@ -10,6 +10,8 @@ const ADMIN_EMAIL = 'harshit@mehta.local';
 
 // The password every install used to share. It is public (it was in this file and the
 // README), so it is kept only to find accounts still using it; nothing is created with it.
+// It has to stay plaintext: telling whether a stored bcrypt hash is of this password means
+// hashing this password with that hash's salt, which a hash of our own cannot do.
 const LEGACY_DEFAULT_PASSWORD = 'Admin@1234';
 
 const PASSWORD_RULES = /^(?=.*[A-Z])(?=.*[0-9]).{8,}$/;
@@ -19,8 +21,11 @@ const PASSWORD_RULES = /^(?=.*[A-Z])(?=.*[0-9]).{8,}$/;
  * a password change), otherwise a random one that the seed prints once.
  */
 function initialAdminPassword(env: NodeJS.ProcessEnv = process.env): { password: string; generated: boolean } {
-  const fromEnv = env.ADMIN_INITIAL_PASSWORD?.trim();
+  const fromEnv = env.ADMIN_INITIAL_PASSWORD;
   if (fromEnv) {
+    if (fromEnv !== fromEnv.trim()) {
+      throw new Error('ADMIN_INITIAL_PASSWORD starts or ends with a space; remove it');
+    }
     if (!PASSWORD_RULES.test(fromEnv)) {
       throw new Error('ADMIN_INITIAL_PASSWORD needs at least 8 characters, an uppercase letter and a number');
     }
@@ -84,9 +89,27 @@ const BOOTSTRAP_CATEGORIES: BootstrapCategory[] = [
 async function main() {
   console.log('Seeding clean family bootstrap...');
 
-  // Set only when this run creates the admin; an existing account's password is its own.
-  // (A holder, not a `let`: TypeScript does not see an assignment inside the callback.)
-  const created: { initial?: { password: string; generated: boolean } } = {};
+  // bcrypt is slow on small hardware, so every hash and compare happens here, before the
+  // transaction opens (an interactive transaction times out after 5 s by default).
+  //
+  // The bootstrap admin is created only when there is no admin at all. Keying it on the
+  // email instead would create a second admin, with a known password, every time the
+  // stack started after someone renamed the first one.
+  const adminCount = await prisma.user.count({ where: { role: Role.ADMIN } });
+  const initial = adminCount === 0 ? initialAdminPassword() : undefined;
+  const initialHash = initial ? await bcrypt.hash(initial.password, BCRYPT_ROUNDS) : undefined;
+
+  // An existing account is never rewritten: restarting the stack used to reset its
+  // password, role and profile to built-in values. The one exception is an admin still
+  // on the old built-in password, which is public: it must be changed at next sign-in.
+  const unflaggedAdmins = await prisma.user.findMany({
+    where: { role: Role.ADMIN, mustChangePassword: false },
+    select: { id: true, passwordHash: true },
+  });
+  const onLegacyPassword: string[] = [];
+  for (const admin of unflaggedAdmins) {
+    if (await bcrypt.compare(LEGACY_DEFAULT_PASSWORD, admin.passwordHash)) onLegacyPassword.push(admin.id);
+  }
 
   await prisma.$transaction(async (tx) => {
     await tx.family.upsert({
@@ -103,40 +126,27 @@ async function main() {
       },
     });
 
-    // An existing account is never rewritten: restarting the stack used to reset its
-    // password, role and profile to these values. The one exception is an account still
-    // on the old built-in password, which is public: it must be changed at next sign-in.
-    const existingUser = await tx.user.findUnique({ where: { email: ADMIN_EMAIL } });
-    let user;
-    if (existingUser) {
-      user = existingUser;
-      if (!existingUser.mustChangePassword && await bcrypt.compare(LEGACY_DEFAULT_PASSWORD, existingUser.passwordHash)) {
-        user = await tx.user.update({ where: { id: existingUser.id }, data: { mustChangePassword: true } });
-        console.log('The admin account still uses the old built-in password: it must be changed at next sign-in.');
-      }
-    } else {
-      const initial = initialAdminPassword();
-      created.initial = initial;
-      const passwordHash = await bcrypt.hash(initial.password, BCRYPT_ROUNDS);
-      user = await tx.user.create({
+    if (onLegacyPassword.length > 0) {
+      await tx.user.updateMany({ where: { id: { in: onLegacyPassword } }, data: { mustChangePassword: true } });
+      console.log(`${onLegacyPassword.length} admin account(s) still use the old built-in password: it must be changed at next sign-in.`);
+    }
+
+    if (initial && initialHash) {
+      const user = await tx.user.create({
         data: {
           name: 'Harshit Mehta',
           email: ADMIN_EMAIL,
-          passwordHash,
+          passwordHash: initialHash,
           role: Role.ADMIN,
           isActive: true,
           mustChangePassword: true,
           colorTag: '#6366f1',
         },
       });
-    }
-
-    // Every user gets a cash account (authService/adminService provision it on creation
-    // going forward; the seed bypasses both, so it's provisioned here too, inline rather
-    // than importing accountService — this file deliberately stays free of service
-    // imports, its own separate PrismaClient instance).
-    const existingCashAccount = await tx.bankAccount.findFirst({ where: { userId: user.id, isCashAccount: true } });
-    if (!existingCashAccount) {
+      // Every user gets a cash account (authService/adminService provision it on creation
+      // going forward; the seed bypasses both, so it's provisioned here too, inline rather
+      // than importing accountService — this file deliberately stays free of service
+      // imports, its own separate PrismaClient instance). It is new, so it has none yet.
       await tx.bankAccount.create({
         data: {
           userId: user.id,
@@ -209,7 +219,6 @@ async function main() {
 
   console.log('Clean family bootstrap ready.');
   // Printed only for the run that created the account: never for one that exists.
-  const { initial } = created;
   if (initial) {
     console.log(`Admin account created: ${ADMIN_EMAIL}`);
     console.log(initial.generated

@@ -47,13 +47,16 @@ export function AppShell() {
       {showNav && (
         <ModalScope onClose={() => setShowNav(false)}>
           <div className="fixed inset-0 z-40 lg:hidden">
+            {/* A click target for the mouse; the keyboard closes the drawer with Escape, so the
+                backdrop stays out of the Tab order and focus opens on the first link. */}
             <button
               type="button"
+              tabIndex={-1}
               aria-label="Close navigation"
               className="absolute inset-0 h-full w-full bg-black/40"
               onClick={() => setShowNav(false)}
             />
-            <div className="relative h-full w-[220px] animate-slide-up-fade">
+            <div role="dialog" aria-modal="true" aria-label="Navigation" className="relative h-full w-[220px] animate-slide-up-fade">
               <Sidebar onNavigate={() => setShowNav(false)} />
             </div>
           </div>

@@ -93,6 +93,38 @@ describe('useModal / ModalScope', () => {
     expect(opener).toHaveFocus();
   });
 
+  it('gives focus back to the opener even when a field inside takes focus with autoFocus', () => {
+    // autoFocus runs during the commit, before the hook's effect: the opener has to be
+    // recorded while rendering, or the hook records its own field and focus ends on <body>.
+    function Page() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>open</button>
+          {open && (
+            <ModalScope onClose={() => setOpen(false)}>
+              <div role="dialog"><input aria-label="search" autoFocus /></div>
+            </ModalScope>
+          )}
+        </>
+      );
+    }
+    render(<Page />);
+    const opener = screen.getByText('open');
+    opener.focus();
+    fireEvent.click(opener);
+    expect(screen.getByLabelText('search')).toHaveFocus();
+    escape();
+    expect(opener).toHaveFocus();
+  });
+
+  it('leaves Escape alone while an input method is composing text', () => {
+    const onClose = vi.fn();
+    render(<Layer name="A" onClose={onClose} />);
+    fireEvent.keyDown(screen.getByLabelText('A first'), { key: 'Escape', isComposing: true });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('with two open, Escape and Tab belong to the top one only', () => {
     const outer = vi.fn();
     const inner = vi.fn();

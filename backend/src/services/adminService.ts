@@ -107,7 +107,11 @@ export async function resetUserPassword(id: string, newPassword: string) {
   const user = await prisma.user.findFirst({ where: { id, deletedAt: null } });
   if (!user) throw AppError.notFound('User');
   const passwordHash = await bcrypt.hash(newPassword, 12);
-  return prisma.user.update({ where: { id }, data: { passwordHash, mustChangePassword: true } });
+  const updated = await prisma.user.update({ where: { id }, data: { passwordHash, mustChangePassword: true } });
+  // A reset is often done because the account may be compromised: end its sessions too,
+  // so an existing refresh token cannot keep it signed in with the old password.
+  await prisma.refreshToken.deleteMany({ where: { userId: id } });
+  return updated;
 }
 
 /** Snapshot fetch for audit logging — see loanService.getLoanForAudit for the rationale. */

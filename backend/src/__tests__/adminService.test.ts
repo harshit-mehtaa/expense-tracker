@@ -5,7 +5,7 @@
  * - createUser: email conflict, bcrypt hash called, mustChangePassword=true
  * - updateUser: notFound, self-role-change guard, email conflict, happy path
  * - deleteUser: self-delete guard, notFound, revokes refreshTokens + soft-deletes
- * - resetUserPassword: notFound, bcrypt hash + mustChangePassword=true
+ * - resetUserPassword: notFound, bcrypt hash + mustChangePassword=true, revokes refreshTokens
  * - getAuditLog: pagination skip calculation
  *
  * adminService uses named import { prisma } and bcryptjs.
@@ -269,6 +269,17 @@ describe('resetUserPassword', () => {
         data: expect.objectContaining({ passwordHash: 'hashed-password', mustChangePassword: true }),
       }),
     );
+  });
+
+  it('signs the user out everywhere: their refresh tokens are revoked', async () => {
+    await resetUserPassword('u1', 'new-plain-pass');
+    expect(tokenMock.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
+  });
+
+  it('does not revoke anything when the user does not exist', async () => {
+    userMock.findFirst.mockResolvedValue(null);
+    await expect(resetUserPassword('u-x', 'newpass123')).rejects.toThrow(/not found/i);
+    expect(tokenMock.deleteMany).not.toHaveBeenCalled();
   });
 });
 

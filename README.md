@@ -138,6 +138,9 @@ generates one and prints it once, when it creates the account:
 docker compose logs migrate | grep "Initial password"
 ```
 
+Once you have signed in and changed it, clear `ADMIN_INITIAL_PASSWORD` in `.env`: the seed
+never uses it again, and every container started with `env_file: .env` can read it.
+
 Either way, the first sign-in asks for a new password, and the server refuses every other
 request until it is changed.
 
@@ -441,12 +444,13 @@ breaks the pipeline on every machine that does not run that model.
 
 ## First Admin Account
 
-The seed creates `harshit@mehta.local` as the only ADMIN, with `ADMIN_INITIAL_PASSWORD` from
+On a database with no admin, the seed creates `harshit@mehta.local` as the ADMIN, with `ADMIN_INITIAL_PASSWORD` from
 `.env` or, if that is unset, a generated password it prints once (see "First login" above).
 The account must change it at first sign-in.
 
 Installs from before this change all shared one built-in password. If the admin account
 still has it, the next start flags the account, and the next sign-in asks for a new one.
+Renaming the admin's email is safe: the seed only creates an admin when there is none.
 
 **Locked out?** Restarting no longer resets the admin password. Another admin can reset it
 from Family Members. Otherwise, give the account a temporary password that it must change at
@@ -455,5 +459,5 @@ next sign-in (replace `Temp-Pass-1`, and the database user and name if yours dif
 ```bash
 HASH=$(docker compose exec -T backend node -e "require('bcryptjs').hash(process.argv[1],12).then(console.log)" 'Temp-Pass-1')
 docker compose exec -T db psql -U familyfinance -d familyfinance -c \
-  "UPDATE \"User\" SET \"passwordHash\"='$HASH', \"mustChangePassword\"=true WHERE email='harshit@mehta.local'"
+  "UPDATE \"User\" SET \"passwordHash\"='$HASH', \"mustChangePassword\"=true, \"isActive\"=true, \"deletedAt\"=NULL WHERE email='harshit@mehta.local'"
 ```

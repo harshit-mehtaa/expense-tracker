@@ -38,8 +38,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    # The seed creates the first admin on a new install and nothing else afterwards: it
-    # never changes an account or family that exists, so it is safe on every start.
+    # The seed creates the first admin only while the database has no admin, and nothing
+    # else afterwards: it never changes an account or family that exists, so it is safe on
+    # every start.
     command: ["sh", "-c", "npx prisma migrate deploy && npm run prisma:seed:prod"]
     restart: "no"
 
@@ -137,6 +138,9 @@ left it empty, it was generated and printed once when the account was created:
 ```bash
 docker compose -f docker-compose.deploy.yml logs migrate | grep "Initial password"
 ```
+
+Once you have signed in and changed it, clear `ADMIN_INITIAL_PASSWORD` in `.env`: the seed
+never uses it again, and every container started with `env_file: .env` can read it.
 
 The first sign-in asks for a new password, and the server refuses everything else until
 it is changed. Later starts never touch the account again.

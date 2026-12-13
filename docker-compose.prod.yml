@@ -6,9 +6,10 @@
 #   make build-prod && make start-prod      # or, by hand:
 #   docker compose -p expense-tracker-prod -f docker-compose.deploy.yml -f docker-compose.prod.yml up -d --build
 #
-# Always pass `-p expense-tracker-prod` (the Makefile does). Without it the project name is
-# this folder's, the same as the dev stack's, and this would run against the dev database
-# volume. Set APP_PORT to a free port if the dev stack is running.
+# The project name is fixed below, so this can never share the dev stack's database
+# volume, even when `-p` is forgotten. Set APP_PORT to a free port if the dev stack is running.
+
+name: expense-tracker-prod
 
 services:
   migrate:

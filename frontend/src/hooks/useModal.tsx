@@ -1,6 +1,14 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+// Elements Tab can reach. tabindex="-1" takes any of them out of the Tab order.
+const FOCUSABLE = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]',
+].map((s) => `${s}:not([tabindex="-1"])`).join(', ');
 
 interface Layer {
   root: HTMLElement;
@@ -26,6 +34,8 @@ function onKeyDown(e: KeyboardEvent) {
   if (!top || e.defaultPrevented) return;
 
   if (e.key === 'Escape') {
+    // An input method uses Escape to cancel what it is composing; that is not a close.
+    if (e.isComposing) return;
     e.preventDefault();
     top.close();
     return;
@@ -76,10 +86,13 @@ export function useModal<T extends HTMLElement = HTMLDivElement>(onClose: () => 
   // The latest onClose without re-running the effect: callers pass inline arrows.
   const close = useRef(onClose);
   close.current = onClose;
+  // Whatever had focus when the modal first rendered. Read during render, not in the effect:
+  // by the time effects run, a field inside with autoFocus has already taken focus, and the
+  // modal would record its own field as the thing to return to.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
 
   useEffect(() => {
     const root = ref.current!;
-    const opener = document.activeElement as HTMLElement | null;
     const layer: Layer = { root, close: () => close.current() };
     add(layer);
 
@@ -94,7 +107,7 @@ export function useModal<T extends HTMLElement = HTMLDivElement>(onClose: () => 
       remove(layer);
       if (opener?.isConnected) opener.focus();
     };
-  }, []);
+  }, [opener]);
 
   return ref;
 }
