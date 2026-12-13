@@ -204,6 +204,28 @@ describe('useModal / ModalScope', () => {
     expect(second).toHaveBeenCalledOnce();
     expect(first).not.toHaveBeenCalled();
   });
+
+  it('stops the page scrolling while any modal is open and restores it after the last one closes', () => {
+    document.body.style.overflow = 'auto';
+    function Page() {
+      const [inner, setInner] = useState(true);
+      const [outer, setOuter] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setInner(false)}>close inner</button>
+          <button type="button" onClick={() => setOuter(false)}>close outer</button>
+          {outer && <Layer name="A" onClose={() => setOuter(false)}>{inner && <Layer name="B" onClose={() => setInner(false)} />}</Layer>}
+        </>
+      );
+    }
+    render(<Page />);
+    expect(document.body.style.overflow).toBe('hidden');
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'close inner' })); });
+    expect(document.body.style.overflow).toBe('hidden');
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'close outer' })); });
+    expect(document.body.style.overflow).toBe('auto');
+    document.body.style.overflow = '';
+  });
 });
 
 function within(dialog: string, label: string) {

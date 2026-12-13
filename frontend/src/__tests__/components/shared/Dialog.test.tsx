@@ -32,7 +32,7 @@ describe('Dialog', () => {
     const dialog = screen.getByRole('dialog', { name: 'Add loan' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(screen.getByText('Sub')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Add loan' })).toHaveClass('text-[26px]');
+    expect(screen.getByRole('heading', { name: 'Add loan' })).toHaveClass('text-[21px]');
   });
 
   it('closes on Escape, on the backdrop and on the close button — not on a click inside', async () => {
@@ -101,7 +101,7 @@ describe('Dialog', () => {
     render(<Dialog title="T" size="md" onClose={() => {}}>x</Dialog>);
     expect(screen.getByRole('dialog').closest('form')).toBeNull();
     expect(screen.getByRole('dialog').querySelector('form')).toBeNull();
-    expect(screen.getByRole('dialog')).toHaveClass('max-w-[640px]');
+    expect(screen.getByRole('dialog')).toHaveClass('sm:max-w-[560px]');
   });
 
   it('renders on document.body, so the opener\'s layout (a space-y margin, a transform) cannot move it', () => {
@@ -139,5 +139,18 @@ describe('Segmented', () => {
   it('can be labelled by another element and stretch to full width', () => {
     render(<><span id="lbl">Mode</span><Segmented labelledBy="lbl" fullWidth value="a" onChange={() => {}} options={OPTIONS} /></>);
     expect(screen.getByRole('group', { name: 'Mode' })).toHaveClass('w-full');
+  });
+
+  it('wide with a preview puts a labelled live-preview aside beside the fields', () => {
+    render(<Dialog title="Add deposit" size="wide" preview={<p>Matures at ₹1,10,000</p>} onClose={() => {}}><input aria-label="Amount" /></Dialog>);
+    expect(screen.getByRole('dialog')).toHaveClass('sm:max-w-[940px]');
+    const aside = screen.getByRole('complementary', { name: 'Live preview' });
+    expect(aside).toHaveAttribute('aria-live', 'polite');
+    expect(aside).toHaveTextContent('Matures at ₹1,10,000');
+  });
+
+  it('has no preview aside without a preview', () => {
+    render(<Dialog title="T" onClose={() => {}}>x</Dialog>);
+    expect(screen.queryByRole('complementary')).toBeNull();
   });
 });

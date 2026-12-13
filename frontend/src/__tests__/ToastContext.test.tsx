@@ -100,26 +100,29 @@ describe('ToastProvider — rendering toasts', () => {
 });
 
 describe('ToastProvider — variants', () => {
-  const cases: Array<{ variant: ToastVariant; border: string; title: string }> = [
-    { variant: 'default', border: 'border-border', title: 'text-foreground' },
-    { variant: 'success', border: 'border-success', title: 'text-success-ink' },
-    { variant: 'error', border: 'border-danger', title: 'text-danger-ink' },
-    { variant: 'warning', border: 'border-caution', title: 'text-caution-ink' },
+  // The mock's toast is one dark pill for every kind; the kind shows in its mark's colour.
+  const cases: Array<{ variant: ToastVariant; mark: string }> = [
+    { variant: 'default', mark: 'text-success' },
+    { variant: 'success', mark: 'text-success' },
+    { variant: 'error', mark: 'text-danger' },
+    { variant: 'warning', mark: 'text-caution' },
   ];
 
   it.each(cases)(
-    'applies the $variant border and title colour',
-    async ({ variant, border, title }) => {
+    'marks a $variant toast with its colour',
+    async ({ variant, mark }) => {
       const user = userEvent.setup();
       const { container } = renderWithProvider(
         <ToastHarness toasts={[{ title: 'Styled', variant }]} />,
       );
 
       await user.click(screen.getByRole('button', { name: 'fire-0' }));
-      const titleEl = await screen.findByText('Styled');
+      await screen.findByText('Styled');
 
-      expect(titleEl.className).toContain(title);
-      expect(container.querySelector(`.${border}`)).not.toBeNull();
+      const root = container.querySelector(`[data-variant="${variant}"]`);
+      expect(root).not.toBeNull();
+      expect(root?.className).toContain('bg-foreground');
+      expect(root?.querySelector(`svg.${mark}`)).not.toBeNull();
     },
   );
 
@@ -130,7 +133,7 @@ describe('ToastProvider — variants', () => {
     await user.click(screen.getByRole('button', { name: 'fire-0' }));
     await screen.findByText('Plain');
 
-    expect(container.querySelector('.border-border')).not.toBeNull();
+    expect(container.querySelector('[data-variant="default"]')).not.toBeNull();
   });
 });
 
@@ -158,8 +161,8 @@ describe('ToastProvider — 5-toast cap', () => {
     await user.click(screen.getByRole('button', { name: 'fire-all' }));
     await screen.findByText('T6');
 
-    // Each toast root carries the w-80 sizing class.
-    expect(container.querySelectorAll('.w-80')).toHaveLength(5);
+    // Each toast root carries its variant.
+    expect(container.querySelectorAll('[data-variant]')).toHaveLength(5);
   });
 
   it('does not cap below 5', async () => {
@@ -182,7 +185,7 @@ describe('ToastProvider — dismissal', () => {
     await user.click(screen.getByRole('button', { name: 'fire-0' }));
     expect(await screen.findByText('Dismiss me')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '✕' }));
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
 
     expect(screen.queryByText('Dismiss me')).toBeNull();
   });
@@ -196,7 +199,7 @@ describe('ToastProvider — dismissal', () => {
     await screen.findByText('Drop');
 
     // Second close button belongs to the second toast.
-    const closers = screen.getAllByRole('button', { name: '✕' });
+    const closers = screen.getAllByRole('button', { name: 'Dismiss' });
     await user.click(closers[1]);
 
     expect(screen.queryByText('Drop')).toBeNull();
@@ -250,7 +253,7 @@ describe('ToastProvider — api:error window event', () => {
     });
     await screen.findByText('Boom');
 
-    expect(container.querySelector('.border-danger')).not.toBeNull();
+    expect(container.querySelector('[data-variant="error"]')).not.toBeNull();
   });
 
   it('unsubscribes on unmount so a later event cannot toast into a dead tree', async () => {
@@ -286,6 +289,6 @@ describe('ToastProvider — api:error window event', () => {
 
     expect(await screen.findByText('Fail 6')).toBeInTheDocument();
     expect(screen.queryByText('Fail 1')).toBeNull();
-    expect(container.querySelectorAll('.w-80')).toHaveLength(5);
+    expect(container.querySelectorAll('[data-variant]')).toHaveLength(5);
   });
 });

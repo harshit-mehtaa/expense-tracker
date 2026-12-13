@@ -60,8 +60,27 @@ function onKeyDown(e: KeyboardEvent) {
   }
 }
 
+// The page scrolls as a whole (document scroll), so an open modal must stop the page under
+// it from scrolling. One lock for the whole stack: taken by the first layer, released by
+// the last, restoring whatever overflow the body had. (No scrollbar-gutter: a reserved
+// gutter shows as a pale strip beside the dark backdrop; the mock accepts the small shift.)
+let savedOverflow: string | null = null;
+
+function lockScroll() {
+  savedOverflow = document.body.style.overflow;
+  document.body.style.overflow = 'hidden';
+}
+
+function unlockScroll() {
+  document.body.style.overflow = savedOverflow ?? '';
+  savedOverflow = null;
+}
+
 function add(layer: Layer) {
-  if (layers.length === 0) window.addEventListener('keydown', onKeyDown);
+  if (layers.length === 0) {
+    window.addEventListener('keydown', onKeyDown);
+    lockScroll();
+  }
   // React runs a child's effects before its parent's, so a modal rendered inside another in
   // the same commit registers first. Put the outer one beneath any it contains.
   const inner = layers.findIndex((l) => layer.root.contains(l.root));
@@ -72,14 +91,17 @@ function add(layer: Layer) {
 function remove(layer: Layer) {
   const i = layers.indexOf(layer);
   if (i !== -1) layers.splice(i, 1);
-  if (layers.length === 0) window.removeEventListener('keydown', onKeyDown);
+  if (layers.length === 0) {
+    window.removeEventListener('keydown', onKeyDown);
+    unlockScroll();
+  }
 }
 
 /**
  * Modal behaviour for the element the returned ref is put on, while it is mounted: focus
  * moves in (to a `data-autofocus` field, else the first field rather than the close button,
- * unless something inside already took focus), Escape calls `onClose`, Tab stays inside, and
- * focus goes back to whatever opened it on close.
+ * unless something inside already took focus), Escape calls `onClose`, Tab stays inside,
+ * the page behind stops scrolling, and focus goes back to whatever opened it on close.
  */
 export function useModal<T extends HTMLElement = HTMLDivElement>(onClose: () => void) {
   const ref = useRef<T>(null);

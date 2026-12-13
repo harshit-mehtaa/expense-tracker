@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useReducer } from 'react';
 import * as Toast from '@radix-ui/react-toast';
+import { AlertTriangle, Check, X } from 'lucide-react';
 
 export type ToastVariant = 'default' | 'success' | 'error' | 'warning';
 
@@ -36,18 +37,13 @@ interface ToastContextValue {
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
-const VARIANT_CLASSES: Record<ToastVariant, string> = {
-  default: 'bg-white border-border text-foreground',
-  success: 'bg-white border-success text-foreground',
-  error: 'bg-white border-danger text-foreground',
-  warning: 'bg-white border-caution text-foreground',
-};
-
-const VARIANT_TITLE_CLASSES: Record<ToastVariant, string> = {
-  default: 'text-foreground',
-  success: 'text-success-ink',
-  error: 'text-danger-ink',
-  warning: 'text-caution-ink',
+// The mock's toast: a dark pill at the bottom centre with a coloured mark for its kind.
+// The pill inverts the theme (foreground on background), so it reads in light and dark.
+const VARIANT_ICON: Record<ToastVariant, React.ReactNode> = {
+  default: <Check className="h-[18px] w-[18px] shrink-0 text-success" strokeWidth={2.4} aria-hidden="true" />,
+  success: <Check className="h-[18px] w-[18px] shrink-0 text-success" strokeWidth={2.4} aria-hidden="true" />,
+  error: <AlertTriangle className="h-[18px] w-[18px] shrink-0 text-danger" aria-hidden="true" />,
+  warning: <AlertTriangle className="h-[18px] w-[18px] shrink-0 text-caution" aria-hidden="true" />,
 };
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
@@ -79,33 +75,38 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <ToastContext.Provider value={{ toast }}>
-      <Toast.Provider swipeDirection="right" duration={4000}>
+      <Toast.Provider swipeDirection="down" duration={3200}>
         {children}
 
         {state.toasts.map((t) => (
           <Toast.Root
             key={t.id}
-            className={`flex flex-col gap-1 rounded-md border-l-4 p-4 shadow-lg transition-all w-80 ${VARIANT_CLASSES[t.variant]}`}
+            // Errors stay up longer: they usually need reading.
+            duration={t.variant === 'error' ? 6000 : undefined}
+            data-variant={t.variant}
+            className="pointer-events-auto flex w-full max-w-[520px] animate-pop items-start gap-2.5 rounded-xl bg-foreground px-4 py-3 text-[14px] font-medium text-background shadow-pop"
             onOpenChange={(open) => {
               if (!open) dispatch({ type: 'REMOVE', id: t.id });
             }}
             defaultOpen
           >
-            <Toast.Title className={`text-sm font-semibold ${VARIANT_TITLE_CLASSES[t.variant]}`}>
-              {t.title}
-            </Toast.Title>
-            {t.description && (
-              <Toast.Description className="text-sm text-muted-foreground">
-                {t.description}
-              </Toast.Description>
-            )}
-            <Toast.Close className="absolute right-2 top-2 text-faint hover:text-muted-foreground text-xs">
-              ✕
+            {VARIANT_ICON[t.variant]}
+            <div className="min-w-0 flex-1">
+              <Toast.Title>{t.title}</Toast.Title>
+              {t.description && (
+                <Toast.Description className="mt-0.5 text-[13px] font-normal opacity-80">
+                  {t.description}
+                </Toast.Description>
+              )}
+            </div>
+            <Toast.Close aria-label="Dismiss" className="-mr-1 shrink-0 rounded-md p-0.5 opacity-70 hover:opacity-100">
+              <X className="h-4 w-4" aria-hidden="true" />
             </Toast.Close>
           </Toast.Root>
         ))}
 
-        <Toast.Viewport className="fixed bottom-0 right-0 flex flex-col p-4 gap-2 w-96 max-w-full z-50 outline-none" />
+        {/* Above the phone tab bar below lg; 24px from the bottom on desktop. */}
+        <Toast.Viewport className="pointer-events-none fixed inset-x-0 bottom-[calc(96px+env(safe-area-inset-bottom,0px))] z-[60] flex flex-col items-center gap-2 px-4 outline-none lg:bottom-[calc(24px+env(safe-area-inset-bottom,0px))]" />
       </Toast.Provider>
     </ToastContext.Provider>
   );
