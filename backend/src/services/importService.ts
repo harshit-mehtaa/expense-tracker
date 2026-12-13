@@ -468,17 +468,14 @@ function detectBank(header: string): string | null {
 // ─── Main Parse Function ──────────────────────────────────────────────────────
 
 export function parseCSV(buffer: Buffer, bankHint?: string): ParseResult {
-  // Handle potential encoding issues (some banks export in Windows-1252)
+  // Some banks export in Windows-1252. A fatal decoder throws exactly when the bytes are
+  // not valid UTF-8, unlike searching the decoded text for U+FFFD, which a valid file can
+  // legitimately contain. It also strips a UTF-8 byte order mark.
   let text: string;
   try {
-    text = iconv.decode(buffer, 'utf-8');
-    // U+FFFD is what a failed UTF-8 decode leaves behind: only then retry as Windows-1252.
-    if (text.includes('\uFFFD')) {
-      text = iconv.decode(buffer, 'windows-1252');
-    }
-  /* c8 ignore next 3 -- defensive fallback: iconv.decode rarely throws in practice @preserve */
+    text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
   } catch {
-    text = buffer.toString('utf-8');
+    text = iconv.decode(buffer, 'windows-1252');
   }
 
   const parsed = Papa.parse<string[]>(text, { skipEmptyLines: true });

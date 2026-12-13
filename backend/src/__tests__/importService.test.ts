@@ -118,6 +118,28 @@ describe('parseCSV — text encoding', () => {
     const result = parseCSV(bytes);
     expect(result.transactions[0].description).toBe('CAFÉ');
   });
+
+  it('keeps a valid UTF-8 file that really contains U+FFFD as UTF-8', () => {
+    // U+FFFD is a legal character. Looking for it in the decoded text can't tell a file
+    // that contains one from a decode that failed, and re-decoding such a file as
+    // Windows-1252 turned its ₹ into mojibake.
+    const result = parseCSV(Buffer.from(csv('PAID ₹ \uFFFD REF'), 'utf-8'));
+    expect(result.transactions[0].description).toBe('PAID ₹ \uFFFD REF');
+  });
+
+  it('strips a UTF-8 byte order mark, so the first line is not misread', () => {
+    const withBom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(csv('CAFÉ ₹'), 'utf-8')]);
+    const result = parseCSV(withBom);
+    expect(result.bank).toBe('HDFC');
+    expect(result.transactions[0].description).toBe('CAFÉ ₹');
+  });
+
+  it('falls back to Windows-1252 when a multibyte sequence is cut off at the end', () => {
+    // 0xE2 0x82 starts "₹"/"€" in UTF-8 but is incomplete, so the bytes are not valid UTF-8.
+    const truncated = Buffer.concat([Buffer.from(csv('CAFÉ'), 'latin1'), Buffer.from('\n', 'ascii'), Buffer.from([0xe2, 0x82])]);
+    const result = parseCSV(truncated);
+    expect(result.transactions[0].description).toBe('CAFÉ');
+  });
 });
 
 describe('parseCSV — HDFC format', () => {
