@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { axisTicks, tickLabel } from '@/components/home/CashFlowCard';
 import { owedLines } from '@/components/home/NetWorthCard';
 import { monthlyEnvelopes, joinAnd } from '@/components/home/BudgetCard';
-import { signedAmount } from '@/components/home/Next30Card';
+import { signedAmount } from '@/lib/alertMeta';
 import { Amount } from '@/components/home/homeParts';
 import { TxnAmount } from '@/components/home/RecentCard';
 import { setAmountsHidden } from '@/lib/indianFormat';

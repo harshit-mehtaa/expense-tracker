@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../config/prisma', () => {
-  const mock = { transaction: { findMany: vi.fn() } };
+  const mock = { transaction: { findMany: vi.fn() }, sIPTransaction: { findMany: vi.fn() } };
   return { default: mock, prisma: mock };
 });
 
@@ -9,7 +9,8 @@ import prisma from '../config/prisma';
 import { holdingPosition, sumDebits, unitlessSipDebits } from '../utils/investmentValue';
 
 const findMany = (prisma as any).transaction.findMany as ReturnType<typeof vi.fn>;
-beforeEach(() => findMany.mockReset());
+const buyRows = (prisma as any).sIPTransaction.findMany as ReturnType<typeof vi.fn>;
+beforeEach(() => { findMany.mockReset(); buyRows.mockReset(); buyRows.mockResolvedValue([]); });
 
 const d = (iso: string) => new Date(iso);
 const sipFund = { unitsOrQuantity: 0, purchasePricePerUnit: 0, currentPricePerUnit: 0, currency: 'INR' };
@@ -100,6 +101,19 @@ describe('unitlessSipDebits', () => {
     expect(findMany.mock.calls[0][0].where).toEqual({
       deletedAt: null, type: 'EXPENSE', sipTransactionId: null, sip: { is: { investmentId: { in: ['i1', 'i2'] } } },
     });
+  });
+
+  it('skips a debit a SIP row on the same day and amount already counts, one row per debit', async () => {
+    findMany.mockResolvedValue([
+      { amount: '5000', date: d('2026-06-05T04:00:00Z'), sip: { investmentId: 'i1' } },
+      { amount: 5000, date: d('2026-06-05T08:00:00Z'), sip: { investmentId: 'i1' } }, // a second debit that day
+      { amount: 5000, date: d('2026-07-05T04:00:00Z'), sip: { investmentId: 'i1' } },
+    ]);
+    buyRows.mockResolvedValue([{ investmentId: 'i1', date: d('2026-06-05T00:00:00Z'), amount: '5000.00' }]);
+    const out = await unitlessSipDebits(['i1']);
+    // June's row claims one June debit; the other June debit and July's still count.
+    expect(sumDebits(out.get('i1'))).toBe(10000);
+    expect(buyRows.mock.calls[0][0].where).toEqual({ investmentId: { in: ['i1'] }, type: 'BUY' });
   });
 
   it('asks nothing for no investments', async () => {

@@ -15,7 +15,7 @@ import { StatTile } from '@/components/shared/StatTile';
 import { compactRupees } from '@/components/investments/parts';
 import { formatINRWhole } from '@/lib/indianFormat';
 import { cn } from '@/lib/utils';
-import { INFLOW_TYPES, KIND_LABEL, alertsQueryKey, metaFor, routeFor, type Kind } from '@/lib/alertMeta';
+import { KIND_LABEL, signedAmount, alertsQueryKey, metaFor, routeFor, type Kind } from '@/lib/alertMeta';
 
 /** How far ahead the page looks: past the Home card's 30 days, so "Later" has something in it. */
 export const REMINDER_DAYS = 90;
@@ -39,8 +39,6 @@ function whenText(d: number): string {
   return `in ${d} days`;
 }
 
-const hasAmount = (a: UpcomingAlert) => a.amount != null && Number.isFinite(a.amount);
-
 export default function RemindersPage() {
   const { viewUserId } = useMemberSelector();
   const [kind, setKind] = useState<Kind | 'all'>('all');
@@ -52,9 +50,10 @@ export default function RemindersPage() {
 
   const visible = alerts.filter((a) => kind === 'all' || metaFor(a.type).kind === kind);
   const kindsPresent = (Object.keys(KIND_LABEL) as Kind[]).filter((k) => alerts.some((a) => metaFor(a.type).kind === k));
-  const soon = alerts.filter((a) => a.daysUntilDue <= 30 && hasAmount(a));
-  const goingOut = soon.filter((a) => !INFLOW_TYPES.has(a.type)).reduce((sum, a) => sum + (a.amount as number), 0);
-  const comingIn = soon.filter((a) => INFLOW_TYPES.has(a.type)).reduce((sum, a) => sum + (a.amount as number), 0);
+  // Budget alerts carry their limit, not a payment: signedAmount leaves them out.
+  const soon = alerts.filter((a) => a.daysUntilDue <= 30).map(signedAmount).filter((v): v is number => v != null);
+  const goingOut = soon.filter((v) => v < 0).reduce((sum, v) => sum - v, 0);
+  const comingIn = soon.filter((v) => v > 0).reduce((sum, v) => sum + v, 0);
 
   // The server sends them soonest first; grouping keeps that order inside each group.
   const groups: { key: GroupKey; title: string; items: UpcomingAlert[] }[] = [
@@ -120,7 +119,8 @@ export default function RemindersPage() {
                     // alert type this frontend doesn't know renders as a plain row, never a link
                     // whose `undefined` target React Router would treat as "stay on this page".
                     const href = routeFor(alert.type);
-                    const inflow = INFLOW_TYPES.has(alert.type);
+                    const money = signedAmount(alert);
+                    const inflow = money != null && money > 0;
                     const d = alert.daysUntilDue;
                     const urgent = d <= 3;
                     const rowClassName = 'flex items-center gap-3 py-3.5';
@@ -134,9 +134,9 @@ export default function RemindersPage() {
                           <p className="truncate text-[12.5px] text-muted-foreground">{meta.label}</p>
                         </div>
                         <div className="shrink-0 text-right">
-                          {hasAmount(alert) && (
+                          {money != null && (
                             <p className={cn('font-semibold tabular-nums', inflow && 'text-success-ink')}>
-                              {inflow ? '+' : '−'}₹{formatINRWhole(alert.amount as number)}
+                              {inflow ? '+' : '−'}₹{formatINRWhole(Math.abs(money))}
                             </p>
                           )}
                           <p className="text-[12.5px] text-muted-foreground">

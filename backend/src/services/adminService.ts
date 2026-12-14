@@ -86,11 +86,17 @@ export async function updateUser(id: string, requesterId: string, data: {
     const conflict = await prisma.user.findUnique({ where: { email: data.email } });
     if (conflict) throw AppError.conflict('Email already in use');
   }
-  return prisma.user.update({
+  const updated = await prisma.user.update({
     where: { id },
     data,
     select: { id: true, name: true, email: true, role: true, isActive: true, updatedAt: true },
   });
+  // The role rides in the session's tokens: end their sessions so a new role (above all
+  // a demotion) takes effect at the next sign-in, not when an old refresh token runs out.
+  if (data.role !== undefined && data.role !== user.role) {
+    await prisma.refreshToken.deleteMany({ where: { userId: id } });
+  }
+  return updated;
 }
 
 export async function deleteUser(id: string, requestorId: string) {

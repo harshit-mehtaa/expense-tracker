@@ -1,5 +1,6 @@
 import { TransactionType } from '@prisma/client';
 import prisma from '../config/prisma';
+import { istDateKey } from './refundReporting';
 
 /** The fields of an Investment (and its SIP rows) that decide what it holds and is worth. */
 export interface HoldingInput {
@@ -69,6 +70,10 @@ export function holdingPosition(
 /**
  * SIP-linked bank debits with no units recorded, per investment: money that went into a
  * fund but was never unitised. With their dates, for XIRR.
+ *
+ * A debit that was never linked to its SIP row is skipped when the fund has a BUY row on
+ * the same IST day for the same amount: that row already counts the instalment, and
+ * counting the debit too would put the money in twice. Each row stands for one debit.
  */
 export async function unitlessSipDebits(
   investmentIds: string[],
@@ -84,8 +89,25 @@ export async function unitlessSipDebits(
     },
     select: { amount: true, date: true, sip: { select: { investmentId: true } } },
   });
+  if (rows.length === 0) return byInvestment;
+
+  const key = (investmentId: string, date: Date, amount: unknown) =>
+    `${investmentId}|${istDateKey(date)}|${Number(amount).toFixed(2)}`;
+  const buys = await prisma.sIPTransaction.findMany({
+    where: { investmentId: { in: investmentIds }, type: 'BUY' },
+    select: { investmentId: true, date: true, amount: true },
+  });
+  const unclaimed = new Map<string, number>();
+  for (const b of buys) {
+    const k = key(b.investmentId, b.date, b.amount);
+    unclaimed.set(k, (unclaimed.get(k) ?? 0) + 1);
+  }
+
   for (const r of rows) {
     const id = r.sip!.investmentId;
+    const k = key(id, r.date, r.amount);
+    const left = unclaimed.get(k) ?? 0;
+    if (left > 0) { unclaimed.set(k, left - 1); continue; }
     const list = byInvestment.get(id) ?? [];
     list.push({ amount: Number(r.amount), date: r.date });
     byInvestment.set(id, list);

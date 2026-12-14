@@ -22,6 +22,7 @@ import BudgetsPage from '@/pages/budgets/Budgets';
 import { renderPage, failOnConsoleError, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { BUDGETS_VS_ACTUALS, MEMBER_USER } from '../support/fixtures';
+import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 
 failOnConsoleError();
 
@@ -240,6 +241,18 @@ describe('Budgets page — a month at a time', () => {
     expect(within(burn).getByRole('img')).toHaveAccessibleName(
       'Spent ₹28,260 by day 5 of 31; an even pace would be ₹8,065; at this pace the month ends near ₹1,75,212 of ₹50,000.',
     );
+  });
+
+  it('refetches the burn-down when a transaction changes, with the envelopes', async () => {
+    const seen: URLSearchParams[] = [];
+    const { queryClient } = renderPage(<BudgetsPage />, {
+      route: '/budgets',
+      handlers: [http.get(url('/budgets/vs-actuals'), () => HttpResponse.json({ data: BUDGETS_VS_ACTUALS })), dailyHandler(seen)],
+    });
+    await screen.findByRole('region', { name: /so far$/ });
+    const before = seen.length;
+    invalidateTransactionMutationCaches(queryClient);
+    await waitFor(() => expect(seen.length).toBeGreaterThan(before));
   });
 
   it('says a slow month is under an even pace and what it leaves unspent', async () => {

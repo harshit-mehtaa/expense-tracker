@@ -18,6 +18,12 @@ export interface TrendValue {
  * snapshot every month, so a member without one for a month counts at their last
  * earlier value, and that month is marked incomplete rather than left out or shown as
  * exact. The current month is today's live statement, never a snapshot.
+ *
+ * A month's snapshot is taken on the first Home visit that month and keyed to the 1st,
+ * so it is the figure "on 1 <month>": the month-start and FY-start changes are measured
+ * from the snapshot inside that month, falling back (incomplete) to an earlier one.
+ * Family scope counts every member the live statement counts, deleted ones included,
+ * so a deleted member's money is never mistaken for a gain.
  */
 export async function getNetWorthTrend(
   userId: string,
@@ -29,7 +35,7 @@ export async function getNetWorthTrend(
   const effectiveUserId = requesterRole === 'ADMIN' ? targetUserId : userId;
   const members = effectiveUserId
     ? [effectiveUserId]
-    : (await prisma.user.findMany({ where: { deletedAt: null }, select: { id: true } })).map((u) => u.id);
+    : (await prisma.user.findMany({ select: { id: true } })).map((u) => u.id);
 
   const fyRange = getFYRange(fy);
   const [snapshots, statement] = await Promise.all([
@@ -47,9 +53,9 @@ export async function getNetWorthTrend(
     history.get(s.userId)?.push({ month: istDateKey(s.snapshotDate).slice(0, 7), value: Number(s.netWorth) });
   }
 
-  /** The family figure for `month` (inclusive: that month's snapshot, else the latest
-   *  before it) or as it stood before `month` began (exclusive). */
-  const asOf = (month: string, inclusive: boolean): TrendValue | null => {
+  /** The family figure for `month`: that month's snapshot, else (incomplete) the latest
+   *  before it. */
+  const asOf = (month: string): TrendValue | null => {
     let total = 0;
     let found = 0;
     let complete = true;
@@ -57,13 +63,13 @@ export async function getNetWorthTrend(
       const rows = history.get(id)!;
       let last: { month: string; value: number } | undefined;
       for (const r of rows) {
-        if (inclusive ? r.month <= month : r.month < month) last = r;
+        if (r.month <= month) last = r;
         else break;
       }
       if (!last) { complete = false; continue; }
       total += last.value;
       found += 1;
-      if (inclusive && last.month !== month) complete = false;
+      if (last.month !== month) complete = false;
     }
     return found ? { value: roundPaise(total), complete } : null;
   };
@@ -71,6 +77,9 @@ export async function getNetWorthTrend(
   const today = roundPaise(statement.netWorth);
   const thisMonth = istDateKey(now).slice(0, 7);
   const fyStartMonth = `${parseInt(fy, 10)}-04`;
+
+  const fyEndMonth = shiftMonthKey(fyStartMonth, 11);
+  const inThisFy = thisMonth >= fyStartMonth && thisMonth <= fyEndMonth;
 
   const points: Array<{ month: string; netWorth: number | null; complete: boolean }> = [];
   for (let i = 0; i < 12; i++) {
@@ -80,7 +89,7 @@ export async function getNetWorthTrend(
       points.push({ month, netWorth: today, complete: true });
       continue;
     }
-    const v = asOf(month, true);
+    const v = asOf(month);
     points.push({ month, netWorth: v?.value ?? null, complete: v?.complete ?? false });
   }
 
@@ -91,7 +100,8 @@ export async function getNetWorthTrend(
     fy,
     points,
     today,
-    sinceMonthStart: since(asOf(thisMonth, false)),
-    sinceFyStart: since(asOf(fyStartMonth, false)),
+    // A past FY has no "this month" to measure from.
+    sinceMonthStart: inThisFy ? since(asOf(thisMonth)) : null,
+    sinceFyStart: since(asOf(fyStartMonth)),
   };
 }

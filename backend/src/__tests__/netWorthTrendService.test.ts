@@ -52,13 +52,24 @@ describe('getNetWorthTrend', () => {
       { month: '2026-07', netWorth: 1000, complete: true }, // live, not a snapshot
     ]);
     expect(out.today).toBe(1000);
-    // Before July: June's snapshots. Before April: a's Feb + b's March, both recorded.
-    expect(out.sinceMonthStart).toEqual({ change: 710, complete: true });
-    expect(out.sinceFyStart).toEqual({ change: 850, complete: true });
+    // No July snapshot yet: "1 July" falls back to June's, flagged. 1 April is April's.
+    expect(out.sinceMonthStart).toEqual({ change: 710, complete: false });
+    expect(out.sinceFyStart).toEqual({ change: 739.5, complete: true });
     expect(statement).toHaveBeenCalledWith(undefined);
+    // Every member the live family statement counts, deleted ones included.
+    expect(db.user.findMany).toHaveBeenCalledWith({ select: { id: true } });
     expect(db.netWorthSnapshot.findMany.mock.calls[0][0].where).toEqual({
       userId: { in: ['a', 'b'] }, snapshotDate: { lte: getFYRange('2026-27').end }, netWorth: { not: null },
     });
+  });
+
+  it('measures "since 1 <month>" from the snapshot taken that month, not the month before', async () => {
+    db.netWorthSnapshot.findMany.mockResolvedValue([
+      snap('a', '2026-06', 220), snap('b', '2026-06', 70),
+      snap('a', '2026-07', 900), snap('b', '2026-07', 80), // taken on the first Home visit in July
+    ]);
+    const out = await getNetWorthTrend('admin', 'ADMIN', '2026-27', undefined, NOW);
+    expect(out.sinceMonthStart).toEqual({ change: 20, complete: true });
   });
 
   it('marks a month incomplete when a member has no snapshot yet, and anchors partially', async () => {
@@ -76,6 +87,8 @@ describe('getNetWorthTrend', () => {
       '2025-04', '2025-05', '2025-06', '2025-07', '2025-08', '2025-09',
       '2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03',
     ]);
+    // No "this month" inside a past FY to measure from.
+    expect(out.sinceMonthStart).toBeNull();
     // A member sees only themselves, and no user lookup is needed.
     expect(db.user.findMany).not.toHaveBeenCalled();
     expect(statement).toHaveBeenCalledWith('m1');
@@ -84,6 +97,7 @@ describe('getNetWorthTrend', () => {
   it('a future FY has no points yet', async () => {
     const out = await getNetWorthTrend('admin', 'ADMIN', '2027-28', 'b', NOW);
     expect(out.points).toEqual([]);
+    expect(out.sinceMonthStart).toBeNull();
     expect(db.netWorthSnapshot.findMany.mock.calls[0][0].where.userId).toEqual({ in: ['b'] });
   });
 

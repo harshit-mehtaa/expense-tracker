@@ -11,7 +11,8 @@ import { computeEmi, MAX_SCHEDULE_MONTHS } from './loanMath';
  * - each EMI pays the month's interest at the rate then in force, the rest is principal;
  * - an applied rate change takes effect from the first EMI on or after its date, with the
  *   EMI it set (or the EMI kept, when it stretched the tenure);
- * - a prepayment cuts the balance before the next EMI and, if it lowered the EMI, sets it.
+ * - a prepayment cuts the balance before the next EMI and, if it lowered the EMI, sets it;
+ * - nothing is due after the loan was closed.
  *
  * It is an estimate: the bank uses daily rests and its own posting dates.
  */
@@ -43,6 +44,9 @@ export interface ReplayLoan {
   /** Applied changes only (appliedAt set, no failedReason). */
   rateChanges: ReplayRateChange[];
   prepayments: ReplayPrepayment[];
+  /** When a prepayment closed the loan. The replay's amortised balance runs higher than
+   *  the stored one, so it would otherwise keep charging interest after the real close. */
+  closedAt?: Date | null;
 }
 
 export interface ReplayResult {
@@ -122,6 +126,7 @@ export function replayLoanInterest(loan: ReplayLoan, from: Date, to: Date): Repl
   for (let n = 0; n < MAX_SCHEDULE_MONTHS * 2 && balance > 0.5; n++) {
     const due = istMonthDay(fe.y, fe.m, n, loan.emiDate);
     if (due > to) break;
+    if (loan.closedAt && due > loan.closedAt) break;
     while (ci < changes.length && changes[ci].effectiveFrom <= due) {
       rate = changes[ci].newRate;
       emi = changes[ci].newEmi ?? emi;

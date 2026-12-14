@@ -50,6 +50,7 @@ vi.mock('../config/prisma', () => {
     },
     sIPTransaction: {
       create: vi.fn(),
+      findMany: vi.fn(),
     },
     goldHolding: {
       findMany: vi.fn().mockResolvedValue([]),
@@ -165,6 +166,7 @@ const MOCK_INV = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  (prisma as any).sIPTransaction.findMany.mockResolvedValue([]);
   fxMock.findMany.mockResolvedValue([]);
   txMock.findMany.mockResolvedValue([]);
   invMock.findMany.mockResolvedValue([]);

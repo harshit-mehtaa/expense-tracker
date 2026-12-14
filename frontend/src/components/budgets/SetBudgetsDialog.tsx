@@ -138,6 +138,8 @@ export function SetBudgetsDialog({ budgets, categories, viewUserId, fy, month, o
     onSuccess: (failed) => {
       qc.invalidateQueries({ queryKey: ['budgets-actuals'] });
       qc.invalidateQueries({ queryKey: ['budgets'] });
+      // The burn-down counts only budgeted categories, so a budget change moves it.
+      qc.invalidateQueries({ queryKey: ['dashboard', 'daily-spend'] });
       if (failed.length === 0) toast({ title: 'Budgets saved', variant: 'success' });
       else {
         toast({

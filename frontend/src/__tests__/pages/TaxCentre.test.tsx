@@ -135,6 +135,16 @@ describe('TaxCentre — Overview', () => {
     expect(within(ravi).getAllByText('Old regime')).toHaveLength(2);
   });
 
+  it('owes by the regime the person files under, not the cheaper one', async () => {
+    // Filing on the new regime (₹45,000) though the old (₹40,000) is cheaper; ₹6,000 paid.
+    mount('/tax', [
+      http.get(url('/tax/summary'), () => HttpResponse.json({ data: { ...TAX_SUMMARY, electedRegime: 'NEW' } })),
+      http.get(url('/tax/profile'), () => HttpResponse.json({ data: { ...TAX_PROFILE, taxPaidAdvance: '6000' } })),
+    ]);
+    const ravi = await screen.findByRole('region', { name: 'Ravi: old and new regime' });
+    expect(within(ravi).getByText('Still to pay this FY').nextElementSibling).toHaveTextContent('₹39,000');
+  });
+
   it('shows an error, not "no salary on record", when the summary fails', async () => {
     mount('/tax', [
       http.get(url('/tax/summary'), () => HttpResponse.json({ message: 'Tax service exploded' }, { status: 500 })),

@@ -36,6 +36,7 @@ vi.mock('../config/prisma', () => {
     user: { findMany: vi.fn() },
     category: { findMany: vi.fn() },
     sIP: { findMany: vi.fn() },
+    sIPTransaction: { findMany: vi.fn() },
     insurancePolicy: { findMany: vi.fn() },
     advanceTaxEvent: { findMany: vi.fn() },
     subscription: { findMany: vi.fn() },
@@ -120,6 +121,7 @@ function resetAllMocks() {
   assetMock.findMany.mockResolvedValue([]);
   budgetMock.findMany.mockResolvedValue([]);
   (prisma as any).recurringRule.findMany.mockResolvedValue([]);
+  (prisma as any).sIPTransaction.findMany.mockResolvedValue([]);
 }
 
 beforeEach(resetAllMocks);

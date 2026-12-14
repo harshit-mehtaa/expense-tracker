@@ -198,6 +198,7 @@ export async function getInterestPaidInFY(
       tenureMonths: loan.tenureMonths,
       disbursementDate: loan.disbursementDate,
       firstEmiDate: loan.firstEmiDate,
+      closedAt: loan.closedAt,
       rateChanges: loan.rateChanges.map((c) => ({
         effectiveFrom: c.effectiveFrom,
         newRate: Number(c.newRate),

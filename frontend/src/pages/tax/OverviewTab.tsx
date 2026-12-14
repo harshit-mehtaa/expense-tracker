@@ -216,7 +216,9 @@ function RegimeCard({ earner, onEdit }: { earner: Earner; onEdit: () => void }) 
   const max = Math.max(s.oldRegime.tax, s.newRegime.tax, 1);
   const tds = num(profile?.taxPaidTds);
   const advancePaid = num(profile?.taxPaidAdvance);
-  const due = Math.max((better === 'NEW' ? s.newRegime.tax : s.oldRegime.tax) - tds - advancePaid, 0);
+  // What is owed follows the regime the person files under, as the advance-tax plan does,
+  // not the cheaper one: that is only the comparison above.
+  const due = Math.max((s.electedRegime === 'NEW' ? s.newRegime.tax : s.oldRegime.tax) - tds - advancePaid, 0);
   return (
     <section data-card="" aria-label={`${person.firstName}: old and new regime`} className="flex min-w-0 flex-col rounded-3xl border border-border bg-card p-5 sm:p-6">
       <div className="flex items-center gap-3">

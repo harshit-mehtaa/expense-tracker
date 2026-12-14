@@ -23,10 +23,17 @@ export async function getTransactionSummary(
   filters: TransactionFilters,
 ) {
   const where = buildTransactionWhere(requesterId, requesterRole, filters);
-  const { categoryId, ...withoutCategory } = where;
+  // Refunds net spending only when the list shows spending: under a type filter without
+  // EXPENSE there is no spending to net (else "spent" would go negative); with EXPENSE the
+  // type itself would drop the refunds (they are INCOME), so it is lifted for them.
+  const typeFilter = filters.types?.length ? filters.types : filters.type ? [filters.type] : null;
+  const netsRefunds = typeFilter === null || typeFilter.includes('EXPENSE');
+  const { categoryId, type: _type, ...rest } = where;
+  const base: Prisma.TransactionWhereInput = typeFilter === null ? where : rest;
+  const { categoryId: _c, ...baseWithoutCategory } = base;
   const refundScope: Prisma.TransactionWhereInput = categoryId === undefined
-    ? where
-    : { ...withoutCategory, refundFor: { is: { categoryId } } };
+    ? base
+    : { ...baseWithoutCategory, refundFor: { is: { categoryId } } };
 
   const [count, expenses, refunds, income] = await Promise.all([
     prisma.transaction.count({ where }),
@@ -34,10 +41,12 @@ export async function getTransactionSummary(
       where: { AND: [where, reportingExpenseWhere()] },
       select: { amount: true, date: true },
     }),
-    prisma.transaction.findMany({
-      where: { AND: [refundScope, reportingRefundWhere()] },
-      select: { amount: true, date: true },
-    }),
+    netsRefunds
+      ? prisma.transaction.findMany({
+        where: { AND: [refundScope, reportingRefundWhere()] },
+        select: { amount: true, date: true },
+      })
+      : Promise.resolve([] as Array<{ amount: Prisma.Decimal; date: Date }>),
     prisma.transaction.aggregate({
       where: { AND: [where, reportingIncomeWhere()] },
       _sum: { amount: true },

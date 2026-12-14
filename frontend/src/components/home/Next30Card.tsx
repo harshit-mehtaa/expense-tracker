@@ -2,18 +2,13 @@ import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { UpcomingAlert } from '@/api/dashboard';
 import { formatDate } from '@/lib/dateFormat';
-import { INFLOW_TYPES } from '@/lib/alertMeta';
+import { signedAmount } from '@/lib/alertMeta';
 import { istDayMonth, relativeDays } from '@/lib/homeMetrics';
 import { cn } from '@/lib/utils';
 import { Amount, CardLink, HomeCard } from './homeParts';
 
 const SHOWN = 7;
 
-/** Money in is positive, money out negative, a budget alert has no amount. */
-export function signedAmount(a: UpcomingAlert): number | null {
-  if (a.amount == null || a.type === 'BUDGET_ALERT') return null;
-  return INFLOW_TYPES.has(a.type) ? Number(a.amount) : -Number(a.amount);
-}
 
 export function Next30Card({ alerts, kind, now, days = 30 }: {
   alerts: UpcomingAlert[] | undefined;

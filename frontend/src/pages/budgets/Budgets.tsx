@@ -190,7 +190,7 @@ export default function BudgetsPage() {
   const monthlyTotal = budgets.filter((b) => b.period === 'MONTHLY').reduce((s, b) => s + amountOf(b), 0);
   const showBurn = hasMonthly && monthlyTotal > 0 && elapsed > 0;
   const { data: daily } = useQuery({
-    queryKey: ['daily-spend', month, 'budgeted', viewUserId],
+    queryKey: ['dashboard', 'daily-spend', month, 'budgeted', viewUserId ?? null],
     queryFn: () => fetchDailySpend({ month, budgeted: true, targetUserId: viewUserId }),
     enabled: showBurn,
   });
@@ -212,6 +212,8 @@ export default function BudgetsPage() {
     onSuccess: (_r, { amount }) => {
       qc.invalidateQueries({ queryKey: ['budgets-actuals'] });
       qc.invalidateQueries({ queryKey: ['budgets'] });
+      // The burn-down counts only budgeted categories, so a budget change moves it.
+      qc.invalidateQueries({ queryKey: ['dashboard', 'daily-spend'] });
       toast({ title: `Budget raised to ₹${formatINRWhole(amount)}`, variant: 'success' });
     },
   });

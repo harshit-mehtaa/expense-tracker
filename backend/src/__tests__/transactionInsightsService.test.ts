@@ -65,6 +65,18 @@ describe('getTransactionSummary', () => {
     expect(tx.aggregate.mock.calls[0][0].where).toEqual({ AND: [where, reportingIncomeWhere()] });
   });
 
+  it('nets refunds only when the list shows spending: none under INCOME, lifted type under EXPENSE', async () => {
+    tx.findMany.mockResolvedValue([]);
+    await getTransactionSummary('m1', 'MEMBER', { type: 'INCOME' });
+    expect(tx.findMany).toHaveBeenCalledTimes(1); // the expenses only
+
+    tx.findMany.mockClear();
+    await getTransactionSummary('m1', 'MEMBER', { types: ['EXPENSE', 'TRANSFER'] });
+    const refundWhere = tx.findMany.mock.calls[1][0].where.AND[0];
+    expect(refundWhere).not.toHaveProperty('type');
+    expect(refundWhere.userId).toBe('m1');
+  });
+
   it('under a category filter, matches refunds on the refunded expense\'s category', async () => {
     await getTransactionSummary('admin', 'ADMIN', { categoryIds: ['food'] });
     const refundWhere = tx.findMany.mock.calls[1][0].where.AND[0];

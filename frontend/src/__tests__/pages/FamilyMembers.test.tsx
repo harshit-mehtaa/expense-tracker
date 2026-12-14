@@ -74,7 +74,7 @@ describe('Family Members page — smoke', () => {
     expect(screen.getByRole('combobox', { name: 'Role for Ravi' })).toHaveValue('MEMBER');
   });
 
-  it('changes a role straight from the select, and says so when it fails', async () => {
+  it('asks before making someone an admin, and says on their row when it fails', async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
     let fail = false;
@@ -90,11 +90,24 @@ describe('Family Members page — smoke', () => {
         ...memberHandlers(),
       ],
     });
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Role for Ravi' }), 'ADMIN');
+    const select = await screen.findByRole('combobox', { name: 'Role for Ravi' });
+
+    // Cancel: nothing sent, the select stays on Member.
+    await user.selectOptions(select, 'ADMIN');
+    await user.click(within(await screen.findByRole('dialog', { name: 'Make Ravi an admin?' })).getByRole('button', { name: 'Cancel' }));
+    expect(bodies).toEqual([]);
+    expect(select).toHaveValue('MEMBER');
+
+    await user.selectOptions(select, 'ADMIN');
+    await user.click(await screen.findByRole('button', { name: 'Make admin' }));
     await waitFor(() => expect(bodies).toEqual([{ id: 'u-member', body: { role: 'ADMIN' } }]));
+
     fail = true;
     await user.selectOptions(screen.getByRole('combobox', { name: 'Role for Ravi' }), 'ADMIN');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Nope');
+    await user.click(await screen.findByRole('button', { name: 'Make admin' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Nope');
+    expect(alert.closest('li')).toHaveTextContent('ravi@example.com');
   });
 
   it('marks a deactivated member as inactive', async () => {

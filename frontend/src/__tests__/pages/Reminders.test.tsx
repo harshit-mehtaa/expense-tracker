@@ -207,6 +207,18 @@ describe('Reminders page — grouped and filtered', () => {
     expect(within(stats).getByText('₹10.7L')).toHaveClass('text-success-ink');
   });
 
+  it('never counts a budget alert as money due: its amount is the budget limit', async () => {
+    // As the server sends it (dashboardService): amount = the limit, due today.
+    const budget = { type: 'BUDGET_ALERT' as const, title: 'Food at 85% of monthly budget', amount: 20000, ...at('2026-12-05', 0), entityId: 'b1' };
+    renderPage(<RemindersPage />, { route: '/reminders', handlers: remindersHandlers([budget, ...DECEMBER]) });
+    const row = (await screen.findByText('Food at 85% of monthly budget')).closest('a') as HTMLElement;
+    expect(row).not.toHaveTextContent('₹');
+    const stats = screen.getByRole('region', { name: 'Reminder summary' });
+    // Still 1,16,149 out, not 1,36,149.
+    expect(within(stats).getByText('₹1.2L')).toBeInTheDocument();
+    expect(within(stats).queryByText('₹1.4L')).toBeNull();
+  });
+
   it('shows the kind under each, money back in green, and how soon it is due', async () => {
     render();
     const sip = (await screen.findByText('SIP: Flexi cap')).closest('a') as HTMLElement;

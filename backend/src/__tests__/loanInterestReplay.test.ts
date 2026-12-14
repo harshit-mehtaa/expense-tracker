@@ -40,6 +40,17 @@ describe('replayLoanInterest', () => {
     expect(Math.abs(r.interest - expected)).toBeLessThan(1);
   });
 
+  it('charges nothing after a prepayment closed the loan', () => {
+    // Closed by a prepayment on 20 June 2021: the April, May and June EMIs only.
+    const closed = loan({
+      prepayments: [{ date: ist('2021-06-20'), amount: 300_000, reducedEmi: null }],
+      closedAt: ist('2021-06-20'),
+    });
+    const r = replayLoanInterest(closed, FY21.start, FY21.end)!;
+    expect(r.emis).toBe(3);
+    expect(replayLoanInterest(closed, getFYRange('2022-23').start, getFYRange('2022-23').end)).toEqual({ interest: 0, emis: 0 });
+  });
+
   it('stops at the window end, so a year still running counts only the EMIs so far', () => {
     const r = replayLoanInterest(loan(), FY21.start, ist('2021-06-30'))!;
     expect(r.emis).toBe(3);

@@ -42,6 +42,16 @@ export const alertsQueryKey = (viewUserId: string | undefined, days = DEFAULT_AL
 /** Money coming in rather than going out. */
 export const INFLOW_TYPES: ReadonlySet<string> = new Set(['FD_MATURITY', 'RD_MATURITY', 'RECURRING_INCOME']);
 
+/**
+ * An alert's money: positive coming in, negative going out, null when it is not a
+ * payment. A budget alert's `amount` is the budget's limit, not money due, so it has none.
+ * The one rule Home, the bell and Reminders all total and sign by.
+ */
+export function signedAmount(a: Pick<UpcomingAlert, 'type' | 'amount'>): number | null {
+  if (a.amount == null || a.type === 'BUDGET_ALERT' || !Number.isFinite(Number(a.amount))) return null;
+  return INFLOW_TYPES.has(a.type) ? Number(a.amount) : -Number(a.amount);
+}
+
 export type Kind = 'loans' | 'investments' | 'deposits' | 'insurance' | 'subscriptions' | 'recurring' | 'tax' | 'budgets';
 
 export const KIND_LABEL: Record<Kind, string> = {

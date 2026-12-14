@@ -15,6 +15,7 @@ import { Card, CardHead } from '@/components/ui/card';
 import { Pill } from '@/components/shared/Pill';
 import { AddMemberDialog } from '@/components/settings/AddMemberDialog';
 import { ModalScope } from '@/hooks/useModal';
+import { Dialog } from '@/components/shared/Dialog';
 
 function useUsers() {
   return useQuery({
@@ -102,14 +103,24 @@ export default function FamilyMembersPage() {
     },
   });
 
-  // The role select changes a member's role straight away, as the mock's does.
-  const [roleError, setRoleError] = useState<string | null>(null);
+  // The role select changes a member's role, as the mock's does. Making someone an admin
+  // shows them everyone's money, so that one asks first; a select is easy to change by
+  // accident (arrow keys on a focused one). An error shows on the person's own row.
+  const [roleError, setRoleError] = useState<{ id: string; message: string } | null>(null);
+  const [promoting, setPromoting] = useState<{ id: string; name: string } | null>(null);
   const roleMutation = useMutation({
     mutationFn: ({ id, role }: { id: string; role: 'ADMIN' | 'MEMBER' }) => api.put(`/admin/users/${id}`, { role }),
     onMutate: () => setRoleError(null),
-    onSuccess: () => invalidateMembers(),
-    onError: (err: any) => setRoleError(err?.response?.data?.message ?? 'Role not changed. Try again.'),
+    onSuccess: () => { invalidateMembers(); setPromoting(null); },
+    onError: (err: any, { id }) => {
+      setPromoting(null);
+      setRoleError({ id, message: err?.response?.data?.message ?? 'Role not changed. Try again.' });
+    },
   });
+  const changeRole = (user: { id: string; name: string }, role: 'ADMIN' | 'MEMBER') => {
+    if (role === 'ADMIN') setPromoting({ id: user.id, name: user.name });
+    else roleMutation.mutate({ id: user.id, role });
+  };
 
   const deleteMutation = useMutation({
     mutationFn: ({ id }: { id: string }) => api.delete(`/admin/users/${id}`),
@@ -189,7 +200,7 @@ export default function FamilyMembersPage() {
                       <select
                         value={user.role}
                         disabled={roleMutation.isPending}
-                        onChange={(e) => roleMutation.mutate({ id: user.id, role: e.target.value as 'ADMIN' | 'MEMBER' })}
+                        onChange={(e) => changeRole(user, e.target.value as 'ADMIN' | 'MEMBER')}
                         className="h-10 w-[130px] cursor-pointer appearance-none rounded-xl border border-border bg-card pl-3 pr-8 text-sm font-semibold hover:border-border-strong focus:outline-none focus:ring-2 focus:ring-ring"
                       >
                         <option value="ADMIN">Admin</option>
@@ -240,12 +251,32 @@ export default function FamilyMembersPage() {
                     </div>
                   )}
                 </div>
+                {roleError?.id === user.id && <p role="alert" className="basis-full text-sm text-danger-ink">{roleError?.message}</p>}
               </li>
             ))}
           </ul>
         )}
-        {roleError && <p role="alert" className="mt-2 text-sm text-danger-ink">{roleError}</p>}
       </Card>
+
+      {promoting && (
+        <Dialog
+          title={`Make ${promoting.name} an admin?`}
+          size="md"
+          onClose={() => setPromoting(null)}
+          footer={(
+            <>
+              <Button type="button" variant="outline" onClick={() => setPromoting(null)}>Cancel</Button>
+              <Button type="button" disabled={roleMutation.isPending} onClick={() => roleMutation.mutate({ id: promoting.id, role: 'ADMIN' })}>
+                Make admin
+              </Button>
+            </>
+          )}
+        >
+          <p className="text-sm text-muted-foreground">
+            They will see and change every member’s accounts and transactions, add members and change roles.
+          </p>
+        </Dialog>
+      )}
 
 
       {/* ── Transparent overlay to close dropdown on outside click ─────── */}

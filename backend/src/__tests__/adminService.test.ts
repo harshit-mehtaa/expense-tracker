@@ -160,6 +160,17 @@ describe('updateUser', () => {
     await expect(updateUser('u1', 'u1', { role: 'MEMBER' })).resolves.not.toThrow();
   });
 
+  it('ends the member\'s sessions when their role changes, and only then', async () => {
+    userMock.findFirst.mockResolvedValue({ ...MOCK_USER, id: 'u1', role: 'ADMIN' });
+    await updateUser('u1', 'admin-1', { role: 'MEMBER' });
+    expect(tokenMock.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
+
+    tokenMock.deleteMany.mockClear();
+    await updateUser('u1', 'admin-1', { role: 'ADMIN', name: 'Same role' });
+    await updateUser('u1', 'admin-1', { name: 'No role' });
+    expect(tokenMock.deleteMany).not.toHaveBeenCalled();
+  });
+
   it('throws Conflict when new email is already taken', async () => {
     userMock.findFirst.mockResolvedValue(MOCK_USER);
     userMock.findUnique.mockResolvedValue({ id: 'u2', email: 'taken@example.com' }); // conflict

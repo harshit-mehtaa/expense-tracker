@@ -194,7 +194,7 @@ export default function InvestmentsPage() {
     queryFn: () => investmentsApi.get80CSummary(selectedFY, viewUserId ? { targetUserId: viewUserId } : undefined),
   });
   const { data: trend = [] } = useQuery({
-    queryKey: ['invested-trend', viewUserId],
+    queryKey: ['portfolio', 'invested-trend', viewUserId ?? null],
     queryFn: () => investmentsApi.getInvestedTrend(viewUserId ? { targetUserId: viewUserId } : undefined),
   });
   // Every holding in one fetch: search, sort, the type chips and the Total row all work

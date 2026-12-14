@@ -7,7 +7,7 @@ import { useViewMember } from '@/contexts/ViewMemberContext';
 import { useOutsideDismiss } from '@/hooks/useOutsideDismiss';
 import { IconButton } from '@/components/ui/button';
 import { formatINRWhole } from '@/lib/indianFormat';
-import { INFLOW_TYPES, alertsQueryKey, metaFor, routeFor } from '@/lib/alertMeta';
+import { INFLOW_TYPES, alertsQueryKey, metaFor, routeFor, signedAmount } from '@/lib/alertMeta';
 import { cn } from '@/lib/utils';
 
 /** Due within this many days counts as "due soon": the Reminders page's "Next 7 days" cut. */
@@ -125,7 +125,7 @@ export function RemindersBell() {
                         <span className="block truncate text-[14px] font-medium text-foreground">{a.title}</span>
                         <span className="block truncate text-[12.5px] text-muted-foreground">
                           {meta.label}
-                          {a.amount != null && a.amount > 0 && ` · ₹${formatINRWhole(a.amount)}`}
+                          {(signedAmount(a) ?? 0) < 0 && ` · ₹${formatINRWhole(-(signedAmount(a) as number))}`}
                         </span>
                       </span>
                       <span className={cn('shrink-0 text-right text-[12px] leading-snug', urgent ? 'font-semibold text-caution-ink' : 'text-muted-foreground')}>
