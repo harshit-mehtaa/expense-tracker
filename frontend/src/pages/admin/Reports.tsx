@@ -9,16 +9,18 @@ import { FYSelect, fyShortLabel } from '@/components/shared/FYSelect';
 import { StatTile } from '@/components/shared/StatTile';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { EmptyState } from '@/components/shared/EmptyState';
-import { MixDonut } from '@/components/investments/MixDonut';
-import { Rupees, SectionCard, compactRupees, signedPct } from '@/components/investments/parts';
-import { MoneyInOutChart, NetWorthLine, BudgetRunningChart, LegendKey } from '@/components/reports/ReportCharts';
-import { SpendingHeatmap } from '@/components/reports/SpendingHeatmap';
+import { Rupees, compactRupees, signedPct } from '@/components/investments/parts';
+import { Card, CardHead } from '@/components/ui/card';
+import {
+  MoneyInOutChart, NetWorthLine, BudgetRunningChart, LegendKey, CategoryBars, SavingsRateBars,
+} from '@/components/reports/ReportCharts';
+import { SpendingHeatmap, ShadeLegend } from '@/components/reports/SpendingHeatmap';
 import { TrialBalancePanel, BalanceSheetPanel, IncomeSourcesPanel } from '@/components/reports/StatementPanels';
 import { useFY } from '@/contexts/FYContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import {
-  fetchProfitAndLoss, fetchDashboardSummary, fetchNetWorthHistory, fetchNetWorthStatement,
+  fetchProfitAndLoss, fetchDashboardSummary, fetchNetWorthHistory, fetchNetWorthStatement, fetchFlowBreakdown,
 } from '@/api/dashboard';
 import { fetchSpendingByMonth, fetchBudgets } from '@/api/reports';
 import { downloadTransactionsCsv } from '@/api/transactions';
@@ -30,7 +32,7 @@ import { CHART_PALETTE } from '@/lib/chartUtils';
 import { cn } from '@/lib/utils';
 import {
   FY_MONTHS, FY_MONTHS_LONG, elapsedMonths, categorySeries, topWithOther, budgetRunningTotal,
-  spendingByMember, categoryMonthCsv, type ReportCategory,
+  spendingByMember, categoryMonthCsv, budgetByCategory, type ReportCategory,
 } from '@/lib/reportMaths';
 
 /**
@@ -135,12 +137,19 @@ export default function ReportsPage() {
     enabled: !ownScope,
   });
 
+  // EMIs, premiums, advance tax and SIPs for the year: the committed outflows.
+  const { data: flow } = useQuery({
+    queryKey: ['dashboard', 'flow-breakdown', selectedFY, null, viewUserId ?? null],
+    queryFn: () => fetchFlowBreakdown({ fy: selectedFY, targetUserId }),
+  });
+
   const now = useMemo(() => new Date(), []);
   const months = elapsedMonths(selectedFY, now);
   const partialLast = months > 0 && months < 12 && getFYFromDate(now) === selectedFY;
   const series = useMemo(() => categorySeries(spendRows, categories), [spendRows, categories]);
   const running = useMemo(() => budgetRunningTotal(budgets, spendRows, months), [budgets, spendRows, months]);
   const byMember = useMemo(() => spendingByMember(spendRows), [spendRows]);
+  const envelopes = useMemo(() => budgetByCategory(budgets, categories), [budgets, categories]);
 
   const spendingReady = !isSpendLoading && !isSpendError;
   useEffect(() => {
@@ -180,7 +189,7 @@ export default function ReportsPage() {
   const moneyIn = moneyMonths.reduce((s, m) => s + m.income, 0);
   const moneyOut = moneyMonths.reduce((s, m) => s + m.expense, 0);
 
-  const donut = topWithOther(series, 8);
+  const bars = topWithOther(series, 8);
   const spentTotal = series.reduce((s, c) => s + c.total, 0);
 
   const fyHistory = history
@@ -208,53 +217,44 @@ export default function ReportsPage() {
     saveBlob(new Blob([categoryMonthCsv(series, months)], { type: 'text/csv' }), `category-by-month-${selectedFY}.csv`);
   }
 
+  const committed = flow ? flow.premiums + (flow.advanceTax ?? 0) : undefined;
+  const lastMonth = months > 0 ? FY_MONTHS_LONG[months - 1] : 'March';
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         subtitle={eyebrow}
         title="Reports"
         controls={(
           <>
             <FYSelect />
+            {/* Puts another FY's figure under each tile; "Nothing" takes it away. */}
+            <label className="relative flex h-11 items-center rounded-xl border border-border bg-card px-3.5 text-sm">
+              <span className="text-muted-foreground">Compare with</span>
+              <select
+                value={compareFY}
+                onChange={(e) => setCompareFY(e.target.value)}
+                className="cursor-pointer appearance-none bg-transparent pl-2 pr-6 font-semibold focus:outline-none"
+              >
+                <option value="">Nothing</option>
+                {fyOptions.filter((fy) => fy !== selectedFY).map((fy) => <option key={fy} value={fy}>{fyShortLabel(fy)}</option>)}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            </label>
             {/* The FY's transactions, the only export the server has; there is no PDF. */}
             <button
               type="button"
               onClick={exportTransactions}
               disabled={busyExport}
-              aria-label={`Download FY ${selectedFY} transactions as CSV`}
+              aria-label={`Export FY ${selectedFY} transactions as CSV`}
               className="inline-flex h-11 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-semibold hover:border-border-strong disabled:opacity-60"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
-              {busyExport ? 'Exporting…' : 'CSV'}
+              {busyExport ? 'Exporting…' : 'Export CSV'}
             </button>
           </>
         )}
       />
-
-      {/* Filters. Only the comparison has an API behind it: no report endpoint takes an
-          account, and every report leaves transfers out by design. */}
-      <div data-card="" className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-3">
-        <label className="relative flex h-11 items-center rounded-xl border border-border px-3.5 text-sm">
-          <span className="text-muted-foreground">Compare with</span>
-          <select
-            value={compareFY}
-            onChange={(e) => setCompareFY(e.target.value)}
-            className="cursor-pointer appearance-none bg-transparent pl-2 pr-6 font-semibold focus:outline-none"
-          >
-            <option value="">Nothing</option>
-            {fyOptions.filter((fy) => fy !== selectedFY).map((fy) => <option key={fy} value={fy}>{fyShortLabel(fy)}</option>)}
-          </select>
-          <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-        </label>
-        <button
-          type="button"
-          onClick={() => setCompareFY('')}
-          disabled={compareFY === ''}
-          className="ml-auto px-3 text-sm font-semibold text-primary-text disabled:text-muted-foreground"
-        >
-          Clear
-        </button>
-      </div>
 
       {isPnLError ? (
         <div role="alert" className="rounded-3xl border border-danger/30 bg-danger/5 p-8 text-center space-y-3">
@@ -266,128 +266,158 @@ export default function ReportsPage() {
         </div>
       ) : (
         // Last FY's figures stay up while a newly picked FY loads, dimmed and marked busy.
-        <div aria-busy={isPnLStale || undefined} className={cn('space-y-6 transition-opacity', isPnLStale && 'opacity-50')}>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 [&>*]:min-w-0">
+        <div aria-busy={isPnLStale || undefined} className={cn('space-y-5 transition-opacity', isPnLStale && 'opacity-50')}>
+          <section aria-label="Year at a glance" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6 [&>*]:min-w-0">
             <StatTile
-              dot="bg-success" label="Income" value={<Rupees amount={income} />}
+              label="Income" value={<span className="text-success-ink">{compactRupees(income)}</span>}
               note={compareNote(compareTotals?.totalIncome) ?? (topIncome && income > 0
                 ? `${topIncome.categoryName} is ${Math.round((topIncome.total / income) * 100)}% of it`
                 : 'Nothing received yet')}
             />
             <StatTile
-              dot="bg-warning" label="Spending" value={<Rupees amount={spending} />}
-              note={compareNote(compareTotals?.totalExpense) ?? <><Rupees amount={spending / monthsForAverage} /> a month on average</>}
+              label="Spending" value={<span className="text-warning-ink">{compactRupees(spending)}</span>}
+              note={compareNote(compareTotals?.totalExpense) ?? <>{compactRupees(spending / monthsForAverage)} a month</>}
             />
+            <StatTile label="EMIs" value={flow ? compactRupees(flow.emi) : '—'} note="Loan EMIs, less prepayments" />
             <StatTile
-              dot="bg-primary" label="Saved or invested" value={<Rupees amount={saved} />}
-              note={compareNote(compareTotals?.netSavings) ?? (income > 0 ? `${((saved / income) * 100).toFixed(1)}% of income` : 'No income to save from yet')}
+              label="Premiums and tax" value={committed === undefined ? '—' : compactRupees(committed)}
+              note="Insurance premiums and advance tax"
             />
+            <StatTile label="Invested by SIP" value={flow ? compactRupees(flow.sipInvested) : '—'} note="Into mutual funds" />
             {summary?.netWorthChange !== undefined ? (
               <StatTile
-                dot="bg-chart-12" label="Net worth change" value={<Rupees amount={summary.netWorthChange} signed />}
+                label="Net worth change"
+                value={<span className={summary.netWorthChange >= 0 ? 'text-success-ink' : 'text-danger-ink'}>{summary.netWorthChange >= 0 ? '+' : '−'}{compactRupees(Math.abs(summary.netWorthChange))}</span>}
                 note={`${signedPct(summary.netWorthChangePct ?? 0)} since 1 April`}
               />
             ) : (
               <StatTile
-                dot="bg-chart-12" label="Net worth" value={summary ? <Rupees amount={summary.netWorth} /> : '—'}
+                label="Net worth" value={summary ? compactRupees(summary.netWorth) : '—'}
                 note="No 1 April figure to compare with yet"
               />
             )}
-          </div>
+          </section>
 
-          <SectionCard
-            title="Money in vs money out"
-            titleId="report-money"
-            aside={(
-              <span className="flex flex-wrap gap-4">
-                <LegendKey color={CHART_PALETTE.income} label="Money in" />
-                <LegendKey color={CHART_PALETTE.expense} label="Money out" />
-                <LegendKey color={CHART_PALETTE.net} label="Saved, % of income" line />
-              </span>
-            )}
-          >
-            {moneyMonths.some((m) => m.income > 0 || m.expense > 0) ? (
-              <div className="mt-5 space-y-3">
-                <MoneyInOutChart
-                  months={moneyMonths}
-                  partialLast={partialLast}
-                  summary={`Monthly money in and out, April to ${FY_MONTHS_LONG[months - 1]}: ${formatINRShort(moneyIn)} in, ${formatINRShort(moneyOut)} out.`}
-                />
-                {partialLast && (
-                  <p className="text-sm text-muted-foreground">* {FY_MONTHS_LONG[months - 1]} is month to date.</p>
+          <div className="grid gap-5 xl:grid-cols-2 [&>*]:min-w-0">
+            <Card role="region" aria-labelledby="report-money" className="p-5 sm:p-6">
+              <CardHead
+                id="report-money"
+                title="Money in and out"
+                sub={months > 0 ? `By month, April to ${lastMonth}` : 'By month'}
+                action={(
+                  <span className="flex flex-wrap gap-3">
+                    <LegendKey color={CHART_PALETTE.income} label="In" />
+                    <LegendKey color={CHART_PALETTE.expense} label="Out" />
+                  </span>
+                )}
+              />
+              {moneyMonths.some((m) => m.income > 0 || m.expense > 0) ? (
+                <div className="mt-5 space-y-3">
+                  <MoneyInOutChart
+                    months={moneyMonths}
+                    partialLast={partialLast}
+                    showSaved={false}
+                    height={220}
+                    summary={`Monthly money in and out, April to ${lastMonth}: ${formatINRShort(moneyIn)} in, ${formatINRShort(moneyOut)} out.`}
+                  />
+                  {partialLast && <p className="text-[12.5px] text-muted-foreground">* {lastMonth} is month to date.</p>}
+                </div>
+              ) : (
+                <p className="mt-5 py-10 text-center text-sm text-muted-foreground">No income or spending recorded for this financial year</p>
+              )}
+            </Card>
+
+            <Card role="region" aria-labelledby="report-where" className="p-5 sm:p-6">
+              <CardHead
+                id="report-where"
+                title="Where spending went"
+                sub={spentTotal > 0 ? <><Rupees amount={spentTotal} /> across categories this FY</> : 'By category, this FY'}
+              />
+              <div className="mt-4">
+                {isSpendError ? (
+                  <SpendRetry onRetry={() => refetchSpend()} />
+                ) : isSpendLoading ? (
+                  <p className="py-10 text-center text-sm text-muted-foreground">Loading spending…</p>
+                ) : bars.length === 0 ? (
+                  <p className="py-10 text-center text-sm text-muted-foreground">No spending recorded for this financial year</p>
+                ) : (
+                  <CategoryBars series={bars} />
                 )}
               </div>
-            ) : (
-              <p className="mt-5 py-10 text-center text-sm text-muted-foreground">No income or spending recorded for this financial year</p>
-            )}
-          </SectionCard>
+            </Card>
+
+            <Card role="region" aria-labelledby="report-networth" className="p-5 sm:p-6">
+              <CardHead
+                id="report-networth"
+                title="Net worth"
+                sub={ownScope ? 'Month ends this financial year' : 'Today'}
+                action={ownScope && historyChange !== null ? (
+                  <span className={cn('text-sm font-semibold', historyChange >= 0 ? 'text-success-ink' : 'text-danger-ink')}>
+                    <Rupees amount={historyChange} signed /> this FY
+                  </span>
+                ) : undefined}
+              />
+              <div className="mt-5">
+                {ownScope ? (
+                  fyHistory.length > 1 ? (
+                    <NetWorthLine
+                      points={fyHistory}
+                      summary={`Net worth by month this financial year, from ${formatINRShort(fyHistory[0].value)} to ${formatINRShort(fyHistory[fyHistory.length - 1].value)}.`}
+                    />
+                  ) : (
+                    <p className="py-10 text-center text-sm text-muted-foreground">
+                      A point is saved each month you open Home. The line appears once this year has two.
+                    </p>
+                  )
+                ) : (
+                  <div className="space-y-2 py-4">
+                    <p className="font-display text-3xl font-bold">{statement ? <Rupees amount={statement.netWorth} /> : '—'}</p>
+                    <p className="text-sm text-muted-foreground">
+                      Today, assets less loans and card dues. Month-by-month history is kept for each person&apos;s own
+                      money, so it shows when Showing is set to you.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </Card>
+
+            <Card role="region" aria-labelledby="report-savings" className="p-5 sm:p-6">
+              <CardHead id="report-savings" title="Savings rate" sub="Share of income kept each month" />
+              <div className="mt-5">
+                {moneyMonths.some((m) => m.income > 0) ? (
+                  <>
+                    <SavingsRateBars months={moneyMonths} partialLast={partialLast} />
+                    <p className="mt-3 text-[12.5px] text-muted-foreground">
+                      {income > 0
+                        ? `${((saved / income) * 100).toFixed(1)}% of the year's income kept so far.`
+                        : 'No income recorded yet.'}
+                      {partialLast && ` ${lastMonth} is so far.`}
+                    </p>
+                  </>
+                ) : (
+                  <p className="py-10 text-center text-sm text-muted-foreground">No income recorded for this financial year</p>
+                )}
+              </div>
+            </Card>
+          </div>
         </div>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-2 [&>*]:min-w-0">
-        <SectionCard title="Where the year's money went" titleId="report-where">
-          <div className="mt-5">
-            {isSpendError ? (
-              <SpendRetry onRetry={() => refetchSpend()} />
-            ) : isSpendLoading ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">Loading spending…</p>
-            ) : donut.length === 0 ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">No spending recorded for this financial year</p>
-            ) : (
-              <MixDonut
-                center={compactRupees(spentTotal)}
-                centerNote="spent this FY"
-                segments={donut.map((s) => ({ key: s.id, label: s.name, value: s.total, color: s.color }))}
-              />
-            )}
-          </div>
-        </SectionCard>
-
-        <SectionCard
-          title="Net worth"
-          titleId="report-networth"
-          aside={ownScope && historyChange !== null ? (
-            <span className={cn('font-semibold', historyChange >= 0 ? 'text-success-ink' : 'text-danger-ink')}>
-              <Rupees amount={historyChange} signed /> this FY
-            </span>
-          ) : undefined}
-        >
-          <div className="mt-5">
-            {ownScope ? (
-              fyHistory.length > 1 ? (
-                <NetWorthLine
-                  points={fyHistory}
-                  summary={`Net worth by month this financial year, from ${formatINRShort(fyHistory[0].value)} to ${formatINRShort(fyHistory[fyHistory.length - 1].value)}.`}
-                />
-              ) : (
-                <p className="py-10 text-center text-sm text-muted-foreground">
-                  A point is saved each month you open Home. The line appears once this year has two.
-                </p>
-              )
-            ) : (
-              <div className="space-y-2 py-4">
-                <p className="font-display text-3xl font-bold">{statement ? <Rupees amount={statement.netWorth} /> : '—'}</p>
-                <p className="text-sm text-muted-foreground">
-                  Today, assets less loans and card dues. Month-by-month history is kept for each person&apos;s own
-                  money, so it shows when Showing is set to you.
-                </p>
-              </div>
-            )}
-          </div>
-        </SectionCard>
-      </div>
-
-      <section
+      <Card
+        role="region"
         id={SPENDING_SECTION_ID}
-        data-card=""
         aria-labelledby="report-heatmap"
-        className="min-w-0 scroll-mt-6 rounded-3xl border border-border bg-card p-5 sm:p-7"
+        className="scroll-mt-6 p-5 sm:p-6"
       >
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <h2 id="report-heatmap" className="eyebrow">Spending by category and month</h2>
-          <p className="text-sm text-muted-foreground">Darker cell = more spent · in ₹ thousands</p>
-        </div>
-        <div className="mt-5">
+        <CardHead
+          id="report-heatmap"
+          title="Category by month"
+          sub={envelopes.size > 0
+            ? 'Shading shows how much of each budget was used. Red cells went over; categories without a budget are not shaded. In ₹ thousands.'
+            : 'Darker cells are a category’s bigger months. In ₹ thousands.'}
+        />
+        {envelopes.size > 0 && <div className="mt-3"><ShadeLegend /></div>}
+        <div className="mt-4">
           {isSpendError ? (
             <SpendRetry onRetry={() => refetchSpend()} />
           ) : isSpendLoading ? (
@@ -395,22 +425,23 @@ export default function ReportsPage() {
           ) : series.length === 0 || months === 0 ? (
             <p className="py-10 text-center text-sm text-muted-foreground">No spending recorded for this financial year</p>
           ) : (
-            <SpendingHeatmap series={series} months={months} partialLast={partialLast} />
+            <SpendingHeatmap series={series} months={months} partialLast={partialLast} budgets={envelopes} />
           )}
         </div>
-      </section>
+      </Card>
 
-      <div className={cn('grid gap-6 [&>*]:min-w-0', showMembers && 'xl:grid-cols-[1.4fr_1fr]')}>
-        <SectionCard
-          title="Spending vs budget, running total"
-          titleId="report-budget"
-          aside={running ? (
+      <div className={cn('grid gap-5 [&>*]:min-w-0', showMembers && 'xl:grid-cols-[1.4fr_1fr]')}>
+        <Card role="region" aria-labelledby="report-budget" className="p-5 sm:p-6">
+          <CardHead
+            id="report-budget"
+            title="Spending vs budget, running total"
+            action={running ? (
             <span className="flex flex-wrap gap-4">
               <LegendKey color={CHART_PALETTE.expense} label="Spent" line />
               <LegendKey color="hsl(var(--muted-foreground))" label="Budget pace" line dashed />
             </span>
-          ) : undefined}
-        >
+            ) : undefined}
+          />
           <div className="mt-5">
             {running ? (
               <BudgetVsPace spent={running.spent} pace={running.pace} />
@@ -422,10 +453,11 @@ export default function ReportsPage() {
               />
             )}
           </div>
-        </SectionCard>
+        </Card>
 
         {showMembers && (
-          <SectionCard title="By family member" titleId="report-members">
+          <Card role="region" aria-labelledby="report-members" className="p-5 sm:p-6">
+            <CardHead id="report-members" title="By family member" sub="Share of this FY's spending" />
             <ul className="mt-5 space-y-5">
               {byMember.map((m) => {
                 const member = members.find((x) => x.id === m.userId);
@@ -446,11 +478,12 @@ export default function ReportsPage() {
                 );
               })}
             </ul>
-          </SectionCard>
+          </Card>
         )}
       </div>
 
-      <SectionCard title="Ready-made reports" titleId="report-ready">
+      <Card role="region" aria-labelledby="report-ready" className="p-5 sm:p-6">
+        <CardHead id="report-ready" title="Ready-made reports" sub="Download or open a statement" />
         <ul className="mt-4 divide-y divide-border">
           <ReadyRow
             icon={FileSpreadsheet}
@@ -510,7 +543,7 @@ export default function ReportsPage() {
             );
           })}
         </ul>
-      </SectionCard>
+      </Card>
     </div>
   );
 }

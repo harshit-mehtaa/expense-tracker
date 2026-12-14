@@ -233,6 +233,39 @@ export function categoryMonthCsv(series: CategorySeries[], months: number): stri
   return [header, ...body, totals].map((r) => r.join(',')).join('\n');
 }
 
+/**
+ * Each top-level category's monthly budget, summed over everyone in scope: what the
+ * category-by-month table measures a month's spending against. A sub-category's budget
+ * counts toward its parent, as its spending does in the table.
+ */
+export function budgetByCategory(budgets: ReportBudget[], categories: ReportCategory[]): Map<string, number> {
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const out = new Map<string, number>();
+  for (const b of budgets) {
+    const key = topLevelId(b.categoryId, byId);
+    out.set(key, round2((out.get(key) ?? 0) + monthlyBudget(b)));
+  }
+  return out;
+}
+
+export type BudgetShade = 'none' | 'low' | 'mid' | 'high' | 'over';
+
+/** How much of a month's envelope was used: under 50%, 50 to 80%, 80 to 100%, or over. */
+export function budgetShade(spent: number, budget: number): BudgetShade {
+  if (spent <= 0 || budget <= 0) return 'none';
+  const used = spent / budget;
+  if (used > 1) return 'over';
+  if (used >= 0.8) return 'high';
+  if (used >= 0.5) return 'mid';
+  return 'low';
+}
+
+/** The share of a month's income kept, in percent; null when nothing came in. */
+export function savingsRate(income: number, spent: number): number | null {
+  if (!(income > 0)) return null;
+  return Math.round(((income - spent) / income) * 100);
+}
+
 function round2(v: number): number {
   return Math.round(v * 100) / 100;
 }

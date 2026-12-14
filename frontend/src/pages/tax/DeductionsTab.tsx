@@ -1,8 +1,9 @@
-import { AlertCircle, ReceiptText } from 'lucide-react';
+import { ReceiptText } from 'lucide-react';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { fyShortLabel } from '@/components/shared/FYSelect';
 import { Rupees } from '@/components/investments/parts';
-import { MemberScopeSelect, RegimePill, StatusPill, TaxFrame, tdClass, thClass } from '@/components/tax/parts';
+import { CardHead } from '@/components/ui/card';
+import { Meter, MemberScopeSelect, TaxFrame, tdClass, thClass } from '@/components/tax/parts';
 import { usePeopleTax, useTaxPeople, type TaxPerson, type TaxSummary } from '@/components/tax/useTaxPeople';
 import { useFY } from '@/contexts/FYContext';
 import { DEDUCTION_LIMITS } from '@/lib/taxPlanning';
@@ -60,20 +61,6 @@ export default function DeductionsTab() {
       title="Tax Centre"
       controls={<MemberScopeSelect allowEveryone />}
     >
-      {earners.length > 0 && (
-        <div className="flex gap-3 rounded-3xl bg-caution/[0.14] px-5 py-4 text-sm">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-caution-ink" aria-hidden="true" />
-          <p>
-            {onNew.length > 0 && (
-              <><strong>{listNames(onNew)} {verb(onNew)} on the new regime,</strong> where only the standard deduction and an employer’s NPS contribution count. </>
-            )}
-            {onOld.length > 0 && (
-              <>{listNames(onOld)} {verb(onOld)} on the old regime, so the deductions below lower {onOld.length > 1 ? 'their' : onOld[0] === 'You' ? 'your' : `${onOld[0]}’s`} tax.</>
-            )}
-          </p>
-        </div>
-      )}
-
       {isLoading && earners.length === 0 && (
         <div data-card="" className="rounded-3xl border border-border bg-card p-7 text-sm text-muted-foreground" aria-busy="true">Loading deductions…</div>
       )}
@@ -87,63 +74,89 @@ export default function DeductionsTab() {
         </div>
       )}
 
-      {earners.map(({ person, summary }) => (
-        <MemberDeductions key={person.id} person={person} summary={summary} />
-      ))}
+      {earners.length > 0 && (
+        <section data-card="" aria-labelledby="tax-deductions" className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-6">
+          <CardHead
+            id="tax-deductions"
+            title={`Deductions, ${fyShortLabel(fy)}`}
+            sub={<>
+              {onNew.length > 0 && <>{listNames(onNew)} {verb(onNew)} on the new regime, where only the standard deduction and an employer’s NPS contribution count. </>}
+              {onOld.length > 0 && <>{listNames(onOld)} {verb(onOld)} on the old regime, so these lower {onOld.length > 1 ? 'their' : onOld[0] === 'You' ? 'your' : `${onOld[0]}’s`} tax.</>}
+            </>}
+          />
+          <DeductionMatrix earners={earners} fy={fy} />
+        </section>
+      )}
 
       <Tracker80DTab people={people} />
     </TaxFrame>
   );
 }
 
-function MemberDeductions({ person, summary }: { person: TaxPerson; summary: TaxSummary }) {
-  const lines = deductionLines(summary);
-  const onOld = summary.electedRegime === 'OLD';
-  const counting = lines.reduce((s, l) => s + (onOld || l.always ? l.claimed : 0), 0);
-  const titleId = `tax-ded-${person.id}`;
+/** Every section down the side, one column per earner: what each claimed against the limit. */
+function DeductionMatrix({ earners, fy }: { earners: { person: TaxPerson; summary: TaxSummary }[]; fy: string }) {
+  const perPerson = earners.map((e) => ({ ...e, lines: new Map(deductionLines(e.summary).map((l) => [l.key, l])) }));
+  // Sections in the order deductionLines gives them, any person's.
+  const order: Line[] = [];
+  for (const p of perPerson) for (const l of p.lines.values()) if (!order.some((o) => o.key === l.key)) order.push(l);
+  const counting = (p: (typeof perPerson)[number]) => {
+    const onOld = p.summary.electedRegime === 'OLD';
+    return [...p.lines.values()].reduce((sum, l) => sum + (onOld || l.always ? l.claimed : 0), 0);
+  };
   return (
-    <section data-card="" aria-labelledby={titleId} className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-7">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={titleId} className="eyebrow">{person.firstName}</h2>
-        <RegimePill regime={summary.electedRegime} />
-      </div>
-      <div className="mt-4 overflow-x-auto">
-        <table className="w-full min-w-[640px] text-sm">
-          <caption className="sr-only">{person.firstName}’s deductions</caption>
-          <thead>
-            <tr className="border-b border-border text-left">
-              <th scope="col" className={thClass}>Section</th>
-              <th scope="col" className={`${thClass} text-right`}>Limit</th>
-              <th scope="col" className={`${thClass} text-right`}>Claimed</th>
-              <th scope="col" className={`${thClass} text-right`}>Room left</th>
-              <th scope="col" className={`${thClass} pl-6`}>Counts this year?</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {lines.map((l) => (
-              <tr key={l.key}>
-                <th scope="row" className={`${tdClass} text-left font-normal`}>{l.section}</th>
-                <td className={`${tdClass} text-right`}>{typeof l.limit === 'number' ? <Rupees amount={l.limit} /> : <span className="text-muted-foreground">{l.limit}</span>}</td>
-                <td className={`${tdClass} text-right`}><Rupees amount={l.claimed} /></td>
-                <td className={`${tdClass} text-right`}>{l.room === null ? <span className="text-muted-foreground">—</span> : <Rupees amount={l.room} />}</td>
-                <td className={`${tdClass} pl-6`}>
-                  {onOld || l.always
-                    ? <StatusPill tone="success">Yes</StatusPill>
-                    : <StatusPill tone="muted" dot={false}>No · new regime</StatusPill>}
-                </td>
-              </tr>
+    <div className="mt-4 overflow-x-auto">
+      <table className="w-full min-w-[640px] text-sm">
+        <caption className="sr-only">Deductions for {fyShortLabel(fy)}, by person</caption>
+        <thead>
+          <tr className="border-b border-border text-left">
+            <th scope="col" className={thClass}>Section</th>
+            <th scope="col" className={`${thClass} text-right`}>Limit</th>
+            {perPerson.map(({ person, summary }) => (
+              <th key={person.id} scope="col" className={`${thClass} text-right`}>
+                {person.firstName}
+                <span className="block font-normal">{summary.electedRegime === 'NEW' ? 'New' : 'Old'} regime</span>
+              </th>
             ))}
-          </tbody>
-          <tfoot>
-            <tr className="border-t-2 border-border font-semibold">
-              <th scope="row" className={`${tdClass} text-left`}>Counting this year</th>
-              <td className={tdClass} />
-              <td className={`${tdClass} text-right`}><Rupees amount={counting} /></td>
-              <td className={tdClass} colSpan={2} />
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {order.map((row) => (
+            <tr key={row.key}>
+              <th scope="row" className={`${tdClass} text-left font-semibold`}>{row.section}</th>
+              <td className={`${tdClass} text-right text-muted-foreground`}>
+                {row.key === 'std' ? 'Fixed' : typeof row.limit === 'number' ? <Rupees amount={row.limit} /> : row.limit}
+              </td>
+              {perPerson.map((p) => {
+                const l = p.lines.get(row.key);
+                const counts = !!l && (p.summary.electedRegime === 'OLD' || !!l.always);
+                return (
+                  <td key={p.person.id} className={`${tdClass} min-w-[140px] text-right`}>
+                    <Rupees amount={l?.claimed ?? 0} className={l && l.claimed > 0 ? 'font-semibold' : 'text-muted-foreground'} />
+                    {l && typeof l.limit === 'number' && !l.always && (
+                      <Meter value={l.claimed} max={l.limit} fill={l.claimed >= l.limit ? 'bg-success' : 'bg-primary'} className="ml-auto mt-1.5 h-1.5 w-[90px]" />
+                    )}
+                    <span className="mt-1 block text-[12px] text-muted-foreground">
+                      {!l ? '—'
+                        : !counts ? 'No · new regime'
+                          : l.room === null ? 'Counts'
+                            : l.room > 0 ? <><Rupees amount={l.room} /> left</> : 'Maxed'}
+                    </span>
+                  </td>
+                );
+              })}
             </tr>
-          </tfoot>
-        </table>
-      </div>
-    </section>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="border-t-2 border-border font-semibold">
+            <th scope="row" className={`${tdClass} text-left`}>Counting this year</th>
+            <td className={tdClass} />
+            {perPerson.map((p) => (
+              <td key={p.person.id} className={`${tdClass} text-right`}><Rupees amount={counting(p)} /></td>
+            ))}
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   );
 }

@@ -21,10 +21,11 @@ export const TAX_TABS: readonly PageTab<TaxTab>[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'deductions', label: 'Deductions' },
   { id: 'calendar', label: 'Tax calendar' },
-  { id: 'insights', label: 'Insights' },
   { id: 'itr2', label: 'ITR-2 summary' },
-  { id: 'history', label: 'FY history' },
   { id: 'hra', label: 'HRA calculator' },
+  // The app's own tabs, after the mock's five.
+  { id: 'insights', label: 'Insights' },
+  { id: 'history', label: 'FY history' },
 ];
 
 interface TaxTabsValue {

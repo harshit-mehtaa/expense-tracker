@@ -66,6 +66,10 @@ const TRIAL_BALANCE = {
   totals: { totalDebits: 40000, totalCredits: 75000, netSavings: 35000, rawTotalIncome: 75000, rawTotalExpenses: 40000 },
 };
 
+const FLOW = {
+  fy: FY, month: null, emi: 300000, prepayments: 0, premiums: 45000, advanceTax: 15000, transfersOut: 0, sipInvested: 120000,
+};
+
 function reportHandlers(opts: { budgets?: unknown[]; rows?: unknown[] } = {}) {
   return [
     http.get(url('/reports/profit-and-loss'), () => HttpResponse.json({ data: PNL })),
@@ -74,6 +78,7 @@ function reportHandlers(opts: { budgets?: unknown[]; rows?: unknown[] } = {}) {
     http.get(url('/dashboard/summary'), () => HttpResponse.json({ data: SUMMARY })),
     http.get(url('/budgets'), () => HttpResponse.json({ data: opts.budgets ?? [] })),
     http.get(url('/snapshots/net-worth'), () => HttpResponse.json({ data: [] })),
+    http.get(url('/dashboard/flow-breakdown'), () => HttpResponse.json({ data: FLOW })),
   ];
 }
 
@@ -92,9 +97,14 @@ describe('Reports page — smoke', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /reports/i })).toBeInTheDocument();
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.getByText(new RegExp(`Financial year ${FY.replace('-', '–')} · 1 April to`))).toBeInTheDocument();
-    expect(screen.getByText('₹9,00,000')).toBeInTheDocument();
-    expect(screen.getByText('55.6% of income')).toBeInTheDocument();
-    expect(screen.getByText('Salary is 80% of it')).toBeInTheDocument();
+    const glance = screen.getByRole('region', { name: 'Year at a glance' });
+    expect(within(glance).getByText('₹9.0L')).toBeInTheDocument();
+    expect(within(glance).getByText('₹4.0L')).toBeInTheDocument();
+    expect(within(glance).getByText('Salary is 80% of it')).toBeInTheDocument();
+    // EMIs, premiums plus advance tax, and SIPs come from the money-flow breakdown.
+    expect(await within(glance).findByText('₹3.0L')).toBeInTheDocument();
+    expect(within(glance).getByText('₹60,000')).toBeInTheDocument();
+    expect(within(glance).getByText('₹1.2L')).toBeInTheDocument();
     // Family-wide: no snapshot to compare against, so the tile says so instead of a change.
     expect(screen.getByText('No 1 April figure to compare with yet')).toBeInTheDocument();
   });
@@ -146,16 +156,17 @@ describe('Reports page — smoke', () => {
     expect(await screen.findByText(/Failed to load this year.s income and spending/)).toBeInTheDocument();
   });
 
-  it('compares with another FY on the tiles, and Clear puts the usual notes back', async () => {
+  it('compares with another FY on the tiles, and "Nothing" puts the usual notes back', async () => {
     const user = userEvent.setup();
     const prev = listFYOptions(5).find((fy) => fy !== FY)!;
     renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
     await ready();
     await user.selectOptions(screen.getByRole('combobox', { name: /compare with/i }), prev);
-    expect(await screen.findAllByText(new RegExp(`FY ${prev.replace('-', '–')}:`))).toHaveLength(3);
-    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    // Income and Spending each carry the other year's figure.
+    expect(await screen.findAllByText(new RegExp(`FY ${prev.replace('-', '–')}:`))).toHaveLength(2);
+    await user.selectOptions(screen.getByRole('combobox', { name: /compare with/i }), '');
     expect(screen.queryByText(new RegExp(`FY ${prev.replace('-', '–')}:`))).toBeNull();
-    expect(screen.getByText('55.6% of income')).toBeInTheDocument();
+    expect(screen.getByText('Salary is 80% of it')).toBeInTheDocument();
   });
 });
 
@@ -228,6 +239,44 @@ describe('Reports page — spending by category and month', () => {
   });
 });
 
+describe('Reports page — charts and header export', () => {
+  it('lists where spending went, largest category first', async () => {
+    renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
+    await ready();
+    const card = screen.getByRole('region', { name: 'Where spending went' });
+    const items = within(card).getAllByRole('listitem');
+    expect(items[0]).toHaveTextContent('Rent');
+    expect(items[1]).toHaveTextContent('Food');
+  });
+
+  it('shows the share of income kept each month', async () => {
+    renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
+    await ready();
+    const card = screen.getByRole('region', { name: 'Savings rate' });
+    // April: 75,000 in, 40,000 out.
+    expect(within(card).getByLabelText(/^Apr: 47% of income kept/)).toBeInTheDocument();
+    expect(within(card).getByText(/55\.6% of the year's income kept so far/)).toBeInTheDocument();
+  });
+
+  it('exports the year\'s transactions from the header', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const createUrl = vi.fn(() => 'blob:x');
+    Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    renderPage(<ReportsPage />, {
+      route: '/reports',
+      handlers: [
+        http.get(url('/transactions/export'), () => { calls += 1; return new HttpResponse('Date,Amount\n', { headers: { 'Content-Type': 'text/csv' } }); }),
+        ...reportHandlers(),
+      ],
+    });
+    await ready();
+    await user.click(screen.getByRole('button', { name: `Export FY ${FY} transactions as CSV` }));
+    await waitFor(() => expect(calls).toBe(1));
+  });
+});
+
 describe('Reports page — budget, members and statements', () => {
   it('without budgets, says so rather than drawing an empty chart', async () => {
     renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
@@ -245,6 +294,12 @@ describe('Reports page — budget, members and statements', () => {
     const gap = spent - 20000 * ELAPSED;
     const verdict = await screen.findByText(/pace by the end of/);
     expect(verdict).toHaveTextContent(`₹${Math.abs(gap).toLocaleString('en-IN')} ${gap > 0 ? 'over' : 'under'} pace`);
+    // The table shades a budgeted category by how much of its envelope each month used.
+    expect(screen.getByRole('list', { name: 'Shading' })).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: /spending by category and month/i });
+    const [, rent, food] = within(table).getAllByRole('row');
+    expect(within(rent).getAllByText('25.0k', { selector: 'td' })[0]).toHaveAttribute('data-shade', 'over');
+    expect(within(food).getAllByRole('cell')[0]).not.toHaveAttribute('data-shade');
   });
 
   it('family-wide, an ADMIN sees each member\'s share — and no "Shared" row', async () => {

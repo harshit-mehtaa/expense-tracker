@@ -5,7 +5,10 @@ import {
 } from 'recharts';
 import { CHART_PALETTE, CustomTooltip, AXIS_STYLE, GRID_STYLE } from '@/lib/chartUtils';
 import { formatINRShort } from '@/lib/indianFormat';
-import { FY_MONTHS } from '@/lib/reportMaths';
+import { FY_MONTHS, savingsRate, type CategorySeries } from '@/lib/reportMaths';
+import { compactRupees } from '@/components/investments/parts';
+import { amountsHidden, HIDDEN_AMOUNT } from '@/lib/indianFormat';
+import { cn } from '@/lib/utils';
 
 /**
  * Reports' three line-and-bar charts. Each sits in a `min-w-0 overflow-hidden` box so
@@ -26,8 +29,11 @@ export interface MoneyMonth {
  * kept as a line on its own 0–100% axis. A month with no income has no share to plot,
  * so the line skips it rather than drawing a misleading 0%.
  */
-export function MoneyInOutChart({ months, partialLast, summary }: {
+export function MoneyInOutChart({ months, partialLast, summary, showSaved = true, height = 300 }: {
   months: MoneyMonth[];
+  /** Draws the share of income kept as a line; off where a savings-rate card says it instead. */
+  showSaved?: boolean;
+  height?: number;
   /** The last month is still running: its label gets an asterisk. */
   partialLast: boolean;
   summary: string;
@@ -40,17 +46,19 @@ export function MoneyInOutChart({ months, partialLast, summary }: {
   }));
   return (
     <div role="img" aria-label={summary} className="min-w-0 overflow-hidden">
-      <ResponsiveContainer width="100%" height={300}>
+      <ResponsiveContainer width="100%" height={height}>
         <ComposedChart data={data} margin={{ top: 8, right: 4, left: 0, bottom: 0 }} barGap={4}>
           <CartesianGrid {...GRID_STYLE} />
           <XAxis dataKey="label" {...AXIS_STYLE} />
           <YAxis yAxisId="money" tickFormatter={(v) => formatINRShort(Number(v)).replace('.00', '')} width={64} {...AXIS_STYLE} />
-          <YAxis yAxisId="pct" orientation="right" domain={[0, 100]} allowDataOverflow tickFormatter={pctFormatter} width={44} {...AXIS_STYLE} />
+          {showSaved && <YAxis yAxisId="pct" orientation="right" domain={[0, 100]} allowDataOverflow tickFormatter={pctFormatter} width={44} {...AXIS_STYLE} />}
           <Tooltip content={<MoneyTooltip />} />
           <Bar yAxisId="money" dataKey="income" name="Money in" fill={CHART_PALETTE.income} radius={[4, 4, 0, 0]} maxBarSize={30} />
           <Bar yAxisId="money" dataKey="expense" name="Money out" fill={CHART_PALETTE.expense} radius={[4, 4, 0, 0]} maxBarSize={30} />
-          <Line yAxisId="pct" dataKey="saved" name="Saved, % of income" stroke={CHART_PALETTE.net} strokeWidth={2.5}
-            dot={{ r: 4, strokeWidth: 2, fill: 'hsl(var(--card))' }} connectNulls={false} isAnimationActive={false} />
+          {showSaved && (
+            <Line yAxisId="pct" dataKey="saved" name="Saved, % of income" stroke={CHART_PALETTE.net} strokeWidth={2.5}
+              dot={{ r: 4, strokeWidth: 2, fill: 'hsl(var(--card))' }} connectNulls={false} isAnimationActive={false} />
+          )}
         </ComposedChart>
       </ResponsiveContainer>
     </div>
@@ -125,5 +133,58 @@ export function LegendKey({ color, label, line, dashed }: { color: string; label
       />
       {label}
     </span>
+  );
+}
+
+/**
+ * WHERE SPENDING WENT: one horizontal bar per category, longest first, each against the
+ * largest. The list is its own text alternative: every bar has its name and amount.
+ */
+export function CategoryBars({ series }: { series: CategorySeries[] }) {
+  const max = Math.max(...series.map((s) => s.total), 1);
+  return (
+    <ul className="space-y-2.5">
+      {series.map((s) => (
+        <li key={s.id} className="grid grid-cols-[minmax(0,140px)_1fr_84px] items-center gap-3 text-[13.5px]">
+          <span className="truncate" title={s.name}>{s.name}</span>
+          <div aria-hidden="true" className="h-3 overflow-hidden rounded-full bg-track">
+            <div className="h-full rounded-full" style={{ width: `${Math.max((s.total / max) * 100, 1)}%`, backgroundColor: s.color }} />
+          </div>
+          <span className="text-right font-semibold tabular-nums">{compactRupees(s.total)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * SAVINGS RATE: the share of each month's income kept, as columns. A month that spent
+ * more than came in has a red label and no column; a month with no income says so.
+ */
+export function SavingsRateBars({ months, partialLast }: { months: MoneyMonth[]; partialLast: boolean }) {
+  const rates = months.map((m) => savingsRate(m.income, m.expense));
+  const label = (r: number | null) => (r === null ? '—' : amountsHidden() ? HIDDEN_AMOUNT : `${r}%`);
+  return (
+    <div>
+      <ol className="flex h-[180px] items-end gap-2">
+        {months.map((m, i) => {
+          const r = rates[i];
+          const last = partialLast && i === months.length - 1;
+          return (
+            <li key={m.month} aria-label={`${m.month}: ${r === null ? 'no income' : `${r}% of income kept`}`} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end">
+              <span className={cn('mb-1 text-[11.5px] font-semibold tabular-nums', r !== null && r < 0 && 'text-danger-ink', r === null && 'text-muted-foreground')}>{label(r)}</span>
+              <div
+                aria-hidden="true"
+                className={cn('w-full max-w-[34px] rounded-t-[6px] bg-success', last && 'opacity-55')}
+                style={{ height: `${r !== null && r > 0 ? Math.min(r, 100) : 0}%` }}
+              />
+            </li>
+          );
+        })}
+      </ol>
+      <div aria-hidden="true" className="mt-2 flex gap-2 text-[12px] text-muted-foreground">
+        {months.map((m, i) => <span key={m.month} className="min-w-0 flex-1 text-center">{m.month}{partialLast && i === months.length - 1 ? '*' : ''}</span>)}
+      </div>
+    </div>
   );
 }

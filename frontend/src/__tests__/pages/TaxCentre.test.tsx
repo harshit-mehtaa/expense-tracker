@@ -130,6 +130,9 @@ describe('TaxCentre — Overview', () => {
     expect(screen.getAllByText('Asha').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Ravi').length).toBeGreaterThan(0);
     expect(screen.getAllByText('₹40,000').length).toBeGreaterThan(0);
+    const ravi = screen.getByRole('region', { name: 'Ravi: old and new regime' });
+    expect(within(ravi).getByText('Still to pay this FY')).toBeInTheDocument();
+    expect(within(ravi).getAllByText('Old regime')).toHaveLength(2);
   });
 
   it('shows an error, not "no salary on record", when the summary fails', async () => {
@@ -208,7 +211,7 @@ describe('TaxCentre — Overview', () => {
         return HttpResponse.json({ data: TAX_PROFILE });
       }),
     ]);
-    const card = (await screen.findByRole('heading', { name: /^Advance tax/ })).closest('section')!;
+    const card = (await screen.findByRole('heading', { name: /advance tax$/i })).closest('section')!;
     expect(within(card).getByText(/planned from the ₹2,50,000 expected total tax/i)).toBeInTheDocument();
     const input = within(card).getByLabelText(/expected total tax this year/i);
     await waitFor(() => expect(input).toHaveValue(250000));
@@ -229,7 +232,7 @@ describe('TaxCentre — Overview', () => {
       http.get(url('/tax/summary'), () => HttpResponse.json({ data: { ...TAX_SUMMARY, oldRegime: { ...REGIME, tax: 5000 }, newRegime: { ...REGIME, tax: 5000 } } })),
       http.get(url('/tax/itr2-summary'), () => HttpResponse.json({ data: ITR2_WITH_GAINS })),
     ]);
-    const card = (await screen.findByRole('heading', { name: /^Advance tax/ })).closest('section')!;
+    const card = (await screen.findByRole('heading', { name: /advance tax$/i })).closest('section')!;
     expect(await within(card).findByText(/covers salary only/i)).toBeInTheDocument();
     expect(within(card).getByText(/has capital gains this year|have capital gains this year/i)).toBeInTheDocument();
     expect(within(card).queryByText(/not needed|no advance tax is due/i)).toBeNull();
@@ -243,7 +246,7 @@ describe('TaxCentre — Overview', () => {
       http.get(url('/tax/itr2-summary'), ({ request }) =>
         HttpResponse.json({ data: new URL(request.url).searchParams.get('targetUserId') === 'u-member' ? ITR2_WITH_GAINS : ITR2 })),
     ]);
-    const card = (await screen.findByRole('heading', { name: 'Advance tax · Ravi' })).closest('section')!;
+    const card = (await screen.findByRole('heading', { name: 'Ravi’s advance tax' })).closest('section')!;
     expect(screen.getByText(/No salary on record for FY/)).toBeInTheDocument();
     expect(within(card).getByText(/Ravi has capital gains this year/)).toBeInTheDocument();
   });
@@ -326,10 +329,11 @@ describe('TaxCentre — Deductions', () => {
         ...taxHandlers(),
       ],
     });
-    const table = await screen.findByRole('table', { name: 'Ravi’s deductions' });
+    const table = await screen.findByRole('table', { name: /^Deductions for FY .*, by person$/ });
+    expect(within(table).getByRole('columnheader', { name: /Ravi/ })).toHaveTextContent('New regime');
     const row80c = within(table).getByRole('rowheader', { name: /^80C ·/ }).closest('tr')!;
+    expect(row80c).toHaveTextContent('₹1,50,000');
     expect(row80c).toHaveTextContent('₹1,00,000');
-    expect(row80c).toHaveTextContent('₹50,000');
     // On the new regime 80C doesn't count.
     expect(row80c).toHaveTextContent('No · new regime');
     expect(within(table).getByRole('rowheader', { name: 'Counting this year' })).toBeInTheDocument();
@@ -388,6 +392,11 @@ describe('TaxCentre — Tax calendar', () => {
     atDecFirst();
     const user = userEvent.setup();
     mount('/tax?tab=calendar');
+    // One flat list, each date with its weekday.
+    const list = await screen.findByRole('list', { name: /Tax deadlines for FY/ });
+    expect(within(list).getAllByRole('listitem').length).toBeGreaterThan(4);
+    expect(screen.getByRole('heading', { name: 'Tax calendar' })).toBeInTheDocument();
+    expect(screen.getByText(/and filing for AY 2027–28/)).toBeInTheDocument();
     const add = await screen.findByRole('button', { name: /add to my calendar/i });
     await waitFor(() => expect(add).toBeEnabled());
     await user.click(add);
@@ -419,6 +428,12 @@ describe('TaxCentre — HRA calculator', () => {
     await waitFor(() => expect(screen.getByText('Lowest — this is exempt').closest('li')).toHaveTextContent('₹1,80,000'));
     expect(screen.getByRole('button', { name: /Non-metro/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText(/landlord’s PAN/)).toBeInTheDocument();
+    // Monthly boxes: half of ₹12 lakh gross, a twelfth of it.
+    expect(screen.getByLabelText('Basic salary plus DA, a month')).toHaveValue('50,000');
+    await user.clear(screen.getByLabelText('Rent paid, a month'));
+    await user.type(screen.getByLabelText('Rent paid, a month'), '30000');
+    // Rent 3,60,000 − 60,000 = 3,00,000 now beats HRA received (2,40,000) and 40% of basic.
+    await waitFor(() => expect(screen.getByText('Lowest — this is exempt').closest('li')).toHaveTextContent('₹2,40,000'));
 
     await user.click(screen.getByRole('button', { name: /Back to Tax Centre/ }));
     expect(await screen.findByTestId('search-params')).toHaveTextContent(/^$/);
@@ -634,14 +649,14 @@ const TABS: Array<{ label: string; marker: RegExp }> = [
   { label: 'Overview', marker: /Deductions you’re tracking/i },
   { label: 'Deductions', marker: /80D tracker · premiums and check-ups/i },
   { label: 'Tax calendar', marker: /Add to my calendar/i },
-  { label: 'Insights', marker: /Estimates from the data in Family Finance/i },
   { label: 'ITR-2 summary', marker: /Schedule FA · foreign assets/i },
+  { label: 'HRA calculator', marker: /Exempt HRA a year/i },
+  { label: 'Insights', marker: /Estimates from the data in Family Finance/i },
   { label: 'FY history', marker: /Tax for each year/i },
-  { label: 'HRA calculator', marker: /Exempt from tax/i },
 ];
 
 describe('TaxCentre — every tab mounts', () => {
-  it('has exactly the seven tabs, in the mock’s order', async () => {
+  it('has exactly the seven tabs: the mock’s five, then the app’s own two', async () => {
     mount();
     const tablist = await screen.findByRole('tablist', { name: 'Tax Centre sections' });
     expect(within(tablist).getAllByRole('tab').map((t) => t.textContent)).toEqual(TABS.map((t) => t.label));

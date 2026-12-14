@@ -1,12 +1,15 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Info, ReceiptText } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button, SmallButton } from '@/components/ui/button';
+import { CardHead } from '@/components/ui/card';
+import { Pill } from '@/components/shared/Pill';
+import { KV } from '@/components/shared/SectionHead';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { FYSelect, fyShortLabel } from '@/components/shared/FYSelect';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { Rupees } from '@/components/investments/parts';
-import { Meter, StatusPill, TaxDialog, TaxFrame, useTaxTabs } from '@/components/tax/parts';
+import { Meter, TaxDialog, TaxFrame, useTaxTabs } from '@/components/tax/parts';
 import { TaxProfileForm } from '@/components/tax/TaxProfileForm';
 import {
   advanceFor, num, profileKey, summaryKey, useAdvanceDueDates, usePeopleITR2, usePeopleTax, useTaxPeople,
@@ -65,7 +68,7 @@ export default function OverviewTab() {
     .filter((r): r is typeof r & { summary: TaxSummary } => !!r.summary && r.summary.grossSalary > 0)
     .sort((a, b) => b.summary.grossSalary - a.summary.grossSalary);
   const nonEarners = rows.filter((r) => r.summary && r.summary.grossSalary <= 0).map((r) => r.person);
-  const [top, ...others] = earners;
+  const [top] = earners;
   // Everyone with a plan — capital gains or rent alone can mean advance tax.
   const advances: Advance[] = rows.flatMap((r, i) => {
     const a = advanceFor({ fy, today, dueDates, summary: r.summary, profile: r.profile, itr2: itr2[i]?.data });
@@ -152,22 +155,16 @@ export default function OverviewTab() {
           />
         </div>
       ) : null}
-      {!top && !isLoading && advanceCard && <div className="lg:max-w-md">{advanceCard}</div>}
+      {!top && !isLoading && advanceCard}
       {top && (
         <>
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
-            <EarnerCard earner={top} onEdit={() => setEditing(top.person)} />
-            {advanceCard}
+          <div className={cn('grid gap-5', earners.length > 1 && 'md:grid-cols-2', earners.length > 2 && 'xl:grid-cols-3')}>
+            {earners.map((e) => <RegimeCard key={e.person.id} earner={e} onEdit={() => setEditing(e.person)} />)}
           </div>
 
-          <div className={cn('grid gap-5', others.length > 0 && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.75fr)]')}>
-            {others.length > 0 && (
-              <div className="space-y-5">
-                {others.map((e) => <EarnerMini key={e.person.id} earner={e} onEdit={() => setEditing(e.person)} />)}
-              </div>
-            )}
-            <DeductionsTracking earner={top} fy={fy} />
-          </div>
+          {advanceCard}
+
+          <DeductionsTracking earner={top} fy={fy} />
 
           {familyWide && nonEarners.length > 0 && (
             <p className="text-sm text-muted-foreground">
@@ -209,148 +206,65 @@ export default function OverviewTab() {
   );
 }
 
-// ─── Earner cards ─────────────────────────────────────────────────────────────
+// ─── Regime cards ─────────────────────────────────────────────────────────────
 
-function savingPill(s: TaxSummary) {
+/** One earner: tax under each regime as bars, what the better one saves, and what is still to pay. */
+function RegimeCard({ earner, onEdit }: { earner: Earner; onEdit: () => void }) {
+  const { person, summary: s, profile } = earner;
   const diff = Math.round(s.oldRegime.tax - s.newRegime.tax);
-  if (diff === 0) return <StatusPill tone="muted" dot={false}>Same either way</StatusPill>;
-  return <StatusPill tone="success" dot={false}>{diff > 0 ? 'New' : 'Old'} regime saves {rupees(Math.abs(diff))}</StatusPill>;
-}
-
-function EarnerHeading({ person, summary, aside }: { person: TaxPerson; summary: TaxSummary; aside?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <MemberAvatar name={person.name} color={person.colorTag} className="h-10 w-10 text-[13px]" />
-        <div className="min-w-0">
-          <h2 className="font-display text-lg font-semibold leading-tight">{person.firstName}</h2>
-          <p className="text-xs text-muted-foreground">Salary <Rupees amount={summary.grossSalary} /></p>
-        </div>
-      </div>
-      {aside}
-    </div>
-  );
-}
-
-function RegimePanel({ regime, summary, recommended }: { regime: 'OLD' | 'NEW'; summary: TaxSummary; recommended: boolean }) {
-  const s = summary;
-  const r = regime === 'OLD' ? s.oldRegime : s.newRegime;
+  const better: 'OLD' | 'NEW' = diff > 0 ? 'NEW' : diff < 0 ? 'OLD' : s.electedRegime;
   const max = Math.max(s.oldRegime.tax, s.newRegime.tax, 1);
-  const d = s.deductions;
-  const notAllowed = <span className="text-muted-foreground">not allowed</span>;
-  const minus = (n: number) => <Rupees amount={-n} />;
-  const lines: [string, ReactNode][] = regime === 'OLD'
-    ? [
-        ['Gross salary', <Rupees key="g" amount={s.grossSalary} />],
-        ['Standard deduction', minus(d.standardDeduction)],
-        ...(d.hraExempt > 0 ? [['HRA exemption', minus(d.hraExempt)] as [string, ReactNode]] : []),
-        ['80C, 80D, NPS', minus(d.s80C + d.s80D + d.nps80Ccd1b)],
-        ['Home loan interest', minus(d.section24B)],
-        ...(d.s80E + d.s80G + d.other > 0 ? [['Other deductions', minus(d.s80E + d.s80G + d.other)] as [string, ReactNode]] : []),
-      ]
-    : [
-        ['Gross salary', <Rupees key="g" amount={s.grossSalary} />],
-        ['Standard deduction', minus(Math.max(s.grossSalary - s.newRegime.taxableIncome, 0))],
-        ...(d.hraExempt > 0 ? [['HRA exemption', notAllowed] as [string, ReactNode]] : []),
-        ['80C, 80D, NPS', notAllowed],
-        ['Home loan interest', notAllowed],
-      ];
-
+  const tds = num(profile?.taxPaidTds);
+  const advancePaid = num(profile?.taxPaidAdvance);
+  const due = Math.max((better === 'NEW' ? s.newRegime.tax : s.oldRegime.tax) - tds - advancePaid, 0);
   return (
-    <section
-      aria-label={`${regime === 'OLD' ? 'Old' : 'New'} regime${recommended ? ', recommended' : ''}`}
-      className={cn('min-w-0 rounded-[20px] border p-5', recommended ? 'border-primary bg-primary/[0.03]' : 'border-transparent bg-muted/60')}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <p className="eyebrow">{regime === 'OLD' ? 'Old' : 'New'} regime</p>
-        {recommended && <span className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-bold text-primary-foreground">Recommended</span>}
-      </div>
-      <p className="mt-1.5 font-display text-[30px] font-bold leading-tight tracking-[-0.02em]"><Rupees amount={r.tax} /></p>
-      <Meter value={r.tax} max={max} fill={recommended ? 'bg-primary' : 'bg-muted-foreground/40'} className="mt-3" />
-      <dl className="mt-4 space-y-2 text-sm">
-        {lines.map(([label, value]) => (
-          <div key={label} className="flex justify-between gap-3">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="text-right">{value}</dd>
-          </div>
-        ))}
-        <div className="flex justify-between gap-3 border-t border-border pt-2.5 font-semibold">
-          <dt>Taxable income</dt>
-          <dd><Rupees amount={r.taxableIncome} /></dd>
+    <section data-card="" aria-label={`${person.firstName}: old and new regime`} className="flex min-w-0 flex-col rounded-3xl border border-border bg-card p-5 sm:p-6">
+      <div className="flex items-center gap-3">
+        <MemberAvatar name={person.name} color={person.colorTag} className="h-9 w-9 text-[12px]" />
+        <div className="min-w-0 flex-1">
+          <h2 className="font-display text-[18px] font-semibold leading-tight">{person.firstName}</h2>
+          <p className="text-[12.5px] text-muted-foreground">Salary <Rupees amount={s.grossSalary} /></p>
         </div>
-        <div className="flex justify-between gap-3">
-          <dt className="text-muted-foreground">Tax + cess</dt>
-          <dd><Rupees amount={r.tax} /></dd>
-        </div>
-      </dl>
-    </section>
-  );
-}
-
-function EarnerCard({ earner, onEdit }: { earner: Earner; onEdit: () => void }) {
-  const { person, summary: s } = earner;
-  const recommended = s.recommendedRegime;
-  const tie = Math.round(s.oldRegime.tax) === Math.round(s.newRegime.tax);
-  return (
-    <section data-card="" aria-label={`${person.firstName}: old and new regime`} className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-7">
-      <EarnerHeading person={person} summary={s} aside={savingPill(s)} />
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
-        <RegimePanel regime="OLD" summary={s} recommended={!tie && recommended === 'OLD'} />
-        <RegimePanel regime="NEW" summary={s} recommended={!tie && recommended === 'NEW'} />
+        <Pill tone={diff === 0 ? 'slate' : 'green'}>{diff === 0 ? 'Same either way' : `${better === 'NEW' ? 'New' : 'Old'} regime`}</Pill>
       </div>
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
-        <p className="max-w-xl text-sm text-muted-foreground">
-          The old regime counts only the deductions on record — room not yet used isn’t assumed.
-          {!tie && s.electedRegime !== recommended && <> {person.isSelf ? 'Your' : `${person.firstName}’s`} profile is set to the {s.electedRegime === 'NEW' ? 'new' : 'old'} regime.</>}
-        </p>
-        <Button variant="outline" size="sm" onClick={onEdit}>Edit tax profile</Button>
-      </div>
-    </section>
-  );
-}
-
-function EarnerMini({ earner, onEdit }: { earner: Earner; onEdit: () => void }) {
-  const { person, summary: s } = earner;
-  const max = Math.max(s.oldRegime.tax, s.newRegime.tax, 1);
-  const diff = Math.round(s.oldRegime.tax - s.newRegime.tax);
-  return (
-    <section data-card="" aria-label={`${person.firstName}: old and new regime`} className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-7">
-      <EarnerHeading person={person} summary={s} />
-      <div className="mt-5 space-y-4 text-sm">
-        {(['OLD', 'NEW'] as const).map((regime) => {
-          const tax = regime === 'OLD' ? s.oldRegime.tax : s.newRegime.tax;
+      <div className="mt-5 space-y-3">
+        {(['NEW', 'OLD'] as const).map((regime) => {
+          const tax = regime === 'NEW' ? s.newRegime.tax : s.oldRegime.tax;
+          const best = diff !== 0 && regime === better;
           return (
             <div key={regime}>
-              <div className="flex justify-between"><span>{regime === 'OLD' ? 'Old' : 'New'} regime</span><Rupees amount={tax} className="font-bold" /></div>
-              <Meter value={tax} max={max} className="mt-2" fill={s.recommendedRegime === regime && diff !== 0 ? 'bg-primary' : 'bg-muted-foreground/40'} />
+              <div className="flex justify-between text-[13.5px]">
+                <span className={best ? 'font-semibold' : 'text-muted-foreground'}>{regime === 'NEW' ? 'New' : 'Old'} regime</span>
+                <Rupees amount={tax} className={best ? 'font-semibold' : 'text-muted-foreground'} />
+              </div>
+              <Meter value={tax} max={max} fill={best ? 'bg-primary' : 'bg-slate/60'} className="mt-1 h-2.5" />
             </div>
           );
         })}
       </div>
-      <p className="mt-5 rounded-2xl bg-muted/60 p-4 text-sm">
+      <p className="mt-4 text-[13.5px]">
         {diff === 0
-          ? <>Both regimes cost {person.firstName} the same this year.</>
-          : <>{diff > 0 ? 'New' : 'Old'} regime saves <strong><Rupees amount={Math.abs(diff)} /></strong> for {person.firstName}, with the deductions on record.</>}
+          ? <>Both regimes cost {person.isSelf ? 'you' : person.firstName} the same this year.</>
+          : <>The {better === 'NEW' ? 'new' : 'old'} regime saves <Rupees amount={Math.abs(diff)} className="font-semibold text-success-ink" /> this year, with the deductions on record.</>}
+        {diff !== 0 && s.electedRegime !== better && <> {person.isSelf ? 'Your' : `${person.firstName}’s`} profile is set to the {s.electedRegime === 'NEW' ? 'new' : 'old'} regime.</>}
       </p>
-      <Button variant="link" className="mt-3" onClick={onEdit}>Edit {person.firstName}’s tax profile</Button>
+      <dl className="mt-4 border-t border-border pt-1">
+        <KV k="TDS by employer or bank"><Rupees amount={tds} /></KV>
+        <KV k="Advance tax paid"><Rupees amount={advancePaid} /></KV>
+        <KV k="Still to pay this FY"><Rupees amount={due} className={due > 0 ? 'text-warning-ink' : undefined} /></KV>
+      </dl>
+      <button
+        type="button"
+        onClick={onEdit}
+        className="mt-auto self-start pt-3 text-[13px] font-semibold text-primary-text hover:underline"
+      >
+        Edit {person.isSelf ? 'your' : `${person.firstName}’s`} tax profile
+      </button>
     </section>
   );
 }
 
 // ─── Advance tax ──────────────────────────────────────────────────────────────
-
-function InstalmentIcon({ status }: { status: AdvanceInstalment['status'] }) {
-  if (status === 'paid') {
-    return <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-success text-white" aria-hidden="true"><Check className="h-3 w-3" strokeWidth={3} /></span>;
-  }
-  return (
-    <span
-      aria-hidden="true"
-      className={cn('h-5 w-5 shrink-0 rounded-full border-2',
-        status === 'due' ? 'border-primary' : status === 'overdue' ? 'border-danger' : 'border-border-strong')}
-    />
-  );
-}
 
 function AdvanceTaxCard({ advance, named, pending, saving, onMarkPaid, onSaveExpected }: {
   advance: Advance;
@@ -368,20 +282,21 @@ function AdvanceTaxCard({ advance, named, pending, saving, onMarkPaid, onSaveExp
   const subject = person.isSelf ? 'You have' : `${person.firstName} has`;
 
   return (
-    <section data-card="" aria-labelledby="tax-advance" className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-7">
-      <h2 id="tax-advance" className="eyebrow">Advance tax{named && ` · ${person.firstName}`}</h2>
-      <p className="mt-3 font-display text-[28px] font-bold leading-tight">
-        <Rupees amount={plan.beyondTds} /> <span className="font-sans text-base font-normal text-muted-foreground">beyond TDS</span>
-      </p>
-      <p className="mt-1 text-sm text-muted-foreground">
-        {source === 'expected'
-          ? `Planned from the ${rupees(num(stored))} expected total tax on ${possessive(person)} profile.`
-          : plan.needed
-            ? `Tax on ${possessive(person)} salary that TDS doesn’t cover, paid in four instalments.`
-            : plan.partial
-              ? 'Tax on salary alone is under ₹10,000 beyond TDS.'
-              : 'Under ₹10,000 beyond TDS, so no advance tax is due.'}
-      </p>
+    <section data-card="" aria-labelledby="tax-advance" className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-6">
+      <CardHead
+        id="tax-advance"
+        title={named ? `${person.firstName}’s advance tax` : 'Advance tax'}
+        sub={<>
+          <Rupees amount={plan.beyondTds} /> beyond TDS for the year.{' '}
+          {source === 'expected'
+            ? `Planned from the ${rupees(num(stored))} expected total tax on ${possessive(person)} profile.`
+            : plan.needed
+              ? `Tax on ${possessive(person)} salary that TDS doesn’t cover, paid in four instalments.`
+              : plan.partial
+                ? 'Tax on salary alone is under ₹10,000 beyond TDS.'
+                : 'Under ₹10,000 beyond TDS, so no advance tax is due.'}
+        </>}
+      />
       {plan.partial && (
         <p role="status" className="mt-4 flex gap-2.5 rounded-2xl bg-caution/[0.12] p-4 text-sm">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-caution-ink" aria-hidden="true" />
@@ -417,44 +332,46 @@ function AdvanceTaxCard({ advance, named, pending, saving, onMarkPaid, onSaveExp
           Save expected tax
         </Button>
       </form>
-      <ol className="mt-5 space-y-4">
-        {plan.instalments.map((inst) => (
-          <li key={inst.key} className="flex gap-3">
-            <InstalmentIcon status={inst.status} />
-            <div className="min-w-0 flex-1">
-              <div className="flex justify-between gap-3 text-sm font-semibold">
-                <span>{dayMonth(inst.dueDate)} · {inst.cumulativePct}%</span>
-                {plan.needed && <Rupees amount={inst.amount} />}
-              </div>
-              <p className={cn('text-xs',
-                inst.status === 'due' ? 'font-semibold text-primary-text'
-                  : inst.status === 'overdue' ? 'font-semibold text-danger-ink' : 'text-muted-foreground')}>
-                {inst.status === 'paid' && 'Paid · covered by the advance tax on record'}
+      <ol className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {plan.instalments.map((inst) => {
+          const live = inst.status === 'due' || inst.status === 'overdue';
+          return (
+            <li
+              key={inst.key}
+              className={cn('flex flex-col rounded-2xl border p-4',
+                inst.status === 'due' ? 'border-caution/60 bg-caution/10'
+                  : inst.status === 'overdue' ? 'border-danger/50 bg-danger/[0.06]' : 'border-border')}
+            >
+              <p className="text-[12.5px] text-muted-foreground">{inst.key}, by {dayMonth(inst.dueDate)} · {inst.cumulativePct}%</p>
+              <p className="mt-1 font-display text-[20px] font-semibold">{plan.needed ? <Rupees amount={inst.amount} /> : '—'}</p>
+              <p className={cn('text-[12.5px] font-semibold',
+                inst.status === 'paid' ? 'text-success-ink'
+                  : inst.status === 'due' ? 'text-caution-ink'
+                    : inst.status === 'overdue' ? 'text-danger-ink' : 'font-normal text-muted-foreground')}>
+                {inst.status === 'paid' && 'Paid'}
                 {inst.status === 'due' && `Due in ${inst.daysLeft} day${inst.daysLeft === 1 ? '' : 's'}`}
                 {inst.status === 'overdue' && 'Past due · not marked paid'}
                 {inst.status === 'upcoming' && 'Upcoming'}
                 {inst.status === 'not-needed' && 'Not needed'}
                 {inst.status === 'unknown' && 'Enter the expected tax to plan this'}
               </p>
-              {(inst.status === 'due' || inst.status === 'overdue') && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-2.5"
+              {live && (
+                <SmallButton
+                  className="mt-3 self-start"
                   disabled={pending}
                   onClick={() => onMarkPaid(inst)}
                   aria-label={`Mark ${dayMonth(inst.dueDate)} instalment paid`}
                 >
                   Mark paid
-                </Button>
+                </SmallButton>
               )}
-            </div>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ol>
       {plan.needed && (
-        <p className="mt-5 text-xs text-muted-foreground">
-          Mark paid adds what was paid to the {rupees(plan.advancePaid)} of advance tax already on {possessive(person)} profile.
+        <p className="mt-3 text-[13px] text-muted-foreground">
+          Paying an instalment late adds 1% interest a month under section 234C on the shortfall. Mark paid adds what was paid to the {rupees(plan.advancePaid)} of advance tax already on {possessive(person)} profile.
         </p>
       )}
     </section>
@@ -544,11 +461,8 @@ function DeductionsTracking({ earner, fy }: { earner: Earner; fy: string }) {
   ];
 
   return (
-    <section data-card="" aria-labelledby="tax-tracking" className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-7">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="tax-tracking" className="eyebrow">Deductions you’re tracking · {person.firstName}</h2>
-        <span className="text-xs text-muted-foreground">Old regime only</span>
-      </div>
+    <section data-card="" aria-labelledby="tax-tracking" className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-6">
+      <CardHead id="tax-tracking" title={`Deductions you’re tracking · ${person.firstName}`} sub="These count only under the old regime" />
       <ul className="mt-5 grid gap-x-7 gap-y-5 sm:grid-cols-2">
         {items.map((it) => (
           <li key={it.key} className="min-w-0">
@@ -601,11 +515,13 @@ function FilingPack({ earner, named, itr2 }: { earner: Earner; named: boolean; i
   const readyCount = counted.filter((i) => i.state === 'ready').length;
 
   return (
-    <section data-card="" aria-labelledby="tax-pack" className="rounded-3xl border border-border bg-card p-5 sm:p-7">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="tax-pack" className="eyebrow">Filing pack for your CA{named && ` · ${person.firstName}`}</h2>
-        <span className="text-sm text-muted-foreground">{readyCount} of {counted.length} ready</span>
-      </div>
+    <section data-card="" aria-labelledby="tax-pack" className="rounded-3xl border border-border bg-card p-5 sm:p-6">
+      <CardHead
+        id="tax-pack"
+        title={`Filing pack for your CA${named ? ` · ${person.firstName}` : ''}`}
+        sub="What the app can see is ready to hand over"
+        action={<span className="whitespace-nowrap text-sm text-muted-foreground">{readyCount} of {counted.length} ready</span>}
+      />
       <ul className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {items.map((it) => (
           <li

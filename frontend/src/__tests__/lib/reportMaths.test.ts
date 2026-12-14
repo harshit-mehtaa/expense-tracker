@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  budgetByCategory, budgetShade, savingsRate,
   elapsedMonths, topLevelId, categorySeries, topWithOther, monthlyBudget, budgetRunningTotal,
   spendingByMember, thousands, tint, peakMonth, categoryMonthCsv, UNCATEGORISED,
   type MonthlySpendRow, type ReportCategory,
@@ -161,5 +162,45 @@ describe('peakMonth and the CSV', () => {
     const rows = categoryMonthCsv(named, 2).split('\n');
     expect(rows[1].startsWith('"\'=HYPERLINK(""x"")"')).toBe(true);
     expect(rows[2].startsWith('"\'@Rent\r"')).toBe(true);
+  });
+});
+
+describe('budgetByCategory', () => {
+  const cats = [
+    { id: 'food', name: 'Food' },
+    { id: 'eat-out', name: 'Eating out', parentId: 'food' },
+    { id: 'fuel', name: 'Fuel' },
+  ];
+  it('rolls each budget up to its top-level category, a month at a time', () => {
+    const map = budgetByCategory([
+      { userId: 'a', categoryId: 'food', amount: 12000, period: 'MONTHLY' },
+      { userId: 'b', categoryId: 'eat-out', amount: '9000', period: 'QUARTERLY' },
+      { userId: 'a', categoryId: 'fuel', amount: 24000, period: 'YEARLY' },
+    ], cats);
+    expect(map.get('food')).toBe(15000);
+    expect(map.get('fuel')).toBe(2000);
+    expect(map.has('eat-out')).toBe(false);
+  });
+  it('is empty with no budgets', () => {
+    expect(budgetByCategory([], cats).size).toBe(0);
+  });
+});
+
+describe('budgetShade', () => {
+  it('bands a month by the share of its envelope used', () => {
+    expect(budgetShade(0, 100)).toBe('none');
+    expect(budgetShade(30, 100)).toBe('low');
+    expect(budgetShade(50, 100)).toBe('mid');
+    expect(budgetShade(80, 100)).toBe('high');
+    expect(budgetShade(100, 100)).toBe('high');
+    expect(budgetShade(101, 100)).toBe('over');
+  });
+});
+
+describe('savingsRate', () => {
+  it('is the share of income kept, or null with no income', () => {
+    expect(savingsRate(100, 25)).toBe(75);
+    expect(savingsRate(100, 150)).toBe(-50);
+    expect(savingsRate(0, 10)).toBeNull();
   });
 });
