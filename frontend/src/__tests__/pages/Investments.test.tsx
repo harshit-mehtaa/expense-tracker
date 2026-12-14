@@ -6,8 +6,8 @@
  * inapplicable and noted here rather than silently dropped), and the loaded sentinel
  * carries the whole transition assertion.
  *
- * `/investments` is fetched once, every row (pageSize 1000): search, the type chips and
- * the Total row all work across the whole portfolio.
+ * `/investments` is fetched once, every row (pageSize 1000): the sort and the Total row
+ * work across the whole portfolio.
  */
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -60,10 +60,11 @@ const PORTFOLIO = {
 };
 
 function investmentHandlers(over: Partial<{
-  investments: unknown[]; sips: unknown[]; portfolio: unknown;
+  investments: unknown[]; sips: unknown[]; portfolio: unknown; trend: unknown[];
 }> = {}) {
   const invs = over.investments ?? [INVESTMENT];
   return [
+    http.get(url('/investments/invested-trend'), () => HttpResponse.json({ data: over.trend ?? [] })),
     http.get(url('/investments/portfolio-summary'), () =>
       HttpResponse.json({ data: over.portfolio ?? PORTFOLIO })),
     http.get(url('/investments/80c-summary'), () =>
@@ -83,12 +84,17 @@ function investmentHandlers(over: Partial<{
   ];
 }
 
+/** The holdings table (phones get a list with the same names, hidden from md up). */
+async function inTable() {
+  return within(await screen.findByRole('table'));
+}
+
 describe('Investments page — smoke', () => {
   it('lists every holding, past the server\'s 100-a-page limit', async () => {
     const many = Array.from({ length: 101 }, (_, i) => ({ ...INVESTMENT, id: `inv-${i}`, name: `Fund ${i + 1}` }));
     renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers({ investments: many }) });
-    expect(await screen.findByText('Fund 101')).toBeInTheDocument();
-    expect(screen.getByText('Fund 1')).toBeInTheDocument();
+    expect(await (await inTable()).findByText('Fund 101')).toBeInTheDocument();
+    expect((await inTable()).getByText('Fund 1')).toBeInTheDocument();
   });
 
   it('renders holdings once data lands (the loading->loaded transition)', async () => {
@@ -96,7 +102,7 @@ describe('Investments page — smoke', () => {
 
     // No loading affordance exists on this page — queries default to [] and the shell
     // renders immediately, so the sentinel alone carries the transition.
-    expect(await screen.findByText(/Axis Bluechip Fund/)).toBeInTheDocument();
+    expect(await (await inTable()).findByText(/Axis Bluechip Fund/)).toBeInTheDocument();
   });
 
   it('renders the page heading', async () => {
@@ -106,10 +112,13 @@ describe('Investments page — smoke', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders the XIRR derived from the portfolio summary on the Gain tile', async () => {
+  it('renders the portfolio XIRR on its own tile', async () => {
     renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers() });
     // xirr 0.1234 -> "XIRR 12.3% across all"
-    expect(await screen.findByText('XIRR 12.3% across all')).toBeInTheDocument();
+    const tiles = await screen.findByRole('region', { name: 'Portfolio summary' });
+    const tile = (await within(tiles).findByText('XIRR')).closest('[data-card]') as HTMLElement;
+    expect(within(tile).getByText('12.3%')).toBeInTheDocument();
+    expect(within(tiles).getByText('+50.0% on cost')).toBeInTheDocument();
   });
 
   it('renders the empty state when there are no holdings', async () => {
@@ -121,7 +130,7 @@ describe('Investments page — smoke', () => {
 
   it('has no tabs at all: FD and RD live under Accounts & deposits, SIPs open from Manage', async () => {
     renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers() });
-    await screen.findByText('Axis Bluechip Fund');
+    await (await inTable()).findByText('Axis Bluechip Fund');
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.queryByRole('button', { name: /^(FD|RD) \(/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /add (fd|rd)/i })).toBeNull();
@@ -132,7 +141,7 @@ describe('Investments page — smoke', () => {
     renderPage(<><InvestmentsPage /><SearchParamsProbe /><Link to="/investments">nav</Link></>, {
       route: '/investments', handlers: investmentHandlers(),
     });
-    await screen.findByText('Axis Bluechip Fund');
+    await (await inTable()).findByText('Axis Bluechip Fund');
     await user.click(screen.getByRole('button', { name: 'Manage' }));
     expect(screen.getByTestId('search-params')).toHaveTextContent(/^tab=sip$/);
     const dialog = await screen.findByRole('dialog', { name: 'SIP Mandates' });
@@ -178,11 +187,11 @@ describe('Investments page — investment-type chip color', () => {
   it('renders different investment types with distinct colors, incl. CRYPTO not falling back to the default', async () => {
     const CRYPTO_INV = { ...INVESTMENT, id: 'inv-2', name: 'Bitcoin Holding', type: 'CRYPTO' };
     renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers({ investments: [INVESTMENT, CRYPTO_INV] }) });
-    await screen.findByText('Axis Bluechip Fund');
-    await screen.findByText('Bitcoin Holding');
+    await (await inTable()).findByText('Axis Bluechip Fund');
+    await (await inTable()).findByText('Bitcoin Holding');
 
-    const mutualFundChip = screen.getByText('Mutual Fund');
-    const cryptoChip = screen.getByText('Crypto');
+    const mutualFundChip = (await inTable()).getByText('Mutual Fund');
+    const cryptoChip = (await inTable()).getByText('Crypto');
     expect(mutualFundChip.className).toMatch(/bg-violet\/\[0\.12\] text-violet-ink/);
     expect(cryptoChip.className).toMatch(/bg-pink\/\[0\.12\] text-pink-ink/);
   });
@@ -202,65 +211,54 @@ const STOCK = {
 };
 
 describe('Investments page — holdings table', () => {
-  it('counts each type chip, filters on press, and totals what is shown', async () => {
+  it('sorts by value, gain or XIRR, and totals every holding', async () => {
     const user = userEvent.setup();
     renderPage(<InvestmentsPage />, {
       route: '/investments', handlers: investmentHandlers({ investments: [INVESTMENT, ELSS, STOCK] }),
     });
-    await screen.findByText('Sample Stock');
-
-    const all = screen.getByRole('button', { name: 'All 3' });
-    expect(all).toHaveAttribute('aria-pressed', 'true');
-    // ELSS is a mutual fund with a lock-in, so it counts under Mutual funds.
-    const mf = screen.getByRole('button', { name: 'Mutual funds 2' });
-    expect(screen.getByRole('button', { name: 'Stocks 1' })).toBeInTheDocument();
-    // Other appears only when something is in it.
-    expect(screen.queryByRole('button', { name: /^Other/ })).toBeNull();
-
+    await (await inTable()).findByText('Sample Stock');
     const table = screen.getByRole('table');
-    const total = within(table).getByRole('rowheader', { name: 'Total' }).closest('tr')!;
-    // 5,000 + 3,000 + 10,000 invested; portfolio XIRR while nothing is filtered.
-    expect(within(total).getByText('₹18,000')).toBeInTheDocument();
-    expect(within(total).getByText('XIRR 12.3%')).toBeInTheDocument();
+    const names = () => within(table).getAllByRole('button', { name: /Fund|Stock/ })
+      .filter((b) => !b.getAttribute('aria-label')).map((b) => b.textContent);
 
-    await user.click(mf);
-    expect(mf).toHaveAttribute('aria-pressed', 'true');
-    expect(all).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.queryByText('Sample Stock')).toBeNull();
-    expect(within(total).getByText('₹8,000')).toBeInTheDocument();
-    // A filtered total is gain on cost, not the portfolio XIRR: 2,200 on 8,000.
-    expect(within(total).getByText('+27.5%')).toBeInTheDocument();
+    // By value: 12,000, 7,500, 2,700.
+    expect(names()).toEqual(['Sample Stock', 'Axis Bluechip Fund', 'Tax Saver Fund']);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort holdings' }), 'Sort by gain');
+    expect(names()).toEqual(['Axis Bluechip Fund', 'Sample Stock', 'Tax Saver Fund']);
+    // Only the ELSS has an XIRR; the rest follow it.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort holdings' }), 'Sort by XIRR');
+    expect(names()[0]).toBe('Tax Saver Fund');
+
+    const total = within(table).getByRole('rowheader', { name: 'Total' }).closest('tr')!;
+    // 5,000 + 3,000 + 10,000 invested; the portfolio XIRR.
+    expect(within(total).getByText('₹18,000')).toBeInTheDocument();
+    expect(within(total).getByText('12.3%')).toBeInTheDocument();
   });
 
-  it('shows holding XIRR where the API has one, else gain on cost, and a signed gain', async () => {
+  it('the whole row opens the edit form, but the price and delete buttons keep their own click', async () => {
+    const user = userEvent.setup();
+    renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers(), user: MEMBER_USER });
+    const row = (await (await inTable()).findByRole('button', { name: 'Axis Bluechip Fund' })).closest('tr')!;
+    await user.click(within(row).getByRole('button', { name: 'Update price of Axis Bluechip Fund' }));
+    expect(screen.queryByRole('heading', { name: 'Edit Investment' })).toBeNull();
+    await user.click(within(row).getByRole('button', { name: 'Cancel price update' }));
+    await user.click(row.cells[2]);
+    expect(await screen.findByRole('heading', { name: 'Edit Investment' })).toBeInTheDocument();
+  });
+
+  it('shows holding XIRR where the API has one, else a dash, and a signed gain with its % on cost', async () => {
     renderPage(<InvestmentsPage />, {
       route: '/investments', handlers: investmentHandlers({ investments: [ELSS, STOCK] }),
     });
-    const elssRow = (await screen.findByText('Tax Saver Fund')).closest('tr')!;
-    expect(within(elssRow).getByText('8.4% XIRR')).toBeInTheDocument();
+    const elssRow = (await (await inTable()).findByText('Tax Saver Fund')).closest('tr')!;
+    expect(within(elssRow).getByText('8.4%')).toBeInTheDocument();
     expect(within(elssRow).getByText('−₹300')).toBeInTheDocument();
-    const stockRow = screen.getByText('Sample Stock').closest('tr')!;
+    expect(within(elssRow).getByText('−10.0%')).toBeInTheDocument();
+    const stockRow = (await inTable()).getByText('Sample Stock').closest('tr')!;
     expect(within(stockRow).getByText('+20.0%')).toBeInTheDocument();
     expect(within(stockRow).getByText('+₹2,000')).toBeInTheDocument();
-  });
-
-  it('searches by ISIN, keeps tax-saving only, and Clear brings everything back', async () => {
-    const user = userEvent.setup();
-    renderPage(<InvestmentsPage />, {
-      route: '/investments', handlers: investmentHandlers({ investments: [INVESTMENT, ELSS, STOCK] }),
-    });
-    await screen.findByText('Sample Stock');
-
-    await user.type(screen.getByRole('searchbox', { name: /search fund, stock or isin/i }), 'inf000test');
-    expect(screen.getByText('Tax Saver Fund')).toBeInTheDocument();
-    expect(screen.queryByText('Sample Stock')).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'Clear' }));
-    expect(screen.getByText('Sample Stock')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('checkbox', { name: /tax-saving only/i }));
-    expect(screen.getByText('Tax Saver Fund')).toBeInTheDocument();
-    expect(screen.queryByText('Axis Bluechip Fund')).toBeNull();
+    // No XIRR from the server: the XIRR column says so with a dash.
+    expect((stockRow as HTMLTableRowElement).cells[5]).toHaveTextContent(/^—$/);
   });
 
   it('says how many kinds it holds and when a price was last updated', async () => {
@@ -273,7 +271,7 @@ describe('Investments page — holdings table', () => {
   it('keeps the unit price out of the edit tooltip while amounts are hidden (units x price would give the value away)', async () => {
     localStorage.setItem(HIDE_AMOUNTS_KEY, '1');
     renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers() });
-    await screen.findByText('Axis Bluechip Fund');
+    await (await inTable()).findByText('Axis Bluechip Fund');
     const edit = screen.getByRole('button', { name: 'Update price of Axis Bluechip Fund' });
     expect(edit.getAttribute('title')).toContain('••••');
     expect(edit.getAttribute('title')).not.toMatch(/\b75\b/);
@@ -292,7 +290,7 @@ describe('Investments page — holdings table', () => {
         portfolio: { ...PORTFOLIO, unpricedCount: 1, unpricedInvested: 2000 },
       }),
     });
-    const row = (await screen.findByText('New Index Fund')).closest('tr')!;
+    const row = (await (await inTable()).findByText('New Index Fund')).closest('tr')!;
     expect(within(row).queryByText('₹0')).toBeNull();
     // Gain and returns are blank, never +₹0 / +0.0%.
     expect(within(row).getAllByText('—').length).toBeGreaterThanOrEqual(2);
@@ -325,7 +323,7 @@ describe('Investments page — holdings table', () => {
         ...investmentHandlers(),
       ],
     });
-    await screen.findByText('Axis Bluechip Fund');
+    await (await inTable()).findByText('Axis Bluechip Fund');
     await user.click(screen.getByRole('button', { name: 'Update price of Axis Bluechip Fund' }));
     const field = screen.getByRole('spinbutton', { name: /new price per unit for axis bluechip fund/i });
     await user.clear(field);
@@ -336,18 +334,21 @@ describe('Investments page — holdings table', () => {
   it('opens the edit dialog from the holding name', async () => {
     const user = userEvent.setup();
     renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers(), user: MEMBER_USER });
-    await user.click(await screen.findByRole('button', { name: 'Axis Bluechip Fund' }));
+    await user.click(await (await inTable()).findByRole('button', { name: 'Axis Bluechip Fund' }));
     expect(await screen.findByRole('heading', { name: 'Edit Investment' })).toBeInTheDocument();
   });
 
-  it('points gold to Assets › Gold', async () => {
-    renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers() });
+  it('points gold to Assets › Gold from the mix', async () => {
+    renderPage(<InvestmentsPage />, {
+      route: '/investments',
+      handlers: investmentHandlers({ portfolio: { ...PORTFOLIO, byType: { MUTUAL_FUND: { invested: 5000, current: 7500 } } } }),
+    });
     expect(await screen.findByRole('link', { name: 'Open Gold' })).toHaveAttribute('href', '/assets?tab=gold');
   });
 
   it('family-wide, an admin is told to pick a member instead of an Add button', async () => {
     renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers() });
-    await screen.findByText('Axis Bluechip Fund');
+    await (await inTable()).findByText('Axis Bluechip Fund');
     expect(screen.queryByRole('button', { name: /add investment/i })).toBeNull();
     expect(screen.getByText(/pick a member under Showing/i)).toBeInTheDocument();
   });
@@ -370,18 +371,42 @@ describe('Investments page — holdings table', () => {
         ...investmentHandlers(),
       ],
     });
-    const mix = (await screen.findByRole('heading', { name: 'Mix' })).closest('section')!;
+    const mix = await screen.findByRole('region', { name: 'Mix' });
     expect(await within(mix).findByText('Mutual funds')).toBeInTheDocument();
     expect(within(mix).getByText('75.0%')).toBeInTheDocument();
     expect(within(mix).getByText('Indian stocks')).toBeInTheDocument();
     expect(within(mix).getByText('25.0%')).toBeInTheDocument();
+    // 7,500 + 2,500 of 10,000 are funds and stocks.
+    expect(within(mix).getByText(/Funds and stocks are 100% of investments/)).toBeInTheDocument();
+  });
+});
+
+describe('Investments page — invested vs current', () => {
+  it('draws the trend from /investments/invested-trend for the member in view', async () => {
+    let asked: string | null = 'unset';
+    renderPage(<InvestmentsPage />, {
+      route: '/investments',
+      handlers: [
+        http.get(url('/investments/invested-trend'), ({ request }) => {
+          asked = new URL(request.url).searchParams.get('userId');
+          return HttpResponse.json({ data: [
+            { month: '2026-11', invested: 4000, current: 5000, complete: true },
+            { month: '2026-12', invested: 5000, current: 7500, complete: false },
+          ] });
+        }),
+        ...investmentHandlers(),
+      ],
+      user: MEMBER_USER,
+    });
+    expect(await screen.findByRole('region', { name: 'Invested vs current value' })).toBeInTheDocument();
+    expect(asked).toBeNull();
   });
 });
 
 describe('Investments page — SIPs card', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('marks each SIP done, coming or paused against today, and sums the month', async () => {
+  it('marks each SIP done, coming or paused against today, gives the next debit, and sums the month', async () => {
     // Only Date is faked, so timers (and user-event, MSW) run as normal.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-10T10:00:00+05:30'));
@@ -391,12 +416,22 @@ describe('Investments page — SIPs card', () => {
       { ...SIP, id: 's3', fundName: 'Paused SIP', sipDate: 3, status: 'PAUSED' },
     ];
     renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers({ sips }) });
-    const card = (await screen.findByRole('heading', { name: 'SIPs' })).closest('section')!;
+    const card = await screen.findByRole('region', { name: 'SIPs' });
     expect(await within(card).findByText('Done today')).toBeInTheDocument();
     expect(within(card).getByText('In 5 days')).toBeInTheDocument();
-    expect(within(card).getByText('Paused')).toBeInTheDocument();
-    // Active SIPs only: 5,000 + 2,500; one done, one coming.
-    const tile = screen.getByText('1 done · 1 coming').closest('[data-card]') as HTMLElement;
-    expect(within(tile).getByText('₹7,500')).toBeInTheDocument();
+    expect(within(card).getAllByText('Paused').length).toBe(2);
+    // Debited today, so the next one is next month; the 15th is still to come.
+    expect(within(card).getByText('next on 10/01/2027')).toBeInTheDocument();
+    expect(within(card).getByText('next on 15/12/2026')).toBeInTheDocument();
+    // Active SIPs only: 5,000 + 2,500, and a 10% step-up on that for a year.
+    expect(within(card).getByText(/2 running/).textContent).toBe('2 running, ₹7,500 a month');
+    expect(within(card).getByText('₹9,000')).toBeInTheDocument();
+  });
+
+  it('with no SIPs says so and points to Manage', async () => {
+    renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers({ sips: [] }) });
+    const card = await screen.findByRole('region', { name: 'SIPs' });
+    expect(await within(card).findByText(/No SIPs yet/)).toBeInTheDocument();
+    expect(within(card).getByText('No SIP is running')).toBeInTheDocument();
   });
 });

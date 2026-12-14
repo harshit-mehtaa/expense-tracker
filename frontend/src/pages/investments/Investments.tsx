@@ -1,17 +1,18 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
-  Check, Coins, Globe, Lock, Pencil, Plus, Repeat, Search, Trash2, TrendingUp, X,
+  Check, ChevronDown, Pencil, Plus, Repeat, Trash2, TrendingUp, X,
 } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 import { CHART_PALETTE } from '@/lib/chartUtils';
 import { formatDate } from '@/lib/dateFormat';
-import { formatINRWhole, amountsHidden, HIDDEN_AMOUNT } from '@/lib/indianFormat';
-import { Button } from '@/components/ui/button';
+import { amountsHidden, HIDDEN_AMOUNT } from '@/lib/indianFormat';
+import { Button, textLinkClass } from '@/components/ui/button';
+import { Card, CardHead } from '@/components/ui/card';
+import { MRow, TableWrap, Td, Th } from '@/components/shared/MRow';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { INRDisplay } from '@/components/shared/INRDisplay';
@@ -25,8 +26,9 @@ import { useFY } from '@/contexts/FYContext';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { cn } from '@/lib/utils';
 import { CHIP_COLOR_FALLBACK, INVESTMENT_TYPE_COLORS } from '@/lib/chipColors';
-import { Rupees, SectionCard, compactRupees, TypePill, dayMonth, firstName, gainTone, signedPct } from '@/components/investments/parts';
+import { Rupees, compactRupees, TypePill, dayMonth, firstName, gainTone, signedPct } from '@/components/investments/parts';
 import { MixDonut, type MixSegment } from '@/components/investments/MixDonut';
+import { InvestTrend } from '@/components/investments/InvestTrend';
 import { AddInvestmentDialog } from '@/components/investments/AddInvestmentDialog';
 import { ModalScope } from '@/hooks/useModal';
 
@@ -51,42 +53,15 @@ const MIX_LABEL: Record<string, string> = {
   BONDS: 'Bonds', CRYPTO: 'Crypto', OTHER: 'Other',
 };
 
-/**
- * The HOLDINGS chips. ELSS is a mutual fund with a lock-in, so it sits with them;
- * EPF, PPF and NPS are the retirement accounts. SGB, Gold ETF and Other have no chip in
- * the mock: they share an "Other" chip that appears only when something is in it.
- */
-const GROUPS = [
-  { id: 'all', label: 'All', types: null },
-  { id: 'mf', label: 'Mutual funds', types: ['MUTUAL_FUND', 'ELSS'] },
-  { id: 'stocks', label: 'Stocks', types: ['STOCKS_INDIA'] },
-  { id: 'foreign', label: 'Foreign stocks', types: ['STOCKS_FOREIGN'] },
-  { id: 'retirement', label: 'Retirement', types: ['EPF', 'PPF', 'NPS'] },
-  { id: 'bonds', label: 'Bonds', types: ['BONDS'] },
-  { id: 'crypto', label: 'Crypto', types: ['CRYPTO'] },
-  { id: 'other', label: 'Other', types: ['SGB', 'GOLD_ETF', 'OTHER'] },
-] as const;
-type GroupId = (typeof GROUPS)[number]['id'];
 
-const LOCKED_TYPES = new Set(['ELSS', 'EPF', 'PPF', 'NPS']);
+/** What the Mix note counts as funds and stocks. */
+const EQUITY_TYPES = new Set(['MUTUAL_FUND', 'ELSS', 'STOCKS_INDIA', 'STOCKS_FOREIGN']);
 
-function holdingIcon(type: string): LucideIcon {
-  if (type === 'STOCKS_FOREIGN') return Globe;
-  if (type === 'SGB' || type === 'GOLD_ETF') return Coins;
-  if (LOCKED_TYPES.has(type)) return Lock;
-  return TrendingUp;
-}
-
-function holdingTint(type: string): string {
-  return (INVESTMENT_TYPE_COLORS[type] ?? CHIP_COLOR_FALLBACK);
-}
-
+/** The Holdings card's one control, as in the mock. A holding with no XIRR sorts last. */
 const SORTS = {
-  current: { label: 'Current value', cmp: (a: Investment, b: Investment) => b.currentValueINR - a.currentValueINR },
-  invested: { label: 'Invested', cmp: (a: Investment, b: Investment) => b.investedINR - a.investedINR },
-  gain: { label: 'Gain', cmp: (a: Investment, b: Investment) => b.gainINR - a.gainINR },
-  returns: { label: 'Returns', cmp: (a: Investment, b: Investment) => b.gainPct - a.gainPct },
-  name: { label: 'Name', cmp: (a: Investment, b: Investment) => a.name.localeCompare(b.name) },
+  current: { label: 'Sort by value', cmp: (a: Investment, b: Investment) => b.currentValueINR - a.currentValueINR },
+  gain: { label: 'Sort by gain', cmp: (a: Investment, b: Investment) => b.gainINR - a.gainINR },
+  xirr: { label: 'Sort by XIRR', cmp: (a: Investment, b: Investment) => (b.xirr ?? -Infinity) - (a.xirr ?? -Infinity) },
 } as const;
 type SortId = keyof typeof SORTS;
 
@@ -204,11 +179,7 @@ export default function InvestmentsPage() {
   const [showSIPForm, setShowSIPForm] = useState(false);
   const [editingSIP, setEditingSIP] = useState<SIP | null>(null);
 
-  const [query, setQuery] = useState('');
-  const [account, setAccount] = useState('');
   const [sort, setSort] = useState<SortId>('current');
-  const [taxSavingOnly, setTaxSavingOnly] = useState(false);
-  const [group, setGroup] = useState<GroupId>('all');
 
   const { data: portfolio } = useQuery({
     queryKey: ['portfolio', viewUserId],
@@ -221,6 +192,10 @@ export default function InvestmentsPage() {
   const { data: tracker80C } = useQuery({
     queryKey: ['tax-80c', selectedFY, viewUserId],
     queryFn: () => investmentsApi.get80CSummary(selectedFY, viewUserId ? { targetUserId: viewUserId } : undefined),
+  });
+  const { data: trend = [] } = useQuery({
+    queryKey: ['invested-trend', viewUserId],
+    queryFn: () => investmentsApi.getInvestedTrend(viewUserId ? { targetUserId: viewUserId } : undefined),
   });
   // Every holding in one fetch: search, sort, the type chips and the Total row all work
   // across the whole portfolio, so a paged list would filter only the page on screen.
@@ -372,12 +347,6 @@ export default function InvestmentsPage() {
   const today = new Date();
   const activeSIPs = sips.filter((sip) => sip.status === 'ACTIVE');
   const monthlySIPTotal = activeSIPs.reduce((sum, sip) => sum + Number(sip.monthlyAmount), 0);
-  const sipsDone = activeSIPs.filter((sip) => sipStatus(sip, today).done).length;
-  const sipByInvestmentId = useMemo(() => {
-    const map = new Map<string, SIP>();
-    sips.forEach((sip) => { if (sip.investment?.id) map.set(sip.investment.id, sip); });
-    return map;
-  }, [sips]);
   const memberById = useMemo(() => new Map(members.map((m) => [m.id, m])), [members]);
 
   const kinds = new Set(allInvestments.map((i) => i.type)).size;
@@ -387,39 +356,11 @@ export default function InvestmentsPage() {
     (latest, i) => (i.updatedAt && (!latest || i.updatedAt > latest) ? i.updatedAt : latest), null,
   );
 
-  // Holdings have no account of their own; the only account link is the one a SIP debits.
-  const accounts = useMemo(() => {
-    const map = new Map<string, string>();
-    sips.forEach((sip) => {
-      if (sip.bankAccount) {
-        map.set(sip.bankAccount.id, `${sip.bankAccount.bankName}${sip.bankAccount.accountNumberLast4 ? ` ··${sip.bankAccount.accountNumberLast4}` : ''}`);
-      }
-    });
-    return Array.from(map, ([id, label]) => ({ id, label }));
-  }, [sips]);
-
-  const q = query.trim().toLowerCase();
-  const filtered = allInvestments.filter((inv) => {
-    if (taxSavingOnly && !inv.isTaxSaving) return false;
-    if (account && sipByInvestmentId.get(inv.id)?.bankAccount?.id !== account) return false;
-    if (!q) return true;
-    return [inv.name, inv.isin, inv.folioNumber, inv.tickerSymbolNSE, inv.tickerSymbolBSE, inv.tickerSymbolForeign]
-      .some((v) => v?.toLowerCase().includes(q));
-  });
-  const groupCount = (id: GroupId) => {
-    const g = GROUPS.find((x) => x.id === id)!;
-    return g.types ? filtered.filter((i) => (g.types as readonly string[]).includes(i.type)).length : filtered.length;
-  };
-  const activeGroup = GROUPS.find((g) => g.id === group)!;
-  const rows = filtered
-    .filter((i) => !activeGroup.types || (activeGroup.types as readonly string[]).includes(i.type))
-    .sort(SORTS[sort].cmp);
+  const rows = [...allInvestments].sort(SORTS[sort].cmp);
   const totals = rows.reduce(
     (t, i) => ({ invested: t.invested + i.investedINR, current: t.current + i.currentValueINR, gain: t.gain + i.gainINR }),
     { invested: 0, current: 0, gain: 0 },
   );
-  const filtersActive = !!q || !!account || taxSavingOnly || sort !== 'current' || group !== 'all';
-  const clearFilters = () => { setQuery(''); setAccount(''); setSort('current'); setTaxSavingOnly(false); setGroup('all'); };
 
   const mix: MixSegment[] = portfolio
     ? Object.entries(portfolio.byType)
@@ -450,25 +391,15 @@ export default function InvestmentsPage() {
     );
   }
 
-  function holdingSubline(inv: Holding): string {
-    const sip = sipByInvestmentId.get(inv.id);
-    const units = Number(inv.unitsHeld ?? inv.unitsOrQuantity).toLocaleString('en-IN', { maximumFractionDigits: 4 });
-    return [
-      inv.folioNumber ? `Folio ··${inv.folioNumber.slice(-4)}` : null,
-      inv.exchange ?? null,
-      inv.isin && !inv.folioNumber ? inv.isin : null,
-      inv.type.startsWith('STOCKS') ? `${units} units` : null,
-      sip && sip.status === 'ACTIVE' ? `SIP ₹${formatINRWhole(Number(sip.monthlyAmount))}` : null,
-      !inv.folioNumber && !inv.exchange && !inv.type.startsWith('STOCKS') ? `Since ${formatDate(inv.purchaseDate)}` : null,
-    ].filter(Boolean).join(' · ');
+  function ownerFirstName(inv: Holding): string | null {
+    const name = inv.userName || (inv.userId ? memberById.get(inv.userId)?.name : undefined);
+    return name ? firstName(name) : null;
   }
 
-  function returnsCell(inv: Holding): ReactNode {
-    if (inv.priced === false) return <span className="text-muted-foreground">—</span>;
-    // Holding XIRR when the server could compute one (it needs two dated cash flows);
-    // otherwise the simple gain on cost, signed, so the two can't be mistaken.
-    if (inv.xirr != null && Number.isFinite(inv.xirr)) return `${(inv.xirr * 100).toFixed(1)}% XIRR`;
-    return signedPct(inv.gainPct);
+  /** The holding's own XIRR, which the server works out when it has two dated cash flows. */
+  function holdingXirr(inv: Holding): number | null {
+    if (inv.priced === false || inv.xirr == null || !Number.isFinite(inv.xirr)) return null;
+    return inv.xirr * 100;
   }
 
   function currentCell(inv: Holding) {
@@ -512,8 +443,13 @@ export default function InvestmentsPage() {
   }
 
   function gainCell(inv: Holding) {
-    if (inv.priced === false) return <span className="font-normal text-muted-foreground">—</span>;
-    return <Rupees amount={inv.gainINR} signed />;
+    if (inv.priced === false) return <span className="text-muted-foreground">—</span>;
+    return (
+      <>
+        <Rupees amount={inv.gainINR} signed className={cn('font-semibold', gainTone(inv.gainINR))} />
+        <span className="block text-[12px] text-muted-foreground">{signedPct(inv.gainPct)}</span>
+      </>
+    );
   }
 
   function rowActions(inv: Holding) {
@@ -534,10 +470,34 @@ export default function InvestmentsPage() {
     );
   }
 
-  const selectClass = 'h-11 cursor-pointer appearance-none rounded-xl border border-border bg-card pl-3.5 pr-3 text-sm font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-ring';
+  const nextSipOn = (sip: SIP): string => {
+    // The next debit: later this month, else the same day next month (clamped to its length).
+    const y = today.getFullYear();
+    const m = today.getMonth() + (sip.sipDate > today.getDate() ? 0 : 1);
+    const day = Math.min(sip.sipDate, new Date(y, m + 1, 0).getDate());
+    const d = new Date(y, m, day);
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  };
+  const totalValue = portfolio?.totalCurrentValue ?? 0;
+  const equityShare = totalValue > 0
+    ? mix.filter((m) => EQUITY_TYPES.has(m.key)).reduce((t, m) => t + m.value, 0) / totalValue
+    : 0;
+  const sortSelect = (
+    <label className="relative flex items-center">
+      <span className="sr-only">Sort holdings</span>
+      <select
+        value={sort}
+        onChange={(e) => setSort(e.target.value as SortId)}
+        className="h-10 w-[170px] cursor-pointer appearance-none rounded-xl border border-border bg-card pl-3.5 pr-9 text-[13.5px] font-semibold text-foreground focus:outline-none focus:ring-4 focus:ring-primary/15"
+      >
+        {(Object.keys(SORTS) as SortId[]).map((id) => <option key={id} value={id}>{SORTS[id].label}</option>)}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+    </label>
+  );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         subtitle={allInvestments.length > 0
           ? <>{kinds} kind{kinds === 1 ? '' : 's'} of investment{lastUpdated && <> · prices updated {dayMonth(lastUpdated)}</>}</>
@@ -546,135 +506,99 @@ export default function InvestmentsPage() {
         action={!isViewingFamilyWide && <HeaderAction label="Add investment" onClick={openAddInvestment} />}
       />
 
-      {/* Filters: everything here narrows the HOLDINGS table below, client-side. */}
-      <div data-card="" className="flex flex-wrap items-center gap-2.5 rounded-3xl border border-border bg-card p-2.5">
-        <label className="relative flex h-11 min-w-[220px] flex-1 items-center">
-          <span className="sr-only">Search fund, stock or ISIN</span>
-          <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-faint" aria-hidden="true" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search fund, stock or ISIN"
-            className="h-11 w-full rounded-xl border border-border bg-card pl-10 pr-3 text-sm placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-ring"
-          />
-        </label>
-        <label className="flex items-center">
-          <span className="sr-only">Held at</span>
-          <select value={account} onChange={(e) => setAccount(e.target.value)} className={selectClass}>
-            <option value="">Held at: All accounts</option>
-            {accounts.map((a) => <option key={a.id} value={a.id}>SIP from {a.label}</option>)}
-          </select>
-        </label>
-        <label className="flex items-center">
-          <span className="sr-only">Sort</span>
-          <select value={sort} onChange={(e) => setSort(e.target.value as SortId)} className={selectClass}>
-            {(Object.keys(SORTS) as SortId[]).map((id) => <option key={id} value={id}>Sort: {SORTS[id].label}</option>)}
-          </select>
-        </label>
-        <label className="flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-border px-3.5 text-sm">
-          <input type="checkbox" checked={taxSavingOnly} onChange={(e) => setTaxSavingOnly(e.target.checked)} className="h-4 w-4 rounded" />
-          Tax-saving only
-        </label>
-        <Button variant="link" className="px-2 font-bold" onClick={clearFilters} disabled={!filtersActive}>Clear</Button>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-label="Portfolio summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile
           label="Current value"
-          dot="bg-primary"
-          value={<Rupees amount={portfolio?.totalCurrentValue ?? 0} />}
+          value={<Rupees amount={totalValue} />}
           note={unpricedCount > 0
             ? `${unpricedCount} ${unpricedCount === 1 ? 'holding has' : 'holdings have'} no price yet`
-            : 'Gold and property are under Assets'}
+            : lastUpdated ? `Prices updated ${formatDate(lastUpdated)}` : 'Gold and property are under Assets'}
         />
         <StatTile label="Invested" value={<Rupees amount={portfolio?.totalInvested ?? 0} />} note="What you put in, at cost" />
         <StatTile
           label="Gain"
-          dot={(portfolio?.absoluteGain ?? 0) < 0 ? 'bg-danger' : 'bg-success'}
-          value={<Rupees amount={portfolio?.absoluteGain ?? 0} signed />}
-          note={xirrPct != null ? `XIRR ${xirrPct.toFixed(1)}% across all` : `${signedPct(portfolio?.absoluteReturnPct ?? 0)} on cost`}
+          value={<Rupees amount={portfolio?.absoluteGain ?? 0} signed className={gainTone(portfolio?.absoluteGain ?? 0)} />}
+          note={`${signedPct(portfolio?.absoluteReturnPct ?? 0)} on cost`}
         />
         <StatTile
-          label="SIPs this month"
-          dot="bg-violet"
-          value={<Rupees amount={monthlySIPTotal} />}
-          note={activeSIPs.length ? `${sipsDone} done · ${activeSIPs.length - sipsDone} coming` : 'No active SIPs'}
+          label="XIRR"
+          value={xirrPct != null ? `${xirrPct.toFixed(1)}%` : '—'}
+          note={xirrPct != null ? 'Across every holding, by dated cash flows' : 'Needs dated purchases or SIP debits'}
         />
-      </div>
+      </section>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <SectionCard title="Mix" titleId="inv-mix-title" aside="By current value">
-          <div className="mt-6">
+      <InvestTrend points={trend} />
+
+      <div className="grid gap-5 xl:grid-cols-12">
+        <Card role="region" aria-labelledby="inv-mix-title" className="p-5 sm:p-6 xl:col-span-5">
+          <CardHead id="inv-mix-title" title="Mix" sub="Mutual funds, stocks and retirement savings" />
+          <div className="mt-5">
             {mix.length > 0
-              ? <MixDonut segments={mix} center={compactRupees(portfolio?.totalCurrentValue ?? 0)} />
+              ? <MixDonut segments={mix} center={compactRupees(totalValue)} />
               : <p className="py-8 text-center text-sm text-muted-foreground">The mix appears once a holding has a value.</p>}
           </div>
-        </SectionCard>
+          {mix.length > 0 && (
+            <p className="mt-5 rounded-2xl bg-muted p-3.5 text-[13px] leading-snug text-muted-foreground">
+              Funds and stocks are {Math.round(equityShare * 100)}% of investments. Gold, deposits and property are on their own pages:{' '}
+              <Link to="/assets?tab=gold" className="font-semibold text-primary-text hover:underline">Open Gold</Link>.
+            </p>
+          )}
+        </Card>
 
-        <SectionCard
-          title="SIPs"
-          titleId="inv-sips-title"
-          aside={<button type="button" onClick={() => setShowSIPManager(true)} className="font-bold text-primary-text hover:underline">Manage</button>}
-        >
+        <Card role="region" aria-labelledby="inv-sips-title" className="p-5 sm:p-6 xl:col-span-7">
+          <CardHead
+            id="inv-sips-title"
+            title="SIPs"
+            sub={activeSIPs.length
+              ? <>{activeSIPs.length} running, <Rupees amount={monthlySIPTotal} /> a month</>
+              : 'No SIP is running'}
+            action={<button type="button" onClick={() => setShowSIPManager(true)} className={textLinkClass}>Manage</button>}
+          />
           {sips.length === 0 ? (
-            <p className="mt-6 text-sm text-muted-foreground">No SIPs yet. Use Manage to add one and link it to a fund.</p>
+            <p className="mt-5 text-sm text-muted-foreground">No SIPs yet. Use Manage to add one and link it to a fund.</p>
           ) : (
-            <ul className="mt-4 divide-y divide-border">
+            <ul className="mt-3 divide-y divide-border">
               {sips.map((sip) => {
                 const st = sipStatus(sip, today);
                 const live = sip.status === 'ACTIVE';
                 return (
                   <li key={sip.id} className="flex items-center gap-3 py-3">
-                    <span
-                      className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-bold',
-                        live ? 'bg-primary/[0.08] text-primary-text' : 'bg-muted text-muted-foreground')}
-                      title={live ? `Debits on day ${sip.sipDate} of each month` : undefined}
-                    >
-                      {live ? sip.sipDate : '—'}
-                      {live && <span className="sr-only"> of each month</span>}
+                    <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', live ? 'bg-cyan/10 text-cyan-ink' : 'bg-muted text-muted-foreground')}>
+                      <TrendingUp className="h-[19px] w-[19px]" aria-hidden="true" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold">{sip.fundName}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {sip.status === 'ACTIVE' ? <>₹{formatINRWhole(Number(sip.monthlyAmount))}</> : st.label} · monthly
+                      <p className="truncate font-medium">{sip.fundName}</p>
+                      <p className="truncate text-[12.5px] text-muted-foreground">
+                        {[isViewingFamilyWide && sip.userName ? firstName(sip.userName) : null,
+                          live ? `next on ${nextSipOn(sip)}` : null].filter(Boolean).join(', ') || st.label}
                       </p>
                     </div>
-                    <TypePill className={st.tone}>{st.label}</TypePill>
+                    <div className="shrink-0 text-right">
+                      <p className="font-semibold"><Rupees amount={Number(sip.monthlyAmount)} /><span className="text-[12px] font-normal text-muted-foreground"> /month</span></p>
+                      <TypePill className={cn('mt-1', st.tone)}>{st.label}</TypePill>
+                    </div>
                   </li>
                 );
               })}
             </ul>
           )}
-        </SectionCard>
+          {monthlySIPTotal > 0 && (
+            <p className="mt-3 text-[13px] text-muted-foreground">
+              A 10% step-up each April would add about <Rupees amount={Math.round(monthlySIPTotal * 0.1 * 12)} className="font-medium text-foreground" /> in the first year.
+            </p>
+          )}
+        </Card>
       </div>
 
-      <SectionCard
-        title="Holdings"
-        titleId="inv-holdings-title"
-        aside={isViewingFamilyWide
-          ? 'To add one, pick a member under Showing'
-          : 'Bonds and crypto are tracked here too when you add them'}
-      >
-        <div role="group" aria-label="Filter by type" className="mt-4 flex flex-wrap gap-2">
-          {GROUPS.filter((g) => g.id !== 'other' || groupCount('other') > 0).map((g) => {
-            const selected = group === g.id;
-            return (
-              <button
-                key={g.id}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => setGroup(g.id)}
-                className={cn(
-                  'h-10 rounded-xl px-3.5 text-sm font-semibold transition-colors',
-                  selected ? 'bg-foreground text-background' : 'bg-muted text-foreground hover:bg-track',
-                )}
-              >
-                {g.label} {groupCount(g.id)}
-              </button>
-            );
-          })}
-        </div>
+      <Card role="region" aria-labelledby="inv-holdings-title" className="p-5 sm:p-6">
+        <CardHead
+          id="inv-holdings-title"
+          title="Holdings"
+          sub={isViewingFamilyWide
+            ? `${allInvestments.length} holdings. To add one, pick a member under Showing`
+            : `${allInvestments.length} holding${allInvestments.length === 1 ? '' : 's'}`}
+          action={allInvestments.length > 1 ? sortSelect : undefined}
+        />
 
         {allInvestments.length === 0 ? (
           <EmptyState
@@ -684,108 +608,94 @@ export default function InvestmentsPage() {
             actionLabel={isViewingFamilyWide ? undefined : 'Add investment'}
             onAction={isViewingFamilyWide ? undefined : openAddInvestment}
           />
-        ) : rows.length === 0 ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">Nothing matches these filters.</p>
         ) : (
-          <div className="mt-4 overflow-x-auto">
-            {/* Below md the table keeps holding, current and gain; the rest is detail. */}
-            <table className="w-full text-sm">
+          <div className="mt-4">
+            <TableWrap
+              min={900}
+              list={[
+                ...rows.map((inv) => {
+                  const x = holdingXirr(inv);
+                  return (
+                    <MRow
+                      key={inv.id}
+                      title={<button type="button" onClick={() => openEditInvestment(inv)} className="max-w-full truncate text-left hover:underline">{inv.name}</button>}
+                      sub={[TYPE_PILL[inv.type] ?? inv.type, ownerFirstName(inv), x != null ? `${x.toFixed(1)}% XIRR` : null].filter(Boolean).join(', ')}
+                      right={inv.priced === false ? <span className="text-[12.5px] font-normal text-muted-foreground">No price yet</span> : <Rupees amount={inv.currentValueINR} />}
+                      rightSub={inv.priced === false ? undefined : <Rupees amount={inv.gainINR} signed className={gainTone(inv.gainINR)} />}
+                    />
+                  );
+                }),
+                <MRow
+                  key="total"
+                  title={<span className="font-semibold">Total</span>}
+                  sub={<>Invested <Rupees amount={totals.invested} />{xirrPct != null && <>, {xirrPct.toFixed(1)}% XIRR</>}</>}
+                  right={<Rupees amount={totals.current} />}
+                  rightSub={<Rupees amount={totals.gain} signed className={gainTone(totals.gain)} />}
+                />,
+              ]}
+            >
               <thead>
-                <tr className="border-b border-border text-left text-xs font-semibold text-muted-foreground">
-                  <th scope="col" className="py-2.5 pl-3">Holding</th>
-                  <th scope="col" className="hidden py-2.5 md:table-cell">Type</th>
-                  <th scope="col" className="hidden py-2.5 md:table-cell">Owner</th>
-                  <th scope="col" className="hidden py-2.5 pr-4 text-right md:table-cell">Invested</th>
-                  <th scope="col" className="py-2.5 pr-4 text-right">Current</th>
-                  <th scope="col" className="py-2.5 pr-4 text-right">Gain</th>
-                  <th scope="col" className="hidden py-2.5 pr-3 text-right md:table-cell">Returns</th>
-                  <th scope="col" className="py-2.5"><span className="sr-only">Actions</span></th>
-                </tr>
+                <tr><Th>Holding</Th><Th>Owner</Th><Th right>Invested</Th><Th right>Current</Th><Th right>Gain</Th><Th right>XIRR</Th><Th><span className="sr-only">Actions</span></Th></tr>
               </thead>
               <tbody>
                 {rows.map((inv) => {
-                  const Icon = holdingIcon(inv.type);
+                  const x = holdingXirr(inv);
                   return (
-                    <tr key={inv.id} className="border-b border-border">
-                      <td className="py-3.5 pl-3">
-                        <div className="flex items-center gap-3">
-                          <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', holdingTint(inv.type))}>
-                            <Icon className="h-4 w-4" aria-hidden="true" />
-                          </span>
-                          <div className="min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => openEditInvestment(inv)}
-                              className="max-w-full truncate text-left font-semibold hover:underline"
-                              title="Edit investment"
-                            >
-                              {inv.name}
-                            </button>
-                            <p className="truncate text-xs text-muted-foreground">{holdingSubline(inv)}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="hidden py-3.5 md:table-cell">
-                        <TypePill className={INVESTMENT_TYPE_COLORS[inv.type] ?? CHIP_COLOR_FALLBACK}>{TYPE_PILL[inv.type] ?? inv.type}</TypePill>
-                      </td>
-                      <td className="hidden py-3.5 md:table-cell">{ownerCell(inv)}</td>
-                      <td className="hidden py-3.5 pr-4 text-right md:table-cell"><Rupees amount={inv.investedINR} /></td>
-                      <td className="py-3.5 pr-4 text-right">{currentCell(inv)}</td>
-                      <td className={cn('py-3.5 pr-4 text-right font-bold', gainTone(inv.gainINR))}>{gainCell(inv)}</td>
-                      <td className="hidden whitespace-nowrap py-3.5 pr-3 text-right md:table-cell">{returnsCell(inv)}</td>
-                      <td className="py-3.5">{rowActions(inv)}</td>
+                    <tr
+                      key={inv.id}
+                      className="cursor-pointer hover:bg-muted/60"
+                      // The whole row opens the edit form, as in the mock; buttons and the
+                      // price field inside keep their own clicks.
+                      onClick={(e) => { if (!(e.target as HTMLElement).closest('button, input, a')) openEditInvestment(inv); }}
+                    >
+                      <Td>
+                        <button type="button" onClick={() => openEditInvestment(inv)} className="max-w-[320px] truncate text-left font-medium hover:underline" title="Edit investment">
+                          {inv.name}
+                        </button>
+                        <span className="mt-1 flex">
+                          <TypePill className={INVESTMENT_TYPE_COLORS[inv.type] ?? CHIP_COLOR_FALLBACK}>{TYPE_PILL[inv.type] ?? inv.type}</TypePill>
+                        </span>
+                      </Td>
+                      <Td>{ownerCell(inv)}</Td>
+                      <Td right className="text-muted-foreground"><Rupees amount={inv.investedINR} /></Td>
+                      <Td right className="font-semibold">{currentCell(inv)}</Td>
+                      <Td right>{gainCell(inv)}</Td>
+                      <Td right className="whitespace-nowrap font-semibold">{x != null ? `${x.toFixed(1)}%` : <span className="font-normal text-muted-foreground">—</span>}</Td>
+                      <Td right>{rowActions(inv)}</Td>
                     </tr>
                   );
                 })}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-border font-bold">
-                  <th scope="row" className="py-4 pl-3 text-left">Total</th>
-                  <td className="hidden md:table-cell" />
-                  <td className="hidden md:table-cell" />
-                  <td className="hidden py-4 pr-4 text-right md:table-cell"><Rupees amount={totals.invested} /></td>
-                  <td className="py-4 pr-4 text-right"><Rupees amount={totals.current} /></td>
-                  <td className={cn('py-4 pr-4 text-right', gainTone(totals.gain))}><Rupees amount={totals.gain} signed /></td>
-                  <td className="hidden whitespace-nowrap py-4 pr-3 text-right md:table-cell">
-                    {/* Portfolio XIRR covers every holding; a filtered view gets its gain on cost. */}
-                    {!filtersActive && xirrPct != null
-                      ? `XIRR ${xirrPct.toFixed(1)}%`
-                      : signedPct(totals.invested > 0 ? (totals.gain / totals.invested) * 100 : 0)}
-                  </td>
+                <tr className="font-semibold">
+                  <th scope="row" className="py-3 pr-4 text-left">Total</th>
+                  <td />
+                  <td className="py-3 pr-4 text-right"><Rupees amount={totals.invested} /></td>
+                  <td className="py-3 pr-4 text-right"><Rupees amount={totals.current} /></td>
+                  <td className={cn('py-3 pr-4 text-right', gainTone(totals.gain))}><Rupees amount={totals.gain} signed /></td>
+                  <td className="whitespace-nowrap py-3 pr-4 text-right">{xirrPct != null ? `${xirrPct.toFixed(1)}%` : '—'}</td>
                   <td />
                 </tr>
               </tfoot>
-            </table>
+            </TableWrap>
           </div>
         )}
-      </SectionCard>
+      </Card>
 
       {/* 80C is the one FY-dependent figure here, so the FY picker lives with it rather
           than in the header. */}
       {tracker80C && (
-        <div data-card="" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-3xl border border-border bg-card px-5 py-3.5 text-sm">
-          <span className="eyebrow">Section 80C</span>
+        <Card role="region" aria-label="Section 80C" className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 text-sm">
+          <span className="font-semibold">Section 80C</span>
           <FYSelect />
           <span>
-            <Rupees amount={tracker80CTotal} className="font-bold" /> of <Rupees amount={tracker80CLimit} /> used
+            <Rupees amount={tracker80CTotal} className="font-semibold" /> of <Rupees amount={tracker80CLimit} /> used
           </span>
           {tracker80CRemaining > 0 && (
             <span className="text-muted-foreground"><Rupees amount={tracker80CRemaining} /> room left</span>
           )}
-        </div>
+        </Card>
       )}
-
-      <div className="flex flex-wrap items-center gap-4 rounded-3xl bg-caution/[0.14] px-5 py-4">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-caution/[0.2] text-caution-ink">
-          <Coins className="h-5 w-5" aria-hidden="true" />
-        </span>
-        <p className="min-w-0 flex-1 text-sm">
-          <strong>Looking for gold bonds or gold ETFs?</strong> All gold lives in Assets › Gold, so physical, SGB, ETF and digital gold add up in one place.
-        </p>
-        <Button asChild variant="outline" className="h-11">
-          <Link to="/assets?tab=gold">Open Gold</Link>
-        </Button>
-      </div>
 
       {showSIPManager && (
         <ModalScope onClose={() => setShowSIPManager(false)}>
