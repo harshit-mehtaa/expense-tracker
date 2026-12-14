@@ -52,3 +52,10 @@ export function groupByDay<T extends DayRow>(rows: T[], now = new Date()): DayGr
   }
   return groups;
 }
+
+/** "Sun, 13/12/2026" for an IST day key ("YYYY-MM-DD"): the list's day headers. */
+export function dayKeyLabel(key: string): string {
+  const [y, m, d] = key.split('-').map(Number);
+  const weekday = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' });
+  return `${weekday}, ${key.slice(8, 10)}/${key.slice(5, 7)}/${key.slice(0, 4)}`;
+}

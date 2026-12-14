@@ -237,6 +237,8 @@ describe('App routing — legacy /subscriptions redirect (Subscriptions is now a
       route: '/subscriptions',
       handlers: [
         http.get(url('/subscriptions'), () => HttpResponse.json({ data: [] })),
+        // The Recurring tab's count is read on every tab of the page.
+        http.get(url('/recurring'), () => HttpResponse.json({ data: [] })),
         http.get(url('/transactions'), () => HttpResponse.json({ data: [], pagination: { total: 0, hasMore: false, nextCursor: null } })),
         ...shellHandlers(),
       ],

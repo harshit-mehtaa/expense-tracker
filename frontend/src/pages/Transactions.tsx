@@ -8,7 +8,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
-import { Search, Receipt, Landmark, Upload, X, Download, Trash2, SlidersHorizontal, ChevronDown, Repeat, TrendingUp, Shield, Undo2, CreditCard } from 'lucide-react';
+import { Search, Receipt, Landmark, X, Download, Trash2, SlidersHorizontal, ChevronDown, Repeat, TrendingUp, Shield, Undo2, CreditCard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -31,15 +31,21 @@ import { OwnDataNote } from '@/components/shared/OwnDataNote';
 import { PageTabs, tabPanelProps, usePanelId } from '@/components/shared/PageTabs';
 import RecurringRulesPage from '@/pages/transactions/RecurringRules';
 import SubscriptionsPage from '@/pages/subscriptions/Subscriptions';
-import { formatINR, formatINRWhole } from '@/lib/indianFormat';
+import { formatINR } from '@/lib/indianFormat';
 import { buildMemberColorMap } from '@/lib/memberAvatar';
-import { PAYMENT_MODES, PAYMENT_MODE_LABELS } from '@/lib/paymentModes';
+import { PAYMENT_MODES, PAYMENT_MODE_LABELS, paymentModeLabel } from '@/lib/paymentModes';
 import { formatAccountOption } from '@/lib/accountFormat';
 import { fyOfMonth, getCurrentFY, getISTDateKey, getISTMonthKey } from '@/lib/financialYear';
 import { invalidateFinancialReports, invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import { useCategories, useAccounts } from '@/hooks/useTransactionFormOptions';
 import { AddTransactionModal } from '@/components/transactions/AddTransactionModal';
-import { TransactionStats } from '@/components/transactions/TransactionStats';
+import { TransactionStats, dailySpendQuery, useUncategorizedCount } from '@/components/transactions/TransactionStats';
+import { DailySpendStrip } from '@/components/transactions/DailySpendStrip';
+import { Amount } from '@/components/home/homeParts';
+import { ChipGroup } from '@/components/shared/Controls';
+import { fetchTransactionSummary } from '@/api/transactions';
+import { fetchRecurringRules } from '@/api/recurring';
+import { subscriptionsApi } from '@/api/subscriptions';
 import {
   ASSIGN_ACCOUNT_LIMIT, assignAccount, describeAssignResult, downloadTransactionsCsv, fetchLinkSuggestion, type SuggestedLink,
 } from '@/api/transactions';
@@ -48,11 +54,11 @@ import { formatTagInput, parseTagInput } from '@/lib/tags';
 import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { MerchantTile } from '@/components/transactions/MerchantTile';
 import { TxAmount } from '@/components/transactions/TxAmount';
-import { groupByDay } from '@/lib/txDays';
+import { dayKeyLabel, groupByDay } from '@/lib/txDays';
 import { ImportPanel, STATEMENT_IMPORT_KEY } from '@/components/transactions/ImportPanel';
 import { TransactionDetailPane, type MarkAsAction } from '@/components/transactions/TransactionDetailPane';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
-import { fyMonths } from '@/lib/homeMetrics';
+import { fyMonths, monthlyBudgetTotal } from '@/lib/homeMetrics';
 import { softAvatarStyle, firstName as memberFirstName } from '@/lib/memberAvatar';
 import { ModalScope } from '@/hooks/useModal';
 
@@ -152,14 +158,6 @@ interface TxFilters {
   uncategorized: boolean;
 }
 
-const TRANSACTION_TYPES = [
-  { value: 'INCOME', label: 'Income' },
-  { value: 'EXPENSE', label: 'Expense' },
-  { value: 'TRANSFER', label: 'Transfer' },
-] as const;
-
-
-
 function formatTransactionAccount(account?: { bankName: string; accountNumberLast4?: string | null } | null): string | undefined {
   if (!account) return undefined;
   return `${account.bankName}${account.accountNumberLast4 ? ` ****${account.accountNumberLast4}` : ''}`;
@@ -220,24 +218,27 @@ async function fetchFYCount(fy: string, targetUserId?: string): Promise<number> 
   return res.data.pagination?.total ?? 0;
 }
 
+/** The list's filters as /transactions (and /transactions/summary) query params. */
+function listParams(fy: string, filters: TxFilters, targetUserId?: string) {
+  return {
+    fy,
+    search: filters.search || undefined,
+    type: filters.types.length ? filters.types.join(',') : undefined,
+    // Not sent while showing uncategorized rows: the server ignores it then anyway
+    // ("no category AND in [...]" could never match), and the UI says so.
+    categoryId: filters.categoryIds.length && !filters.uncategorized ? filters.categoryIds.join(',') : undefined,
+    paymentMode: filters.paymentModes.length ? filters.paymentModes.join(',') : undefined,
+    startDate: filters.startDate || undefined,
+    endDate: filters.endDate || undefined,
+    bankAccountId: filters.bankAccountId || undefined,
+    uncategorized: filters.uncategorized ? 'true' : undefined,
+    targetUserId: targetUserId || undefined,
+  };
+}
+
 async function fetchTransactions(fy: string, filters: TxFilters, cursor?: string, targetUserId?: string): Promise<TransactionsResponse> {
   const res = await api.get<{ data: RawTransaction[]; pagination: TransactionsResponse['pagination'] }>('/transactions', {
-    params: {
-      fy,
-      limit: 50,
-      cursor: cursor || undefined,
-      search: filters.search || undefined,
-      type: filters.types.length ? filters.types.join(',') : undefined,
-      // Not sent while showing uncategorized rows: the server ignores it then anyway
-      // ("no category AND in [...]" could never match), and the UI says so.
-      categoryId: filters.categoryIds.length && !filters.uncategorized ? filters.categoryIds.join(',') : undefined,
-      paymentMode: filters.paymentModes.length ? filters.paymentModes.join(',') : undefined,
-      startDate: filters.startDate || undefined,
-      endDate: filters.endDate || undefined,
-      bankAccountId: filters.bankAccountId || undefined,
-      uncategorized: filters.uncategorized ? 'true' : undefined,
-      targetUserId: targetUserId || undefined,
-    },
+    params: { ...listParams(fy, filters, targetUserId), limit: 50, cursor: cursor || undefined },
   });
   const data = (res.data.data ?? []).map(mapRawTransaction);
   return { data, pagination: res.data.pagination };
@@ -1679,6 +1680,7 @@ export default function TransactionsPage() {
   // Which loaded page of 50 the list shows (Previous / Next).
   const [pageIndex, setPageIndex] = useState(0);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selecting, setSelecting] = useState(false);
   const [bulkConfirmDelete, setBulkConfirmDelete] = useState(false);
   const [bulkCategoryId, setBulkCategoryId] = useState('');
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
@@ -2020,7 +2022,6 @@ export default function TransactionsPage() {
   }
 
   const accountLabel = (name?: string) => name?.replace(' ****', ' ··');
-  const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
 
   function categoryPill(tx: Transaction) {
     const pill = 'inline-flex max-w-full items-center gap-1.5 truncate rounded-full px-2.5 py-1 text-xs font-semibold';
@@ -2083,6 +2084,48 @@ export default function TransactionsPage() {
     setSelectedIds(allSelected ? new Set() : new Set(allSelectableIds));
   }
 
+  // The month the tiles and the daily strip describe: the one the list is showing (a
+  // whole month, or a day of one), else this month, else the chosen FY's last month.
+  const todayKey = getISTDateKey(new Date());
+  const shownMonth = filters.startDate && filters.endDate && filters.startDate.slice(0, 7) === filters.endDate.slice(0, 7)
+    ? filters.startDate.slice(0, 7) : null;
+  const lastFYMonth = fyMonths(selectedFY, new Date()).filter((m) => m.state !== 'future').pop();
+  const focusMonth = shownMonth
+    ?? (fyOfMonth(todayKey.slice(0, 7)) === selectedFY || !lastFYMonth
+      ? todayKey.slice(0, 7)
+      : `${lastFYMonth.year}-${String(lastFYMonth.monthIndex).padStart(2, '0')}`);
+  const selectedDay = filters.startDate && filters.startDate === filters.endDate ? filters.startDate : null;
+  const { data: daily } = useQuery({ ...dailySpendQuery(focusMonth, viewUserId), enabled: activeTab === 'transactions' });
+  const monthBudget = monthlyBudgetTotal(budgetActuals as Array<{ period: string; amount: number | string }>);
+  const [fy0, fm0] = focusMonth.split('-').map(Number);
+  const evenDaily = monthBudget > 0 ? monthBudget / new Date(Date.UTC(fy0, fm0, 0)).getUTCDate() : null;
+  const scopeName = viewUserId
+    ? memberFirstName(members.find((m: { id: string; name: string }) => m.id === viewUserId)?.name ?? '') || 'this member'
+    : isAdmin ? 'whole family' : 'yours';
+  function onDay(day: string | null) {
+    setFilters((f) => ({ ...f, ...(day ? { startDate: day, endDate: day } : monthDates(focusMonth)) }));
+  }
+
+  // Totals for everything the filters match, not just this page: the summary line and
+  // each day header's "Spent".
+  const { data: summary } = useQuery({
+    queryKey: ['transactions', 'summary', selectedFY, queryFilters, viewUserId],
+    queryFn: () => fetchTransactionSummary(listParams(selectedFY, queryFilters, viewUserId)),
+    enabled: activeTab === 'transactions',
+    placeholderData: keepPreviousData,
+  });
+  const spentByDay = useMemo(() => new Map((summary?.byDay ?? []).map((d) => [d.date, d.spent])), [summary]);
+
+  const { data: uncategorizedCount } = useUncategorizedCount(selectedFY, viewUserId);
+  const { data: rules } = useQuery({ queryKey: ['recurring-rules', viewUserId], queryFn: () => fetchRecurringRules(viewUserId) });
+  const { data: subscriptions } = useQuery({ queryKey: ['subscriptions', viewUserId], queryFn: () => subscriptionsApi.getAll(viewUserId) });
+  const tabCount: Partial<Record<TxTab, number>> = { recurring: rules?.length, subscriptions: subscriptions?.length };
+
+  // The quick period chips: the two latest months of the year, and all of it.
+  const quickMonths = periodMonths.slice(0, 2);
+  const quickValue = periodValue === 'fy' || quickMonths.some((m) => periodValue === `m:${m.year}-${m.monthIndex}`) ? periodValue : null;
+  const typeValue = filters.types.length === 1 ? filters.types[0] : filters.types.length ? 'mixed' : 'all';
+
   return (
     <div className="min-w-0 space-y-4">
       <PageHeader
@@ -2100,13 +2143,7 @@ export default function TransactionsPage() {
         title={activeTab === 'import' ? 'Import a bank statement' : 'Transactions'}
         controls={activeTab === 'import' ? (
           <Button variant="outline" className="h-11" onClick={() => setActiveTab('transactions')} disabled={importing}>Cancel</Button>
-        ) : activeTab === 'transactions' && (
-          // On a phone Import is a tab of its own.
-          <Button variant="outline" className="hidden h-11 md:inline-flex" onClick={() => setActiveTab('import')}>
-            <Upload className="mr-2 h-4 w-4" />
-            Import
-          </Button>
-        )}
+        ) : undefined}
         action={activeTab === 'recurring' ? (
           <HeaderAction label="New recurring rule" onClick={() => setCreatingRule(true)} />
         ) : activeTab === 'subscriptions' ? (
@@ -2127,7 +2164,7 @@ export default function TransactionsPage() {
 
       <PageTabs
         label="Transactions sections"
-        tabs={TABS.map((id) => ({ id, label: TAB_LABELS[id] }))}
+        tabs={TABS.map((id) => ({ id, label: TAB_LABELS[id], count: tabCount[id] }))}
         value={activeTab}
         onChange={setActiveTab}
         panelId={panelId}
@@ -2136,14 +2173,23 @@ export default function TransactionsPage() {
       <div {...tabPanelProps(panelId, activeTab)} className="space-y-4">
 
       {activeTab === 'transactions' && (
-        <div className="hidden md:block">
-        <TransactionStats
-          fy={selectedFY}
-          viewUserId={viewUserId}
-          uncategorizedActive={filters.uncategorized}
-          onToggleUncategorized={toggleUncategorized}
-        />
-        </div>
+        <>
+          <div className="hidden md:block">
+            <TransactionStats fy={selectedFY} viewUserId={viewUserId} month={focusMonth} />
+          </div>
+          {daily && (
+            <DailySpendStrip
+              month={focusMonth}
+              days={daily.days}
+              total={daily.total}
+              today={todayKey}
+              selectedDay={selectedDay}
+              onDay={onDay}
+              scope={scopeName}
+              evenDaily={evenDaily}
+            />
+          )}
+        </>
       )}
 
       {activeTab === 'recurring' && (
@@ -2159,510 +2205,456 @@ export default function TransactionsPage() {
       )}
 
       {activeTab === 'transactions' && (
-        <div className={cn('grid gap-5', detailTx && 'xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]')}>
-          <section aria-label="Transactions list" data-card="" className={cn('min-w-0 md:rounded-3xl md:border md:border-border md:bg-card md:p-7', detailTx && 'hidden xl:block')}>
-            {detailTx ? (
-              <div className="flex items-baseline justify-between gap-3">
-                <h2 className="eyebrow">{periodName}</h2>
-                <p className="text-sm text-muted-foreground">Showing {pageRows.length} of {total.toLocaleString('en-IN')}</p>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-start gap-2.5">
-                <div className="relative w-full md:w-auto md:min-w-[220px] md:flex-1">
-                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                  <Input
-                    aria-label="Search transactions"
-                    placeholder="Search merchant, note or amount"
-                    value={filters.search}
-                    onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
-                    className="h-11 rounded-xl border-border bg-card pl-10 md:border-transparent md:bg-muted"
-                  />
-                  {/* The list is still showing the PREVIOUS term's rows while this one
-                      settles (keepPreviousData keeps the input mounted): say so. */}
-                  {isSearchPending && (
-                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">Searching…</span>
+        <section aria-label="Transactions list" data-card="" className="min-w-0 md:rounded-[24px] md:border md:border-border md:bg-card md:p-6">
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
+            <div className="relative md:col-span-2 lg:col-span-1">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input
+                aria-label="Search transactions"
+                placeholder="Search payee, note or amount"
+                value={filters.search}
+                onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
+                className="h-11 rounded-xl border-border bg-card pl-10"
+              />
+              {/* The list is still showing the PREVIOUS term's rows while this one
+                  settles (keepPreviousData keeps the input mounted): say so. */}
+              {isSearchPending && (
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">Searching…</span>
+              )}
+            </div>
+            {/* Category multi-select dropdown */}
+            <div ref={categoryDropdownRef} className="relative min-w-0">
+              <button
+                type="button"
+                onClick={() => setShowCategoryDropdown(v => !v)}
+                // Kept, not cleared: the picks come back when the toggle is turned off.
+                disabled={filters.uncategorized}
+                aria-describedby={filters.uncategorized ? 'category-filter-paused' : undefined}
+                aria-label="Categories"
+                className="flex h-11 w-full items-center justify-between gap-2 rounded-xl border border-border bg-card px-3.5 text-[14px] transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-card"
+              >
+                <span className="truncate">
+                  {filters.uncategorized
+                    ? 'Any category'
+                    : filters.categoryIds.length === 0
+                      ? 'All categories'
+                      : `${filters.categoryIds.length} selected`}
+                </span>
+                <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', showCategoryDropdown && 'rotate-180')} />
+              </button>
+              {filters.uncategorized && (
+                <p id="category-filter-paused" className="mt-1 text-xs text-muted-foreground">
+                  Not used while showing transactions that need a category.
+                </p>
+              )}
+              {showCategoryDropdown && (
+                <div className="absolute left-0 top-full z-20 mt-1 max-h-52 w-64 overflow-y-auto rounded-md border border-border bg-popover shadow-md">
+                  {categories.length === 0 ? (
+                    <p className="px-3 py-2 text-sm text-muted-foreground">No categories</p>
+                  ) : (
+                    toCategoryTreeOptions(categories).map(({ category: c, depth }) => (
+                      <label
+                        key={c.id}
+                        className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm hover:bg-muted"
+                        style={{ paddingLeft: 12 + depth * 16 }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={filters.categoryIds.includes(c.id)}
+                          onChange={() => toggleFilter('categoryIds', c.id)}
+                          className="rounded"
+                        />
+                        <CategoryIcon name={c.name} icon={c.icon} size={14} />
+                        {/* Name only: the indent and the parent directly above already
+                            say where it sits, so repeating the path wastes the width. */}
+                        <span>{c.name}</span>
+                      </label>
+                    ))
                   )}
                 </div>
-                {/* A phone gets these as one row of chips that scrolls sideways; from md
-                    up the wrapper drops out and they sit in the toolbar's own wrap. */}
-                <div className="-mx-4 flex w-[calc(100%+2rem)] gap-2 overflow-x-auto px-4 pb-1 md:contents">
-                <select
-                  aria-label="Period"
-                  value={periodValue}
-                  onChange={(e) => onPeriodChange(e.target.value)}
-                  className="h-11 rounded-xl border border-border bg-card px-3.5 text-sm font-semibold max-md:h-10 max-md:shrink-0 max-md:rounded-full"
-                >
-                  <optgroup label={fyLabel(selectedFY)}>
-                    <option value="fy">All of {fyLabel(selectedFY)}</option>
-                    {periodMonths.map((m) => (
-                      <option key={`${m.year}-${m.monthIndex}`} value={`m:${m.year}-${m.monthIndex}`}>{monthLong(m.year, m.monthIndex)} {m.year}</option>
-                    ))}
-                    {periodValue === 'custom' && <option value="custom">Custom dates</option>}
-                  </optgroup>
-                  <optgroup label="Another year">
-                    {fyOptions.filter((fy) => fy !== selectedFY).map((fy) => (
-                      <option key={fy} value={`fy:${fy}`}>{fyLabel(fy)}</option>
-                    ))}
-                  </optgroup>
-                </select>
-                <select
-                  aria-label="Account"
-                  value={filters.bankAccountId}
-                  onChange={(e) => setFilters((f) => ({ ...f, bankAccountId: e.target.value }))}
-                  className="h-11 max-w-[220px] rounded-xl border border-border bg-card px-3.5 text-sm font-semibold max-md:h-10 max-md:shrink-0 max-md:rounded-full"
-                >
-                  <option value="">All accounts</option>
-                  {pickerAccounts.map((a: any) => (
-                    <option key={a.id} value={a.id}>{formatAccountOption(a, { showOwner: isViewingFamilyWide })}</option>
-                  ))}
-                </select>
-            {/* The stat tile that does this is not on a phone, so it is a chip there. */}
-            <button
-              type="button"
-              aria-pressed={filters.uncategorized}
-              onClick={toggleUncategorized}
+              )}
+            </div>
+            <select
+              aria-label="Type"
+              value={typeValue}
+              onChange={(e) => setFilters((f) => ({ ...f, types: e.target.value === 'all' ? [] : [e.target.value] }))}
+              className="h-11 min-w-0 rounded-xl border border-border bg-card px-3.5 text-[14px]"
+            >
+              <option value="all">All types</option>
+              <option value="EXPENSE">Expenses</option>
+              <option value="INCOME">Income</option>
+              <option value="TRANSFER">Transfers</option>
+              {typeValue === 'mixed' && <option value="mixed">{filters.types.length} types</option>}
+            </select>
+            <select
+              aria-label="Account"
+              value={filters.bankAccountId}
+              onChange={(e) => setFilters((f) => ({ ...f, bankAccountId: e.target.value }))}
+              className="h-11 min-w-0 rounded-xl border border-border bg-card px-3.5 text-[14px]"
+            >
+              <option value="">All accounts</option>
+              {pickerAccounts.map((a: any) => (
+                <option key={a.id} value={a.id}>{formatAccountOption(a, { showOwner: isViewingFamilyWide })}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <ChipGroup
+              label="Period"
+              value={quickValue}
+              onChange={onPeriodChange}
+              options={[
+                ...quickMonths.map((m) => ({ value: `m:${m.year}-${m.monthIndex}`, label: `${monthLong(m.year, m.monthIndex)} ${m.year}` })),
+                { value: 'fy', label: periodMonths.length > 2 ? `All of ${fyLabel(selectedFY)}` : 'All' },
+              ]}
+            />
+            <select
+              aria-label="Another period"
+              value={quickValue ? '' : periodValue}
+              onChange={(e) => onPeriodChange(e.target.value)}
               className={cn(
-                'h-10 shrink-0 rounded-full border px-4 text-sm font-semibold md:hidden',
-                filters.uncategorized ? 'border-foreground bg-foreground text-background' : 'border-border bg-card',
+                'h-10 rounded-full border px-3.5 text-[13.5px] font-medium sm:h-9',
+                quickValue ? 'border-border bg-card text-muted-foreground' : 'border-primary bg-primary/10 text-primary-text',
               )}
             >
-              Needs a category
+              <option value="" disabled>Earlier…</option>
+              <optgroup label={fyLabel(selectedFY)}>
+                {periodMonths.slice(2).map((m) => (
+                  <option key={`${m.year}-${m.monthIndex}`} value={`m:${m.year}-${m.monthIndex}`}>{monthLong(m.year, m.monthIndex)} {m.year}</option>
+                ))}
+                {periodValue === 'custom' && <option value="custom">{selectedDay ? 'One day' : 'Custom dates'}</option>}
+              </optgroup>
+              <optgroup label="Another year">
+                {fyOptions.filter((fy) => fy !== selectedFY).map((fy) => (
+                  <option key={fy} value={`fy:${fy}`}>{fyLabel(fy)}</option>
+                ))}
+              </optgroup>
+            </select>
+            {selectedDay && (
+              <button
+                type="button"
+                onClick={() => onDay(null)}
+                aria-label={`Showing ${dayKeyLabel(selectedDay)} only. Show all days`}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-warning/10 pl-3.5 pr-2.5 text-[13.5px] font-semibold text-warning-ink sm:h-9"
+              >
+                {dayKeyLabel(selectedDay)} <X className="h-[15px] w-[15px]" aria-hidden="true" />
+              </button>
+            )}
+            {(uncategorizedCount !== undefined && (uncategorizedCount > 0 || filters.uncategorized)) && (
+              <button
+                type="button"
+                aria-pressed={filters.uncategorized}
+                onClick={toggleUncategorized}
+                className={cn(
+                  'h-10 rounded-full border px-3.5 text-[13.5px] font-medium transition-colors sm:h-9',
+                  filters.uncategorized ? 'border-caution bg-caution/10 text-caution-ink' : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                )}
+              >
+                Needs a category <span className="tabular-nums">{uncategorizedCount.toLocaleString('en-IN')}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowFilters((v) => !v)}
+              aria-expanded={showFilters}
+              aria-label="More filters"
+              title="Payment mode and dates"
+              className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-muted-foreground hover:text-foreground sm:h-9 sm:w-9"
+            >
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              {activeFilterCount > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
+                  {activeFilterCount}
+                </span>
+              )}
             </button>
-            {/* Category multi-select dropdown */}
-            <div className="shrink-0 md:min-w-[170px]">
-              <div ref={categoryDropdownRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setShowCategoryDropdown(v => !v)}
-                  // Kept, not cleared: the picks come back when the toggle is turned off.
-                  disabled={filters.uncategorized}
-                  aria-describedby={filters.uncategorized ? 'category-filter-paused' : undefined}
-                  aria-label="Categories"
-                  className="flex h-11 w-full items-center justify-between gap-2 rounded-xl border border-border bg-card px-3.5 text-sm font-semibold hover:bg-muted transition-colors max-md:h-10 max-md:shrink-0 max-md:rounded-full disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-card"
-                >
-                  <span>
-                    {filters.uncategorized
-                      ? 'Any category'
-                      : filters.categoryIds.length === 0
-                        ? 'All categories'
-                        : `${filters.categoryIds.length} selected`}
-                  </span>
-                  <ChevronDown className={cn('h-4 w-4 text-muted-foreground transition-transform', showCategoryDropdown && 'rotate-180')} />
-                </button>
-                {filters.uncategorized && (
-                  <p id="category-filter-paused" className="mt-1 text-xs text-muted-foreground">
-                    Not used while showing transactions that need a category.
-                  </p>
-                )}
-                {showCategoryDropdown && (
-                  // The chip row scrolls and would clip it, so on a phone it is pinned
-                  // to the screen's width instead, under the chips.
-                  <div className="absolute top-full right-0 mt-1 z-20 w-64 rounded-md border border-border bg-popover shadow-md max-h-52 overflow-y-auto max-md:fixed max-md:inset-x-4 max-md:top-auto max-md:w-auto">
-                    {categories.length === 0 ? (
-                      <p className="px-3 py-2 text-sm text-muted-foreground">No categories</p>
-                    ) : (
-                      toCategoryTreeOptions(categories).map(({ category: c, depth }) => (
-                        <label
-                          key={c.id}
-                          className="flex items-center gap-2.5 px-3 py-2 hover:bg-muted cursor-pointer text-sm"
-                          style={{ paddingLeft: 12 + depth * 16 }}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={filters.categoryIds.includes(c.id)}
-                            onChange={() => toggleFilter('categoryIds', c.id)}
-                            className="rounded"
-                          />
-                          <CategoryIcon name={c.name} icon={c.icon} size={14} />
-                          {/* Name only: the indent and the parent directly above already
-                              say where it sits, so repeating the path wastes the width. */}
-                          <span>{c.name}</span>
-                        </label>
-                      ))
-                    )}
-                  </div>
-                )}
+            {activeFilterCount > 0 && (
+              <button type="button" onClick={clearFilters} className="h-9 rounded-full px-3 text-[13.5px] font-semibold text-primary-text hover:underline">
+                Clear filters
+              </button>
+            )}
+            {/* Not while the list itself is still loading: it would claim a count the
+                page cannot show yet. */}
+            {summary && !isLoading && (
+              <p className="w-full text-[13px] text-muted-foreground lg:ml-auto lg:w-auto" aria-live="polite">
+                {summary.count.toLocaleString('en-IN')} transaction{summary.count === 1 ? '' : 's'},{' '}
+                <Amount v={summary.spent} className="font-semibold text-foreground" /> spent,{' '}
+                <Amount v={summary.received} className="font-semibold text-foreground" /> in
+              </p>
+            )}
+          </div>
+
+          {showFilters && (
+            <div className="mt-4 space-y-4 rounded-2xl bg-muted/60 p-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium text-muted-foreground">Payment mode</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {PAYMENT_MODES.map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => toggleFilter('paymentModes', mode)}
+                      aria-pressed={filters.paymentModes.includes(mode)}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                        filters.paymentModes.includes(mode)
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-input bg-background text-foreground hover:bg-muted',
+                      )}
+                    >
+                      <span className="mr-1.5">{PAYMENT_MODE_ICONS[mode]}</span>
+                      {PAYMENT_MODE_LABELS[mode]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">From date</Label>
+                  <Input type="date" value={filters.startDate} onChange={(e) => setFilters((f) => ({ ...f, startDate: e.target.value }))} className="text-sm" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">To date</Label>
+                  <Input type="date" value={filters.endDate} onChange={(e) => setFilters((f) => ({ ...f, endDate: e.target.value }))} className="text-sm" />
+                </div>
               </div>
             </div>
+          )}
 
-                <Button
-                  variant="outline"
-                  className="relative h-11 w-11 shrink-0 rounded-xl p-0 max-md:h-10 max-md:w-10 max-md:rounded-full"
-                  onClick={() => setShowFilters((v) => !v)}
-                  aria-expanded={showFilters}
-                  aria-label="More filters"
-                  title="Type, payment mode and dates"
-                >
-                  <SlidersHorizontal className="h-4 w-4" />
-                  {activeFilterCount > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[10px] text-primary-foreground font-bold">
-                      {activeFilterCount}
-                    </span>
-                  )}
-                </Button>
-                </div>
-              </div>
-            )}
-
-            {!detailTx && showFilters && (
-              <div className="mt-4 space-y-4 rounded-2xl bg-muted/60 p-4">
-                {/* Row 2: Type chips */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground font-medium">Type</Label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {TRANSACTION_TYPES.map(({ value, label }) => (
-                      <button
-                        key={value}
-                        type="button"
-                        onClick={() => toggleFilter('types', value)}
-                        className={cn(
-                          'px-3 py-1 rounded-full text-xs font-medium transition-colors border',
-                          filters.types.includes(value)
-                            ? 'bg-primary text-primary-foreground border-primary'
-                            : 'border-input bg-background hover:bg-muted text-foreground',
-                        )}
-                      >
-                        {label}
-                      </button>
+          {/* Picking rows is a mode, so the list keeps the mock's checkbox-free look. */}
+          {selecting && (
+            <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} className="rounded" aria-label="Select all on this page" />
+                {selectedIds.size > 0 ? <span className="text-primary-text">{selectedIds.size} selected</span> : 'Select all'}
+              </label>
+              {selectedIds.size > 0 && (
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Assign category"
+                    value={bulkCategoryId}
+                    onChange={(e) => setBulkCategoryId(e.target.value)}
+                    className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+                  >
+                    <option value="">Assign category…</option>
+                    {toCategoryTreeOptions(categories.filter((c: any) => c.type === 'INCOME' || c.type === 'EXPENSE')).map(({ category: c, depth }) => (
+                      <option key={c.id} value={c.id}>{getCategoryTreeOptionLabel(c, depth)}</option>
                     ))}
-                  </div>
-                </div>
-
-                {/* Row 3: Payment mode chips */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground font-medium">Payment mode</Label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {PAYMENT_MODES.map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => toggleFilter('paymentModes', mode)}
-                        className={cn(
-                          'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-colors border',
-                          filters.paymentModes.includes(mode)
-                            ? 'bg-primary text-primary-foreground border-primary'
-                            : 'border-input bg-background hover:bg-muted text-foreground',
-                        )}
-                      >
-                        <span className="mr-1.5">{PAYMENT_MODE_ICONS[mode]}</span>
-                        {PAYMENT_MODE_LABELS[mode]}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {/* From date */}
-                  <div className="space-y-1.5">
-                    <Label className="text-xs text-muted-foreground font-medium">From date</Label>
-                    <Input
-                      type="date"
-                      value={filters.startDate}
-                      onChange={(e) => setFilters((f) => ({ ...f, startDate: e.target.value }))}
-                      className="text-sm"
-                    />
-                  </div>
-
-                  {/* To date */}
-                  <div className="space-y-1.5">
-                    <Label className="text-xs text-muted-foreground font-medium">To date</Label>
-                    <Input
-                      type="date"
-                      value={filters.endDate}
-                      onChange={(e) => setFilters((f) => ({ ...f, endDate: e.target.value }))}
-                      className="text-sm"
-                    />
-                  </div>
-                </div>
-                {activeFilterCount > 0 && (
-                  <Button variant="ghost" size="sm" onClick={clearFilters}>
-                    <X className="h-3.5 w-3.5 mr-1" /> Clear all
+                  </select>
+                  <Button size="sm" variant="outline" onClick={handleBulkCategorize} disabled={!bulkCategoryId || isBulkCategorizing}>
+                    {isBulkCategorizing ? 'Applying…' : 'Apply'}
                   </Button>
-                )}
-              </div>
-            )}
-
-            {/* Bulk action bar */}
-            {!detailTx && selectedIds.size > 0 && (
-                <div className="mt-4 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3 flex items-center gap-3 flex-wrap">
-                  <span className="text-sm font-medium text-primary-text">{selectedIds.size} selected</span>
-                  <div className="flex items-center gap-2 ml-auto flex-wrap">
-                    <select
-                      value={bulkCategoryId}
-                      onChange={(e) => setBulkCategoryId(e.target.value)}
-                      className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
-                    >
-                      <option value="">Assign category…</option>
-                      {toCategoryTreeOptions(categories.filter((c: any) => c.type === 'INCOME' || c.type === 'EXPENSE')).map(({ category: c, depth }) => (
-                          <option key={c.id} value={c.id}>{getCategoryTreeOptionLabel(c, depth)}</option>
-                        ))}
-                    </select>
-                    <Button size="sm" variant="outline" onClick={handleBulkCategorize} disabled={!bulkCategoryId || isBulkCategorizing}>
-                      {isBulkCategorizing ? 'Applying…' : 'Apply'}
-                    </Button>
-                    {/* For rows imported without an account: until they have one they can't be
-                        marked as transfers, and their account balance doesn't include them. */}
-                    <select
-                      aria-label="Set account"
-                      value={bulkAccountId}
-                      onChange={(e) => setBulkAccountId(e.target.value)}
-                      className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
-                    >
-                      <option value="">Set account…</option>
-                      {assignableAccounts.map((a: any) => (
-                        <option key={a.id} value={a.id}>{formatAccountOption(a, { showOwner: isViewingFamilyWide })}</option>
-                      ))}
-                    </select>
-                    <Button size="sm" variant="outline" onClick={handleBulkAssignAccount} disabled={!bulkAccountId || isBulkAssigning}>
-                      {isBulkAssigning ? 'Setting…' : 'Set'}
-                    </Button>
-                    {bulkConfirmDelete ? (
-                      <>
-                        <span className="text-sm text-destructive font-medium">Delete {selectedIds.size}?</span>
-                        <Button size="sm" variant="destructive" onClick={handleBulkDelete} disabled={isBulkDeleting}>
-                          {isBulkDeleting ? 'Deleting…' : 'Confirm'}
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setBulkConfirmDelete(false)}>Cancel</Button>
-                      </>
-                    ) : (
-                      <Button size="sm" variant="outline" className="text-destructive hover:text-destructive border-destructive/30" onClick={() => setBulkConfirmDelete(true)}>
-                        <Trash2 className="h-3.5 w-3.5 mr-1" />Delete
+                  {/* For rows imported without an account: until they have one they can't be
+                      marked as transfers, and their account balance doesn't include them. */}
+                  <select
+                    aria-label="Set account"
+                    value={bulkAccountId}
+                    onChange={(e) => setBulkAccountId(e.target.value)}
+                    className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+                  >
+                    <option value="">Set account…</option>
+                    {assignableAccounts.map((a: any) => (
+                      <option key={a.id} value={a.id}>{formatAccountOption(a, { showOwner: isViewingFamilyWide })}</option>
+                    ))}
+                  </select>
+                  <Button size="sm" variant="outline" onClick={handleBulkAssignAccount} disabled={!bulkAccountId || isBulkAssigning}>
+                    {isBulkAssigning ? 'Setting…' : 'Set'}
+                  </Button>
+                  {bulkConfirmDelete ? (
+                    <>
+                      <span className="text-sm font-medium text-destructive">Delete {selectedIds.size}?</span>
+                      <Button size="sm" variant="destructive" onClick={handleBulkDelete} disabled={isBulkDeleting}>
+                        {isBulkDeleting ? 'Deleting…' : 'Confirm'}
                       </Button>
-                    )}
-                    <Button size="sm" variant="ghost" onClick={() => { setSelectedIds(new Set()); setBulkConfirmDelete(false); }}>
-                      <X className="h-3.5 w-3.5" />
+                      <Button size="sm" variant="ghost" onClick={() => setBulkConfirmDelete(false)}>Cancel</Button>
+                    </>
+                  ) : (
+                    <Button size="sm" variant="outline" className="border-destructive/30 text-destructive hover:text-destructive" onClick={() => setBulkConfirmDelete(true)}>
+                      <Trash2 className="mr-1 h-3.5 w-3.5" />Delete
                     </Button>
-                  </div>
+                  )}
                 </div>
               )}
+            </div>
+          )}
 
-            {isLoading ? <PageLoader /> : pageRows.length === 0 ? (
-              activeFilterCount > 0 ? (
-                <div className="py-12 text-center">
-                  <p className="text-sm text-muted-foreground">No transactions match these filters.</p>
-                  <Button variant="outline" className="mt-3" onClick={clearFilters}>Clear filters</Button>
-                </div>
-                // Until the year's count is known (or if it failed), an empty month only
-                // says the month is empty: "No transactions yet" needs the count to be 0.
-              ) : isWholeMonth(filters) && fyCount !== 0 ? (
-                <div className="py-12 text-center">
-                  <p className="text-sm text-muted-foreground">Nothing in {periodName} yet.</p>
-                  <Button variant="outline" className="mt-3" onClick={() => setFilters((f) => ({ ...f, startDate: '', endDate: '' }))}>
-                    Show the whole year
-                  </Button>
-                </div>
+          {isLoading ? <PageLoader /> : pageRows.length === 0 ? (
+            activeFilterCount > 0 ? (
+              <div className="py-12 text-center">
+                <p className="font-display text-[18px] font-semibold">No transactions match</p>
+                <p className="mt-1 text-[14px] text-muted-foreground">Try another category or clear the filters.</p>
+                <Button variant="outline" className="mt-3" onClick={clearFilters}>Clear filters</Button>
+              </div>
+              // Until the year's count is known (or if it failed), an empty month only
+              // says the month is empty: "No transactions yet" needs the count to be 0.
+            ) : isWholeMonth(filters) && fyCount !== 0 ? (
+              <div className="py-12 text-center">
+                <p className="text-sm text-muted-foreground">Nothing in {periodName} yet.</p>
+                <Button variant="outline" className="mt-3" onClick={() => setFilters((f) => ({ ...f, startDate: '', endDate: '' }))}>
+                  Show the whole year
+                </Button>
+              </div>
+            ) : (
+              accountsLoaded && pickerAccounts.length === 0 ? (
+                // Nothing can be added or imported without an account, so that comes first.
+                <EmptyState
+                  icon={Landmark}
+                  title="No transactions yet"
+                  description="Transactions need a bank account to sit in. Add one, then import a statement or add entries by hand."
+                >
+                  <Button asChild className="h-11 px-[18px]"><Link to="/accounts">Add account</Link></Button>
+                  <Button variant="outline" className="h-11" onClick={() => setActiveTab('import')}>Import statement</Button>
+                </EmptyState>
               ) : (
-                accountsLoaded && pickerAccounts.length === 0 ? (
-                  // Nothing can be added or imported without an account, so that comes first.
-                  <EmptyState
-                    icon={Landmark}
-                    title="No transactions yet"
-                    description="Transactions need a bank account to sit in. Add one, then import a statement or add entries by hand."
-                  >
-                    <Button asChild className="h-11 px-[18px]"><Link to="/accounts">Add account</Link></Button>
-                    <Button variant="outline" className="h-11" onClick={() => setActiveTab('import')}>Import statement</Button>
-                  </EmptyState>
-                ) : (
-                  <EmptyState
-                    icon={Receipt}
-                    title="No transactions yet"
-                    description="Add your first transaction or import a bank statement to start tracking."
-                    actionLabel="Import a bank statement"
-                    onAction={() => setActiveTab('import')}
-                  />
-                )
+                <EmptyState
+                  icon={Receipt}
+                  title="No transactions yet"
+                  description="Add your first transaction or import a bank statement to start tracking."
+                  actionLabel="Import a bank statement"
+                  onAction={() => setActiveTab('import')}
+                />
               )
-            ) : detailTx ? (
-              <table className="mt-4 w-full table-fixed text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-xs font-semibold text-muted-foreground">
-                    <th className="py-2.5 pl-3">Payee</th>
-                    <th className="w-24 py-2.5">Date</th>
-                    <th className="w-28 py-2.5 pr-3 text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pageRows.map((tx) => {
-                    const selected = tx.id === detailTx.id;
-                    return (
-                      <tr key={tx.id} className={cn('border-b border-border last:border-0', selected && 'bg-primary/[0.06]')}>
-                        <td className="py-3 pl-3">
-                          <button type="button" onClick={() => setDetailId(tx.id)} data-open-tx={tx.id} aria-current={selected || undefined} className="flex w-full min-w-0 items-center gap-3 text-left">
-                            <MerchantTile name={tx.description} type={tx.type} size="sm" />
+            )
+          ) : (
+            <div className="mt-4">
+              {groupByDay(pageRows).map((day) => {
+                const spent = spentByDay.get(day.key) ?? 0;
+                return (
+                  <section key={day.key} aria-label={dayKeyLabel(day.key)}>
+                    <div className="flex items-center justify-between border-b border-border py-2 text-[12.5px] text-muted-foreground">
+                      <h3 className="font-semibold text-foreground">{dayKeyLabel(day.key)}</h3>
+                      {spent > 0 && <span>Spent <Amount v={spent} className="font-medium text-foreground" /></span>}
+                    </div>
+                    <ul>
+                      {day.rows.map((tx) => {
+                        const pickable = !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && canEdit(tx);
+                        const transfer = !!tx.transferPairId || tx.type === 'TRANSFER';
+                        return (
+                          <li
+                            key={tx.id}
+                            className={cn(
+                              'relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-border py-3 transition-colors last:border-b-0 hover:bg-muted/60',
+                              showMemberIndicator
+                                ? 'md:grid-cols-[36px_minmax(0,1fr)_150px_110px_190px_112px] lg:grid-cols-[36px_minmax(0,1fr)_170px_120px_220px_120px]'
+                                : 'md:grid-cols-[36px_minmax(0,1fr)_170px_220px_120px]',
+                              selecting && 'pl-8',
+                              selectedIds.has(tx.id) && 'bg-primary/5',
+                            )}
+                          >
+                            {selecting && pickable && (
+                              <input
+                                type="checkbox"
+                                checked={selectedIds.has(tx.id)}
+                                onChange={() => toggleSelect(tx.id)}
+                                className="absolute left-1.5 top-1/2 z-10 -translate-y-1/2 rounded"
+                                aria-label={`Select ${tx.description}`}
+                              />
+                            )}
+                            <MerchantTile name={tx.description} type={tx.type} />
                             <span className="min-w-0">
-                              <span className="block truncate font-semibold">{tx.description}</span>
-                              <span className="block truncate text-xs text-muted-foreground">
-                                {selected && <span className="font-bold uppercase text-primary-text">Selected · </span>}
-                                {tx.transferPairId ? transferLabel(tx) : tx.categoryName ?? 'Needs a category'}
+                              {/* The whole row opens the details. */}
+                              <button
+                                type="button"
+                                onClick={() => setDetailId(tx.id)}
+                                data-open-tx={tx.id}
+                                title={tx.description}
+                                className="block w-full truncate text-left text-[14px] font-medium after:absolute after:inset-0"
+                              >
+                                {tx.description}
+                              </button>
+                              <span className="block truncate text-[12.5px] text-muted-foreground md:hidden">
+                                {[transfer ? transferLabel(tx) : tx.categoryName ?? 'Needs a category', showMemberIndicator && tx.memberName ? memberFirstName(tx.memberName) : null].filter(Boolean).join(', ')}
                               </span>
                             </span>
-                          </button>
-                        </td>
-                        <td className="py-3">{shortDate(tx.date)}</td>
-                        <td className="py-3 pr-3 text-right font-bold"><TxAmount amount={tx.amount} type={tx.type} /></td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            ) : (<>
-              <div className="mt-4 hidden xl:block">
-                <table className="w-full table-fixed text-sm">
-                  <colgroup>
-                    <col className="w-9" />
-                    <col className="w-[9%]" />
-                    <col className={showMemberIndicator ? 'w-[27%]' : 'w-[34%]'} />
-                    <col className="w-[19%]" />
-                    <col className="w-[17%]" />
-                    {showMemberIndicator && <col className="w-[13%]" />}
-                    <col className="w-[13%]" />
-                  </colgroup>
-                  <thead>
-                    <tr className="border-b border-border text-left text-xs font-semibold text-muted-foreground">
-                      <th className="py-2.5">
-                        <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} className="rounded" aria-label="Select all on this page" />
-                      </th>
-                      <th className="py-2.5">Date</th>
-                      <th className="py-2.5">Description</th>
-                      <th className="py-2.5">Category</th>
-                      <th className="py-2.5">Account</th>
-                      {showMemberIndicator && <th className="py-2.5">Who</th>}
-                      <th className="py-2.5 text-right">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pageRows.map((tx) => (
-                      <tr key={tx.id} className={cn('border-b border-border last:border-0', selectedIds.has(tx.id) && 'bg-primary/5')}>
-                        <td className="py-3 align-middle">
-                          {!tx.transferPairId && !tx.sipId && !tx.sipTransactionId && canEdit(tx) && (
-                            <input type="checkbox" checked={selectedIds.has(tx.id)} onChange={() => toggleSelect(tx.id)} className="rounded" aria-label={`Select ${tx.description}`} />
-                          )}
-                        </td>
-                        <td className="py-3 align-middle whitespace-nowrap text-muted-foreground">{shortDate(tx.date)}</td>
-                        <td className="py-3 pr-3 align-middle">
-                          <div className="flex min-w-0 items-center gap-3">
-                            <MerchantTile name={tx.description} type={tx.type} />
-                            <button
-                              type="button"
-                              onClick={() => setDetailId(tx.id)} data-open-tx={tx.id}
-                              title={tx.description}
-                              className="min-w-0 truncate text-left font-semibold underline decoration-border-strong underline-offset-4 hover:decoration-foreground"
-                            >
-                              {tx.description}
-                            </button>
-                          </div>
-                        </td>
-                        <td className="py-3 pr-3 align-middle">{categoryPill(tx)}</td>
-                        <td className="py-3 pr-3 align-middle truncate text-muted-foreground" title={tx.bankAccountName}>{accountLabel(tx.bankAccountName) ?? '—'}</td>
-                        {showMemberIndicator && (
-                          <td className="py-3 pr-3 align-middle">
-                            {tx.memberName ? (
-                              <span className="flex min-w-0 items-center gap-2">
-                                <MemberAvatar name={tx.memberName} color={tx.memberColor ?? memberFallbackColors.get(tx.userId)} className="h-6 w-6 text-[10px]" />
-                                <span className="truncate">{memberFirstName(tx.memberName)}</span>
+                            <span className="hidden min-w-0 md:block">{categoryPill(tx)}</span>
+                            {showMemberIndicator && (
+                              <span className="hidden min-w-0 text-[13.5px] md:block">
+                                {tx.memberName ? (
+                                  <span className="flex min-w-0 items-center gap-2">
+                                    <MemberAvatar name={memberFirstName(tx.memberName)} color={tx.memberColor ?? memberFallbackColors.get(tx.userId)} className="h-[22px] w-[22px] text-[10px]" />
+                                    <span className="truncate">{memberFirstName(tx.memberName)}</span>
+                                  </span>
+                                ) : '—'}
                               </span>
-                            ) : '—'}
-                          </td>
-                        )}
-                        <td className="py-3 align-middle text-right font-bold"><TxAmount amount={tx.amount} type={tx.type} /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Until the table has room: a card per day, newest first, with the day's
-                  money in and out. */}
-              <div className="mt-4 space-y-4 xl:hidden">
-                {groupByDay(pageRows).map((day) => (
-                  <section key={day.key} aria-label={day.label}>
-                    <div className="mb-2 flex items-baseline justify-between px-1 text-xs font-semibold text-muted-foreground">
-                      <h3>{day.label}</h3>
-                      {day.hasTotal && (
-                        <span className="tabular-nums">
-                          {day.total < 0 ? '−' : day.total > 0 ? '+' : ''}₹{formatINRWhole(Math.abs(day.total))}
-                        </span>
-                      )}
-                    </div>
-                    <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-                      {day.rows.map((tx) => (
-                        <li key={tx.id} className={cn('relative flex items-center gap-3 px-4 py-3', selectedIds.has(tx.id) && 'bg-primary/5')}>
-                          {/* Picking rows is a bigger-screen job. */}
-                          {!tx.transferPairId && !tx.sipId && !tx.sipTransactionId && canEdit(tx) && (
-                            <input type="checkbox" checked={selectedIds.has(tx.id)} onChange={() => toggleSelect(tx.id)} className="relative z-10 hidden shrink-0 rounded md:block" aria-label={`Select ${tx.description}`} />
-                          )}
-                          <MerchantTile name={tx.description} type={tx.type} />
-                          <div className="min-w-0 flex-1">
-                            {/* The whole row opens the details. */}
-                            <button type="button" onClick={() => setDetailId(tx.id)} data-open-tx={tx.id} className="block w-full truncate text-left text-sm font-semibold after:absolute after:inset-0">
-                              {tx.description}
-                            </button>
-                            <p className="truncate text-xs text-muted-foreground">
-                              {[tx.transferPairId ? transferLabel(tx) : tx.categoryName ?? 'Needs a category', accountLabel(tx.bankAccountName), showMemberIndicator && tx.memberName ? memberFirstName(tx.memberName) : null].filter(Boolean).join(' · ')}
-                            </p>
-                          </div>
-                          <TxAmount amount={tx.amount} type={tx.type} className="text-sm font-bold" />
-                        </li>
-                      ))}
+                            )}
+                            <span className="hidden min-w-0 md:block">
+                              <span className="block truncate text-[13.5px]" title={tx.bankAccountName}>{accountLabel(tx.bankAccountName) ?? 'No account'}</span>
+                              {tx.paymentMode && <span className="block text-[12px] text-muted-foreground">{paymentModeLabel(tx.paymentMode)}</span>}
+                            </span>
+                            <span className="text-right text-[14px] font-semibold">
+                              <TxAmount amount={tx.amount} type={tx.type} transfer={transfer} />
+                            </span>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </section>
-                ))}
-              </div>
-            </>)}
-
-            {!isLoading && pageRows.length > 0 && (
-              <div className="mt-5 flex flex-wrap items-center gap-3">
-                <p className="text-sm text-muted-foreground">
-                  Showing {pageStart + 1}–{pageStart + pageRows.length} of {total.toLocaleString('en-IN')}
-                  {pickedMonth ? ` in ${periodName}` : ''}
-                  {!detailTx && ' · click a payee to open its details or attach a receipt'}
-                </p>
-                <div className="ml-auto flex flex-wrap gap-2">
-                  {!detailTx && (
-                    <Button variant="ghost" className="h-11" onClick={handleExport} disabled={exporting}>
-                      <Download className="h-4 w-4 mr-2" aria-hidden="true" />
-                      {exporting ? 'Exporting…' : 'Export CSV'}
-                    </Button>
-                  )}
-                  <Button variant="outline" className="h-11" onClick={() => setPageIndex(page - 1)} disabled={page === 0}>Previous</Button>
-                  {/* Not while a new search settles: the next page would belong to the old term. */}
-                  <Button variant="outline" className="h-11" onClick={goNext} disabled={!canGoNext || isFetchingNextPage || isSearchPending}>
-                    {isFetchingNextPage ? 'Loading…' : 'Next'}
-                  </Button>
-                </div>
-              </div>
-            )}
-          </section>
-
-          {detailTx && (
-            <TransactionDetailPane
-              tx={{ ...detailTx, bankAccountName: accountLabel(detailTx.bankAccountName) }}
-              categories={categories}
-              canEdit={canEdit(detailTx)}
-              canEditFields={!detailTx.transferPairId && !detailTx.sipId && !detailTx.sipTransactionId}
-              markAs={markAsFor(detailTx)}
-              linked={linkedLines(detailTx)}
-              chips={<>
-                {(detailTx.transferPairId || detailTx.refundForTransactionId || detailTx.sipId || detailTx.sipTransactionId || detailTx.insurancePolicyId) && categoryPill(detailTx)}
-                {(detailTx.refundedAmount ?? 0) > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-caution/[0.08] px-2.5 py-1 text-xs font-semibold text-caution-ink">
-                    Refunded <INRDisplay amount={detailTx.refundedAmount} />
-                  </span>
-                )}
-              </>}
-              subline={[
-                new Date(detailTx.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }),
-                accountLabel(detailTx.bankAccountName),
-              ].filter(Boolean).join(' · ')}
-              onClose={() => setDetailId(null)}
-              onEdit={!detailTx.transferPairId && !detailTx.sipId && !detailTx.sipTransactionId ? () => setEditingTx(detailTx) : undefined}
-              onDelete={() => setDeletingTx(detailTx)}
-              onDuplicate={detailTx.type !== 'TRANSFER' && !detailTx.sipId && !detailTx.sipTransactionId ? () => setDuplicateTx(detailTx) : undefined}
-              onDocuments={() => setDocumentsTx(detailTx)}
-            />
+                );
+              })}
+            </div>
           )}
-        </div>
+
+          {!isLoading && pageRows.length > 0 && (
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <p className="text-sm text-muted-foreground">
+                Showing {pageStart + 1}–{pageStart + pageRows.length} of {total.toLocaleString('en-IN')}
+                {pickedMonth ? ` in ${periodName}` : ''}
+              </p>
+              <div className="ml-auto flex flex-wrap gap-2">
+                <Button
+                  variant="ghost"
+                  className="hidden h-11 md:inline-flex"
+                  aria-pressed={selecting}
+                  onClick={() => { setSelecting((v) => !v); setSelectedIds(new Set()); setBulkConfirmDelete(false); }}
+                >
+                  {selecting ? 'Done selecting' : 'Select'}
+                </Button>
+                <Button variant="ghost" className="h-11" onClick={handleExport} disabled={exporting}>
+                  <Download className="mr-2 h-4 w-4" aria-hidden="true" />
+                  {exporting ? 'Exporting…' : 'Export CSV'}
+                </Button>
+                <Button variant="outline" className="h-11" onClick={() => setPageIndex(page - 1)} disabled={page === 0}>Previous</Button>
+                {/* Not while a new search settles: the next page would belong to the old term. */}
+                <Button variant="outline" className="h-11" onClick={goNext} disabled={!canGoNext || isFetchingNextPage || isSearchPending}>
+                  {isFetchingNextPage ? 'Loading…' : 'Next'}
+                </Button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeTab === 'transactions' && detailTx && (
+        <TransactionDetailPane
+          tx={{ ...detailTx, bankAccountName: accountLabel(detailTx.bankAccountName) }}
+          categories={categories}
+          canEdit={canEdit(detailTx)}
+          canEditFields={!detailTx.transferPairId && !detailTx.sipId && !detailTx.sipTransactionId}
+          markAs={markAsFor(detailTx)}
+          linked={linkedLines(detailTx)}
+          chips={<>
+            {(detailTx.transferPairId || detailTx.refundForTransactionId || detailTx.sipId || detailTx.sipTransactionId || detailTx.insurancePolicyId) && categoryPill(detailTx)}
+            {(detailTx.refundedAmount ?? 0) > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-caution/[0.08] px-2.5 py-1 text-xs font-semibold text-caution-ink">
+                Refunded <INRDisplay amount={detailTx.refundedAmount} />
+              </span>
+            )}
+          </>}
+          sub={[
+            detailTx.transferPairId ? transferLabel(detailTx) : detailTx.categoryName ?? 'Needs a category',
+            formatDate(detailTx.date),
+          ].join(', ')}
+          subline={[
+            accountLabel(detailTx.bankAccountName) ?? 'No account yet',
+            detailTx.paymentMode ? paymentModeLabel(detailTx.paymentMode) : null,
+          ].filter(Boolean).join(', ')}
+          onClose={() => setDetailId(null)}
+          onEdit={!detailTx.transferPairId && !detailTx.sipId && !detailTx.sipTransactionId ? () => setEditingTx(detailTx) : undefined}
+          onDelete={() => setDeletingTx(detailTx)}
+          onDuplicate={detailTx.type !== 'TRANSFER' && !detailTx.sipId && !detailTx.sipTransactionId ? () => setDuplicateTx(detailTx) : undefined}
+          onDocuments={() => setDocumentsTx(detailTx)}
+        />
       )}
 
       {/* Import always targets a concrete owner: the selected member, or the admin's own

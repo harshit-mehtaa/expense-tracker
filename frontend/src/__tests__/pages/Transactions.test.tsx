@@ -68,6 +68,20 @@ const RULE = {
   paymentMode: null, tags: [], gstAmount: null,
 };
 
+/** The list's summary line, the tiles, the daily strip, the tab counts and the detail
+ *  panel's payee history: empty by default. */
+const txExtras = () => [
+  http.get(url('/transactions/summary'), () => HttpResponse.json({ data: { count: 0, spent: 0, received: 0, byDay: [] } })),
+  http.get(url('/transactions/:id/payee-history'), () => HttpResponse.json({
+    data: { merchant: null, thisFY: 0, last6Months: [], monthsSeen: 0, recent: [] },
+  })),
+  http.get(url('/dashboard/daily-spend'), () => HttpResponse.json({ data: { month: '2026-12', days: new Array(31).fill(0), total: 0 } })),
+  http.get(url('/dashboard/flow-breakdown'), () => HttpResponse.json({
+    data: { fy: '2026-27', month: null, emi: 0, prepayments: 0, premiums: 0, advanceTax: null, transfersOut: 0, sipInvested: 0 },
+  })),
+  http.get(url('/subscriptions'), () => HttpResponse.json({ data: [] })),
+];
+
 // `recurringRequests`, when given, records each /recurring GET's `targetUserId` param
 // (present or absent, as MSW sees it — fetchRecurringRules string-concats it onto the
 // path rather than using axios `params`, so it must be read via
@@ -83,6 +97,7 @@ const txHandlers = (opts: {
       HttpResponse.json({ data: transactions, pagination: { ...PAGINATION, total: transactions.length } })),
     http.get(url('/budgets/vs-actuals'), () => HttpResponse.json({ data: [] })),
     http.get(url('/dashboard/cashflow'), () => HttpResponse.json({ data: [] })),
+    ...txExtras(),
     http.get(url('/category-rules'), () => HttpResponse.json({ data: [] })),
     http.get(url('/recurring'), ({ request }) => {
       recurringRequests?.push(new URL(request.url).searchParams.get('targetUserId'));
@@ -97,13 +112,18 @@ const txHandlers = (opts: {
   ];
 };
 
-/**
- * Every row action lives in the detail pane, opened by clicking the payee. jsdom renders
- * both the desktop table and the compact list, so each row has two payee buttons.
- */
+/** Every row action lives in the detail panel, a slide-over opened by clicking the payee. */
 async function openDetails(user: ReturnType<typeof userEvent.setup>, description = 'Grocery run') {
   await user.click((await screen.findAllByRole('button', { name: description }))[0]);
-  return screen.findByRole('region', { name: description });
+  return screen.findByRole('dialog', { name: description });
+}
+
+/** Bulk selection is a mode: turn it on (once), then tick the n-th row on the page. */
+async function pickRow(user: ReturnType<typeof userEvent.setup>, n: number) {
+  const toggle = screen.queryByRole('button', { name: 'Select' });
+  if (toggle) await user.click(toggle);
+  const boxes = (await screen.findAllByRole('checkbox')).filter((b) => /^Select (?!all)/.test(b.getAttribute('aria-label') ?? ''));
+  await user.click(boxes[n]);
 }
 
 describe('Transactions page — smoke', () => {
@@ -210,10 +230,11 @@ const ORDINARY_TRANSFER_TX = {
 };
 
 describe('Transactions page — category pill color (desktop) and the Refunded chip (detail pane)', () => {
-  // The desktop Category cell is a pill: the category name inside a span that carries
-  // the category's own colour as CSS vars. (The mobile list no longer has a chip.)
+  // The row's Category cell is a pill: the category name inside a span that carries
+  // the category's own colour as CSS vars (hidden on a phone, where a line says it).
   const pillOf = async () => {
-    const names = (await screen.findAllByText('Food')).filter((el) => el.closest('td'));
+    // The pill, not the phone-only line under the payee that also names the category.
+    const names = (await screen.findAllByText('Food')).filter((el) => el.closest('li') && !el.closest('.md\\:hidden'));
     expect(names.length).toBeGreaterThan(0);
     return names[0].parentElement as HTMLElement;
   };
@@ -330,7 +351,7 @@ describe('Transactions page — cash withdrawal labeling', () => {
   it('puts the label in the row\'s pill, with the route as its title, and lists the route in the detail pane', async () => {
     const user = userEvent.setup();
     renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers({ transactions: [ORDINARY_TRANSFER_TX] }) });
-    const label = (await screen.findAllByText('Transfer Debit')).find((el) => el.closest('td'))!;
+    const label = (await screen.findAllByText('Transfer Debit')).find((el) => el.closest('li') && !el.closest('.md\\:hidden'))!;
     expect(label.parentElement).toHaveAttribute('title', 'From HDFC Bank · To SBI ****9999');
 
     const pane = await openDetails(user, 'Move to savings');
@@ -766,11 +787,11 @@ describe('Transactions page — URL-driven tabs', () => {
     });
   });
 
-  it('Import is a tab: the header button opens it, and closing it returns to the list', async () => {
+  it('Import is a tab: picking it opens the panel, and closing it returns to the list', async () => {
     const user = userEvent.setup();
     renderPage(<><TransactionsPage /><SearchParamsProbe /></>, { route: '/transactions', handlers: txHandlers() });
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
-    await user.click(screen.getByRole('button', { name: /^import$/i }));
+    await user.click(screen.getByRole('tab', { name: /^import$/i }));
     expect(await screen.findByRole('region', { name: 'Import a bank statement' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Import a bank statement' })).toBeInTheDocument();
     expect(screen.getByTestId('search-params')).toHaveTextContent(/^tab=import$/);
@@ -850,7 +871,7 @@ describe('Transactions page — import result reports merchant memory', () => {
       ],
     });
     await screen.findAllByText('Grocery run');
-    await user.click(screen.getByRole('button', { name: /^import$/i }));
+    await user.click(screen.getByRole('tab', { name: /^import$/i }));
     await screen.findByRole('region', { name: 'Import a bank statement' });
     if (linkAccount) {
       const link = screen.getByLabelText('Import into') as HTMLSelectElement;
@@ -905,7 +926,7 @@ describe('Transactions page — import result reports merchant memory', () => {
     // Back on the list, now showing that year.
     const label = `FY ${previousFY.replace('-', '–')}`;
     expect(await screen.findByText(new RegExp(`transactions\\s+in ${label}$`))).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Period' })).toHaveDisplayValue(`All of ${label}`);
+    expect(within(screen.getByRole('radiogroup', { name: 'Period' })).getByRole('radio', { name: `All of ${label}` })).toHaveAttribute('aria-checked', 'true');
     expect(screen.queryByText(/you're viewing fy/i)).toBeNull();
   });
 
@@ -1070,7 +1091,7 @@ describe('Transactions page — import panel: steps, what we found, Back', () =>
       ],
     });
     await screen.findAllByText('Grocery run');
-    await user.click(screen.getByRole('button', { name: /^import$/i }));
+    await user.click(screen.getByRole('tab', { name: /^import$/i }));
     await screen.findByRole('region', { name: 'Import a bank statement' });
     const input = container.querySelector('input[type="file"][accept=".csv,.pdf"]') as HTMLInputElement;
     return { user, input };
@@ -1236,6 +1257,7 @@ describe('Transactions page — member filter persists across tabs', () => {
         }),
         http.get(url('/budgets/vs-actuals'), () => HttpResponse.json({ data: [] })),
         http.get(url('/dashboard/cashflow'), () => HttpResponse.json({ data: [] })),
+    ...txExtras(),
         http.get(url('/category-rules'), () => HttpResponse.json({ data: [] })),
         http.get(url('/recurring'), ({ request }) => {
           recurringRequests.push(new URL(request.url).searchParams.get('targetUserId'));
@@ -1252,12 +1274,16 @@ describe('Transactions page — member filter persists across tabs', () => {
     await pickMember(user, 'Ravi');
     await waitFor(() => expect(txRequests).toEqual([null, 'u-member']));
 
-    await user.click(screen.getByRole('tab', { name: /^recurring$/i }));
+    await user.click(screen.getByRole('tab', { name: /^recurring\b/i }));
     await screen.findByRole('heading', { level: 2, name: 'Rules' });
     // The regression this guards: before the fix, RecurringRulesPage held its own
     // independent viewUserId state and this request would carry no targetUserId param
-    // at all (null). Asserting the full array, not just the last entry.
-    await waitFor(() => expect(recurringRequests).toEqual(['u-member']));
+    // at all (null). The Recurring tab's count is fetched from the list tab too, so the
+    // whole-family request comes first; every one after the pick must carry the member.
+    await waitFor(() => expect(recurringRequests).toContain('u-member'));
+    const afterPick = recurringRequests.slice(recurringRequests.indexOf('u-member'));
+    expect(afterPick.every((id) => id === 'u-member')).toBe(true);
+    expect(recurringRequests.slice(0, recurringRequests.indexOf('u-member'))).toEqual([null]);
     expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/);
 
     await user.click(screen.getByRole('tab', { name: /^transactions$/i }));
@@ -1295,10 +1321,10 @@ describe('Transactions page — member filter persists across tabs', () => {
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
     expect(await screen.findByText('Mine + shared')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Whose money to show' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: /member/i })).not.toBeInTheDocument();
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('tab', { name: /^recurring$/i }));
+    await user.click(screen.getByRole('tab', { name: /^recurring\b/i }));
     await screen.findByRole('heading', { level: 2, name: 'Rules' });
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
     // A member's view is always their own, so no own-data note either.
@@ -1314,7 +1340,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     // The transactions list really is family-wide, so no note.
     expect(screen.queryByText(/Showing your own data/)).toBeNull();
 
-    await user.click(screen.getByRole('tab', { name: /^recurring$/i }));
+    await user.click(screen.getByRole('tab', { name: /^recurring\b/i }));
     await screen.findByRole('heading', { level: 2, name: 'Rules' });
     // Recurring can't express true family-wide scope (backend falls back to the
     // admin's own data when unselected) — the page must say so, not lie.
@@ -1326,7 +1352,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     await pickMember(user, 'Ravi');
     await waitFor(() => expect(screen.queryByText(/Showing your own data/)).toBeNull());
 
-    await user.click(screen.getByRole('tab', { name: /^recurring$/i }));
+    await user.click(screen.getByRole('tab', { name: /^recurring\b/i }));
     await screen.findByRole('heading', { level: 2, name: 'Rules' });
     expect(screen.queryByText(/Showing your own data/)).toBeNull();
   });
@@ -1469,7 +1495,7 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
     // own; the app-wide switch scopes both.
     await pickMember(user, 'Ravi');
 
-    await user.click(screen.getByRole('tab', { name: /^recurring$/i }));
+    await user.click(screen.getByRole('tab', { name: /^recurring\b/i }));
     await screen.findByRole('button', { name: 'Gym membership' });
     expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/);
 
@@ -1617,10 +1643,8 @@ describe('Transactions page — search', () => {
     });
 
     await findSearch();
-    // The type chips sit behind "More filters".
-    await user.click(screen.getByRole('button', { name: 'More filters' }));
-    // Chips are click-driven, not typed — they must not be debounced.
-    await user.click(screen.getByRole('button', { name: /^expense$/i }));
+    // The Type select is click-driven, not typed — it must not be debounced.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Type' }), 'EXPENSE');
 
     await waitFor(() => expect(seenTypeParams).toContain('EXPENSE'));
   });
@@ -1718,20 +1742,94 @@ describe('Transactions page — filter row and pager', () => {
     const lastDay = String(new Date(y, m, 0).getDate()).padStart(2, '0');
     await waitFor(() => expect(seen.at(-1)?.get('startDate')).toBe(`${thisMonth}-01`));
     expect(seen.at(-1)?.get('endDate')).toBe(`${thisMonth}-${lastDay}`);
-    const period = screen.getByRole('combobox', { name: 'Period' });
-    expect(period).toHaveValue(`m:${y}-${m}`);
+    const period = screen.getByRole('radiogroup', { name: 'Period' });
+    const monthChip = within(period).getByRole('radio', { name: `${new Date(y, m - 1, 1).toLocaleString('en-IN', { month: 'long' })} ${y}` });
+    expect(monthChip).toHaveAttribute('aria-checked', 'true');
     // Nothing narrows the list: no count badge on More filters.
     expect(screen.getByRole('button', { name: 'More filters' }).textContent).toBe('');
 
     // The whole year clears both dates.
-    await user.selectOptions(period, 'fy');
+    await user.click(within(period).getByRole('radio', { name: /^All/ }));
     await waitFor(() => expect(seen.at(-1)?.get('startDate')).toBeNull());
     expect(seen.at(-1)?.get('endDate')).toBeNull();
 
     // And back to the month.
-    await user.selectOptions(period, `m:${y}-${m}`);
+    await user.click(monthChip);
     await waitFor(() => expect(seen.at(-1)?.get('startDate')).toBe(`${thisMonth}-01`));
     expect(screen.getByText(/transactions\s+this financial year$/)).toBeInTheDocument();
+  });
+
+  it('a day on the Daily spending strip narrows the list to it; its chip, or the day again, brings the month back', async () => {
+    const user = userEvent.setup();
+    const seen: URLSearchParams[] = [];
+    const month = getISTMonthKey(new Date());
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        listHandler(seen),
+        http.get(url('/dashboard/daily-spend'), () => HttpResponse.json({ data: { month, days: [500, ...new Array(30).fill(0)], total: 500 } })),
+        ...txHandlers().slice(1),
+      ],
+    });
+    const strip = await screen.findByRole('region', { name: 'Daily spending' });
+    const first = await within(strip).findByRole('button', { name: /^\w{3}, 01\/.*: spent ₹500$/ });
+    await user.click(first);
+    await waitFor(() => expect(seen.at(-1)?.get('startDate')).toBe(`${month}-01`));
+    expect(seen.at(-1)?.get('endDate')).toBe(`${month}-01`);
+    expect(first).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: /only\. Show all days$/ }));
+    await waitFor(() => expect(seen.at(-1)?.get('endDate')).not.toBe(`${month}-01`));
+    expect(seen.at(-1)?.get('startDate')).toBe(`${month}-01`);
+
+    await user.click(first);
+    await waitFor(() => expect(seen.at(-1)?.get('endDate')).toBe(`${month}-01`));
+    await user.click(first);
+    await waitFor(() => expect(seen.at(-1)?.get('endDate')).not.toBe(`${month}-01`));
+  });
+
+  it('Another period picks an earlier month, or another year', async () => {
+    const user = userEvent.setup();
+    const seen: URLSearchParams[] = [];
+    renderPage(<TransactionsPage />, { route: '/transactions', handlers: [listHandler(seen), ...txHandlers().slice(1)] });
+    await screen.findAllByText('Grocery run');
+    const other = screen.getByRole('combobox', { name: 'Another period' });
+    const earlier = within(other).queryAllByRole('option').filter((o) => (o as HTMLOptionElement).value.startsWith('m:'));
+    if (earlier.length) {
+      const value = (earlier[0] as HTMLOptionElement).value;
+      await user.selectOptions(other, value);
+      const [y, m] = value.slice(2).split('-').map(Number);
+      await waitFor(() => expect(seen.at(-1)?.get('startDate')).toBe(`${y}-${String(m).padStart(2, '0')}-01`));
+      // An earlier month is not one of the chips, so none of them is picked.
+      expect(within(screen.getByRole('radiogroup', { name: 'Period' })).queryByRole('radio', { checked: true })).toBeNull();
+    }
+    await user.selectOptions(other, `fy:${getPreviousFY(getCurrentFY())}`);
+    expect(await screen.findByText(new RegExp(`transactions\\s+in FY ${getPreviousFY(getCurrentFY()).replace('-', '–')}$`))).toBeInTheDocument();
+  });
+
+  it('the Recurring and Subscriptions tabs carry their counts', async () => {
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        http.get(url('/subscriptions'), () => HttpResponse.json({ data: [{ id: 's1' }, { id: 's2' }] })),
+        ...txHandlers({ rules: [RULE] }),
+      ],
+    });
+    expect(await screen.findByRole('tab', { name: 'Recurring 1' })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'Subscriptions 2' })).toBeInTheDocument();
+  });
+
+  it('Select turns on row checkboxes for bulk actions, and Done selecting turns them off', async () => {
+    const user = userEvent.setup();
+    renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers() });
+    await screen.findAllByText('Grocery run');
+    expect(screen.queryByRole('checkbox', { name: 'Select Grocery run' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Select' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Grocery run' }));
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Done selecting' }));
+    expect(screen.queryByRole('checkbox', { name: 'Select Grocery run' })).toBeNull();
+    expect(screen.queryByText('1 selected')).toBeNull();
   });
 
   it('a month with nothing in it offers the whole year, when the year has some', async () => {
@@ -1754,29 +1852,34 @@ describe('Transactions page — filter row and pager', () => {
     expect(screen.getByText(/^12 transactions\s+this financial year$/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Show the whole year' }));
     expect(await screen.findAllByText(TX.description)).not.toHaveLength(0);
-    expect(screen.getByRole('combobox', { name: 'Period' })).toHaveValue('fy');
+    expect(within(screen.getByRole('radiogroup', { name: 'Period' })).getByRole('radio', { name: /^All/ })).toHaveAttribute('aria-checked', 'true');
   });
 
-  it('below the table breakpoint, groups rows into a card per day with its money in and out', async () => {
+  it('groups rows under a header per IST day, with that day\'s spending from the summary', async () => {
     renderPage(<TransactionsPage />, {
       route: '/transactions',
-      handlers: txHandlers({
-        transactions: [
-          TX, // Sun 1 Jun, ₹1,25,000 out
-          { ...TX, id: 'tx-salary', description: 'Salary', type: 'INCOME', amount: 50000 },
-          { ...TX, id: 'tx-petrol', description: 'Petrol', amount: 200, date: '2025-05-30T06:00:00.000Z' },
-        ],
-      }),
+      handlers: [
+        // The summary covers every page, so its day totals win over the rows on screen.
+        http.get(url('/transactions/summary'), () => HttpResponse.json({
+          data: { count: 3, spent: 125200, received: 50000, byDay: [{ date: '2025-05-30', spent: 200 }, { date: '2025-06-01', spent: 125000 }] },
+        })),
+        ...txHandlers({
+          transactions: [
+            TX, // Sun 1 Jun, ₹1,25,000 out
+            { ...TX, id: 'tx-salary', description: 'Salary', type: 'INCOME', amount: 50000 },
+            { ...TX, id: 'tx-petrol', description: 'Petrol', amount: 200, date: '2025-05-30T06:00:00.000Z' },
+          ],
+        }),
+      ],
     });
-    const sunday = await screen.findByRole('region', { name: 'Sun, 1 Jun' });
-    expect(within(sunday).getByText('−₹75,000')).toBeInTheDocument();
+    const sunday = await screen.findByRole('region', { name: 'Sun, 01/06/2025' });
+    expect(within(sunday).getByText('Spent')).toHaveTextContent('Spent ₹1,25,000');
     expect(within(sunday).getAllByRole('listitem').map((li) => li.querySelector('button')?.textContent))
       .toEqual(['Grocery run', 'Salary']);
-    // The date is in the heading, so the row says what and where.
-    expect(within(sunday).getAllByText(/^Food · HDFC Bank/)).toHaveLength(2);
-    const friday = screen.getByRole('region', { name: 'Fri, 30 May' });
-    // One row that day, so its total and its amount read the same.
-    expect(within(friday).getAllByText('−₹200')).toHaveLength(2);
+    const friday = screen.getByRole('region', { name: 'Fri, 30/05/2025' });
+    expect(within(friday).getByText('Spent')).toHaveTextContent('Spent ₹200');
+    // The summary line: everything matched, not just this page.
+    expect(screen.getByText(/^3 transactions,/)).toHaveTextContent('3 transactions, ₹1,25,200 spent, ₹50,000 in');
   });
 
   it('with no account yet, says one comes first and offers to add it', async () => {
@@ -1905,31 +2008,69 @@ describe('Transactions page — detail pane', () => {
     expect(within(screen.getByRole('group', { name: 'Kind' })).getByRole('button', { name: 'Expense' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('Close details closes the pane and brings back the filter row', async () => {
+  it('opens in a slide-over over the list, and Close or Escape shuts it', async () => {
     const user = userEvent.setup();
     renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers() });
     const pane = await openDetails(user);
-    // While a row is open, the list narrows and its filter row steps aside.
-    expect(screen.queryByRole('textbox', { name: 'Search transactions' })).toBeNull();
+    expect(within(pane).getByText('Food, 01/06/2025')).toBeInTheDocument();
     expect(within(pane).getByText('−₹1,25,000')).toBeInTheDocument();
 
-    await user.click(within(pane).getByRole('button', { name: 'Close details' }));
-    expect(screen.queryByRole('region', { name: 'Grocery run' })).toBeNull();
+    await user.click(within(pane).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Grocery run' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Search transactions' })).toBeInTheDocument();
+
+    await openDetails(user);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Grocery run' })).toBeNull();
   });
 
-  it('opening a row moves focus to the pane title, and closing hands it back to the row', async () => {
+  it('moves focus into the panel, and closing hands it back to the row', async () => {
     const user = userEvent.setup();
     renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers() });
     const pane = await openDetails(user);
-    expect(within(pane).getByRole('heading', { level: 2, name: 'Grocery run' })).toHaveFocus();
+    await waitFor(() => expect(pane.contains(document.activeElement)).toBe(true));
 
-    await user.click(within(pane).getByRole('button', { name: 'Close details' }));
-    expect(document.activeElement).toHaveAttribute('data-open-tx');
+    await user.click(within(pane).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-open-tx'));
     expect(document.activeElement).toHaveTextContent('Grocery run');
   });
 
-  it('Add receipt or warranty opens the documents dialog for that row', async () => {
+  it('shows what the same owner has paid the merchant: three stats, six months and the latest rows', async () => {
+    const user = userEvent.setup();
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        http.get(url('/transactions/:id/payee-history'), ({ params }) => HttpResponse.json({
+          data: {
+            merchant: params.id === 'tx-1' ? 'BigBasket' : null,
+            thisFY: 342000,
+            last6Months: ['2025-01', '2025-02', '2025-03', '2025-04', '2025-05', '2025-06'].map((month, k) => ({ month, total: k * 1000 })),
+            monthsSeen: 5,
+            recent: [{ id: 'r1', date: '2025-05-12T05:00:00.000Z', amount: 2846, description: 'BigBasket' }],
+          },
+        })),
+        ...txHandlers(),
+      ],
+    });
+    const pane = await openDetails(user);
+    expect(await within(pane).findByText('History at BigBasket')).toBeInTheDocument();
+    expect(within(pane).getByText('This FY').nextElementSibling).toHaveTextContent('₹3.42L');
+    expect(within(pane).getByText('Months seen').nextElementSibling).toHaveTextContent('5 of 12');
+    const recent = within(pane).getByRole('list', { name: 'Recent at BigBasket' });
+    expect(recent).toHaveTextContent('12/05/2025');
+    expect(within(recent).getByText('−₹2,846')).toHaveClass('text-warning-ink');
+  });
+
+  it('shows no payee history for a narration it cannot name', async () => {
+    const user = userEvent.setup();
+    renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers() });
+    const pane = await openDetails(user);
+    expect(within(pane).getByText('Receipt')).toBeInTheDocument();
+    expect(within(pane).queryByText(/^History at/)).toBeNull();
+    expect(within(pane).queryByText('This FY')).toBeNull();
+  });
+
+  it('Attach a receipt opens the documents dialog for that row', async () => {
     const user = userEvent.setup();
     const asked: Array<string | null> = [];
     renderPage(<TransactionsPage />, {
@@ -1944,7 +2085,7 @@ describe('Transactions page — detail pane', () => {
     });
     const pane = await openDetails(user);
     await waitFor(() => expect(asked).toContain('tx-1'));
-    await user.click(within(pane).getByRole('button', { name: /Add receipt or warranty/ }));
+    await user.click(within(pane).getByRole('button', { name: /Attach a receipt/ }));
     expect(await screen.findByRole('heading', { level: 2, name: 'Documents' })).toBeInTheDocument();
   });
 });
@@ -2013,7 +2154,7 @@ describe('Transactions page — category ↔ type (edit + bulk re-categorize)', 
 
     const dialog = await openEdit(user);
     // Rows no longer carry tag chips: the pane's Tags field is where a row's tags show.
-    const pane = screen.getByRole('region', { name: 'Grocery run' });
+    const pane = screen.getByRole('dialog', { name: 'Grocery run' });
     expect(within(pane).getByLabelText('Tags')).toHaveValue('groceries, family');
     const tags = within(dialog).getByLabelText('Tags (optional)');
     expect(tags).toHaveValue('groceries, family');
@@ -2095,7 +2236,7 @@ describe('Transactions page — category ↔ type (edit + bulk re-categorize)', 
     });
     await screen.findAllByText('Grocery run');
     const user = userEvent.setup();
-    await user.click(within(screen.getAllByRole('row')[1]).getByRole('checkbox'));
+    await pickRow(user, 0);
     const picker = screen.getByDisplayValue(/assign category/i);
     await within(picker).findByRole('option', { name: 'Rent' });
     expect(within(picker).queryByRole('option', { name: 'Gold' })).toBeNull();
@@ -2117,8 +2258,8 @@ describe('Transactions page — category ↔ type (edit + bulk re-categorize)', 
     });
     await screen.findAllByText('Grocery run');
 
-    await user.click(within(screen.getAllByRole('row')[1]).getByRole('checkbox'));
-    await user.click(within(screen.getAllByRole('row')[2]).getByRole('checkbox'));
+    await pickRow(user, 0);
+    await pickRow(user, 1);
     await user.selectOptions(screen.getByDisplayValue(/assign category/i), 'cat-rent');
     await user.click(screen.getByRole('button', { name: /^apply$/i }));
 
@@ -2139,8 +2280,8 @@ describe('Transactions page — category ↔ type (edit + bulk re-categorize)', 
     });
     await screen.findAllByText('Grocery run');
 
-    await user.click(within(screen.getAllByRole('row')[1]).getByRole('checkbox'));
-    await user.click(within(screen.getAllByRole('row')[2]).getByRole('checkbox'));
+    await pickRow(user, 0);
+    await pickRow(user, 1);
     await user.selectOptions(screen.getByDisplayValue(/assign category/i), 'cat-rent');
     await user.click(screen.getByRole('button', { name: /^apply$/i }));
 
@@ -2159,7 +2300,7 @@ describe('Transactions page — category ↔ type (edit + bulk re-categorize)', 
     });
     await screen.findAllByText('Grocery run');
 
-    await user.click(within(screen.getAllByRole('row')[1]).getByRole('checkbox'));
+    await pickRow(user, 0);
     await user.selectOptions(screen.getByDisplayValue(/assign category/i), 'cat-rent');
     await user.click(screen.getByRole('button', { name: /^apply$/i }));
 
@@ -2196,8 +2337,8 @@ describe('Transactions page — bulk Set account', () => {
 
   async function selectBoth(user: ReturnType<typeof userEvent.setup>) {
     await screen.findAllByText('Grocery run');
-    await user.click(within(screen.getAllByRole('row')[1]).getByRole('checkbox'));
-    await user.click(within(screen.getAllByRole('row')[2]).getByRole('checkbox'));
+    await pickRow(user, 0);
+    await pickRow(user, 1);
   }
 
   it('offers only active, non-cash accounts', async () => {
@@ -2327,7 +2468,7 @@ describe('Transactions page — edit/delete/import/bulk/convert cache invalidati
     });
     await screen.findAllByText('Grocery run');
 
-    await user.click(within(screen.getAllByRole('row')[1]).getByRole('checkbox'));
+    await pickRow(user, 0);
     await user.click(screen.getByRole('button', { name: /^delete$/i }));
     await user.click(screen.getByRole('button', { name: /^confirm$/i }));
 
@@ -2349,7 +2490,7 @@ describe('Transactions page — edit/delete/import/bulk/convert cache invalidati
     await screen.findAllByText('Grocery run');
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
-    await user.click(screen.getByRole('button', { name: /^import$/i }));
+    await user.click(screen.getByRole('tab', { name: /^import$/i }));
     await screen.findByRole('region', { name: 'Import a bank statement' });
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
     const file = new File(['date,amount\n2025-06-01,100'], 'statement.csv', { type: 'text/csv' });
@@ -2372,7 +2513,7 @@ describe('Transactions page — edit/delete/import/bulk/convert cache invalidati
 
     // Row 0 is the desktop table's header ('Select all'); row 1 is the first (only)
     // data row in this fixture — scoping avoids accidentally clicking select-all.
-    await user.click(within(screen.getAllByRole('row')[1]).getByRole('checkbox'));
+    await pickRow(user, 0);
     await user.click(screen.getByRole('button', { name: /^delete$/i }));
     await user.click(screen.getByRole('button', { name: /^confirm$/i }));
 
@@ -2396,7 +2537,7 @@ describe('Transactions page — edit/delete/import/bulk/convert cache invalidati
 
     // Row 0 is the desktop table's header ('Select all'); row 1 is the first (only)
     // data row in this fixture — scoping avoids accidentally clicking select-all.
-    await user.click(within(screen.getAllByRole('row')[1]).getByRole('checkbox'));
+    await pickRow(user, 0);
     await user.selectOptions(screen.getByDisplayValue(/assign category/i), 'cat-rent');
     await user.click(screen.getByRole('button', { name: /^apply$/i }));
 
@@ -2697,7 +2838,7 @@ describe('link dialogs: suggested from history', () => {
   it('transfer: ignores a suggested account that is not offered', async () => {
     const { modal } = await openDialog(/Transfer between my accounts/, 'Mark as Transfer',
       transferHandlers({ transfer: { accountId: 'acc-gone', count: 5, total: 6, reason: 'usual' } }));
-    await screen.findByRole('option', { name: /ICICI Card/ });
+    await within(modal).findByRole('option', { name: /ICICI Card/ });
     expect(within(modal).getByRole('combobox', { name: 'To account' })).toHaveValue('');
     expect(within(modal).queryByText(FROM_HISTORY)).not.toBeInTheDocument();
   });
@@ -2731,7 +2872,7 @@ describe('link dialogs: suggested from history', () => {
   it('transfer: names no alternatives when one of them is not offered', async () => {
     const { modal } = await openDialog(/Transfer between my accounts/, 'Mark as Transfer',
       transferHandlers({ alternatives: { transfer: ['acc-card', 'acc-gone'], sip: [], policy: [] } }));
-    await screen.findByRole('option', { name: /ICICI Card/ });
+    await within(modal).findByRole('option', { name: /ICICI Card/ });
     expect(within(modal).queryByText(/this merchant usually goes to/i)).not.toBeInTheDocument();
   });
 
@@ -2830,7 +2971,7 @@ describe('upload size limits (checked before uploading)', () => {
     const { container } = renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers() });
     await screen.findAllByText('Grocery run');
 
-    await user.click(screen.getByRole('button', { name: /^import$/i }));
+    await user.click(screen.getByRole('tab', { name: /^import$/i }));
     await screen.findByRole('region', { name: 'Import a bank statement' });
     const input = container.querySelector('input[type="file"][accept=".csv,.pdf"]') as HTMLInputElement;
     await user.upload(input, fileOfSize('huge.csv', 'text/csv', 15 * 1024 * 1024 + 1));
@@ -2845,7 +2986,7 @@ describe('upload size limits (checked before uploading)', () => {
     const { container } = renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers() });
     await screen.findAllByText('Grocery run');
 
-    await user.click(screen.getByRole('button', { name: /^import$/i }));
+    await user.click(screen.getByRole('tab', { name: /^import$/i }));
     await screen.findByRole('region', { name: 'Import a bank statement' });
     const input = container.querySelector('input[type="file"][accept=".csv,.pdf"]') as HTMLInputElement;
     await user.upload(input, fileOfSize('huge.csv', 'text/csv', 15 * 1024 * 1024 + 1));
@@ -2864,7 +3005,7 @@ describe('upload size limits (checked before uploading)', () => {
     await screen.findAllByText('Grocery run');
 
     const pane = await openDetails(user);
-    await user.click(within(pane).getByRole('button', { name: /Add receipt or warranty/ }));
+    await user.click(within(pane).getByRole('button', { name: /Attach a receipt/ }));
     // Level 2: the pane's own "Documents" section heading is an h3.
     await screen.findByRole('heading', { level: 2, name: 'Documents' });
     const input = container.querySelector('input[type="file"][accept^=".pdf"]') as HTMLInputElement;
@@ -2914,23 +3055,41 @@ describe('Transactions page — stat tiles', () => {
       }),
       // Ahead of txHandlers' empty default: MSW answers with the first match.
       http.get(url('/dashboard/cashflow'), () => HttpResponse.json({ data: CASHFLOW })),
+      ...txExtras(),
       ...txHandlers().slice(1),
     ];
   }
 
-  it("shows this month's money in, out and a signed net, plus the uncategorized count", async () => {
+  it("shows this month's money in, spent, EMIs and transfers, from cash flow, daily spend and the flow breakdown", async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-10T06:00:00Z'));
+    const asked: string[] = [];
     try {
-      renderPage(<TransactionsPage />, { route: '/transactions', handlers: statHandlers([]) });
-      const tiles = await screen.findByLabelText('This month');
+      renderPage(<TransactionsPage />, {
+        route: '/transactions',
+        handlers: [
+          http.get(url('/dashboard/daily-spend'), ({ request }) => {
+            asked.push(`daily:${new URL(request.url).searchParams.get('month')}`);
+            return HttpResponse.json({ data: { month: '2026-12', days: [41360, ...new Array(30).fill(0)], total: 41360 } });
+          }),
+          http.get(url('/dashboard/flow-breakdown'), ({ request }) => {
+            asked.push(`flow:${new URL(request.url).searchParams.get('month')}`);
+            return HttpResponse.json({
+              data: { fy: '2026-27', month: '2026-12', emi: 61810, prepayments: 0, premiums: 0, advanceTax: null, transfersOut: 100000, sipInvested: 55000 },
+            });
+          }),
+          ...statHandlers([]),
+        ],
+      });
+      const tiles = await screen.findByRole('group', { name: 'December at a glance' });
       await within(tiles).findByText('₹3,18,000');
-      expect(within(tiles).getByRole('region', { name: 'Money in · Dec' })).toHaveTextContent('₹3,18,000');
-      expect(within(tiles).getByRole('region', { name: 'Money out · Dec' })).toHaveTextContent('₹3,41,360');
-      const net = within(tiles).getByRole('region', { name: 'Net' });
-      expect(net).toHaveTextContent('−₹23,360');
-      expect(within(net).getByText('−₹23,360')).toHaveClass('text-danger-ink');
-      expect(await within(tiles).findByText('6')).toBeInTheDocument();
+      expect(within(tiles).getByText('₹3,18,000')).toHaveClass('text-success-ink');
+      expect(await within(tiles).findByText('₹41,360')).toHaveClass('text-warning-ink');
+      expect(await within(tiles).findByText('₹61,810')).toBeInTheDocument();
+      expect(within(tiles).getByText('₹1,55,000')).toBeInTheDocument();
+      expect(within(tiles).getByText('Not counted as spending')).toBeInTheDocument();
+      expect(asked).toEqual(expect.arrayContaining(['daily:2026-12', 'flow:2026-12']));
+      expect(await screen.findByRole('button', { name: 'Needs a category 6' })).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
@@ -2960,7 +3119,8 @@ describe('Transactions page — stat tiles', () => {
     await user.click(screen.getByRole('checkbox', { name: /rent/i }));
     await waitFor(() => expect(seen.at(-1)?.categoryId).toBeTruthy());
 
-    await user.click(screen.getByRole('button', { name: 'Review them' }));
+    const chip = await screen.findByRole('button', { name: /^Needs a category/ });
+    await user.click(chip);
     await waitFor(() => expect(seen.at(-1)?.uncategorized).toBe('true'));
     expect(seen.at(-1)?.categoryId).toBeNull();
     expect(picker).toHaveTextContent('Any category');
@@ -2968,7 +3128,7 @@ describe('Transactions page — stat tiles', () => {
     expect(picker).toHaveAccessibleDescription('Not used while showing transactions that need a category.');
     expect(screen.queryByRole('checkbox', { name: /rent/i })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Show all transactions' }));
+    await user.click(chip);
     await waitFor(() => expect(seen.at(-1)?.uncategorized).toBeNull());
     expect(seen.at(-1)?.categoryId).toBeTruthy();
     expect(picker).toHaveTextContent('1 selected');
@@ -2977,31 +3137,31 @@ describe('Transactions page — stat tiles', () => {
     expect(screen.queryByRole('checkbox', { name: /rent/i })).toBeNull();
   });
 
-  it('a phone gets the same filter as a "Needs a category" chip, in step with the tile', async () => {
+  it('the "Needs a category" chip narrows the list to uncategorized rows, and toggles back', async () => {
     const user = userEvent.setup();
     const listRequests: string[] = [];
     renderPage(<TransactionsPage />, { route: '/transactions', handlers: statHandlers(listRequests) });
-    const chip = await screen.findByRole('button', { name: 'Needs a category' });
+    const chip = await screen.findByRole('button', { name: 'Needs a category 6' });
     expect(chip).toHaveAttribute('aria-pressed', 'false');
     await user.click(chip);
     await waitFor(() => expect(listRequests.at(-1)).toBe('true'));
     expect(chip).toHaveAttribute('aria-pressed', 'true');
-    expect(await screen.findByRole('button', { name: 'Show all transactions' })).toBeInTheDocument();
+    await user.click(chip);
+    await waitFor(() => expect(listRequests.at(-1)).toBe(''));
+    expect(chip).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('"Review them" narrows the list to uncategorized rows, and toggles back', async () => {
-    const user = userEvent.setup();
-    const listRequests: string[] = [];
-    renderPage(<TransactionsPage />, { route: '/transactions', handlers: statHandlers(listRequests) });
-    const review = await screen.findByRole('button', { name: 'Review them' });
-    expect(review).toHaveAttribute('aria-pressed', 'false');
-
-    await user.click(review);
-    await waitFor(() => expect(listRequests).toContain('true'));
-    const showAll = screen.getByRole('button', { name: 'Show all transactions' });
-    expect(showAll).toHaveAttribute('aria-pressed', 'true');
-
-    await user.click(showAll);
-    expect(await screen.findByRole('button', { name: 'Review them' })).toBeInTheDocument();
+  it('hides the chip when nothing needs a category', async () => {
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        http.get(url('/transactions'), ({ request }) => (new URL(request.url).searchParams.get('uncategorized') === 'true'
+          ? HttpResponse.json({ data: [], pagination: { ...PAGINATION, total: 0 } })
+          : HttpResponse.json({ data: [TX], pagination: PAGINATION }))),
+        ...txHandlers().slice(1),
+      ],
+    });
+    await screen.findAllByText('Grocery run');
+    expect(screen.queryByRole('button', { name: /^Needs a category/ })).toBeNull();
   });
 });
