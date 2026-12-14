@@ -3,7 +3,7 @@
  * distinct from the "No loans added yet" empty state.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import LoansPage from '@/pages/loans/Loans';
@@ -65,11 +65,23 @@ const SCHEDULE = {
   summary: { totalInterest: 1234567, remainingMonths: 3 },
 };
 
+/** This FY's interest so far, estimated by the backend from each loan's terms. */
+const INTEREST_PAID = {
+  fy: 2027, total: 245000, estimated: true,
+  byLoan: [{ loanId: 'l-1', lenderName: 'HDFC Home Loan', loanType: 'HOME', interest: 245000, emis: 9 }],
+};
+const STATEMENT = { assets: {}, totalAssets: 20000000, totalLiabilities: 4000000, netWorth: 16000000 };
+
+/** The table, not its phone list: TableWrap renders both in jsdom. */
+const loansTable = () => within(within(screen.getByRole('region', { name: 'Loans' })).getByRole('table'));
+
 const loanHandlers = (loans: unknown[] = [LOAN]) => [
   http.get(url('/loans'), () => HttpResponse.json({ data: loans })),
   http.get(url('/assets'), () => HttpResponse.json({ data: ASSETS })),
   http.post(url('/loans/derive'), () => HttpResponse.json({ data: DERIVED })),
-  http.get(url('/loans/l-1/prepayments'), () => HttpResponse.json({ data: [] })),
+  http.get(url('/loans/interest-paid'), () => HttpResponse.json({ data: INTEREST_PAID })),
+  http.get(url('/reports/net-worth-statement'), () => HttpResponse.json({ data: STATEMENT })),
+  http.get(url('/loans/:id/prepayments'), () => HttpResponse.json({ data: [] })),
   http.get(url('/loans/:id/amortization-schedule'), () => HttpResponse.json({ data: SCHEDULE })),
   http.get(url('/loans/:id/rate-changes'), () => HttpResponse.json({ data: [] })),
   http.get(url('/accounts'), () => HttpResponse.json({ data: [] })),
@@ -83,11 +95,11 @@ describe('Loans page — smoke', () => {
     expect(screen.getByText(/Loading loans/i)).toBeInTheDocument();
 
     // Leg 3: sentinel appears only once data lands; loading is gone.
-    expect(await screen.findByText('HDFC Home Loan')).toBeInTheDocument();
+    expect((await screen.findAllByText('HDFC Home Loan')).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Loading loans/i)).toBeNull();
 
     // Leg 4: the EMI renders with exact lakh grouping, in whole rupees with its day.
-    expect(screen.getByText('₹1,25,000 · 5th')).toBeInTheDocument();
+    expect(screen.getByText('on the 5th')).toBeInTheDocument();
     expect(screen.getAllByText('₹40,00,000').length).toBeGreaterThan(0);
   });
 
@@ -109,7 +121,7 @@ describe('Loans page — smoke', () => {
     renderPage(<LoansPage />, {
       route: '/loans', handlers: loanHandlers(), user: MEMBER_USER,
     });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
 
     await user.click(await screen.findByRole('button', { name: /add loan/i }));
 
@@ -119,10 +131,10 @@ describe('Loans page — smoke', () => {
   it('reads the backend schedule for the selected loan, and opens every EMI on demand', async () => {
     const user = userEvent.setup();
     renderPage(<LoansPage />, { route: '/loans', handlers: loanHandlers() });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
 
     // The cards under the table come from the backend's schedule, not a second formula.
-    const next = (await screen.findByRole('heading', { name: /next 6 emis/i })).closest('section') as HTMLElement;
+    const next = await screen.findByRole('region', { name: /next 6 emis/i });
     expect(within(next).getByText('₹39,03,333')).toBeInTheDocument();
     expect(screen.getByText('₹12,34,567')).toBeInTheDocument(); // interest still to pay
 
@@ -174,7 +186,7 @@ describe('Loans — co-ownership display', () => {
     renderPage(<LoansPage />, {
       route: '/loans', handlers: loanHandlers([coOwned]), user: MEMBER_USER,
     });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
 
     expect(screen.getByText(/Ravi 60%/)).toBeInTheDocument();
     expect(screen.getByText(/Asha 40%/)).toBeInTheDocument();
@@ -184,7 +196,7 @@ describe('Loans — co-ownership display', () => {
     renderPage(<LoansPage />, {
       route: '/loans', handlers: loanHandlers([coOwned]), user: MEMBER_USER,
     });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
 
     expect(await screen.findByText(/This view counts 60% of this loan/i)).toBeInTheDocument();
   });
@@ -193,18 +205,19 @@ describe('Loans — co-ownership display', () => {
     renderPage(<LoansPage />, {
       route: '/loans', handlers: loanHandlers([coOwned]), user: MEMBER_USER,
     });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
 
     // The header and the table's total count the SHARE (₹75,000), not the full
     // ₹1,25,000: an unweighted sum would contradict the share-weighted dashboard.
-    expect(screen.getByText('1 active loan · ₹75,000 a month in EMIs')).toBeInTheDocument();
-    expect(screen.getByText('Total · your share')).toBeInTheDocument();
-    expect(screen.getByText('₹75,000')).toBeInTheDocument();
+    expect(screen.getByText('1 active loan, ₹75,000 a month in EMIs')).toBeInTheDocument();
+    const total = loansTable().getByText('Total · your share').closest('tr') as HTMLElement;
+    expect(total).toHaveTextContent('₹75,000');
+    expect(within(screen.getByRole('region', { name: 'Loan summary' })).getByText('₹75,000')).toBeInTheDocument();
   });
 
   it('omits the disclosure for a solely-owned loan', async () => {
     renderPage(<LoansPage />, { route: '/loans', handlers: loanHandlers(), user: MEMBER_USER });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
     expect(screen.queryByText(/This view counts/i)).toBeNull();
   });
 });
@@ -224,7 +237,7 @@ describe('Loans — pre-EMI', () => {
     renderPage(<LoansPage />, {
       route: '/loans', handlers: loanHandlers([withPreEmi]), user: MEMBER_USER,
     });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
 
     const dialog = await openSchedule(user);
     expect(within(dialog).getByText(/Pre-EMI interest/i)).toBeInTheDocument();
@@ -234,16 +247,16 @@ describe('Loans — pre-EMI', () => {
   it('hides the pre-EMI row when there is no moratorium', async () => {
     const user = userEvent.setup();
     renderPage(<LoansPage />, { route: '/loans', handlers: loanHandlers(), user: MEMBER_USER });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
     const dialog = await openSchedule(user);
     expect(within(dialog).queryByText(/Pre-EMI interest/i)).toBeNull();
   });
 
   it('names the asset the loan is secured against', async () => {
     renderPage(<LoansPage />, { route: '/loans', handlers: loanHandlers(), user: MEMBER_USER });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
     // In the table row's subline and the detail card's.
-    expect(screen.getAllByText('Flat 3B · Ravi')).toHaveLength(2);
+    expect(screen.getAllByText(/^Flat 3B · Ravi/)).toHaveLength(2);
   });
 });
 
@@ -274,8 +287,9 @@ describe('Loans page — dates', () => {
 
   it('shows the end as month and year on the page, as the design does', async () => {
     renderPage(<LoansPage />, { route: '/loans', handlers: loanHandlers(), user: MEMBER_USER });
-    expect(await screen.findByText('Jan 2043')).toBeInTheDocument();
-    expect(screen.getByText('Ends Jan 2043')).toBeInTheDocument();
+    await screen.findAllByText('HDFC Home Loan');
+    expect(loansTable().getByText('Jan 2043')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Home loan · HDFC Home Loan' })).getByText('Jan 2043')).toBeInTheDocument();
   });
 
   it('names the EMI day with a correct ordinal, not "1th" or "21th"', async () => {
@@ -283,8 +297,8 @@ describe('Loans page — dates', () => {
     renderPage(<LoansPage />, {
       route: '/loans', handlers: loanHandlers([{ ...LOAN, emiDate: 21 }]), user: MEMBER_USER,
     });
-    expect(await screen.findByText('EMI on the 21st')).toBeInTheDocument();
-    expect(screen.getByText('₹1,25,000 · 21st')).toBeInTheDocument();
+    expect(await screen.findByText('On the 21st')).toBeInTheDocument();
+    expect(loansTable().getByText('on the 21st')).toBeInTheDocument();
   });
 });
 
@@ -537,7 +551,7 @@ describe('Loans page — a MEMBER can add a co-owner', () => {
     // non-admin regardless.
     renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: withFamily() });
 
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
     expect(screen.queryByLabelText(/viewing|member/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /all family/i })).not.toBeInTheDocument();
   });
@@ -579,7 +593,7 @@ describe('Loans — recording a prepayment', () => {
         ...loanHandlers(),
       ],
     });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
     await user.click(await screen.findByRole('button', { name: /^full schedule$/i }));
 
     expect(await screen.findByText(/prepayment history/i)).toBeInTheDocument();
@@ -590,12 +604,13 @@ describe('Loans — recording a prepayment', () => {
   it('omits the history section entirely when nothing has been recorded', async () => {
     const user = userEvent.setup();
     renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers() });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
     await user.click(await screen.findByRole('button', { name: /^full schedule$/i }));
 
-    await screen.findByText(/full schedule \(\d+ months\)/i);
-    expect(screen.queryByText(/prepayment history/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/rate history/i)).not.toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: /full schedule/i });
+    await within(dialog).findByText(/full schedule \(\d+ months\)/i);
+    expect(within(dialog).queryByText(/prepayment history/i)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/rate history/i)).not.toBeInTheDocument();
   });
 });
 
@@ -611,9 +626,10 @@ describe('Loans — rate terms and rate changes', () => {
 
   it('shows the rate, its terms, and a change waiting to take effect', async () => {
     renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([FLOATING]) });
-    const rate = within(await screen.findByRole('list', { name: 'Rate' }));
-    expect(rate.getByText('8.50% a year')).toBeInTheDocument();
-    expect(rate.getByText('Floating · repo-linked')).toBeInTheDocument();
+    const card = within(await screen.findByRole('region', { name: 'Home loan · HDFC Home Loan' }));
+    expect(card.getByText('8.50%')).toBeInTheDocument();
+    expect(card.getByText('Floating · repo-linked')).toBeInTheDocument();
+    const rate = within(card.getByRole('list', { name: 'Rate' }));
     expect(rate.getByText('Repo + 2.75%')).toBeInTheDocument();
     expect(rate.getByText(/New rate 8\.75% from 01\/01\/2027/)).toBeInTheDocument();
   });
@@ -671,10 +687,10 @@ describe('Loans — rate terms and rate changes', () => {
     expect((await screen.findAllByText('This rate change has already taken effect')).length).toBeGreaterThan(0);
   });
 
-  it('"Record a rate change" opens on the loan shown', async () => {
+  it('"Record rate change" opens on the loan shown', async () => {
     const user = userEvent.setup();
     renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([FLOATING]) });
-    await user.click(await screen.findByRole('button', { name: 'Record a rate change' }));
+    await user.click(await screen.findByRole('button', { name: 'Record rate change' }));
     const dialog = await screen.findByRole('dialog', { name: 'Record a rate change' });
     expect((within(dialog).getByLabelText(/^Loan/) as HTMLSelectElement).value).toBe('l-1');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -700,7 +716,8 @@ describe('Loans — rate terms and rate changes', () => {
       ],
     });
     await user.click(await screen.findByRole('button', { name: /^full schedule$/i }));
-    const history = within(await screen.findByRole('region', { name: 'Rate history' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /full schedule/i }));
+    const history = within(dialog.getByRole('region', { name: 'Rate history' }));
     expect(history.getByText('Rate history (5)')).toBeInTheDocument();
     expect(history.getByText('Waiting to take effect')).toBeInTheDocument();
     expect(history.getByText('9.00% → 8.50%')).toBeInTheDocument();
@@ -725,7 +742,7 @@ describe('Loans — rate terms and rate changes', () => {
       handlers: loanHandlers([{ ...LOAN, outstandingBalance: 0, outstandingBalanceShare: 0, closedAt: '2026-06-01T00:00:00.000Z' }]),
     });
     await screen.findAllByText('HDFC Home Loan');
-    expect(screen.queryByRole('button', { name: 'Record a rate change' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record rate change' })).not.toBeInTheDocument();
   });
 });
 
@@ -748,10 +765,10 @@ describe('Loans — a closed loan', () => {
     renderPage(<LoansPage />, {
       route: '/loans', user: MEMBER_USER, handlers: loanHandlers([CLOSED_LOAN]),
     });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
     // In the table's Ends column and on the detail card, its badge and its progress line.
     expect(screen.getAllByText(/^closed · \d+ months early$/i).length).toBeGreaterThan(0);
-    expect(screen.getByText('0 active loans · ₹0 a month in EMIs')).toBeInTheDocument();
+    expect(screen.getByText('0 active loans, ₹0 a month in EMIs')).toBeInTheDocument();
   });
 
   it('says just "Closed", with no early/late claim, when it ran its full course', async () => {
@@ -762,17 +779,18 @@ describe('Loans — a closed loan', () => {
       user: MEMBER_USER,
       handlers: loanHandlers([{ ...CLOSED_LOAN, closedAt: CLOSED_LOAN.endDate }]),
     });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
     expect(screen.getAllByText(/^closed$/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/months early/i)).not.toBeInTheDocument();
   });
 
-  it('hides the Prepayment Simulator and Record prepayment — nothing left to prepay', async () => {
+  it('hides the Prepayment planner and Record prepayment — nothing left to prepay', async () => {
     renderPage(<LoansPage />, {
       route: '/loans', user: MEMBER_USER, handlers: loanHandlers([CLOSED_LOAN]),
     });
-    await screen.findByText('HDFC Home Loan');
-    expect(screen.queryByText(/prepayment simulator/i)).not.toBeInTheDocument();
+    await screen.findAllByText('HDFC Home Loan');
+    expect(screen.queryByText(/prepayment planner/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /interest and principal by year/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^record prepayment$/i })).not.toBeInTheDocument();
   });
 
@@ -780,7 +798,7 @@ describe('Loans — a closed loan', () => {
     renderPage(<LoansPage />, {
       route: '/loans', user: MEMBER_USER, handlers: loanHandlers([CLOSED_LOAN]),
     });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
     expect(screen.queryByText(/next 6 emis/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/^ends /i)).not.toBeInTheDocument();
   });
@@ -789,9 +807,9 @@ describe('Loans — a closed loan', () => {
     renderPage(<LoansPage />, {
       route: '/loans', user: MEMBER_USER, handlers: loanHandlers([LOAN]),
     });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
     expect(screen.queryByText(/^closed$/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/prepayment simulator/i)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /prepayment planner/i })).toBeInTheDocument();
     expect(await screen.findByText(/next 6 emis/i)).toBeInTheDocument();
   });
 });
@@ -800,15 +818,15 @@ describe('Loans page — loan-type pill colour', () => {
   it('renders different loan types with distinct colours, not one flat colour', async () => {
     const BUSINESS_LOAN = { ...LOAN, id: 'l-2', lenderName: 'ICICI Business Loan', loanType: 'BUSINESS' };
     renderPage(<LoansPage />, { route: '/loans', handlers: loanHandlers([LOAN, BUSINESS_LOAN]) });
-    await screen.findByText('HDFC Home Loan');
-    await screen.findByText('ICICI Business Loan');
+    await screen.findAllByText('HDFC Home Loan');
+    await screen.findAllByText('ICICI Business Loan');
 
-    const homeChip = screen.getByText('Home');
-    const businessChip = screen.getByText('Business');
+    // The icon tile beside each loan's name carries its type's hue.
+    const tileOf = (name: string) => loansTable().getByRole('button', { name }).closest('td')!.querySelector('span[aria-hidden="true"]') as HTMLElement;
     // Assert the exact hue, not just "different" — a swap between two colours would
     // still pass a mere inequality check.
-    expect(homeChip.className).toMatch(/bg-info\/\[0\.12\] text-info-ink/);
-    expect(businessChip.className).toMatch(/bg-danger\/\[0\.11\] text-danger-ink/);
+    expect(tileOf('HDFC Home Loan').className).toMatch(/bg-info\/\[0\.12\] text-info-ink/);
+    expect(tileOf('ICICI Business Loan').className).toMatch(/bg-danger\/\[0\.11\] text-danger-ink/);
   });
 });
 
@@ -824,12 +842,13 @@ describe('Loans page — the table drives the cards', () => {
     renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([CAR, LOAN]) });
 
     // Biggest outstanding first, and selected by default.
-    const home = await screen.findByRole('button', { name: 'HDFC Home Loan' });
+    await screen.findAllByText('HDFC Home Loan');
+    const home = loansTable().getByRole('button', { name: 'HDFC Home Loan' });
     expect(home).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('region', { name: 'Home loan · HDFC Home Loan' })).toBeInTheDocument();
 
     // A lender name without "loan" in it gets the type added.
-    const car = screen.getByRole('button', { name: 'Axis car loan' });
+    const car = loansTable().getByRole('button', { name: 'Axis car loan' });
     expect(car).toHaveAttribute('aria-pressed', 'false');
     await user.click(car);
     expect(car).toHaveAttribute('aria-pressed', 'true');
@@ -838,34 +857,87 @@ describe('Loans page — the table drives the cards', () => {
 
   it('totals the outstanding and the EMIs', async () => {
     renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([CAR, LOAN]) });
-    await screen.findByText('HDFC Home Loan');
-    const total = screen.getByText('Total').closest('tr') as HTMLElement;
+    await screen.findAllByText('HDFC Home Loan');
+    const total = loansTable().getByText('Total').closest('tr') as HTMLElement;
     expect(total).toHaveTextContent('₹43,00,000');
     expect(total).toHaveTextContent('₹1,41,000');
-    expect(screen.getByText('2 active loans · ₹1,41,000 a month in EMIs')).toBeInTheDocument();
+    expect(screen.getByText('2 active loans, ₹1,41,000 a month in EMIs')).toBeInTheDocument();
+    const summary = within(screen.getByRole('region', { name: 'Loan summary' }));
+    expect(summary.getByText('₹43,00,000')).toBeInTheDocument();
+    expect(summary.getByText('₹2,45,000')).toBeInTheDocument(); // interest paid this FY
+    expect(summary.getByText('20.0%')).toBeInTheDocument(); // ₹40L of debt against ₹2 Cr of assets
   });
 
   it('shows how much of the loan is repaid, in EMIs and principal', async () => {
     renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([LOAN]) });
-    await screen.findByText('HDFC Home Loan');
+    await screen.findAllByText('HDFC Home Loan');
     // ₹10L of ₹50L repaid.
-    expect(screen.getByText(/^\d+ of 240 EMIs · 20% of principal$/)).toBeInTheDocument();
+    expect(loansTable().getByText('20% of ₹50.0L')).toBeInTheDocument();
     // No EMI payment is stored, so the count is of EMIs fallen due, and says so.
     expect(screen.getByText(/^\d+ of 240 EMIs due so far$/)).toBeInTheDocument();
     expect(screen.getByText('of ₹50,00,000 borrowed in Jan 2023')).toBeInTheDocument();
   });
 
-  it('simulates a prepayment as the slider and quick amounts move', async () => {
+  it('plans a prepayment, and the year chart follows the same plan', async () => {
     const user = userEvent.setup();
     renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([LOAN]) });
-    await screen.findByText('HDFC Home Loan');
-    const five = screen.getByRole('button', { name: '₹5L' });
-    expect(five).toHaveAttribute('aria-pressed', 'false');
-    await user.click(five);
-    expect(five).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByLabelText(/one-time prepayment/i)).toHaveValue('500000');
-    expect(screen.getByText(/^₹[\d,]+ saved$/)).toBeInTheDocument();
-    expect(screen.getByText(/^\d+ months sooner · ends [A-Z][a-z]{2} \d{4}$/)).toBeInTheDocument();
-    expect(screen.getByText(/^₹[\d,]+ less$/)).toBeInTheDocument();
+    const planner = within(await screen.findByRole('region', { name: /prepayment planner/i }));
+    const chart = within(screen.getByRole('region', { name: /interest and principal by year/i }));
+
+    // Starts at ₹2 lakh, keeping the EMI.
+    const slider = planner.getByRole('slider', { name: 'Prepayment amount' });
+    expect(slider).toHaveValue('200000');
+    expect(planner.getByText(/^\d+ months sooner$/)).toBeInTheDocument();
+    expect(chart.getByText(/after a ₹2.0L prepayment/)).toBeInTheDocument();
+
+    fireEvent.change(slider, { target: { value: '500000' } });
+    expect(chart.getByText(/after a ₹5.0L prepayment/)).toBeInTheDocument();
+
+    await user.click(planner.getByRole('button', { name: 'Keep end date, lower EMI' }));
+    expect(planner.getByText('New EMI')).toBeInTheDocument();
+    expect(planner.getByText(/^₹[\d,]+ less a month$/)).toBeInTheDocument();
+
+    // Back to nothing: the chart shows the loan as it stands.
+    fireEvent.change(slider, { target: { value: '0' } });
+    expect(chart.getByText(/as it stands/)).toBeInTheDocument();
+  });
+
+  it('starts afresh on another loan, and lists the others below', async () => {
+    const user = userEvent.setup();
+    renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([CAR, LOAN]) });
+    const planner = within(await screen.findByRole('region', { name: /prepayment planner/i }));
+    fireEvent.change(planner.getByRole('slider', { name: 'Prepayment amount' }), { target: { value: '500000' } });
+
+    // The car loan is the other one running.
+    const other = within(screen.getByRole('article', { name: 'Axis car loan' }));
+    expect(screen.getByRole('article', { name: 'Axis car loan' })).toHaveTextContent(/Closing it today would save about ₹[\d,]+ in interest/);
+
+    await user.click(other.getByRole('button', { name: 'Show details of Axis car loan' }));
+    expect(screen.getByRole('region', { name: 'Car loan · Axis' })).toBeInTheDocument();
+    // ₹3L outstanding: half of it on a ₹10,000 step, under the ₹2L cap.
+    expect(within(screen.getByRole('region', { name: /prepayment planner/i })).getByRole('slider')).toHaveValue('150000');
+    expect(screen.getByRole('article', { name: 'HDFC Home Loan' })).toBeInTheDocument();
+  });
+
+  it('records a prepayment on another loan from its card', async () => {
+    const user = userEvent.setup();
+    renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([CAR, LOAN]) });
+    await user.click(await screen.findByRole('button', { name: 'Record prepayment on Axis car loan' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Record prepayment' });
+    expect((within(dialog).getByLabelText(/^Loan/) as HTMLSelectElement).value).toBe('l-2');
+  });
+
+  it('says the interest this FY is unknown for a loan missing its start details', async () => {
+    renderPage(<LoansPage />, {
+      route: '/loans',
+      user: MEMBER_USER,
+      handlers: [
+        http.get(url('/loans/interest-paid'), () => HttpResponse.json({
+          data: { ...INTEREST_PAID, byLoan: [...INTEREST_PAID.byLoan, { loanId: 'l-2', lenderName: 'Axis', loanType: 'AUTO', interest: null, emis: 0 }] },
+        })),
+        ...loanHandlers([CAR, LOAN]),
+      ],
+    });
+    expect(await screen.findByText(/1 loan missing start details/)).toBeInTheDocument();
   });
 });

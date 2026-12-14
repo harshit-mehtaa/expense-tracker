@@ -38,11 +38,6 @@ export function monthYear(date: Date): string {
   return `${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }
 
-/** "’27" — the two-digit year under a chart bar. */
-export function shortYear(year: number): string {
-  return `’${String(year).slice(-2)}`;
-}
-
 /**
  * The reducing-balance EMI, P·r·(1+r)^n / ((1+r)^n − 1) with r the monthly rate, exactly
  * as backend utils/loanMath computeEmi works it out: rounded UP to the paisa (so it always
@@ -183,22 +178,33 @@ export function principalRepaidPct(principal: number, outstanding: number): numb
   return Math.min(Math.max(((principal - outstanding) / principal) * 100, 0), 100);
 }
 
-export interface YearSplit {
-  year: number;
+/** The financial year a date falls in, named by the year it ends: 15 Jan 2027 → 2027. */
+export function fyEnding(date: Date): number {
+  return date.getMonth() >= 3 ? date.getFullYear() + 1 : date.getFullYear();
+}
+
+/** "FY27" — the short name under a chart bar. */
+export function fyShort(fyEndYear: number): string {
+  return `FY${String(fyEndYear).slice(-2)}`;
+}
+
+export interface FySplit {
+  /** The year the FY ends in. */
+  fy: number;
   principal: number;
   interest: number;
 }
 
-/** Schedule rows grouped by the calendar year each EMI falls in; row i is paid on dates[i]. */
-export function splitByYear(rows: Array<{ principal: number; interest: number }>, dates: Date[]): YearSplit[] {
-  const years: YearSplit[] = [];
+/** Schedule rows grouped by the financial year each EMI falls in; row i is paid on dates[i]. */
+export function splitByFY(rows: Array<{ principal: number; interest: number }>, dates: Date[]): FySplit[] {
+  const years: FySplit[] = [];
   rows.forEach((row, i) => {
     const date = dates[i];
     if (!date) return;
-    const year = date.getFullYear();
+    const fy = fyEnding(date);
     let slot = years[years.length - 1];
-    if (!slot || slot.year !== year) {
-      slot = { year, principal: 0, interest: 0 };
+    if (!slot || slot.fy !== fy) {
+      slot = { fy, principal: 0, interest: 0 };
       years.push(slot);
     }
     slot.principal += row.principal;
@@ -207,15 +213,26 @@ export function splitByYear(rows: Array<{ principal: number; interest: number }>
   return years;
 }
 
+export type PrepaymentMode = 'keepEmi' | 'keepTenure';
+
 /**
- * The last year, counting from the first, in which interest is still the larger part of
- * the EMIs. Null when principal already leads in the first year.
+ * The month-by-month schedule after a one-off prepayment today, applied either way a
+ * lender can: same EMI and an earlier end, or the same end and a lower EMI (re-worked over
+ * the months left, as simulatePrepayment does). Null when the EMI does not cover a month's
+ * interest; an empty list when the prepayment clears the loan.
  */
-export function interestLeadsUntil(years: YearSplit[]): number | null {
-  let last: number | null = null;
-  for (const y of years) {
-    if (y.interest > y.principal) last = y.year;
-    else break;
-  }
-  return last;
+export function scheduleAfterPrepayment(
+  outstanding: number,
+  annualRatePct: number,
+  emi: number,
+  prepayment: number,
+  mode: PrepaymentMode,
+): AmortisationStep[] | null {
+  const current = amortise(outstanding, annualRatePct, emi);
+  if (!current) return null;
+  const remaining = Math.max(outstanding - Math.min(Math.max(prepayment, 0), Math.max(outstanding, 0)), 0);
+  if (remaining <= SETTLED_BELOW) return [];
+  if (mode === 'keepEmi') return amortise(remaining, annualRatePct, emi) ?? [];
+  const newEmi = emiFor(remaining, annualRatePct, current.length) ?? emi;
+  return amortise(remaining, annualRatePct, newEmi) ?? [];
 }

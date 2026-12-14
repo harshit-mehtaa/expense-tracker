@@ -25,6 +25,8 @@ const POLICIES = [
 ];
 
 describe('PremiumCalendar', () => {
+  const month = (label: string) => screen.getByRole('listitem', { name: label });
+
   it('lays out Apr→Mar with each month\'s premiums and an honest status', () => {
     render(<PremiumCalendar policies={POLICIES} fy="2026-27" now={NOW} labelOf={byName} />);
     const months = screen.getAllByRole('listitem');
@@ -32,25 +34,31 @@ describe('PremiumCalendar', () => {
       'Apr 2026', 'May 2026', 'Jun 2026', 'Jul 2026', 'Aug 2026', 'Sep 2026',
       'Oct 2026', 'Nov 2026', 'Dec 2026', 'Jan 2027', 'Feb 2027', 'Mar 2027',
     ]);
-    const month = (label: string) => screen.getByRole('listitem', { name: label });
-    expect(month('Apr 2026')).toHaveTextContent('₹14,200CarPaid');
-    expect(month('Aug 2026')).toHaveTextContent('₹50,000Papa healthNo payment linked');
-    expect(within(month('Dec 2026')).getByText('18 Dec · 13 days')).toHaveClass('text-warning-ink');
-    expect(month('Feb 2027')).toHaveTextContent('Upcoming');
+    expect(month('Apr 2026')).toHaveTextContent('AprCar₹14,200Paid');
+    expect(month('Aug 2026')).toHaveTextContent('AugPapa health₹50,000No payment linked');
+    expect(within(month('Dec 2026')).getByText('18 Dec, in 13 days')).toHaveClass('text-warning-ink');
+    expect(month('Feb 2027')).toHaveTextContent('Family health₹28,40012 Feb');
     expect(month('May 2026')).toHaveTextContent(/^May$/);
+  });
+
+  it('marks the current month', () => {
+    render(<PremiumCalendar policies={POLICIES} fy="2026-27" now={NOW} labelOf={byName} />);
+    expect(month('Dec 2026')).toHaveAttribute('aria-current', 'date');
+    expect(month('Nov 2026')).not.toHaveAttribute('aria-current');
   });
 
   it('summarises paid count and what is still to go this FY', () => {
     render(<PremiumCalendar policies={POLICIES} fy="2026-27" now={NOW} labelOf={byName} />);
-    expect(screen.getByText('1 of 4 paid · ₹50,000 to go')).toBeInTheDocument();
+    expect(screen.getByText('1 of 4 premiums paid, ₹50,000 still to pay this FY.')).toBeInTheDocument();
   });
 
-  it('collapses several policies in one month to "first +n"', () => {
+  it('lists every policy due in a month, with the month\'s total', () => {
     const twin = policy({ id: 'twin', policyName: 'Spouse term', startDate: '2020-12-02T00:00:00.000Z', premiumFrequency: 'ANNUALLY', premiumAmount: 11800 });
     render(<PremiumCalendar policies={[...POLICIES, twin]} fy="2026-27" now={NOW} labelOf={byName} />);
-    const dec = screen.getByRole('listitem', { name: 'Dec 2026' });
-    expect(dec).toHaveTextContent('₹33,400');
-    expect(within(dec).getByTitle('Term plan, Spouse term')).toHaveTextContent('Term plan +1');
+    const dec = within(month('Dec 2026'));
+    expect(dec.getByTitle('Term plan')).toHaveTextContent('Term plan₹21,600');
+    expect(dec.getByTitle('Spouse term')).toHaveTextContent('Spouse term₹11,800');
+    expect(dec.getByText('₹33,400')).toBeInTheDocument();
   });
 
   it('a monthly policy paid up to its latest due counts every earlier due as paid too', () => {
@@ -59,23 +67,26 @@ describe('PremiumCalendar', () => {
       premiumAmount: 1000, lastPaidDate: '2026-12-04T00:00:00.000Z', // a day early for 5 Dec
     });
     render(<PremiumCalendar policies={[monthly]} fy="2026-27" now={NOW} />);
-    const month = (label: string) => screen.getByRole('listitem', { name: label });
     for (const label of ['Apr 2026', 'Sep 2026', 'Dec 2026']) expect(month(label)).toHaveTextContent('Paid');
     expect(month('Jan 2027')).not.toHaveTextContent('Paid');
-    expect(screen.getByText(/9 of 12 paid/)).toBeInTheDocument();
+    expect(screen.getByText(/9 of 12 premiums paid/)).toBeInTheDocument();
   });
 
-  it('labels by type by default, and colours each premium by its type', () => {
+  it('labels by type by default, and tints each premium by its tax section', () => {
     const car = policy({ id: 'v', policyName: 'Hatchback', policyType: 'VEHICLE', startDate: '2024-04-14T00:00:00.000Z', premiumFrequency: 'ANNUALLY', premiumAmount: 14200, lastPaidDate: '2026-04-10T00:00:00.000Z' });
-    const { container } = render(<PremiumCalendar policies={[car, ...POLICIES.slice(2)]} fy="2026-27" now={NOW} />);
-    expect(screen.getByRole('listitem', { name: 'Apr 2026' })).toHaveTextContent('₹14,200CarPaid');
-    expect(screen.getByRole('listitem', { name: 'Dec 2026' })).toHaveTextContent('Term');
-    // Bars are decorative (the text under each month carries the facts): solid when paid
-    // or next, a dashed outline when still to come.
-    const bars = (label: string) => screen.getByRole('listitem', { name: label }).querySelector('[aria-hidden="true"]')!;
-    expect(bars('Apr 2026').firstElementChild).toHaveClass('bg-cyan');
-    expect(bars('Dec 2026').firstElementChild).toHaveClass('bg-violet');
-    expect(bars('Feb 2027').firstElementChild).toHaveClass('border-dashed');
-    expect(container.querySelector('h2')).toHaveTextContent('Premium calendar · FY 2026–27');
+    const health = { ...POLICIES[3], policyType: 'HEALTH', is80dEligible: true };
+    const term = { ...POLICIES[2], is80cEligible: true };
+    render(<PremiumCalendar policies={[car, term, health]} fy="2026-27" now={NOW} />);
+    expect(month('Apr 2026')).toHaveTextContent('Car₹14,200Paid');
+    expect(month('Dec 2026')).toHaveTextContent('Term');
+    expect(within(month('Apr 2026')).getByTitle('Hatchback')).toHaveClass('bg-muted');
+    expect(within(month('Dec 2026')).getByTitle('Term plan')).toHaveClass('bg-violet/10');
+    expect(within(month('Feb 2027')).getByTitle('Family health')).toHaveClass('bg-cyan/10');
+    expect(screen.getByRole('region', { name: 'Premium calendar' })).toHaveTextContent('FY 2026–27, April to March');
+  });
+
+  it('says so when nothing falls due in the year', () => {
+    render(<PremiumCalendar policies={[]} fy="2026-27" now={NOW} />);
+    expect(screen.getByText('Nothing falls due in FY 2026–27.')).toBeInTheDocument();
   });
 });

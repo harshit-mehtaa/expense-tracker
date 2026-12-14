@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
-  ordinal, monthYear, shortYear, emiFor, amortise, simulatePrepayment, addCalendarMonths,
-  nextEmiDate, upcomingEmiDates, emisDue, principalRepaidPct, splitByYear, interestLeadsUntil,
-  MAX_SCHEDULE_MONTHS,
+  ordinal, monthYear, emiFor, amortise, simulatePrepayment, addCalendarMonths,
+  nextEmiDate, upcomingEmiDates, emisDue, principalRepaidPct,
+  MAX_SCHEDULE_MONTHS, fyEnding, fyShort, splitByFY, scheduleAfterPrepayment,
 } from '@/lib/loanMaths';
 
 // ₹10L at 12% over a year: r = 1% a month, the textbook EMI is ₹88,848.79 and the
@@ -23,7 +23,6 @@ describe('labels', () => {
     expect(monthYear(new Date(2038, 8, 5))).toBe('Sep 2038');
     expect(monthYear(new Date(2038, 9, 1))).toBe('Oct 2038');
   });
-  it('shortens a year for a chart axis', () => expect(shortYear(2027)).toBe('’27'));
 });
 
 describe('emiFor', () => {
@@ -147,28 +146,55 @@ describe('principalRepaidPct', () => {
   });
 });
 
-describe('splitByYear and interestLeadsUntil', () => {
-  const rows = [
-    { principal: 10, interest: 30 }, { principal: 12, interest: 28 }, // 2026
-    { principal: 20, interest: 21 }, // 2027
-    { principal: 30, interest: 10 }, { principal: 31, interest: 9 }, // 2028
-  ];
-  const dates = [
-    new Date(2026, 10, 5), new Date(2026, 11, 5), new Date(2027, 0, 5),
-    new Date(2028, 0, 5), new Date(2028, 1, 5),
-  ];
+describe('fyEnding and fyShort', () => {
+  it('names the FY by the year it ends, turning over on 1 April', () => {
+    expect(fyEnding(new Date(2027, 2, 31))).toBe(2027);
+    expect(fyEnding(new Date(2027, 3, 1))).toBe(2028);
+    expect(fyEnding(new Date(2026, 11, 5))).toBe(2027);
+    expect(fyShort(2027)).toBe('FY27');
+  });
+});
 
-  it('totals each calendar year', () => {
-    expect(splitByYear(rows, dates)).toEqual([
-      { year: 2026, principal: 22, interest: 58 },
-      { year: 2027, principal: 20, interest: 21 },
-      { year: 2028, principal: 61, interest: 19 },
+describe('splitByFY', () => {
+  it('groups rows by the FY of their EMI date, and skips rows with no date', () => {
+    const rows = [
+      { principal: 10, interest: 5 },
+      { principal: 11, interest: 4 },
+      { principal: 12, interest: 3 },
+      { principal: 99, interest: 99 },
+    ];
+    const dates = [new Date(2027, 1, 5), new Date(2027, 2, 5), new Date(2027, 3, 5)];
+    expect(splitByFY(rows, dates)).toEqual([
+      { fy: 2027, principal: 21, interest: 9 },
+      { fy: 2028, principal: 12, interest: 3 },
     ]);
   });
+});
 
-  it('finds the last year interest still leads', () => {
-    expect(interestLeadsUntil(splitByYear(rows, dates))).toBe(2027);
-    expect(interestLeadsUntil([{ year: 2030, principal: 5, interest: 1 }])).toBeNull();
-    expect(interestLeadsUntil([])).toBeNull();
+describe('scheduleAfterPrepayment', () => {
+  const total = (steps: { interest: number }[]) => steps.reduce((s, x) => s + x.interest, 0);
+
+  it('agrees with simulatePrepayment both ways', () => {
+    const outcome = simulatePrepayment(P, RATE, EMI, 200_000)!;
+    const base = total(amortise(P, RATE, EMI)!);
+    const keepEmi = scheduleAfterPrepayment(P, RATE, EMI, 200_000, 'keepEmi')!;
+    expect(keepEmi).toHaveLength(outcome.keepEmi.months);
+    expect(base - total(keepEmi)).toBeCloseTo(outcome.keepEmi.interestSaved, 6);
+    const keepTenure = scheduleAfterPrepayment(P, RATE, EMI, 200_000, 'keepTenure')!;
+    expect(keepTenure).toHaveLength(12);
+    expect(base - total(keepTenure)).toBeCloseTo(outcome.keepTenure.interestSaved, 6);
+  });
+
+  it('is the schedule as it stands with no prepayment', () => {
+    expect(scheduleAfterPrepayment(P, RATE, EMI, 0, 'keepEmi')).toEqual(amortise(P, RATE, EMI));
+  });
+
+  it('is empty when the prepayment clears the loan, and null when the EMI cannot cover interest', () => {
+    expect(scheduleAfterPrepayment(P, RATE, EMI, P * 2, 'keepTenure')).toEqual([]);
+    expect(scheduleAfterPrepayment(P, RATE, 5_000, 1_000, 'keepEmi')).toBeNull();
+  });
+
+  it('keeps the EMI where a zero rate has no EMI formula', () => {
+    expect(scheduleAfterPrepayment(1200, 0, 100, 600, 'keepTenure')).toHaveLength(6);
   });
 });

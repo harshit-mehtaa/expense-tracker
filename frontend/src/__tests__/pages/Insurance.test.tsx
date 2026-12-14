@@ -50,6 +50,12 @@ const assetHandlers = (assets: unknown[] = [VEHICLE_A, VEHICLE_B]) => [
   http.get(url('/assets'), () => HttpResponse.json({ data: assets })),
 ];
 
+/** A key/value row's value on a policy card: "Covers", "Nominee". */
+function kv(card: HTMLElement, key: string): HTMLElement {
+  return within(card).getByText(key).closest('div')!.querySelector('dd') as HTMLElement;
+}
+const cardOf = (policyName: string) => screen.getByRole('article', { name: policyName });
+
 /** A card's policy name is its edit button, and the card's first button. */
 async function openEditForm(user: ReturnType<typeof userEvent.setup>, policyName: string) {
   await screen.findByText(policyName);
@@ -69,7 +75,9 @@ describe('Insurance page — smoke', () => {
     expect(screen.queryByText(/Loading policies/i)).toBeNull();
 
     // Leg 4: exact Indian formatting with lakh grouping, annualised on the card.
-    expect(screen.getByText('₹1,25,000 / year')).toBeInTheDocument();
+    const card = within(cardOf('Family Floater'));
+    expect(card.getByText('₹1,25,000')).toBeInTheDocument();
+    expect(card.getByText('A year')).toBeInTheDocument();
   });
 
   it('renders the page heading', async () => {
@@ -97,19 +105,17 @@ describe('Insurance page — smoke', () => {
     expect(await screen.findByRole('heading', { name: /add.*polic/i })).toBeInTheDocument();
   });
 
-  it('renders nothing extra when a policy has no linked vehicles (assets field absent)', async () => {
+  it('names the policyholder as covered when a policy has no linked vehicles (assets field absent)', async () => {
     renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers() });
     await screen.findByText('Family Floater');
-    expect(screen.queryByText(/covers:/i)).toBeNull();
+    expect(kv(cardOf('Family Floater'), 'Covers')).toHaveTextContent(/^RRavi$/); // avatar initial, then the member's name
   });
 
   it('shows a single linked vehicle with its registration number', async () => {
     const withOneVehicle = { ...POLICY, assets: [{ id: 'a-1', name: 'Honda City', registrationNumber: 'KA01AB1234', soldAt: null }] };
     renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([withOneVehicle]) });
     await screen.findByText('Family Floater');
-    expect(screen.getByText(/covers:/i)).toBeInTheDocument();
-    expect(screen.getByText(/Honda City/)).toBeInTheDocument();
-    expect(screen.getByText(/KA01AB1234/)).toBeInTheDocument();
+    expect(kv(cardOf('Family Floater'), 'Covers')).toHaveTextContent('Honda City(KA01AB1234)');
   });
 
   it('shows multiple linked vehicles', async () => {
@@ -126,7 +132,7 @@ describe('Insurance page — smoke', () => {
     expect(screen.getByText('Activa')).toBeInTheDocument();
     // A comma separates entries but a trailing one after the last is a real regression
     // (index-based conditional — easy to get backwards in a future edit).
-    expect(screen.getByText('Covers:').parentElement?.textContent).toMatch(/Honda City.*KA01AB1234.*,\s*Activa$/);
+    expect(kv(cardOf('Family Floater'), 'Covers').textContent).toMatch(/Honda City.*KA01AB1234.*,\s*Activa$/);
   });
 
   it('shows the sold badge for a linked vehicle that has been sold, without hiding it', async () => {
@@ -372,13 +378,13 @@ describe('Insurance page — summary and cards', () => {
   it('counts policies and a year of premiums in the header', async () => {
     renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([TERM, CAR]) });
     // 21,600 a year + 1,200 a month.
-    expect(await screen.findByText('2 policies · ₹36,000 in premiums a year')).toBeInTheDocument();
+    expect(await screen.findByText('2 policies, ₹36,000 in premiums a year')).toBeInTheDocument();
   });
 
   it('leaves an ended policy out of the cover and the premiums a year', async () => {
     const LAPSED = { ...TERM, id: 'p-lapsed', policyName: 'Old term plan', endDate: '2025-03-31T00:00:00.000Z' };
     renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([TERM, LAPSED, CAR]) });
-    expect(await screen.findByText('3 policies · ₹36,000 in premiums a year')).toBeInTheDocument();
+    expect(await screen.findByText('3 policies, ₹36,000 in premiums a year')).toBeInTheDocument();
     const life = screen.getByText('Life cover').closest('[data-card]') as HTMLElement;
     expect(life).toHaveTextContent('₹2 Cr');
   });
@@ -399,23 +405,30 @@ describe('Insurance page — summary and cards', () => {
     const tile = (label: string) => screen.getByText(label).closest('[data-card]') as HTMLElement;
     expect(tile('Life cover')).toHaveTextContent('₹2 Cr');
     expect(tile('Life cover')).toHaveTextContent('Asha ₹2 Cr');
-    expect(tile('Vehicle')).toHaveTextContent('₹6.4 lakh IDV');
-    expect(tile('Vehicle')).toHaveTextContent('Hatchback');
+    expect(tile('Vehicles insured')).toHaveTextContent('₹6.4 lakh');
+    expect(tile('Vehicles insured')).toHaveTextContent('Insured declared value');
     expect(tile('Health cover')).toHaveTextContent('No policy yet');
+    // 21,600 a year + 1,200 a month.
+    expect(tile('Premiums a year')).toHaveTextContent('₹36,000Across 2 policies in force');
   });
 
   it('gives each card its yearly premium, status and tax chips', async () => {
     renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([TERM, CAR]) });
-    const term = (await screen.findByText('Term plan')).closest('[data-card]') as HTMLElement;
-    expect(term).toHaveTextContent('₹2 Cr cover · LIC');
-    expect(within(term).getByText('₹21,600 / year')).toBeInTheDocument();
+    await screen.findByText('Term plan');
+    const term = cardOf('Term plan');
+    expect(term).toHaveTextContent('LIC, T-1');
+    expect(term).toHaveTextContent('Cover₹2 Cr');
+    expect(within(term).getByText('₹21,600')).toBeInTheDocument();
     expect(within(term).getByText('Due 18 Dec')).toBeInTheDocument();
     expect(within(term).getByText('80C')).toBeInTheDocument();
-    expect(within(term).getByText('Owner: Asha Rao')).toBeInTheDocument();
+    expect(within(term).getByText('Term Life')).toBeInTheDocument();
+    expect(kv(term, 'Covers')).toHaveTextContent('Asha');
 
-    const car = screen.getByText('Car cover').closest('[data-card]') as HTMLElement;
-    expect(within(car).getByText('₹14,400 / year')).toBeInTheDocument();
+    const car = cardOf('Car cover');
+    expect(car).toHaveTextContent('IDV₹6.4 lakh');
+    expect(within(car).getByText('₹14,400')).toBeInTheDocument();
     expect(within(car).getByText('No tax benefit')).toBeInTheDocument();
+    expect(kv(car, 'Covers')).toHaveTextContent('Hatchback');
     // Paid 14 Nov; the 14 Dec premium is 9 days out, so it is due.
     expect(within(car).getByText('Due 14 Dec')).toBeInTheDocument();
   });
@@ -424,7 +437,8 @@ describe('Insurance page — summary and cards', () => {
     renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([TERM, CAR]) });
     await screen.findByText('Term plan');
     const dec = screen.getByRole('listitem', { name: 'Dec 2026' });
-    expect(within(dec).getByTitle('Asha term, Ravi car')).toBeInTheDocument();
+    expect(within(dec).getByTitle('Term plan')).toHaveTextContent('Asha term');
+    expect(within(dec).getByTitle('Car cover')).toHaveTextContent('Ravi car');
   });
 
   it('deletes a policy from its dialog, only after a second click', async () => {
@@ -458,8 +472,8 @@ describe('Insurance page — nominee', () => {
   it('shows the policy\'s nominee from Nominees, with a link there', async () => {
     renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([NOMINATED]) });
     const card = (await screen.findByText(NOMINATED.policyName)).closest('[data-card]') as HTMLElement;
-    expect(card).toHaveTextContent('Nominee: Ananya');
-    expect(within(card).getByRole('link', { name: 'Nominees' })).toHaveAttribute('href', '/settings?tab=nominees');
+    expect(kv(card, 'Nominee')).toHaveTextContent('Ananya · Edit');
+    expect(within(card).getByRole('link', { name: 'Edit on Nominees' })).toHaveAttribute('href', '/settings?tab=nominees');
   });
 
   it('names split nominees with their shares, and flags one that needs updating', async () => {
@@ -469,7 +483,7 @@ describe('Insurance page — nominee', () => {
     };
     renderPage(<InsurancePage />, { route: '/insurance', handlers: insuranceHandlers([SPLIT]) });
     const card = (await screen.findByText(SPLIT.policyName)).closest('[data-card]') as HTMLElement;
-    expect(card).toHaveTextContent('Nominee: Ananya 50% · Papa 50% (needs updating)');
+    expect(kv(card, 'Nominee')).toHaveTextContent('Ananya 50% · Papa 50% (needs updating)');
   });
 
   it('shows no nominee line when none is recorded', async () => {

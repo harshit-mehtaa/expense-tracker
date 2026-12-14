@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Shield, Phone, User, Car } from 'lucide-react';
+import { Shield } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,7 +23,13 @@ import {
   GROUP_LOOK, STATUS_LOOK, annualPremium, coverAmount, coverGroup, firstName, policyStatus,
   taxChips, typeIcon, typeNoun, yearlyPremiums, type CoverGroup,
 } from '@/components/insurance/insuranceDisplay';
-import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
+import { PageHeader } from '@/components/shared/PageHeader';
+import { StatTile } from '@/components/shared/StatTile';
+import { Pill } from '@/components/shared/Pill';
+import { KV, SectionHead } from '@/components/shared/SectionHead';
+import { Card } from '@/components/ui/card';
+import { SmallButton } from '@/components/ui/button';
+import type { Tone } from '@/lib/chipColors';
 import { FYSelect } from '@/components/shared/FYSelect';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { EmptyState } from '@/components/shared/EmptyState';
@@ -81,6 +87,8 @@ type PolicyFormInput = z.input<typeof policySchema>;
 
 interface Owner { name: string; color?: string | null }
 
+const rupees = (n: number) => `₹${formatINRWhole(n)}`;
+
 /** "Ananya" for a single nominee, "Ananya 50% · Papa 50%" for several. */
 function nominationText(n: PolicyNomination): string {
   if (n.status === 'NOT_APPLICABLE' || n.nominees.length === 0) return 'none';
@@ -101,39 +109,46 @@ function coverSplit(policies: InsurancePolicy[], ownerOf: (p: InsurancePolicy) =
   return [...byOwner.entries()].sort((a, b) => b[1] - a[1]).map(([who, sum]) => `${who} ${coverAmount(sum, true)}`).join(' · ');
 }
 
-/** Who provides the cover, "Star Health · LIC"; the policy names are on the cards below. */
+/** Who provides the cover, "Star Health, LIC"; the policy names are on the cards below. */
 function providers(policies: InsurancePolicy[]): string {
-  return [...new Set(policies.map((p) => p.providerName).filter(Boolean))].join(' · ');
+  return [...new Set(policies.map((p) => p.providerName).filter(Boolean))].join(', ');
 }
 
-const TILE_GROUPS: CoverGroup[] = ['life', 'health', 'vehicle', 'home'];
+/** The card's type pill: health cyan, vehicle slate, life violet, as the design does. */
+const GROUP_TONE: Record<CoverGroup, Tone> = {
+  life: 'violet', health: 'cyan', vehicle: 'slate', home: 'amber', other: 'brand',
+};
 
-/** One cover tile: the group's total sum assured and what it is made of. */
-function CoverTile({ group, policies, ownerOf, manyOwners }: {
-  group: CoverGroup;
-  policies: InsurancePolicy[];
-  ownerOf: (p: InsurancePolicy) => Owner;
-  manyOwners: boolean;
-}) {
-  const look = GROUP_LOOK[group];
-  const total = policies.reduce((s, p) => s + p.sumAssured, 0);
-  let detail: string;
-  if (policies.length === 0) detail = 'No policy yet';
-  else if (group === 'vehicle') {
-    const vehicles = policies.flatMap((p) => p.assets ?? []).filter((a) => !a.soldAt).map((a) => a.name);
-    detail = vehicles.length ? vehicles.join(' · ') : providers(policies);
-  } else if (manyOwners) detail = coverSplit(policies, ownerOf);
-  else detail = providers(policies);
+/** A cover tile's note: whose cover it is when several people hold policies, else who provides it. */
+function coverNote(policies: InsurancePolicy[], ownerOf: (p: InsurancePolicy) => Owner, manyOwners: boolean, fallback: string): string {
+  if (policies.length === 0) return 'No policy yet';
+  return (manyOwners ? coverSplit(policies, ownerOf) : providers(policies)) || fallback;
+}
+
+/** Who the policy covers: the vehicles it insures, its policyholder, or "Parents". */
+function CoversValue({ policy, owner }: { policy: InsurancePolicy; owner: Owner }) {
+  const assets = policy.assets ?? [];
+  if (assets.length > 0) {
+    return (
+      <span className="inline-flex flex-wrap items-center justify-end gap-1">
+        {assets.map((a, i) => (
+          <span key={a.id} className="inline-flex items-center gap-1">
+            {a.name}
+            {a.registrationNumber && <span className="text-muted-foreground">({a.registrationNumber})</span>}
+            {a.soldAt && <Pill tone="slate">Sold {formatDate(a.soldAt)}</Pill>}
+            {i < assets.length - 1 && ','}
+          </span>
+        ))}
+      </span>
+    );
+  }
+  // Only the policyholder is stored, not who is insured; a parents' policy is theirs.
+  if (policy.isForParents) return <>Parents</>;
   return (
-    <div data-card="" className="flex min-w-0 flex-col gap-1 rounded-[18px] border border-border bg-card px-5 py-[18px]">
-      <span className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span aria-hidden="true" className={cn('h-2 w-2 rounded-[3px]', look.solid)} />{look.label}
-      </span>
-      <span className="font-display text-[26px] font-semibold tracking-[-0.02em]">
-        {policies.length === 0 ? '—' : `${coverAmount(total)}${group === 'vehicle' ? ' IDV' : ''}`}
-      </span>
-      <span className="truncate text-xs text-muted-foreground" title={detail}>{detail}</span>
-    </div>
+    <span className="inline-flex items-center gap-1.5">
+      <MemberAvatar name={owner.name} color={owner.color} className="h-5 w-5 text-[10px]" />
+      {firstName(owner.name) || owner.name}
+    </span>
   );
 }
 
@@ -150,83 +165,57 @@ function PolicyCard({ policy, owner, now, onEdit }: {
   const statusLook = STATUS_LOOK[status.kind];
   const yearly = annualPremium(policy);
   const chips = taxChips(policy);
-  const cover = `${coverAmount(policy.sumAssured)}${group === 'vehicle' ? ' IDV' : ' cover'}`;
   const paidNote = policy.isPaid && policy.lastPaidDate
     ? `Paid via a linked transaction on ${formatDate(policy.lastPaidDate)}${policy.lastPaidAmount != null ? ` for ${formatINR(policy.lastPaidAmount)}` : ''}`
     : undefined;
   return (
-    <article data-card="" className="flex min-w-0 flex-col gap-3.5 rounded-3xl border border-border bg-card p-[22px]">
-      <div className="flex items-center gap-3">
+    <Card role="article" aria-label={policy.policyName} className="flex min-w-0 flex-col p-5">
+      <div className="flex items-start justify-between gap-3">
         <span aria-hidden="true" className={cn('flex h-10 w-10 flex-none items-center justify-center rounded-xl', look.soft)}>
           <Icon className="h-5 w-5" />
         </span>
-        <div className="flex min-w-0 flex-1 flex-col">
-          {/* The name opens the policy: editing, and deleting from inside the dialog. */}
-          <button type="button" onClick={onEdit} className="truncate text-left font-bold hover:underline focus-visible:underline">
-            {policy.policyName}
-          </button>
-          <span className="truncate text-xs text-muted-foreground">
-            {cover} · {policy.providerName}{policy.endDate ? ` · till ${monthYear(new Date(policy.endDate))}` : ''}
-          </span>
+        <div className="flex flex-wrap justify-end gap-1.5">
+          <Pill tone={GROUP_TONE[group]}>{POLICY_TYPE_LABELS[policy.policyType] ?? policy.policyType}</Pill>
+          {chips.map((c) => <Pill key={c} tone={c === '80D' ? 'cyan' : 'violet'}>{c}</Pill>)}
         </div>
-        <MemberAvatar name={owner.name} color={owner.color} />
-        <span className="sr-only">Owner: {owner.name}</span>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <span className="text-lg font-bold tabular-nums">
-          {yearly === null ? `₹${formatINRWhole(policy.premiumAmount)} single premium` : `₹${formatINRWhole(yearly)} / year`}
-        </span>
-        <span title={paidNote} className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold', statusLook.pill)}>
-          {statusLook.dot && <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', statusLook.dot)} />}
-          {status.label}
-        </span>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {chips.length === 0 ? (
-          <span className="rounded-full bg-track px-2.5 py-1 text-xs font-semibold text-muted-foreground">No tax benefit</span>
-        ) : chips.map((c) => (
-          <span key={c} className="inline-flex items-center gap-1.5 rounded-full bg-violet/[0.12] px-2.5 py-1 text-xs font-semibold text-violet-ink">
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-violet" />{c}
-          </span>
-        ))}
-      </div>
-      {(policy.nomination || policy.agentContact || (policy.assets && policy.assets.length > 0)) && (
-        <div className="space-y-1 text-xs text-muted-foreground">
-          {policy.assets && policy.assets.length > 0 && (() => {
-            const assets = policy.assets;
-            return (
-              <div className="flex items-start gap-1">
-                <Car aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0" />
-                <span className="flex flex-wrap items-center gap-1">
-                  Covers:
-                  {assets.map((a, i) => (
-                    <span key={a.id} className="inline-flex items-center gap-1">
-                      {a.name}
-                      {a.registrationNumber && <span>({a.registrationNumber})</span>}
-                      {a.soldAt && (
-                        <span className="rounded-full bg-track px-2 py-0.5 font-medium text-subtle">
-                          Sold {formatDate(a.soldAt)}
-                        </span>
-                      )}
-                      {i < assets.length - 1 && ','}
-                    </span>
-                  ))}
-                </span>
-              </div>
-            );
-          })()}
-          {policy.nomination && (
-            <div className="flex items-center gap-1">
-              <User aria-hidden="true" className="h-3 w-3" /> Nominee: {nominationText(policy.nomination)}
-              {' · '}<Link to="/settings?tab=nominees" className="font-semibold text-primary-text hover:underline">Nominees</Link>
-            </div>
-          )}
-          {policy.agentContact && (
-            <div className="flex items-center gap-1"><Phone aria-hidden="true" className="h-3 w-3" /> {policy.agentContact}</div>
-          )}
+      {/* The name opens the policy: editing, and deleting from inside the dialog. */}
+      <button type="button" onClick={onEdit} className="mt-3 text-left font-semibold leading-snug hover:underline focus-visible:underline">
+        {policy.policyName}
+      </button>
+      <p className="text-[12.5px] text-muted-foreground">{policy.providerName}, {policy.policyNumber}</p>
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <div>
+          <p className="text-[12.5px] text-muted-foreground">{group === 'vehicle' ? 'IDV' : 'Cover'}</p>
+          <p className="font-display text-[19px] font-semibold tabular-nums">{coverAmount(policy.sumAssured)}</p>
         </div>
-      )}
-    </article>
+        <div>
+          <p className="text-[12.5px] text-muted-foreground">Premium</p>
+          <p className="font-display text-[19px] font-semibold tabular-nums">
+            {yearly === null ? rupees(policy.premiumAmount) : rupees(yearly)}
+          </p>
+          <p className="text-[12px] text-muted-foreground">{yearly === null ? 'Single premium' : 'A year'}</p>
+        </div>
+      </div>
+      <dl className="mt-3 border-t border-border pt-1">
+        <KV k="Covers"><CoversValue policy={policy} owner={owner} /></KV>
+        <KV k="Premium status">
+          <span title={paidNote} className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', statusLook.pill)}>
+            {statusLook.dot && <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', statusLook.dot)} />}
+            {status.label}
+          </span>
+        </KV>
+        {policy.nomination && (
+          <KV k="Nominee">
+            {nominationText(policy.nomination)}
+            {' · '}<Link to="/settings?tab=nominees" aria-label="Edit on Nominees" className="font-semibold text-primary-text hover:underline">Edit</Link>
+          </KV>
+        )}
+        {policy.endDate && <KV k="Term">Till {monthYear(new Date(policy.endDate))}</KV>}
+        {policy.agentContact && <KV k="Agent">{policy.agentContact}</KV>}
+      </dl>
+      {chips.length === 0 && <p className="mt-2 text-[12.5px] text-muted-foreground">No tax benefit</p>}
+    </Card>
   );
 }
 
@@ -415,45 +404,54 @@ export default function InsurancePage() {
     setShowForm(false); setEditing(null); setSelectedVehicleIds([]); setConfirmDelete(false); reset();
   }
 
+  const sumOf = (group: CoverGroup) => inForce.filter((p) => coverGroup(p.policyType) === group);
+  const total = (ps: InsurancePolicy[]) => ps.reduce((s, p) => s + p.sumAssured, 0);
+  const life = sumOf('life');
+  const health = sumOf('health');
+  const vehicles = sumOf('vehicle');
+  const canAdd = !isViewingFamilyWide;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        subtitle={`${policies.length} ${policies.length === 1 ? 'policy' : 'policies'} · ₹${formatINRWhole(yearly)} in premiums a year`}
+        subtitle={`${policies.length} ${policies.length === 1 ? 'policy' : 'policies'}, ${rupees(yearly)} in premiums a year`}
         title="Insurance"
-        // The mock has no FY picker, but the premium calendar is per FY and this is the
-        // only way to look at another year's.
-        controls={<FYSelect />}
-        action={!isViewingFamilyWide && <HeaderAction label="Add policy" onClick={openAdd} />}
       />
 
       {isLoading ? (
         <div className="py-12 text-center text-muted-foreground">Loading policies…</div>
       ) : policies.length === 0 ? (
         <EmptyState
+          card
           icon={Shield}
           title="No insurance policies added yet"
           description="Add your first policy to track premiums and cover."
-          actionLabel={isViewingFamilyWide ? undefined : 'Add policy'}
-          onAction={isViewingFamilyWide ? undefined : openAdd}
+          actionLabel={canAdd ? 'Add policy' : undefined}
+          onAction={canAdd ? openAdd : undefined}
         />
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {TILE_GROUPS.map((g) => (
-              <CoverTile
-                key={g}
-                group={g}
-                policies={inForce.filter((p) => coverGroup(p.policyType) === g)}
-                ownerOf={ownerOf}
-                manyOwners={manyOwners}
-              />
-            ))}
-          </div>
+          <section aria-label="Cover summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile label="Life cover" value={life.length ? coverAmount(total(life)) : '—'} note={coverNote(life, ownerOf, manyOwners, 'Term plans and endowment')} />
+            <StatTile label="Health cover" value={health.length ? coverAmount(total(health)) : '—'} note={coverNote(health, ownerOf, manyOwners, 'Floater, senior and group')} />
+            <StatTile
+              label="Vehicles insured"
+              value={vehicles.length ? coverAmount(total(vehicles)) : '—'}
+              note={vehicles.length ? 'Insured declared value' : 'No policy yet'}
+            />
+            <StatTile label="Premiums a year" value={rupees(yearly)} note={`Across ${inForce.length} ${inForce.length === 1 ? 'policy' : 'policies'} in force`} />
+          </section>
 
-          <PremiumCalendar policies={policies} fy={selectedFY} now={now} labelOf={calendarLabel} />
+          {/* The premium calendar is per FY, and this is the only way to look at another year's. */}
+          <PremiumCalendar policies={policies} fy={selectedFY} now={now} labelOf={calendarLabel} action={<FYSelect />} />
 
-          <section aria-labelledby="policies-heading" className="flex flex-col gap-3.5">
-            <h2 id="policies-heading" className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">Policies</h2>
+          <section aria-labelledby="policies-heading">
+            <SectionHead
+              id="policies-heading"
+              title="Policies"
+              sub={`${policies.length} ${policies.length === 1 ? 'policy' : 'policies'}`}
+              action={canAdd && <SmallButton tone="brand" onClick={openAdd}>Add policy</SmallButton>}
+            />
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
               {policies.map((policy) => (
                 <PolicyCard
