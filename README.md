@@ -194,12 +194,15 @@ year of made-up data:
 make seed-demo
 ```
 
-The sign-in page then shows the demo's email (`demo@user.local`) and password, with a
-button that fills them in. The demo is a **member**, and the server refuses every change
-it tries to make, so it can browse but not edit anything, including the family's shared
-categories. Admins cannot change its email or role, give its address to anyone else, or
-make it a co-owner of a loan or property, and it is left out of member pickers. Its
-sign-ins are not written to the activity log. Two things to know before you turn it on:
+The account does not exist until you run this: deploying or rebuilding the app does not
+create it, and until then signing in as `demo@user.local` fails and the sign-in page shows
+no demo box. Once seeded, the sign-in page shows the demo's email (`demo@user.local`)
+and password, with a button that fills them in. The demo is a **member**, and the server
+refuses every change it tries to make, so it can browse but not edit anything, including
+the family's shared categories. Admins cannot change its email or role, give its address
+to anyone else, or make it a co-owner of a loan or property, and it is left out of member
+pickers. Its sign-ins are not written to the activity log. Two things to know before you
+turn it on:
 
 - **Its made-up money counts in the family's totals.** An admin's "Everyone" views add up
   every member, the demo included. Look at one person at a time, or remove the demo when

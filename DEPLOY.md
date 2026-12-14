@@ -154,7 +154,9 @@ To show the app without showing the family's money, create the read-only demo me
 docker compose -f docker-compose.deploy.yml run --rm migrate npm run seed:demo:prod
 ```
 
-The sign-in page then shows the demo's email and password. Its made-up money is counted in
+Deploying does not create the demo; until this command has run, signing in as
+`demo@user.local` fails and the sign-in page shows no demo box. Afterwards the sign-in
+page shows the demo's email and password. Its made-up money is counted in
 an admin's "Everyone" totals; see README → "A demo account" for what that means. Run the
 same command again to refresh its data, or with `-- --remove` to delete it.
 
