@@ -1,8 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeftRight, CalendarRange, PlusCircle, UserRound } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { PlusCircle } from 'lucide-react';
+import { Button, SmallButton, textLinkClass } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { useToast } from '@/contexts/ToastContext';
+import { fetchDailySpend } from '@/api/dashboard';
+import { Pill } from '@/components/shared/Pill';
+import { SectionHead } from '@/components/shared/SectionHead';
+import { StatTile } from '@/components/shared/StatTile';
+import { TableWrap, Td, Th } from '@/components/shared/MRow';
+import { BurnDown } from '@/components/budgets/BurnDown';
+import type { Tone } from '@/lib/chipColors';
 import { useFY } from '@/contexts/FYContext';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import api from '@/lib/api';
@@ -61,7 +70,6 @@ const SHOW_LABEL: Record<ShowFilter, string> = {
 
 const LABELLED_SELECT = 'flex h-11 items-center gap-1.5 rounded-xl border border-border bg-card pl-3.5 pr-2 text-sm focus-within:ring-2 focus-within:ring-ring';
 const SELECT = 'h-full cursor-pointer bg-transparent pr-1 font-semibold focus:outline-none';
-const EYEBROW = 'text-xs font-bold uppercase tracking-[0.08em] text-muted-foreground';
 
 function matchesShow(period: Period, show: ShowFilter): boolean {
   if (show === 'ALL') return true;
@@ -83,15 +91,18 @@ function periodNote(b: BudgetRow, fy: string): string | null {
   return `Quarterly · ${monthLabel(first, 'short').slice(0, 3)}–${monthLabel(last, 'short').slice(0, 3)}`;
 }
 
+function daysInMonth(month: string): number {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
 /** Where the month stands: "26 days left" for this month, otherwise whether it is over. */
 function monthStatus(month: string, now: Date): { isCurrent: boolean; daysLeft: number; note: string } {
   const thisMonth = getISTMonthKey(now);
   if (month !== thisMonth) {
     return { isCurrent: false, daysLeft: 0, note: month < thisMonth ? 'Finished' : 'Not started' };
   }
-  const [y, m] = month.split('-').map(Number);
-  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const daysLeft = daysInMonth - Number(getISTDateKey(now).slice(8, 10));
+  const daysLeft = daysInMonth(month) - Number(getISTDateKey(now).slice(8, 10));
   return {
     isCurrent: true,
     daysLeft,
@@ -107,6 +118,8 @@ export default function BudgetsPage() {
   const [showChoice, setShowChoice] = useState<ShowFilter | null>(null);
   const [overOnly, setOverOnly] = useState(false);
   const { isAdmin, viewUserId } = useMemberSelector();
+  const qc = useQueryClient();
+  const { toast } = useToast();
   // Another member has other groups and budgets: a filter kept from the last one could
   // hide everything behind a select that reads "All categories".
   useEffect(() => {
@@ -130,6 +143,7 @@ export default function BudgetsPage() {
   const { data: lastMonthBudgets } = useBudgets(lastMonth, viewUserId, hasMonthly);
   const { data: categories = [] } = useCategories();
   const isViewingFamilyWide = isAdmin && !viewUserId;
+  const lastById = new Map((lastMonthBudgets ?? []).map((b) => [b.id, b]));
 
   const nameOf = (b: BudgetRow) => (b.category ? getCategoryPath(b.category, categories) : 'Unknown');
   // Where the money went first: the biggest spend leads, ties by name, then whose.
@@ -160,23 +174,47 @@ export default function BudgetsPage() {
   const totalBudgeted = visible.reduce((s, b) => s + amountOf(b), 0);
   const totalActual = visible.reduce((s, b) => s + b.actual, 0);
   const left = totalBudgeted - totalActual;
-  const spendScale = Math.max(totalBudgeted, totalActual) || 1;
-  const spendSlices = visible
-    .filter((b) => b.actual > 0)
-    .map((b) => ({ id: b.id, name: nameOf(b), pct: (b.actual / spendScale) * 100, color: colorFor(b.id) }));
-  const summaryLabel = show !== 'MONTHLY'
-    ? 'Spent against budgets'
-    : status.isCurrent ? 'Spent this month' : `Spent in ${monthLabel(month, 'short')}`;
-  const perDay = show === 'MONTHLY' && status.isCurrent && left > 0
+  const monthOnly = show === 'MONTHLY';
+  const perDay = monthOnly && status.isCurrent && left > 0
     ? Math.round(left / Math.max(status.daysLeft, 1))
     : null;
+  const daysIn = daysInMonth(month);
+  const dayOfMonth = status.isCurrent ? daysIn - status.daysLeft : daysIn;
+  const projected = status.isCurrent && dayOfMonth > 0 ? Math.round((totalActual / dayOfMonth) * daysIn) : totalActual;
+  const monthName = monthLabel(month, 'short');
+  // An envelope is "ahead of pace" when it has used more than the month so far, with slack.
+  const elapsed = status.isCurrent ? dayOfMonth / daysIn : month < getISTMonthKey(new Date()) ? 1 : 0;
+
+  // The burn-down: every monthly budget, whatever the filters, against daily spending in
+  // their categories. Not for a month that hasn't started.
+  const monthlyTotal = budgets.filter((b) => b.period === 'MONTHLY').reduce((s, b) => s + amountOf(b), 0);
+  const showBurn = hasMonthly && monthlyTotal > 0 && elapsed > 0;
+  const { data: daily } = useQuery({
+    queryKey: ['daily-spend', month, 'budgeted', viewUserId],
+    queryFn: () => fetchDailySpend({ month, budgeted: true, targetUserId: viewUserId }),
+    enabled: showBurn,
+  });
 
   // Last month's monthly budgets, the biggest overspends first.
   const recap = (lastMonthBudgets ?? [])
     .filter((b) => b.period === 'MONTHLY')
-    .sort((a, b) => (b.actual - amountOf(b)) - (a.actual - amountOf(a)))
-    .slice(0, 3);
+    .sort((a, b) => (b.actual - amountOf(b)) - (a.actual - amountOf(a)));
+  const recapOver = recap.filter((b) => b.actual > amountOf(b));
+  const recapBudget = recap.reduce((s, b) => s + amountOf(b), 0);
+  const recapSpent = recap.reduce((s, b) => s + b.actual, 0);
   const recapColor = new Map(sortedBudgets.map((b) => [b.categoryId, colorFor(b.id)]));
+  const [ly, lm] = lastMonth.split('-').map(Number);
+  const lastMonthRange = `01/${String(lm).padStart(2, '0')}/${ly} to ${daysInMonth(lastMonth)}/${String(lm).padStart(2, '0')}/${ly}`;
+  const raiseTo = (b: BudgetRow) => Math.ceil(b.actual / 1000) * 1000;
+
+  const raise = useMutation({
+    mutationFn: ({ id, amount }: { id: string; amount: number }) => api.put(`/budgets/${id}`, { amount }),
+    onSuccess: (_r, { amount }) => {
+      qc.invalidateQueries({ queryKey: ['budgets-actuals'] });
+      qc.invalidateQueries({ queryKey: ['budgets'] });
+      toast({ title: `Budget raised to ₹${formatINRWhole(amount)}`, variant: 'success' });
+    },
+  });
 
   return (
     <div className="space-y-6">
@@ -198,11 +236,11 @@ export default function BudgetsPage() {
       {isLoading ? (
         <div className="py-12 text-center text-muted-foreground">Loading budgets…</div>
       ) : budgets.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-card py-12 text-center">
+        <Card className="py-12 text-center">
           <PlusCircle className="mx-auto mb-4 h-12 w-12 text-muted-foreground" />
           <p className="font-medium">No budgets set up yet</p>
           <p className="mt-1 text-sm text-muted-foreground">Add your first budget to track spending by category</p>
-        </div>
+        </Card>
       ) : (
         <>
           <div data-card="" className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-3">
@@ -234,87 +272,113 @@ export default function BudgetsPage() {
           </div>
 
           {visible.length === 0 ? (
-            <div className="rounded-2xl border border-border bg-card py-10 text-center">
+            <Card className="py-10 text-center">
               <p className="font-medium">No budgets match these filters.</p>
               <Button variant="outline" className="mt-3" onClick={clearFilters}>Clear filters</Button>
-            </div>
+            </Card>
           ) : (
             <>
-              {/* Summary: how much of what is shown has gone, split by category. */}
-              <section data-card="" aria-label="Budget summary" className="rounded-3xl border border-border bg-card p-6 sm:p-7">
-                <p className={EYEBROW}>{summaryLabel}</p>
-                <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
-                  <p className="font-display text-[44px] font-bold leading-none tracking-[-0.02em] tabular-nums">
-                    ₹{formatINRWhole(totalActual)}
-                    <span className="ml-2 text-xl font-semibold text-muted-foreground">of ₹{formatINRWhole(totalBudgeted)}</span>
-                  </p>
-                  <p className={cn('text-sm', left < 0 ? 'text-danger-ink' : 'text-muted-foreground')}>
-                    <span className="font-bold text-foreground">₹{formatINRWhole(Math.abs(left))}</span>
-                    {left < 0 ? ' over' : ' left'}
-                    {perDay !== null && <> · about <span className="font-bold text-foreground">₹{formatINRWhole(perDay)}</span> a day</>}
-                  </p>
-                </div>
-                <div className="mt-5 flex h-3 gap-0.5 overflow-hidden rounded-full bg-track" aria-hidden="true">
-                  {spendSlices.map((s) => (
-                    <div key={s.id} className="h-full first:rounded-l-full" style={{ width: `${s.pct}%`, backgroundColor: s.color }} />
-                  ))}
-                </div>
-                {spendSlices.length > 0 && (
-                  <ul aria-label="Spent by category" className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                    {spendSlices.map((s) => (
-                      <li key={s.id} className="flex items-center gap-1.5">
-                        <span aria-hidden="true" className="h-2 w-2 rounded-sm" style={{ backgroundColor: s.color }} />
-                        {s.name}
-                      </li>
-                    ))}
-                  </ul>
+              <section aria-label="Budget summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <StatTile label={monthOnly ? `${monthName} budget` : 'Budgeted'} value={`₹${formatINRWhole(totalBudgeted)}`} note={monthOnly ? undefined : SHOW_LABEL[show]} />
+                <StatTile
+                  label={status.isCurrent && monthOnly ? 'Spent so far' : 'Spent'}
+                  value={<span className="text-warning-ink">₹{formatINRWhole(totalActual)}</span>}
+                  note={monthOnly && status.isCurrent ? `Day ${dayOfMonth} of ${daysIn}` : monthOnly ? status.note : 'Over each budget’s own period'}
+                />
+                <StatTile
+                  label={left < 0 ? 'Over budget' : 'Left to spend'}
+                  value={<span className={left < 0 ? 'text-danger-ink' : undefined}>₹{formatINRWhole(Math.abs(left))}</span>}
+                  note={perDay !== null ? `About ₹${formatINRWhole(perDay)} a day` : left < 0 ? `${((totalActual / Math.max(totalBudgeted, 1)) * 100).toFixed(0)}% of the budget` : undefined}
+                />
+                {monthOnly && status.isCurrent ? (
+                  <StatTile
+                    label="Month-end estimate"
+                    value={<span className={projected > totalBudgeted ? 'text-danger-ink' : undefined}>₹{formatINRWhole(projected)}</span>}
+                    note="At the current pace"
+                  />
+                ) : (
+                  <StatTile
+                    label="Envelopes over"
+                    value={`${visible.filter((b) => b.pctUsed > 100).length} of ${visible.length}`}
+                    note={visible.some((b) => b.pctUsed > 100) ? 'Shown first below' : 'None went over'}
+                  />
                 )}
               </section>
 
-              <section aria-labelledby="budget-categories" className="space-y-3">
-                <h2 id="budget-categories" className={EYEBROW}>Categories</h2>
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {showBurn && daily && (
+                <BurnDown month={month} budget={monthlyTotal} daily={daily.days} today={dayOfMonth} inProgress={status.isCurrent} />
+              )}
+
+              <section aria-labelledby="budget-envelopes">
+                <SectionHead
+                  id="budget-envelopes"
+                  title={monthOnly ? `${monthName} envelopes` : 'Envelopes'}
+                  sub={`Each envelope shows spending against its limit. Monthly ones count ${status.isCurrent ? 'this month' : monthName}; quarterly and yearly ones count their quarter or financial year. Refunds come off; transfers between your accounts and SIP buys don’t count.${isAdmin ? ' Choose a member to set their budgets.' : ''}`}
+                />
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                   {visible.map((budget) => {
+                    const amount = amountOf(budget);
                     const pct = budget.pctUsed;
-                    const isOver = pct > 100;
+                    const f = pct / 100;
                     const name = nameOf(budget);
                     const color = colorFor(budget.id);
+                    const isMonthly = budget.period === 'MONTHLY';
+                    const pill: [Tone, string] = budget.actual <= 0 ? ['slate', 'Untouched']
+                      : f > 1 ? ['red', 'Over']
+                        : f >= 0.85 ? ['amber', 'Close to limit']
+                          : isMonthly && f > elapsed + 0.15 ? ['amber', 'Ahead of pace']
+                            : ['green', 'On track'];
                     const note = [periodNote(budget, fy), isViewingFamilyWide ? budget.userName : null].filter(Boolean).join(' · ');
+                    const prev = isMonthly ? lastById.get(budget.id) : undefined;
                     return (
-                      <div key={budget.id} data-card="" className={cn('rounded-2xl border bg-card p-5', isOver ? 'border-danger/50' : 'border-border')}>
-                        <div className="flex items-start gap-3">
-                          <span
-                            aria-hidden="true"
-                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold"
-                            style={{ backgroundColor: tint(color), color }}
-                          >
-                            {(budget.category?.name ?? '?').charAt(0).toUpperCase()}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate font-semibold">{name}</p>
-                            <p className="text-xs text-muted-foreground">
-                              ₹{formatINRWhole(budget.actual)} of ₹{formatINRWhole(amountOf(budget))}
-                            </p>
+                      <Card key={budget.id} role="article" aria-label={name} className={cn('!p-5', f > 1 && 'border-danger/50')}>
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: tint(color) }}>
+                              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold">{name}</p>
+                              {note && <p className="truncate text-xs text-muted-foreground">{note}</p>}
+                            </div>
                           </div>
-                          <span className={cn('text-sm font-bold tabular-nums', isOver ? 'text-danger-ink' : 'text-foreground')}>
-                            {pct.toFixed(0)}%
-                          </span>
+                          <Pill tone={pill[0]}>{pill[1]}</Pill>
                         </div>
-                        <div className="mt-4 h-2 overflow-hidden rounded-full bg-track">
-                          <div
-                            className="h-full rounded-full transition-all"
-                            style={{ width: `${Math.min(pct, 100)}%`, backgroundColor: isOver ? 'hsl(var(--danger))' : color }}
-                          />
+                        <p className="mt-4 text-[13.5px] text-muted-foreground">
+                          <span className="font-display text-[22px] font-semibold tabular-nums text-foreground">₹{formatINRWhole(budget.actual)}</span>
+                          {' '}of ₹{formatINRWhole(amount)}
+                          <span className={cn('ml-2 text-xs font-semibold tabular-nums', f > 1 ? 'text-danger-ink' : 'text-muted-foreground')}>{pct.toFixed(0)}%</span>
+                        </p>
+                        <div className="relative mt-3">
+                          <div className="h-2.5 overflow-hidden rounded-full bg-track">
+                            <div
+                              className="h-full rounded-full"
+                              style={{ width: `${Math.min(pct, 100)}%`, backgroundColor: f > 1 ? 'hsl(var(--danger))' : color }}
+                            />
+                          </div>
+                          {isMonthly && elapsed > 0 && elapsed < 1 && (
+                            <span
+                              data-testid="today-tick"
+                              aria-hidden="true"
+                              className="absolute top-[-3px] h-4 w-0.5 rounded-full bg-foreground/60"
+                              style={{ left: `${elapsed * 100}%` }}
+                            />
+                          )}
                         </div>
-                        <div className="mt-2 flex justify-between gap-2 text-xs">
-                          {isOver
-                            ? <span className="font-medium text-danger-ink">₹{formatINRWhole(budget.actual - amountOf(budget))} over</span>
+                        <div className="mt-3 flex justify-between gap-2 text-[12.5px] text-muted-foreground">
+                          {f > 1
+                            ? <span className="font-semibold text-danger-ink">₹{formatINRWhole(budget.actual - amount)} over</span>
                             : budget.actual === 0
-                              ? <span className="text-muted-foreground">Nothing yet</span>
-                              : <span className="text-muted-foreground">₹{formatINRWhole(budget.remaining)} left</span>}
-                          {note && <span className="text-muted-foreground">{note}</span>}
+                              ? <span>Nothing yet</span>
+                              : <span><span className="font-medium text-foreground">₹{formatINRWhole(budget.remaining)}</span> left</span>}
+                          {prev && (
+                            <span>
+                              {monthLabel(lastMonth, 'short')}{' '}
+                              <span className={cn('tabular-nums', prev.actual > amountOf(prev) && 'font-semibold text-danger-ink')}>₹{formatINRWhole(prev.actual)}</span>
+                            </span>
+                          )}
                         </div>
-                      </div>
+                      </Card>
                     );
                   })}
                 </div>
@@ -322,92 +386,99 @@ export default function BudgetsPage() {
             </>
           )}
 
-          <div className={cn('grid gap-4', recap.length > 0 && 'lg:grid-cols-[1.6fr_1fr]')}>
-            {recap.length > 0 && (
-              <section data-card="" aria-labelledby="budget-recap" className="rounded-3xl border border-border bg-card p-6 sm:p-7">
-                <div className="flex items-center justify-between gap-3">
-                  <h2 id="budget-recap" className={EYEBROW}>{monthLabel(lastMonth, 'short')} recap</h2>
-                  <Link to="/reports" className="text-sm font-semibold text-primary-text hover:underline">Full report</Link>
-                </div>
-                {recap.every((b) => b.actual === 0) ? (
-                  <p className="mt-4 text-sm text-muted-foreground">
+          {recap.length > 0 && (
+            <section aria-labelledby="budget-recap">
+              <SectionHead
+                id="budget-recap"
+                title={`${monthLabel(lastMonth, 'short')} recap`}
+                sub={lastMonthRange}
+                action={<Link to="/reports" className={textLinkClass}>Full report</Link>}
+              />
+              <Card>
+                {recapSpent === 0 ? (
+                  <p className="text-sm text-muted-foreground">
                     Nothing was spent against your monthly budgets in {monthLabel(lastMonth, 'short')}.
                   </p>
                 ) : (
-                  <ul className="mt-4 space-y-5">
-                    {recap.map((b) => {
-                      const diff = b.actual - amountOf(b);
-                      const over = diff > 0;
-                      const name = nameOf(b);
-                      const color = recapColor.get(b.categoryId) ?? CHART_PALETTE.categorical[0];
-                      return (
-                        <li key={b.id}>
-                          <div className="flex flex-wrap items-center gap-3">
-                            <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold" style={{ backgroundColor: tint(color) }}>
-                              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: color }} />
-                              {name}
-                            </span>
-                            <span className="text-sm font-bold tabular-nums">
-                              ₹{formatINRWhole(b.actual)} of ₹{formatINRWhole(amountOf(b))}
-                            </span>
-                            <span className={cn('ml-auto text-sm font-bold tabular-nums', over ? 'text-danger-ink' : 'text-success-ink')}>
-                              {over ? `+₹${formatINRWhole(diff)} over` : `₹${formatINRWhole(-diff)} under`}
-                            </span>
-                          </div>
-                          <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-track" aria-hidden="true">
-                            <div
-                              className={cn('h-full rounded-full', over ? 'bg-danger' : 'bg-success')}
-                              style={{ width: `${Math.min(amountOf(b) > 0 ? (b.actual / amountOf(b)) * 100 : 0, 100)}%` }}
-                            />
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
-            )}
-
-            <section data-card="" aria-labelledby="budget-rules" className="rounded-3xl border border-border bg-card p-6 sm:p-7">
-              <h2 id="budget-rules" className={EYEBROW}>How budgets work here</h2>
-              <ul className="mt-4 space-y-4">
-                {[
-                  {
-                    icon: CalendarRange, tone: 'bg-success/15 text-success-ink',
-                    title: 'Each budget runs over its own period',
-                    body: 'Monthly ones count the month you pick; quarterly and yearly ones count their quarter or financial year',
-                  },
-                  {
-                    icon: ArrowLeftRight, tone: 'bg-warning/15 text-warning-ink',
-                    title: 'Refunds come off, transfers don’t count',
-                    body: 'Money moved between your own accounts and SIP buys aren’t spending',
-                  },
-                  {
-                    icon: UserRound, tone: 'bg-primary/10 text-primary-text',
-                    title: 'Set per person',
-                    body: isAdmin
-                      ? 'Choose a member in the sidebar to set or change their budgets'
-                      : 'Your budgets count what you spend',
-                  },
-                ].map(({ icon: Icon, tone, title, body }) => (
-                  <li key={title} className="flex gap-3">
-                    <span aria-hidden="true" className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl', tone)}>
-                      <Icon className="h-4 w-4" />
-                    </span>
+                  <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
                     <div>
-                      <p className="text-sm font-semibold">{title}</p>
-                      <p className="text-sm text-muted-foreground">{body}</p>
+                      <p className="text-[14px] text-muted-foreground">Total spent</p>
+                      <p className="font-display text-[30px] font-semibold tracking-[-0.02em] tabular-nums">
+                        ₹{formatINRWhole(recapSpent)}{' '}
+                        <span className="text-[16px] font-medium text-muted-foreground">of ₹{formatINRWhole(recapBudget)}</span>
+                      </p>
+                      <p className="mt-2 text-[14px]">
+                        {recapSpent <= recapBudget
+                          ? <>The month stayed <span className="font-semibold text-success-ink">₹{formatINRWhole(recapBudget - recapSpent)}</span> under budget overall</>
+                          : <>The month went <span className="font-semibold text-danger-ink">₹{formatINRWhole(recapSpent - recapBudget)}</span> over budget overall</>}
+                        {recapOver.length === 0 ? ', and no envelope went over.' : `, and ${recapOver.length} ${recapOver.length === 1 ? 'envelope' : 'envelopes'} went over.`}
+                      </p>
+                      {recapOver.length > 0 && (
+                        <ul className="mt-4 space-y-3">
+                          {recapOver.map((b) => (
+                            <li key={b.id} className="rounded-2xl bg-danger/10 p-4">
+                              <div className="flex items-baseline justify-between gap-3">
+                                <p className="font-semibold">{nameOf(b)}</p>
+                                <p className="font-semibold text-danger-ink">+₹{formatINRWhole(b.actual - amountOf(b))} over</p>
+                              </div>
+                              <p className="mt-1 text-[13px] text-muted-foreground">
+                                Spent ₹{formatINRWhole(b.actual)} of ₹{formatINRWhole(amountOf(b))}.
+                              </p>
+                              {!isViewingFamilyWide && raiseTo(b) > amountOf(b) && (
+                                <SmallButton
+                                  className="mt-3"
+                                  disabled={raise.isPending}
+                                  onClick={() => raise.mutate({ id: b.id, amount: raiseTo(b) })}
+                                >
+                                  Raise to ₹{formatINRWhole(raiseTo(b))}
+                                </SmallButton>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
-                  </li>
-                ))}
-              </ul>
+                    <TableWrap min={420}>
+                      <thead><tr><Th>Envelope</Th><Th right>Budget</Th><Th right>Spent</Th><Th right>Difference</Th></tr></thead>
+                      <tbody>
+                        {recap.map((b) => {
+                          const diff = b.actual - amountOf(b);
+                          return (
+                            <tr key={b.id}>
+                              <Td>
+                                <span className="inline-flex items-center gap-2">
+                                  <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: recapColor.get(b.categoryId) ?? CHART_PALETTE.categorical[0] }} />
+                                  {nameOf(b)}
+                                </span>
+                              </Td>
+                              <Td right className="text-muted-foreground">₹{formatINRWhole(amountOf(b))}</Td>
+                              <Td right>₹{formatINRWhole(b.actual)}</Td>
+                              <Td right className={cn('font-semibold', diff > 0 ? 'text-danger-ink' : 'text-success-ink')}>
+                                {diff > 0 ? `+₹${formatINRWhole(diff)}` : `−₹${formatINRWhole(-diff)}`}
+                              </Td>
+                            </tr>
+                          );
+                        })}
+                        <tr>
+                          <Td className="font-semibold">Total</Td>
+                          <Td right className="font-semibold">₹{formatINRWhole(recapBudget)}</Td>
+                          <Td right className="font-semibold">₹{formatINRWhole(recapSpent)}</Td>
+                          <Td right className={cn('font-semibold', recapSpent > recapBudget ? 'text-danger-ink' : 'text-success-ink')}>
+                            {recapSpent > recapBudget ? `+₹${formatINRWhole(recapSpent - recapBudget)}` : `−₹${formatINRWhole(recapBudget - recapSpent)}`}
+                          </Td>
+                        </tr>
+                      </tbody>
+                    </TableWrap>
+                  </div>
+                )}
+              </Card>
             </section>
-          </div>
+          )}
         </>
       )}
 
       {setting && (
-        <SetBudgetsDialog budgets={budgets} categories={categories} viewUserId={viewUserId} fy={fy} onClose={() => setSetting(false)} />
+        <SetBudgetsDialog budgets={budgets} categories={categories} viewUserId={viewUserId} fy={fy} month={month} onClose={() => setSetting(false)} />
       )}
     </div>
   );

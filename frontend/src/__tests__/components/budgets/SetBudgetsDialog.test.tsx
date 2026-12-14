@@ -24,14 +24,25 @@ const BUDGETS: SavedBudget[] = [
   { id: 'b-travel', categoryId: 'travel', amount: 60000, period: 'YEARLY' },
 ];
 
-function setup({ budgets = BUDGETS, viewUserId, refuse = [] as string[] }: { budgets?: SavedBudget[]; viewUserId?: string; refuse?: string[] } = {}) {
+/** Groceries spent 15,000, 21,000 and 24,000 over Sep–Nov: a 20,000 average. Housing 25,000 each month. */
+const HISTORY: Record<string, Array<{ categoryId: string; period: string; actual: number }>> = {
+  '2026-11': [{ categoryId: 'groceries', period: 'MONTHLY', actual: 24000 }, { categoryId: 'housing', period: 'MONTHLY', actual: 25000 }, { categoryId: 'travel', period: 'YEARLY', actual: 90000 }],
+  '2026-10': [{ categoryId: 'groceries', period: 'MONTHLY', actual: 21000 }, { categoryId: 'housing', period: 'MONTHLY', actual: 25000 }],
+  '2026-09': [{ categoryId: 'groceries', period: 'MONTHLY', actual: 15000 }, { categoryId: 'housing', period: 'MONTHLY', actual: 25000 }],
+};
+
+function setup({ budgets = BUDGETS, viewUserId, refuse = [] as string[], history = HISTORY }: { budgets?: SavedBudget[]; viewUserId?: string; refuse?: string[]; history?: typeof HISTORY } = {}) {
   const calls: string[] = [];
   const bodies: Record<string, unknown> = {};
   const onClose = vi.fn();
   const refused = (key: string) => refuse.includes(key) ? HttpResponse.json({ message: 'no' }, { status: 400 }) : null;
-  renderPage(<SetBudgetsDialog budgets={budgets} categories={CATEGORIES} viewUserId={viewUserId} fy="2026-27" onClose={onClose} />, {
+  renderPage(<SetBudgetsDialog budgets={budgets} categories={CATEGORIES} viewUserId={viewUserId} fy="2026-27" month="2026-12" onClose={onClose} />, {
     route: '/budgets',
     handlers: [
+      http.get(url('/budgets/vs-actuals'), ({ request }) => {
+        const m = new URL(request.url).searchParams.get('month') ?? '';
+        return HttpResponse.json({ data: history[m] ?? [] });
+      }),
       http.put(url('/budgets/:id'), async ({ params, request }) => {
         calls.push(`PUT ${params.id}`);
         bodies[`PUT ${params.id}`] = await request.json();
@@ -141,5 +152,23 @@ describe('SetBudgetsDialog', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(calls).toEqual(['PUT b-house', 'PUT b-groc']);
     expect(await screen.findByText('Saved 1 of 2 changes. Couldn’t save Housing & bills. Try again.')).toBeInTheDocument();
+  });
+
+  it('previews the monthly total and flags a budget under its 3-month average', async () => {
+    const user = userEvent.setup();
+    setup();
+    const preview = screen.getByRole('complementary', { name: 'Live preview' });
+    expect(preview).toHaveTextContent('Working out the last three months…');
+    // 18,000 against a 20,000 average.
+    expect(await within(preview).findByText(/average ₹20,000, budget ₹18,000/)).toBeInTheDocument();
+    expect(screen.getByText('3-month average ₹20,000')).toBeInTheDocument();
+    expect(screen.getByText('3-month average ₹25,000')).toBeInTheDocument();
+    // The yearly travel budget has no monthly average.
+    expect(screen.queryByText('3-month average ₹90,000')).toBeNull();
+    expect(preview).toHaveTextContent('New amounts count from December on');
+
+    await setAmount(user, 'Groceries budget', '20000');
+    expect(preview).toHaveTextContent('Every monthly budget is at or above its September to November average.');
+    expect(preview).toHaveTextContent('All monthly budgetsfrom₹43,000.00to₹45,000.00');
   });
 });

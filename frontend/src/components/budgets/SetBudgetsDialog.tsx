@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/shared/Dialog';
+import { ChangeRow, Note, PreviewBlock } from '@/components/shared/Preview';
+import { fyOfMonth, monthLabel, previousMonth } from '@/lib/financialYear';
 import { AmountInput, FIELD } from '@/components/shared/Field';
 import { useToast } from '@/contexts/ToastContext';
 import { getCategoryPath, toCategoryTreeOptions, getCategoryTreeOptionLabel } from '@/lib/categoryUtils';
@@ -32,13 +34,48 @@ const asText = (n: number | string) => String(Number(n));
  * one. Save sends only what changed, one request each. The server has no batch, so a
  * save can half-succeed; what went through stays, and the toast names what didn't.
  */
-export function SetBudgetsDialog({ budgets, categories, viewUserId, fy, onClose }: {
+/**
+ * What each category's monthly budget actually spent over the three months before
+ * `month`, averaged over the months it was measured. Shares the Budgets page's cache.
+ */
+function useThreeMonthAverage(month: string, viewUserId?: string) {
+  const m1 = previousMonth(month);
+  const m2 = previousMonth(m1);
+  const months = [m1, m2, previousMonth(m2)];
+  const results = useQueries({
+    queries: months.map((m) => ({
+      queryKey: ['budgets-actuals', fyOfMonth(m), m, viewUserId],
+      queryFn: () => {
+        const params: Record<string, string> = { fy: fyOfMonth(m), month: m };
+        if (viewUserId) params.targetUserId = viewUserId;
+        return api.get<{ data: Array<{ categoryId: string; period: BudgetPeriod; actual: number }> }>('/budgets/vs-actuals', { params })
+          .then((r) => r.data.data);
+      },
+    })),
+  });
+  const ready = results.every((r) => r.isSuccess);
+  const sums = new Map<string, { total: number; n: number }>();
+  for (const r of results) {
+    for (const b of r.data ?? []) {
+      if (b.period !== 'MONTHLY') continue;
+      const e = sums.get(b.categoryId) ?? { total: 0, n: 0 };
+      sums.set(b.categoryId, { total: e.total + b.actual, n: e.n + 1 });
+    }
+  }
+  const averages = new Map([...sums].map(([id, e]) => [id, Math.round(e.total / e.n)]));
+  const range = `${monthLabel(months[2], 'short')} to ${monthLabel(months[0], 'short')}`;
+  return { ready, averages, range };
+}
+
+export function SetBudgetsDialog({ budgets, categories, viewUserId, fy, month, onClose }: {
   budgets: SavedBudget[];
   categories: Category[];
   /** Whose budgets: new ones are theirs. */
   viewUserId?: string;
   /** The financial year a new yearly budget belongs to. */
   fy: string;
+  /** The month on screen: the average is over the three before it. */
+  month: string;
   onClose: () => void;
 }) {
   const qc = useQueryClient();
@@ -54,6 +91,10 @@ export function SetBudgetsDialog({ budgets, categories, viewUserId, fy, onClose 
   const live = rows.filter((r) => !r.removed);
   const nameOf = (id: string) => { const c = byId.get(id); return c ? getCategoryPath(c, categories) : 'Unknown'; };
   const monthly = live.filter((r) => r.period === 'MONTHLY').reduce((s, r) => s + (num(r.amount) > 0 ? num(r.amount) : 0), 0);
+  const savedMonthly = budgets.filter((b) => b.period === 'MONTHLY').reduce((s, b) => s + Number(b.amount), 0);
+  const { ready, averages, range } = useThreeMonthAverage(month, viewUserId);
+  const tight = live.filter((r) => r.period === 'MONTHLY' && r.categoryId && num(r.amount) > 0
+    && (averages.get(r.categoryId) ?? 0) > num(r.amount));
 
   const set = (key: string, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const remove = (row: Row) => (row.id ? set(row.key, { removed: true }) : setRows((rs) => rs.filter((r) => r.key !== row.key)));
@@ -120,6 +161,24 @@ export function SetBudgetsDialog({ budgets, categories, viewUserId, fy, onClose 
     <Dialog
       title="Set budgets"
       subtitle="Each member keeps their own budgets"
+      size="wide"
+      preview={<>
+        <PreviewBlock title="Monthly total">
+          <ChangeRow label="All monthly budgets" from={savedMonthly} to={monthly} />
+        </PreviewBlock>
+        <PreviewBlock title="Tight budgets">
+          {!ready
+            ? <p className="text-[13px] text-muted-foreground">Working out the last three months…</p>
+            : tight.length > 0
+              ? tight.map((r) => (
+                <p key={r.key} className="text-[13px]">
+                  <span className="font-semibold">{nameOf(r.categoryId)}</span>: average ₹{formatINRWhole(averages.get(r.categoryId) ?? 0)}, budget ₹{formatINRWhole(num(r.amount))}
+                </p>
+              ))
+              : <p className="text-[13px] text-muted-foreground">Every monthly budget is at or above its {range} average.</p>}
+        </PreviewBlock>
+        <Note>New amounts count from {monthLabel(month, 'short')} on: each budget is measured over its own period.</Note>
+      </>}
       onClose={onClose}
       onSubmit={submit}
       footerStart={(
@@ -178,6 +237,9 @@ export function SetBudgetsDialog({ budgets, categories, viewUserId, fy, onClose 
                         {PERIODS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
                       </select>
                     </div>
+                  )}
+                  {r.period === 'MONTHLY' && averages.has(r.categoryId) && (
+                    <p className="mt-1 pl-5 text-xs text-muted-foreground">3-month average ₹{formatINRWhole(averages.get(r.categoryId) ?? 0)}</p>
                   )}
                 </td>
                 <td className="py-3">

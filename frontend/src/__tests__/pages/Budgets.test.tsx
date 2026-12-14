@@ -25,8 +25,18 @@ import { BUDGETS_VS_ACTUALS, MEMBER_USER } from '../support/fixtures';
 
 failOnConsoleError();
 
+/** Daily spending in budgeted categories: 28,260 over the first five days. */
+const DAYS = [5000, 3000, 0, 10000, 10260, ...Array(26).fill(0)];
+const dailyHandler = (seen: URLSearchParams[] = []) =>
+  http.get(url('/dashboard/daily-spend'), ({ request }) => {
+    const params = new URL(request.url).searchParams;
+    seen.push(params);
+    return HttpResponse.json({ data: { month: params.get('month'), days: DAYS, total: 28260 } });
+  });
+
 const budgetHandlers = (data: unknown = BUDGETS_VS_ACTUALS) => [
   http.get(url('/budgets/vs-actuals'), () => HttpResponse.json({ data })),
+  dailyHandler(),
 ];
 
 describe('Budgets page — smoke', () => {
@@ -43,14 +53,14 @@ describe('Budgets page — smoke', () => {
     // Leg 4: exact Indian formatting, lakh grouping included. Budgets are summary
     // figures, so they show whole rupees (the ledger keeps paise).
     const summary = screen.getByRole('region', { name: 'Budget summary' });
-    expect(summary).toHaveTextContent('₹50,000of ₹1,25,000');
-    expect(summary).toHaveTextContent('₹75,000 left');
-    // The same handler answers last month's recap too, so look inside the cards.
-    const cards = screen.getByRole('region', { name: 'Categories' });
-    expect(within(cards).getByText('₹50,000 of ₹1,25,000')).toBeInTheDocument();
-    expect(within(cards).getByText('40%')).toBeInTheDocument();
-    expect(within(cards).getByText('₹75,000 left')).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'Spent by category' })).toHaveTextContent('Food');
+    expect(summary).toHaveTextContent(/budget₹1,25,000/);
+    expect(summary).toHaveTextContent(/Spent( so far)?₹50,000/);
+    expect(summary).toHaveTextContent('Left to spend₹75,000');
+    // The same handler answers last month's recap too, so look inside the envelopes.
+    const card = within(screen.getByRole('region', { name: /envelopes/ })).getByRole('article', { name: 'Food' });
+    expect(card).toHaveTextContent('₹50,000 of ₹1,25,000');
+    expect(within(card).getByText('40%')).toBeInTheDocument();
+    expect(card).toHaveTextContent('₹75,000 left');
   });
 
   it('flags an over-spent budget with how far over it is, in the card and the summary', async () => {
@@ -61,7 +71,8 @@ describe('Budgets page — smoke', () => {
     await screen.findByText('Food', { selector: 'p' });
     expect(screen.getByText('112%')).toHaveClass('text-danger-ink');
     expect(screen.getByText('₹15,000 over')).toHaveClass('text-danger-ink');
-    expect(screen.getByRole('region', { name: 'Budget summary' })).toHaveTextContent('₹15,000 over');
+    expect(screen.getByRole('region', { name: 'Budget summary' })).toHaveTextContent('Over budget₹15,000');
+    expect(within(screen.getByRole('article', { name: 'Food' })).getByText('Over')).toBeInTheDocument();
   });
 
   it('renders the page heading', async () => {
@@ -125,8 +136,9 @@ const FOOD = BUDGETS_VS_ACTUALS[0];
 const budget = (over: Record<string, unknown>) => ({ ...FOOD, ...over });
 
 /** Answers by month, and records every request's query string. */
-function byMonth(months: Record<string, unknown[]>, seen: URLSearchParams[] = []) {
+function byMonth(months: Record<string, unknown[]>, seen: URLSearchParams[] = [], daily: URLSearchParams[] = []) {
   return [
+    dailyHandler(daily),
     http.get(url('/budgets/vs-actuals'), ({ request }) => {
       const params = new URL(request.url).searchParams;
       seen.push(params);
@@ -163,7 +175,7 @@ describe('Budgets page — a month at a time', () => {
     budget({ id: 'b-travel', categoryId: 'cat-travel', category: { id: 'cat-travel', name: 'Travel' }, period: 'QUARTERLY', amount: 30000, actual: 90000, remaining: 0, pctUsed: 300 }),
   ];
   const summary = () => screen.getByRole('region', { name: 'Budget summary' });
-  const cardNames = () => screen.getAllByText(/^(Groceries|Food & drink \/ Dining|Dining|Gifts|Shopping|Travel)$/, { selector: 'p' }).map((p) => p.textContent);
+  const cardNames = () => within(screen.getByRole('region', { name: /[Ee]nvelopes/ })).getAllByText(/^(Groceries|Food & drink \/ Dining|Dining|Gifts|Shopping|Travel)$/, { selector: 'p' }).map((p) => p.textContent);
 
   it('opens on this month: asks for it, says how many days are left and what that leaves a day', async () => {
     const seen: URLSearchParams[] = [];
@@ -174,10 +186,12 @@ describe('Budgets page — a month at a time', () => {
     expect(seen[0].get('month')).toBe('2026-12');
     expect(seen[0].get('fy')).toBe('2026-27');
     // Monthly budgets only: 8,420 + 6,150 + 0 + 13,690 of 18,000 + 12,000 + 10,000 + 10,000.
-    expect(summary()).toHaveTextContent('Spent this month');
-    expect(summary()).toHaveTextContent('₹28,260of ₹50,000');
+    expect(summary()).toHaveTextContent('December budget₹50,000');
+    expect(summary()).toHaveTextContent('Spent so far₹28,260Day 5 of 31');
     // 21,740 left over 26 days.
-    expect(summary()).toHaveTextContent('₹21,740 left · about ₹836 a day');
+    expect(summary()).toHaveTextContent('Left to spend₹21,740About ₹836 a day');
+    // 28,260 in 5 days runs to 1,75,212 by the 31st.
+    expect(summary()).toHaveTextContent('Month-end estimate₹1,75,212At the current pace');
     // Biggest spend first.
     expect(cardNames()).toEqual(['Shopping', 'Groceries', 'Food & drink / Dining', 'Gifts']);
   });
@@ -192,7 +206,8 @@ describe('Budgets page — a month at a time', () => {
     expect(screen.getByText('Travel', { selector: 'p' })).toBeInTheDocument();
     // The whole family is showing, so whose budget it is follows.
     expect(screen.getByText('Quarterly · Oct–Dec · Asha')).toBeInTheDocument();
-    expect(summary()).toHaveTextContent('Spent against budgets');
+    expect(summary()).toHaveTextContent('Budgeted₹80,000All budgets');
+    expect(summary()).toHaveTextContent('Over each budget’s own period');
     expect(summary()).not.toHaveTextContent('a day');
   });
 
@@ -202,6 +217,44 @@ describe('Budgets page — a month at a time', () => {
     expect(screen.getByText('Nothing yet')).toBeInTheDocument();
     expect(screen.getByText('₹3,690 over')).toHaveClass('text-danger-ink');
     expect(screen.getByText('137%')).toHaveClass('text-danger-ink');
+    const pill = (name: string, label: string) => within(screen.getByRole('article', { name })).getByText(label);
+    expect(pill('Gifts', 'Untouched')).toBeInTheDocument();
+    expect(pill('Shopping', 'Over')).toBeInTheDocument();
+    // 8,420 of 18,000 is 47% of the budget on day 5 of 31 (16%): well ahead of pace.
+    expect(pill('Groceries', 'Ahead of pace')).toBeInTheDocument();
+    // A tick marks today on every monthly envelope.
+    expect(screen.getAllByTestId('today-tick')).toHaveLength(4);
+  });
+
+  it('draws the month so far against the budget, asking for budgeted spending only', async () => {
+    const daily: URLSearchParams[] = [];
+    renderPage(<BudgetsPage />, { route: '/budgets', handlers: byMonth({ '2026-12': DECEMBER }, [], daily) });
+    const burn = await screen.findByRole('region', { name: 'December so far' });
+    expect(daily[0].get('month')).toBe('2026-12');
+    expect(daily[0].get('budgeted')).toBe('true');
+    expect(burn).toHaveTextContent('Cumulative spending against the ₹50,000 budget');
+    // An even pace by day 5 is 8,065; 28,260 is 20,195 ahead of it.
+    expect(screen.getByTestId('burn-summary')).toHaveTextContent(
+      'Spending is ₹20,195 ahead of an even pace. At this pace December ends near ₹1,75,212, ₹1,25,212 over the budget.',
+    );
+    expect(within(burn).getByRole('img')).toHaveAccessibleName(
+      'Spent ₹28,260 by day 5 of 31; an even pace would be ₹8,065; at this pace the month ends near ₹1,75,212 of ₹50,000.',
+    );
+  });
+
+  it('says a slow month is under an even pace and what it leaves unspent', async () => {
+    const slow = DECEMBER.map((b) => ({ ...b, actual: 0 }));
+    renderPage(<BudgetsPage />, {
+      route: '/budgets',
+      handlers: [
+        http.get(url('/budgets/vs-actuals'), () => HttpResponse.json({ data: slow })),
+        http.get(url('/dashboard/daily-spend'), () => HttpResponse.json({ data: { month: '2026-12', days: [1000, 0, 0, 0, 0], total: 1000 } })),
+      ],
+    });
+    await screen.findByRole('region', { name: 'December so far' });
+    expect(screen.getByTestId('burn-summary')).toHaveTextContent(
+      'On day 5 an even pace would be ₹8,065, so spending is ₹7,065 under it. At this pace December ends near ₹6,200, leaving ₹43,800 unspent.',
+    );
   });
 
   it('filters by group and to over-budget only, and Clear brings everything back', async () => {
@@ -218,8 +271,8 @@ describe('Budgets page — a month at a time', () => {
     await user.click(clear);
     await user.click(screen.getByRole('checkbox', { name: 'Over budget only' }));
     expect(cardNames()).toEqual(['Shopping']);
-    expect(summary()).toHaveTextContent('₹13,690of ₹10,000');
-    expect(summary()).toHaveTextContent('₹3,690 over');
+    expect(summary()).toHaveTextContent('Spent so far₹13,690');
+    expect(summary()).toHaveTextContent('Over budget₹3,690137% of the budget');
 
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(cardNames()).toHaveLength(4);
@@ -250,13 +303,62 @@ describe('Budgets page — a month at a time', () => {
   it('recaps last month: the biggest overspends first, monthly budgets only', async () => {
     renderPage(<BudgetsPage />, { route: '/budgets', handlers: byMonth({ '2026-12': DECEMBER, '2026-11': NOVEMBER }) });
     const recap = await screen.findByRole('region', { name: 'November recap' });
-    const rows = within(recap).getAllByRole('listitem');
-    expect(rows).toHaveLength(3);
-    expect(rows[0]).toHaveTextContent('Gifts₹22,000 of ₹10,000+₹12,000 over');
-    expect(rows[1]).toHaveTextContent('Shopping₹18,400 of ₹10,000+₹8,400 over');
-    expect(rows[2]).toHaveTextContent('Groceries₹15,700 of ₹18,000₹2,300 under');
+    expect(recap).toHaveTextContent('01/11/2026 to 30/11/2026');
+    // 57,100 of 50,000.
+    expect(recap).toHaveTextContent('Total spent₹57,100 of ₹50,000');
+    expect(recap).toHaveTextContent('The month went ₹7,100 over budget overall, and 2 envelopes went over.');
+    const over = within(recap).getAllByRole('listitem');
+    expect(over).toHaveLength(2);
+    expect(over[0]).toHaveTextContent('Gifts+₹12,000 overSpent ₹22,000 of ₹10,000.');
+    expect(over[1]).toHaveTextContent('Shopping+₹8,400 over');
+    const rows = within(within(recap).getByRole('table')).getAllByRole('row');
+    expect(rows.map((r) => r.textContent)).toEqual([
+      'EnvelopeBudgetSpentDifference',
+      'Gifts₹10,000₹22,000+₹12,000',
+      'Shopping₹10,000₹18,400+₹8,400',
+      'Groceries₹18,000₹15,700−₹2,300',
+      'Dining₹12,000₹1,000−₹11,000',
+      'Total₹50,000₹57,100+₹7,100',
+    ]);
     expect(within(recap).queryByText(/Travel/)).toBeNull();
     expect(within(recap).getByRole('link', { name: 'Full report' })).toHaveAttribute('href', '/reports');
+    // Family-wide: no raising someone else's budget from here.
+    expect(within(recap).queryByRole('button', { name: /Raise to/ })).toBeNull();
+  });
+
+  it('a member raises an overspent budget to what it cost, rounded up to the thousand', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const puts: Array<{ id: string; body: unknown }> = [];
+    renderPage(<BudgetsPage />, {
+      route: '/budgets',
+      user: MEMBER_USER,
+      handlers: [
+        ...byMonth({ '2026-12': DECEMBER, '2026-11': NOVEMBER }),
+        http.put(url('/budgets/:id'), async ({ params, request }) => {
+          puts.push({ id: String(params.id), body: await request.json() });
+          return HttpResponse.json({ data: {} });
+        }),
+      ],
+    });
+    const recap = await screen.findByRole('region', { name: 'November recap' });
+    await user.click(within(recap).getByRole('button', { name: 'Raise to ₹22,000' }));
+    await waitFor(() => expect(puts).toEqual([{ id: 'b-gift', body: { amount: 22000 } }]));
+    expect(await screen.findByText('Budget raised to ₹22,000')).toBeInTheDocument();
+  });
+
+  it('a calm last month says nothing went over and offers no raise', async () => {
+    const calm = NOVEMBER.slice(0, 1);
+    renderPage(<BudgetsPage />, { route: '/budgets', user: MEMBER_USER, handlers: byMonth({ '2026-12': DECEMBER, '2026-11': calm }) });
+    const recap = await screen.findByRole('region', { name: 'November recap' });
+    expect(recap).toHaveTextContent('The month stayed ₹2,300 under budget overall, and no envelope went over.');
+    expect(within(recap).queryByRole('listitem')).toBeNull();
+  });
+
+  it('a last month with nothing spent says so', async () => {
+    const idle = NOVEMBER.slice(0, 1).map((b) => ({ ...b, actual: 0 }));
+    renderPage(<BudgetsPage />, { route: '/budgets', handlers: byMonth({ '2026-12': DECEMBER, '2026-11': idle }) });
+    const recap = await screen.findByRole('region', { name: 'November recap' });
+    expect(recap).toHaveTextContent('Nothing was spent against your monthly budgets in November.');
   });
 
   it('another month: asks for it, crossing into the previous FY, and drops the per-day figure', async () => {
@@ -276,8 +378,14 @@ describe('Budgets page — a month at a time', () => {
     // March 2026 belongs to FY 2025-26: the backend rejects a month outside the FY sent.
     const march = seen.find((p) => p.get('month') === '2026-03')!;
     expect(march.get('fy')).toBe('2025-26');
-    expect(summary()).toHaveTextContent('Spent in April');
+    expect(summary()).toHaveTextContent('April budget₹50,000');
+    expect(summary()).toHaveTextContent('Spent₹28,260Finished');
+    expect(summary()).toHaveTextContent('Envelopes over1 of 4Shown first below');
     expect(summary()).not.toHaveTextContent('a day');
+    // A month that has ended: the whole line, no projection, and no today tick.
+    expect(await screen.findByRole('region', { name: 'April' })).toBeInTheDocument();
+    expect(screen.getByTestId('burn-summary')).toHaveTextContent('April ended ₹21,740 under the budget.');
+    expect(screen.queryByTestId('today-tick')).toBeNull();
   });
 
   it('skips the recap request when there are no monthly budgets', async () => {
@@ -286,6 +394,9 @@ describe('Budgets page — a month at a time', () => {
     await screen.findByText('Travel', { selector: 'p' });
     expect(seen.map((p) => p.get('month'))).toEqual(['2026-12']);
     expect(screen.queryByRole('region', { name: /recap/ })).toBeNull();
-    expect(screen.getByRole('region', { name: 'How budgets work here' })).toBeInTheDocument();
+    // The rules of the page sit under the envelopes' heading.
+    expect(screen.getByRole('region', { name: 'Envelopes' })).toHaveTextContent('Refunds come off');
+    // No monthly budget, so no burn-down.
+    expect(screen.queryByTestId('burn-summary')).toBeNull();
   });
 });
