@@ -5,10 +5,12 @@ import { useForm, type UseFormReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Coins, SquarePen, Trash2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button, SmallButton } from '@/components/ui/button';
+import { Card, CardHead } from '@/components/ui/card';
+import { MRow, TableWrap, Td, Th } from '@/components/shared/MRow';
+import { Pill } from '@/components/shared/Pill';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { StatTile } from '@/components/shared/StatTile';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { EmptyState } from '@/components/shared/EmptyState';
@@ -19,10 +21,9 @@ import { investmentsApi, PER_GRAM_GOLD_TYPES, type GoldHolding } from '@/api/inv
 import { CHIP_COLOR_FALLBACK, GOLD_TYPE_COLORS } from '@/lib/chipColors';
 import { formatDate } from '@/lib/dateFormat';
 import { cn } from '@/lib/utils';
-import { MixDonut } from '@/components/investments/MixDonut';
 import { RecordSaleDialog, goldSaleOption, goldQuantityLabel as quantityLabel, type SaleOption } from '@/components/investments/RecordSaleDialog';
 import { AddAssetDialog } from '@/components/investments/AddAssetDialog';
-import { Rupees, SectionCard, compactRupees, TypePill, dayMonth, firstName, gainTone, monthYear, signedPct } from '@/components/investments/parts';
+import { Rupees, TypePill, firstName, gainTone, monthYear, signedPct } from '@/components/investments/parts';
 import { invalidateNetWorth } from '@/lib/queryInvalidation';
 import { ModalScope } from '@/hooks/useModal';
 
@@ -35,15 +36,6 @@ const GOLD_KIND: Record<string, string> = {
   PHYSICAL: 'Physical', SGB: 'SGB', GOLD_ETF: 'Gold ETF', DIGITAL: 'Digital',
 };
 const KIND_ORDER = ['PHYSICAL', 'SGB', 'GOLD_ETF', 'DIGITAL'] as const;
-const KIND_COLOR: Record<string, string> = {
-  PHYSICAL: 'hsl(var(--caution))', SGB: 'hsl(var(--warning))', GOLD_ETF: 'hsl(var(--pink))', DIGITAL: 'hsl(var(--violet))',
-};
-/** Icon tile tint per kind, matching the donut. */
-const KIND_TILE: Record<string, string> = {
-  PHYSICAL: 'bg-caution/[0.15] text-caution-ink', SGB: 'bg-warning/[0.14] text-warning-ink',
-  GOLD_ETF: 'bg-pink/[0.12] text-pink-ink', DIGITAL: 'bg-violet/[0.12] text-violet-ink',
-};
-
 /**
  * SGBs pay a fixed 2.5% a year on the issue price, whatever gold does. The issue price
  * isn't stored, so the purchase price stands in for it — exact for bonds bought at
@@ -83,7 +75,7 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
   const qc = useQueryClient();
   const [showGoldForm, setShowGoldForm] = useState(false);
   const [editingGoldHolding, setEditingGoldHolding] = useState<GoldHolding | null>(null);
-  // undefined: closed. '': opened from the header (pick the holding). An id: from a row.
+  // undefined: closed. An id: the Sell on that row.
   const [saleKey, setSaleKey] = useState<string | undefined>(undefined);
   const [newPrice, setNewPrice] = useState('');
   const { toast } = useToast();
@@ -185,13 +177,6 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
     ? perGram.filter((h) => h.userId === latest.userId && h.currentPricePerGram !== latest.currentPricePerGram).length
     : 0;
 
-  const byKind = KIND_ORDER.map((type) => ({
-    key: type,
-    label: GOLD_KIND[type],
-    value: held.filter((h) => h.type === type).reduce((s, h) => s + valueOf(h), 0),
-    color: KIND_COLOR[type],
-  }));
-
   // Family-wide rows carry userName; a member's own view doesn't, so fall back to the
   // member list by id, then to whoever is being viewed.
   const ownerId = (h: GoldHolding) => h.userId ?? viewUserId ?? user?.id;
@@ -231,54 +216,63 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
     return [h.notes, `bought ${monthYear(h.purchaseDate)}`].filter(Boolean).join(' · ');
   }
 
+  const FORM_LABEL: Record<string, string> = {
+    PHYSICAL: 'Physical, jewellery and coins', SGB: 'Sovereign Gold Bonds', GOLD_ETF: 'Gold ETF', DIGITAL: 'Digital gold',
+  };
+
+  function rowName(h: GoldHolding) {
+    return (
+      <>
+        <p className="font-medium text-foreground">{holdingName(h)}</p>
+        <p className="text-[12px] text-muted-foreground">{holdingSubline(h)}</p>
+      </>
+    );
+  }
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        subtitle="Assets › Gold · all four kinds in one place"
-        title="Gold"
-        controls={<Button variant="outline" className="h-11" onClick={() => setSaleKey('')} disabled={held.length === 0}>Record a sale</Button>}
+        subtitle={held.length > 0 ? `Gold, ${quantityTotal(held)} held` : 'Gold, all four kinds in one place'}
+        title="Assets"
         action={!isViewingFamilyWide && <HeaderAction label="Add gold" onClick={() => setShowGoldForm(true)} />}
       >
         {tabs}
       </PageHeader>
 
       {gold.length === 0 ? (
-        <div data-card="" className="rounded-3xl border border-border bg-card">
-          <EmptyState
-            icon={Coins}
-            title="No gold holdings added yet"
-            description="Physical gold, sovereign gold bonds, gold ETFs and digital gold all live here, valued at one price per gram."
-            actionLabel={isViewingFamilyWide ? undefined : 'Add gold'}
-            onAction={isViewingFamilyWide ? undefined : () => setShowGoldForm(true)}
-          />
-        </div>
+        <EmptyState
+          card
+          icon={Coins}
+          title="No gold holdings added yet"
+          description="Physical gold, sovereign gold bonds, gold ETFs and digital gold all live here, valued at one price per gram."
+          actionLabel={isViewingFamilyWide ? undefined : 'Add gold'}
+          onAction={isViewingFamilyWide ? undefined : () => setShowGoldForm(true)}
+        />
       ) : (
         <>
-          <section data-card="" aria-labelledby="gold-price-title" className="rounded-3xl border border-border bg-card p-5 sm:p-7">
-            <div className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between">
-              <div className="min-w-0">
-                <h2 id="gold-price-title" className="eyebrow">Price used for valuation</h2>
-                {latest ? (
-                  <>
-                    <p className="figure mt-1.5 text-[34px] leading-tight">
-                      <Rupees amount={latest.currentPricePerGram} /> / g
-                    </p>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {isViewingFamilyWide ? 'The most recent price set in the family' : 'Physical, SGB and digital gold'}
-                      {latest.updatedAt && <> · updated {dayMonth(latest.updatedAt)}</>}
-                      {otherPriced > 0 && <> · {otherPriced} holding{otherPriced === 1 ? '' : 's'} still on another price</>}
-                    </p>
-                  </>
-                ) : (
-                  <p className="mt-1.5 text-sm text-muted-foreground">No physical, SGB or digital gold held, so no per-gram price is in use.</p>
-                )}
-              </div>
+          <div className="grid gap-5 lg:grid-cols-12">
+            <Card role="region" aria-labelledby="gold-price-title" className="p-5 sm:p-6 lg:col-span-5">
+              <CardHead
+                id="gold-price-title"
+                title="Price per gram"
+                sub={latest
+                  ? <>{isViewingFamilyWide ? 'The most recent price set in the family' : 'Physical, SGB and digital gold'}{latest.updatedAt && <>, updated {formatDate(latest.updatedAt)}</>}</>
+                  : 'No physical, SGB or digital gold held, so no per-gram price is in use.'}
+              />
+              {latest && (
+                <p className="mt-4 font-display text-[28px] font-semibold leading-tight">
+                  <Rupees amount={latest.currentPricePerGram} /> <span className="text-[15px] font-normal text-muted-foreground">a gram</span>
+                </p>
+              )}
+              {otherPriced > 0 && (
+                <p className="mt-1 text-[13px] text-caution-ink">{otherPriced} holding{otherPriced === 1 ? '' : 's'} still on another price</p>
+              )}
               {perGram.length > 0 && (isViewingFamilyWide ? (
-                <p className="max-w-xs text-sm text-muted-foreground">Pick a member under Showing to set the price for their gold.</p>
+                <p className="mt-4 text-[13px] text-muted-foreground">Pick a member under Showing to set the price for their gold.</p>
               ) : (
-                <form onSubmit={submitPrice} className="flex w-full gap-2.5 md:w-auto">
-                  <div className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-border bg-background px-3.5 md:w-52 md:flex-none">
-                    <label htmlFor="gold-new-price" className="shrink-0 text-sm text-muted-foreground">New price</label>
+                <form onSubmit={submitPrice} className="mt-4 flex gap-2.5">
+                  <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border border-border bg-background px-3.5">
+                    <label htmlFor="gold-new-price" className="shrink-0 text-[13px] text-muted-foreground">New price</label>
                     <span aria-hidden="true" className="text-sm text-muted-foreground">₹</span>
                     <input
                       id="gold-new-price"
@@ -293,45 +287,69 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
                       className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-faint"
                     />
                   </div>
-                  <Button type="submit" className="h-11 px-5" disabled={!(Number(newPrice) > 0) || setPriceMutation.isPending}>
-                    {setPriceMutation.isPending ? 'Updating…' : 'Update'}
-                  </Button>
+                  <SmallButton type="submit" tone="brand" className="h-10" disabled={!(Number(newPrice) > 0) || setPriceMutation.isPending}>
+                    {setPriceMutation.isPending ? 'Updating…' : 'Update price'}
+                  </SmallButton>
                 </form>
               ))}
-            </div>
-          </section>
+            </Card>
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatTile label="Total value" dot="bg-caution" value={<Rupees amount={totalValue} />} note={quantityTotal(held)} />
-            <StatTile label="You paid" value={<Rupees amount={totalPaid} />} note={`Across ${held.length} purchase${held.length === 1 ? '' : 's'}`} />
-            <StatTile
-              label="Gain"
-              dot={totalGain < 0 ? 'bg-danger' : 'bg-success'}
-              value={<Rupees amount={totalGain} signed />}
-              note={totalPaid > 0 ? `${signedPct((totalGain / totalPaid) * 100, 0)} overall` : '—'}
-            />
-            <StatTile
-              label="SGB interest this FY"
-              dot="bg-violet"
-              value={<Rupees amount={sgbInterest} />}
-              note={holdsSgb ? '2.5% a year on the issue price' : 'No SGBs held'}
-            />
+            <Card role="region" aria-labelledby="gold-form-title" className="p-5 sm:p-6 lg:col-span-7">
+              <CardHead id="gold-form-title" title="By form" sub={<>{quantityTotal(held)}, <Rupees amount={totalValue} /></>} />
+              <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+                {KIND_ORDER.map((type) => {
+                  const rows = held.filter((h) => h.type === type);
+                  const qty = Number(rows.reduce((t, h) => t + h.quantityGrams, 0).toFixed(3)).toLocaleString('en-IN');
+                  return (
+                    <li key={type} className="rounded-2xl border border-border p-4">
+                      <p className="text-[13px] text-muted-foreground">{FORM_LABEL[type]}</p>
+                      <Rupees amount={rows.reduce((t, h) => t + valueOf(h), 0)} className="mt-1 block font-display text-[22px] font-semibold" />
+                      <p className="text-[12.5px] text-muted-foreground">
+                        {type === 'GOLD_ETF' ? `${qty} units` : `${qty} g`}, {rows.length} holding{rows.length === 1 ? '' : 's'}
+                      </p>
+                      {type === 'SGB' && holdsSgb && (
+                        <p className="mt-1 text-[12.5px] text-muted-foreground">Interest at 2.5% of the issue price: <Rupees amount={sgbInterest} /> a year</p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </Card>
           </div>
 
-          <SectionCard title="Holdings" titleId="gold-holdings-title">
-            <div className="mt-4 hidden md:block">
-              <table className="w-full text-sm">
+          <Card role="region" aria-labelledby="gold-holdings-title" className="p-5 sm:p-6">
+            <CardHead
+              id="gold-holdings-title"
+              title="Gold holdings"
+              sub={<>You paid <Rupees amount={totalPaid} />, gain <Rupees amount={totalGain} signed className={gainTone(totalGain)} />{totalPaid > 0 && <> ({signedPct((totalGain / totalPaid) * 100, 0)})</>}</>}
+            />
+            <div className="mt-3">
+              <TableWrap
+                min={900}
+                list={[
+                  ...gold.map((h) => {
+                    const sold = !!h.soldAt;
+                    const value = sold ? h.salePrice ?? 0 : valueOf(h);
+                    const gain = value - paidOf(h);
+                    return (
+                      <MRow
+                        key={h.id}
+                        className={cn(sold && 'text-muted-foreground')}
+                        title={holdingName(h)}
+                        sub={<>
+                          {[GOLD_KIND[h.type] ?? h.type, quantityLabel(h), ownerName(h) ? firstName(ownerName(h)) : null, sold ? `Sold ${formatDate(h.soldAt)}` : null].filter(Boolean).join(', ')}
+                          <span className="mt-1 block">{renderActions(h)}</span>
+                        </>}
+                        right={<Rupees amount={value} />}
+                        rightSub={<Rupees amount={gain} signed className={gainTone(gain)} />}
+                      />
+                    );
+                  }),
+                  <MRow key="total" title={<span className="font-semibold">Total</span>} right={<Rupees amount={totalValue} />} rightSub={<Rupees amount={totalGain} signed className={gainTone(totalGain)} />} />,
+                ]}
+              >
                 <thead>
-                  <tr className="border-b border-border text-left text-xs font-semibold text-muted-foreground">
-                    <th scope="col" className="py-2.5 pl-3">Holding</th>
-                    <th scope="col" className="py-2.5">Kind</th>
-                    <th scope="col" className="py-2.5">Owner</th>
-                    <th scope="col" className="py-2.5 pr-4 text-right">Quantity</th>
-                    <th scope="col" className="py-2.5 pr-4 text-right">Paid</th>
-                    <th scope="col" className="py-2.5 pr-4 text-right">Value</th>
-                    <th scope="col" className="py-2.5 pr-3 text-right">Gain</th>
-                    <th scope="col" className="w-px py-2.5"><span className="sr-only">Actions</span></th>
-                  </tr>
+                  <tr><Th>Holding</Th><Th>Form</Th><Th>Owner</Th><Th right>Weight</Th><Th right>Cost</Th><Th right>Value</Th><Th right>Gain</Th><Th><span className="sr-only">Actions</span></Th></tr>
                 </thead>
                 <tbody>
                   {gold.map((h) => {
@@ -340,114 +358,62 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
                     const gain = value - paidOf(h);
                     const owner = ownerName(h);
                     return (
-                      <tr key={h.id} className={cn('border-b border-border', sold && 'text-muted-foreground')}>
-                        <td className="py-3.5 pl-3">
-                          <div className="flex items-center gap-3">
-                            <span aria-hidden="true" className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', KIND_TILE[h.type] ?? 'bg-muted')}>
-                              <Coins className="h-[18px] w-[18px]" />
-                            </span>
-                            <div className="min-w-0">
-                              <p className="truncate font-semibold text-foreground">{holdingName(h)}</p>
-                              <p className="truncate text-xs text-muted-foreground">{holdingSubline(h)}</p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-3.5">
+                      <tr key={h.id} className={cn(sold && 'text-muted-foreground')}>
+                        <Td>{rowName(h)}</Td>
+                        <Td>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <TypePill className={GOLD_TYPE_COLORS[h.type] ?? CHIP_COLOR_FALLBACK}>{GOLD_KIND[h.type] ?? h.type}</TypePill>
-                            {sold && <span className="rounded-full bg-track px-2 py-0.5 text-xs font-medium text-subtle">Sold {formatDate(h.soldAt)}</span>}
+                            {sold && <Pill tone="slate">Sold {formatDate(h.soldAt)}</Pill>}
                           </div>
-                        </td>
-                        <td className="py-3.5">
+                        </Td>
+                        <Td>
                           {owner ? (
                             <span className="flex items-center gap-2">
                               <MemberAvatar name={owner} color={ownerColor(h)} />
                               <span className="truncate">{firstName(owner)}</span>
                             </span>
                           ) : '—'}
-                        </td>
-                        <td className="whitespace-nowrap py-3.5 pr-4 text-right tabular-nums">{quantityLabel(h)}</td>
-                        <td className="py-3.5 pr-4 text-right"><Rupees amount={paidOf(h)} /></td>
-                        <td className="py-3.5 pr-4 text-right">
-                          <Rupees amount={value} className={cn('font-bold', !sold && 'text-foreground')} />
+                        </Td>
+                        <Td right className="whitespace-nowrap tabular-nums">{quantityLabel(h)}</Td>
+                        <Td right className="text-muted-foreground"><Rupees amount={paidOf(h)} /></Td>
+                        <Td right>
+                          <Rupees amount={value} className={cn('font-semibold', !sold && 'text-foreground')} />
                           {sold && <p className="text-xs">Sale price</p>}
-                        </td>
-                        <td className="py-3.5 pr-3 text-right"><Rupees amount={gain} signed className={cn('font-bold', gainTone(gain))} /></td>
-                        <td className="py-3.5">{renderActions(h)}</td>
+                        </Td>
+                        <Td right><Rupees amount={gain} signed className={cn('font-semibold', gainTone(gain))} /></Td>
+                        <Td right>{renderActions(h)}</Td>
                       </tr>
                     );
                   })}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-border font-bold">
-                    <th scope="row" className="py-4 pl-3 text-left">Total</th>
+                  <tr className="font-semibold">
+                    <th scope="row" className="py-3 pr-4 text-left">Total</th>
                     <td /><td />
-                    <td className="py-4 pr-4 text-right">{quantityTotal(held, 'units')}</td>
-                    <td className="py-4 pr-4 text-right"><Rupees amount={totalPaid} /></td>
-                    <td className="py-4 pr-4 text-right"><Rupees amount={totalValue} /></td>
-                    <td className="py-4 pr-3 text-right"><Rupees amount={totalGain} signed className={gainTone(totalGain)} /></td>
+                    <td className="py-3 pr-4 text-right">{quantityTotal(held, 'units')}</td>
+                    <td className="py-3 pr-4 text-right"><Rupees amount={totalPaid} /></td>
+                    <td className="py-3 pr-4 text-right"><Rupees amount={totalValue} /></td>
+                    <td className="py-3 pr-4 text-right"><Rupees amount={totalGain} signed className={gainTone(totalGain)} /></td>
                     <td />
                   </tr>
                 </tfoot>
-              </table>
+              </TableWrap>
             </div>
-
-            {/* Phone: the same rows as a list; the table needs more width than a phone has. */}
-            <ul className="mt-3 divide-y divide-border md:hidden">
-              {gold.map((h) => {
-                const sold = !!h.soldAt;
-                const value = sold ? h.salePrice ?? 0 : valueOf(h);
-                const gain = value - paidOf(h);
-                return (
-                  <li key={h.id} className={cn('py-3.5', sold && 'text-muted-foreground')}>
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold text-foreground">{holdingName(h)}</p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {GOLD_KIND[h.type] ?? h.type} · {quantityLabel(h)}{ownerName(h) ? ` · ${firstName(ownerName(h))}` : ''}
-                          {sold && ` · Sold ${formatDate(h.soldAt)}`}
-                        </p>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <Rupees amount={value} className="font-bold" />
-                        <p className="text-xs"><Rupees amount={gain} signed className={gainTone(gain)} /></p>
-                      </div>
-                    </div>
-                    <div className="mt-1">{renderActions(h)}</div>
-                  </li>
-                );
-              })}
-              <li className="flex justify-between py-3.5 font-bold">
-                <span>Total</span>
-                <Rupees amount={totalValue} />
-              </li>
-            </ul>
-          </SectionCard>
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <SectionCard title="By kind" titleId="gold-kind-title">
-              <div className="mt-5">
-                <MixDonut segments={byKind} center={compactRupees(totalValue)} />
-              </div>
-            </SectionCard>
-            <SectionCard title="Selling gold?" titleId="gold-selling-title">
-              {/* Honest about what a sale does here: the capital gain isn't added to
-                  Schedule CG automatically, so the card says where to put it. */}
-              <p className="mt-4 text-sm leading-relaxed">
-                Record a sale and the holding keeps what you paid and when, and stops counting toward
-                net worth. The gain isn&apos;t added to your capital gains for you: add it under Capital
-                Gains in <Link to="/tax" className="font-semibold text-primary-text hover:underline">Tax Centre</Link>.
-              </p>
-              <Button variant="outline" className="mt-5 h-11" onClick={() => setSaleKey('')} disabled={held.length === 0}>Record a sale</Button>
-            </SectionCard>
-          </div>
+            {/* Honest about what a sale does here: the capital gain isn't added to
+                Schedule CG automatically, so the card says where to put it. */}
+            <p className="mt-4 rounded-2xl bg-muted px-4 py-3 text-[13px] leading-snug text-muted-foreground">
+              Selling gold? Use Sell on its row: the holding keeps what you paid and when, and stops counting toward net
+              worth. The gain isn&apos;t added to your capital gains for you: add it under Capital Gains in{' '}
+              <Link to="/tax" className="font-semibold text-primary-text hover:underline">Tax Centre</Link>.
+            </p>
+          </Card>
         </>
       )}
 
       {saleKey !== undefined && (
         <RecordSaleDialog
-          options={saleKey ? saleOptions.filter((o) => o.key === saleKey) : saleOptions}
-          initialKey={saleKey || undefined}
+          options={saleOptions.filter((o) => o.key === saleKey)}
+          initialKey={saleKey}
           isPending={sellGoldMutation.isPending}
           onConfirm={(id, salePrice, date) => sellGoldMutation.mutate({ id, salePrice, date })}
           onClose={() => setSaleKey(undefined)}

@@ -5,16 +5,29 @@
  * Vehicles and other unsecured items could once only be created inline from the Loans
  * page's collateral picker; this page is where `assetsApi`'s CRUD is reached standalone.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import AssetsPage from '@/pages/investments/Assets';
 import { renderPage, failOnConsoleError, SearchParamsProbe, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
+import { server } from '../mswServer';
 import { MEMBER_USER } from '../support/fixtures';
 
 failOnConsoleError();
+
+// Every tab pill shows its count, so the page asks all three trackers on every tab. A
+// test's own handlers win (renderPage puts them first); these answer anything it leaves out.
+beforeEach(() => {
+  server.use(
+    http.get(url('/assets'), () => HttpResponse.json({ data: [] })),
+    http.get(url('/investments/gold'), () => HttpResponse.json({ data: { holdings: [] } })),
+    http.get(url('/investments/real-estate'), () => HttpResponse.json({ data: { properties: [] } })),
+    http.get(url('/tax/house-property'), () => HttpResponse.json({ data: [] })),
+    http.get(url('/documents'), () => HttpResponse.json({ data: [] })),
+  );
+});
 
 const VEHICLE = {
   id: 'a-1',
@@ -134,19 +147,22 @@ const overviewHandlers = (assets?: unknown[], opts: { gold?: unknown[]; properti
 const tab = (name: RegExp) => screen.getByRole('tab', { name });
 
 describe('Assets page — tabs', () => {
-  it('defaults to All assets: property, gold and vehicle sections, with All assets selected', async () => {
+  it('defaults to All: one list of property, gold and vehicles, with All selected and a count on each tab', async () => {
     renderPage(<AssetsPage />, { route: '/assets', handlers: overviewHandlers() });
     expect(await screen.findByText('Koramangala Flat')).toBeInTheDocument();
     expect(await screen.findByText('Honda City')).toBeInTheDocument();
-    expect(await screen.findByText('Jewellery & coins')).toBeInTheDocument();
-    expect(tab(/all assets/i)).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText('Wedding bangles')).toBeInTheDocument();
+    expect(tab(/^all\b/i)).toHaveTextContent('All3');
+    expect(tab(/^gold\b/i)).toHaveTextContent('Gold1');
+    expect(tab(/vehicles/i)).toHaveTextContent('Vehicles1');
+    expect(tab(/^all\b/i)).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('heading', { level: 1, name: 'Assets' })).toBeInTheDocument();
   });
 
   it('?tab=gold mounts the Gold page under the same tab bar', async () => {
     renderPage(<AssetsPage />, { route: '/assets?tab=gold', handlers: [...assetHandlers(), ...goldHandlers()] });
     expect(await screen.findAllByText('Wedding bangles')).not.toHaveLength(0);
-    expect(tab(/^gold$/i)).toHaveAttribute('aria-selected', 'true');
+    expect(tab(/^gold\b/i)).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('button', { name: /add asset/i })).not.toBeInTheDocument();
   });
 
@@ -156,32 +172,29 @@ describe('Assets page — tabs', () => {
     await screen.findByText('Honda City');
     expect(screen.getByTestId('search-params')).toHaveTextContent('');
 
-    await user.click(tab(/^gold$/i));
+    await user.click(tab(/^gold\b/i));
 
     expect(await screen.findAllByText('Wedding bangles')).not.toHaveLength(0);
     expect(screen.queryByText('Honda City')).not.toBeInTheDocument();
     expect(screen.getByTestId('search-params')).toHaveTextContent('tab=gold');
   });
 
-  it('"Open gold" and "Open real estate" on the overview switch tabs', async () => {
+  it('a gold or property name in the All list opens the tab that tracks it', async () => {
     const user = userEvent.setup();
     renderPage(<><AssetsPage /><SearchParamsProbe /></>, { route: '/assets', handlers: overviewHandlers() });
-    await screen.findByText('Jewellery & coins');
 
-    await user.click(screen.getByRole('button', { name: 'Open gold' }));
+    await user.click(await screen.findByRole('button', { name: 'Wedding bangles' }));
     expect(screen.getByTestId('search-params')).toHaveTextContent('tab=gold');
 
-    await user.click(tab(/all assets/i));
-    await user.click(await screen.findByRole('button', { name: 'Open real estate' }));
+    await user.click(tab(/^all\b/i));
+    await user.click(await screen.findByRole('button', { name: 'Koramangala Flat' }));
     expect(screen.getByTestId('search-params')).toHaveTextContent('tab=real-estate');
   });
 
-  it('?tab=vehicles shows the Vehicles tab and fetches only /assets', async () => {
-    // Deliberately no gold/real-estate/net-worth handlers: under onUnhandledRequest
-    // 'error', the overview's queries firing here would fail the test.
+  it('?tab=vehicles shows the Vehicles tab under the one Assets title', async () => {
     renderPage(<AssetsPage />, { route: '/assets?tab=vehicles', handlers: assetHandlers() });
-    expect(await screen.findByText('Honda City')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'Vehicles' })).toBeInTheDocument();
+    expect(await screen.findByRole('article', { name: 'Honda City' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Assets' })).toBeInTheDocument();
     expect(tab(/vehicles/i)).toHaveAttribute('aria-selected', 'true');
   });
 
@@ -234,13 +247,13 @@ describe('Assets page — tabs', () => {
     await user.click(screen.getByRole('button', { name: /add asset/i }));
     await screen.findByRole('heading', { name: /^add asset$/i });
 
-    await user.click(tab(/^gold$/i));
+    await user.click(tab(/^gold\b/i));
     await screen.findAllByText('Wedding bangles');
     expect(screen.queryByRole('heading', { name: /^add asset$/i })).not.toBeInTheDocument();
 
     // The round trip is the actual test: unmounting the body would already hide the
     // modal on the gold tab, but only the reset effect prevents it reappearing here.
-    await user.click(tab(/all assets/i));
+    await user.click(tab(/^all\b/i));
     await screen.findByText('Honda City');
     expect(screen.queryByRole('heading', { name: /^add asset$/i })).not.toBeInTheDocument();
   });
@@ -280,8 +293,9 @@ describe('Assets page — tabs', () => {
   it('an unknown ?tab value falls back to All assets, never a blank page', async () => {
     renderPage(<AssetsPage />, { route: '/assets?tab=bogus', handlers: overviewHandlers() });
     await screen.findByText('Honda City');
-    expect(tab(/all assets/i)).toHaveAttribute('aria-selected', 'true');
-    expect(screen.queryByText('Wedding bangles')).not.toBeInTheDocument();
+    expect(tab(/^all\b/i)).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('region', { name: 'Everything you own outside the bank' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Price per gram' })).not.toBeInTheDocument();
   });
 
   it('?tab=constructor also falls back — an object-key lookup would wrongly accept it', async () => {
@@ -289,7 +303,7 @@ describe('Assets page — tabs', () => {
     // inherited keys (constructor, toString, __proto__, ...) are truthy lookups too.
     renderPage(<AssetsPage />, { route: '/assets?tab=constructor', handlers: overviewHandlers() });
     await screen.findByText('Honda City');
-    expect(tab(/all assets/i)).toHaveAttribute('aria-selected', 'true');
+    expect(tab(/^all\b/i)).toHaveAttribute('aria-selected', 'true');
   });
 
   it('discards RealEstatePage modal state on tab switch — unmount, not a reset effect', async () => {
@@ -334,23 +348,29 @@ describe('Assets page — member filter persists across tabs', () => {
     await pickMember(user, 'Ravi');
     await waitFor(() => expect(assetRequests).toEqual([null, 'u-member']));
 
-    await user.click(tab(/^gold$/i));
+    await user.click(tab(/^gold\b/i));
     await screen.findAllByText('Wedding bangles');
-    // The full array, not just the last entry, so a spurious unscoped fetch sneaking in
-    // ahead of the scoped one can't hide behind an `.at(-1)` check.
-    expect(goldRequests).toEqual(['u-member']);
+    // The tab counts fetch every tracker from the first render, so the one unscoped
+    // fetch is the initial family-wide one; every fetch after the pick must be scoped.
+    expect(goldRequests[0]).toBeNull();
+    expect(goldRequests.slice(1)).not.toHaveLength(0);
+    expect(goldRequests.slice(1).every((r) => r === 'u-member')).toBe(true);
     expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/);
 
     await user.click(tab(/real estate/i));
     await screen.findAllByText('Koramangala Flat');
-    expect(reRequests).toEqual(['u-member']);
+    expect(reRequests[0]).toBeNull();
+    expect(reRequests.slice(1)).not.toHaveLength(0);
+    expect(reRequests.slice(1).every((r) => r === 'u-member')).toBe(true);
     expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/);
 
     await user.click(tab(/vehicles/i));
     await screen.findByText('Honda City');
-    // Returning re-triggers the (now re-enabled) assets query — assert the actual
-    // refetch carried the selection.
-    await waitFor(() => expect(assetRequests).toEqual([null, 'u-member', 'u-member']));
+    // The assets query feeds the tab counts, so it stays scoped to the pick throughout:
+    // no unscoped fetch ever follows the selection.
+    expect(assetRequests[0]).toBeNull();
+    expect(assetRequests.slice(1).every((r) => r === 'u-member')).toBe(true);
+    expect(screen.getByRole('article', { name: 'Honda City' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/);
   });
 
@@ -381,7 +401,7 @@ describe('Assets page — member filter persists across tabs', () => {
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
 
     const user = userEvent.setup();
-    await user.click(tab(/^gold$/i));
+    await user.click(tab(/^gold\b/i));
     await screen.findAllByText('Wedding bangles');
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
 
@@ -392,16 +412,19 @@ describe('Assets page — member filter persists across tabs', () => {
 });
 
 describe('Assets page — All assets overview', () => {
-  it('works out the four tiles from the trackers, and the share of everything owned', async () => {
+  it('works out the summary tiles from the trackers, each class as a share of physical assets', async () => {
     renderPage(<AssetsPage />, { route: '/assets', handlers: overviewHandlers() });
-    await screen.findByText('Jewellery & coins');
-
-    // 80,00,000 property + 20 g × 6,250 gold + 8,00,000 car = 89,25,000, half of 1.785 Cr.
-    expect(screen.getByText('1 property')).toBeInTheDocument();
-    expect(screen.getByText('20 g')).toBeInTheDocument();
-    expect(screen.getByText('1 vehicle')).toBeInTheDocument();
-    expect(screen.getByText('₹89,25,000')).toBeInTheDocument();
-    expect(await screen.findByText('50% of everything you own')).toBeInTheDocument();
+    const tiles = await screen.findByRole('region', { name: 'Asset summary' });
+    // 80,00,000 property + 20 g × 6,250 gold + 8,00,000 car = 89,25,000.
+    expect(await within(tiles).findByText('₹89,25,000')).toBeInTheDocument();
+    expect(within(tiles).getByText('3 things you own')).toBeInTheDocument();
+    expect(within(tiles).getByText('₹80,00,000')).toBeInTheDocument();
+    expect(within(tiles).getByText('90% of physical assets')).toBeInTheDocument();
+    expect(within(tiles).getByText('₹1,25,000')).toBeInTheDocument();
+    expect(within(tiles).getByText('1% of physical assets')).toBeInTheDocument();
+    expect(within(tiles).getByText('9% of physical assets')).toBeInTheDocument();
+    // No class tile for one with nothing in it.
+    expect(within(tiles).queryByText('Other')).not.toBeInTheDocument();
   });
 
   it('counts Decimal-string money from the API as numbers, and leaves sold things out of the totals', async () => {
@@ -413,67 +436,37 @@ describe('Assets page — All assets overview', () => {
         gold: [{ ...HOLDING, quantityGrams: '20', currentPricePerGram: '6250', purchasePricePerGram: '5000' }],
       }),
     });
-    await screen.findByText('Jewellery & coins');
-    expect(screen.getByText('₹89,25,000')).toBeInTheDocument();
-    expect(screen.getByText('1 vehicle')).toBeInTheDocument();
+    await screen.findByText('Wedding bangles');
+    const tiles = screen.getByRole('region', { name: 'Asset summary' });
+    expect(within(tiles).getByText('₹89,25,000')).toBeInTheDocument();
+    expect(within(tiles).getByText('3 things you own')).toBeInTheDocument();
     // The sold car is history, not a vehicle you still own.
     expect(screen.queryByText('Old Alto')).not.toBeInTheDocument();
   });
 
-  it('draws each property card with what was paid, the gain, its owners and its loan', async () => {
-    const letOut = {
-      ...PROPERTY, rentalIncomeMonthly: 25000,
-      owners: [{ userId: 'u-admin', name: 'Asha Rao', sharePercent: '60' }, { userId: 'u-member', name: 'Ravi Rao', sharePercent: '40' }],
-      loan: { lenderName: 'SBI', outstandingBalance: 2100000 },
-    };
-    renderPage(<AssetsPage />, { route: '/assets', handlers: overviewHandlers(undefined, { properties: [letOut] }) });
-    const name = await screen.findByText('Koramangala Flat');
-    const card = name.closest('[data-card]') as HTMLElement;
-
-    expect(within(card).getAllByText('Let out').length).toBeGreaterThan(0);
-    expect(within(card).getByText(/Bought Jun 2020 for/)).toBeInTheDocument();
-    expect(within(card).getByText('+₹30,00,000')).toBeInTheDocument();
-    expect(within(card).getByText('Asha 60% · Ravi 40%')).toBeInTheDocument();
-    expect(within(card).getByRole('link', { name: /SBI/ })).toHaveAttribute('href', '/loans');
+  it('describes each line by kind and detail, and only claims a use the data supports', async () => {
+    const letOut = { ...PROPERTY, rentalIncomeMonthly: 25000 };
+    const plain = { ...PROPERTY, id: 're-2', propertyName: 'Whitefield Flat', location: 'Whitefield, Bengaluru' };
+    renderPage(<AssetsPage />, { route: '/assets', handlers: overviewHandlers(undefined, { properties: [letOut, plain] }) });
+    const list = await screen.findByRole('region', { name: 'Everything you own outside the bank' });
+    expect(await within(list).findByText('Real estate, Let out, Bengaluru')).toBeInTheDocument();
+    const plainLine = within(list).getByRole('button', { name: 'Whitefield Flat' }).closest('li') as HTMLElement;
+    expect(within(plainLine).queryByText(/Let out/)).not.toBeInTheDocument();
+    expect(within(plainLine).getByText(/^Real estate, .*Whitefield$/)).toBeInTheDocument();
+    expect(within(list).getByText('Gold, 20 g, Physical')).toBeInTheDocument();
   });
 
-  it('only claims a use the data supports: no pill for a flat with no rent recorded', async () => {
-    renderPage(<AssetsPage />, { route: '/assets', handlers: overviewHandlers() });
-    const card = (await screen.findByText('Koramangala Flat')).closest('[data-card]') as HTMLElement;
-    expect(within(card).queryByText('Let out')).not.toBeInTheDocument();
-    expect(within(card).getByText('Not let out')).toBeInTheDocument();
-    expect(within(card).getByText('None')).toBeInTheDocument();
-  });
-
-  it('lists vehicles with a masked plate, the policy end date, and the loan they secure', async () => {
-    const car = {
-      ...VEHICLE, registrationNumber: 'KA01AB1234', purchaseDate: '2022-05-01T00:00:00.000Z',
-      insurancePolicy: { id: 'ip-1', policyType: 'VEHICLE', providerName: 'HDFC Ergo', policyName: 'Honda City Cover', endDate: '2027-05-01T00:00:00.000Z' },
-      loans: [{ id: 'loan-1', lenderName: 'HDFC Bank', loanType: 'AUTO', outstandingBalance: '300000' }],
-    };
-    const scooter = { ...VEHICLE, id: 'a-5', name: 'Ather 450X', value: 120000, fuelType: 'ELECTRIC' };
-    renderPage(<AssetsPage />, { route: '/assets', handlers: overviewHandlers([car, scooter]) });
-    const section = (await screen.findByRole('heading', { name: 'Vehicles' })).closest('section') as HTMLElement;
-    await within(section).findByText('Honda City');
-
-    expect(within(section).getByText(/KA 01 ··· 1234 · 2022/)).toBeInTheDocument();
-    expect(within(section).getByText(/Insured till May 2027/)).toBeInTheDocument();
-    expect(within(section).getByRole('link', { name: /HDFC Bank car loan ₹3,00,000/ })).toHaveAttribute('href', '/loans');
-    expect(within(section).getByText('Ather 450X · electric')).toBeInTheDocument();
-    expect(within(section).getByText(/No policy linked/)).toBeInTheDocument();
-  });
-
-  it('puts unlinked property and gold assets and anything OTHER under Other assets, never a linked property', async () => {
+  it('lists unlinked property and gold assets and anything OTHER alongside the rest, never a linked property', async () => {
     const unlinkedProperty = { ...LINKED_PROPERTY_ASSET, id: 'a-6', name: 'Farmhouse', realEstateId: null };
     const otherItem = { id: 'a-4', userId: 'u-member', assetType: 'OTHER', name: 'Antique Clock', value: 50000, realEstateId: null, goldHoldingId: null, loans: [] };
     renderPage(<AssetsPage />, {
       route: '/assets', handlers: overviewHandlers([VEHICLE, LINKED_PROPERTY_ASSET, unlinkedProperty, otherItem, UNLINKED_GOLD_ASSET]),
     });
-    const section = (await screen.findByRole('heading', { name: 'Other assets' })).closest('section') as HTMLElement;
-    expect(await within(section).findByText('Farmhouse')).toBeInTheDocument();
-    expect(within(section).getByText('Antique Clock')).toBeInTheDocument();
-    expect(within(section).getByText('Loose gold coins')).toBeInTheDocument();
-    expect(within(section).queryByText('Honda City')).not.toBeInTheDocument();
+    const list = await screen.findByRole('region', { name: 'Everything you own outside the bank' });
+    expect(await within(list).findByText('Farmhouse')).toBeInTheDocument();
+    expect(within(list).getByText('Antique Clock')).toBeInTheDocument();
+    expect(within(list).getByText('Loose gold coins')).toBeInTheDocument();
+    expect(within(list).getByText('Honda City')).toBeInTheDocument();
     // Tracked on the Real estate tab, so never listed twice with two edit forms.
     expect(screen.queryByText('Flat 3B')).not.toBeInTheDocument();
   });
@@ -495,7 +488,7 @@ describe('Assets page — All assets overview', () => {
     expect(screen.queryByRole('button', { name: /add other asset/i })).not.toBeInTheDocument();
   });
 
-  it('"Record a sale" lists everything still owned and posts to the tracker that owns the pick', async () => {
+  it('a row\'s Sell records that one sale and posts to the tracker that owns it', async () => {
     const user = userEvent.setup();
     let soldId: string | undefined;
     let body: any;
@@ -511,15 +504,16 @@ describe('Assets page — All assets overview', () => {
         }),
       ],
     });
-    await screen.findByText('Jewellery & coins');
+    await screen.findByText('Wedding bangles');
+    expect(screen.queryByText('Sold Alto')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /record a sale/i })).not.toBeInTheDocument();
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
-    await user.click(screen.getByRole('button', { name: /record a sale/i }));
+    await user.click(screen.getByRole('button', { name: 'Sell Koramangala Flat' }));
     const picker = await screen.findByLabelText(/what did you sell/i);
     const labels = Array.from(picker.querySelectorAll('option')).map((o) => o.textContent);
-    expect(labels).toEqual(['Koramangala Flat · Bengaluru', 'Wedding bangles · 20 g', 'Honda City']);
+    expect(labels).toEqual(['Koramangala Flat · Bengaluru']);
 
-    await user.selectOptions(picker, 're:re-1');
     await user.click(screen.getByRole('button', { name: 'Record sale' }));
 
     await waitFor(() => expect(soldId).toBe('re-1'));
@@ -665,8 +659,27 @@ describe('Assets page — Vehicles tab', () => {
     renderPage(<AssetsPage />, { route: VEHICLES, handlers: assetHandlers([vehicleWithDetail]) });
     await screen.findByText('Honda City');
 
-    expect(screen.getByText(/4-wheeler/i)).toBeInTheDocument();
-    expect(screen.getByText('Bought 01/05/2022')).toBeInTheDocument();
+    const card = screen.getByRole('article', { name: 'Honda City' });
+    expect(within(card).getByText(/4-wheeler/i)).toBeInTheDocument();
+    expect(within(card).getByText('2022')).toBeInTheDocument();
+    expect(within(card).getByText('01/05/2022')).toBeInTheDocument();
+  });
+
+  it('a vehicle card shows a masked plate, the policy renewal, and the loan it secures', async () => {
+    const car = {
+      ...VEHICLE, registrationNumber: 'KA01AB1234', purchaseDate: '2022-05-01T00:00:00.000Z',
+      insurancePolicy: { id: 'ip-1', policyType: 'VEHICLE', providerName: 'HDFC Ergo', policyName: 'Honda City Cover', endDate: '2027-05-01T00:00:00.000Z' },
+      loans: [{ id: 'loan-1', lenderName: 'HDFC Bank', loanType: 'AUTO', outstandingBalance: '300000' }],
+    };
+    const scooter = { ...VEHICLE, id: 'a-5', name: 'Ather 450X', value: 120000, fuelType: 'ELECTRIC' };
+    renderPage(<AssetsPage />, { route: VEHICLES, handlers: assetHandlers([car, scooter]) });
+    const carCard = await screen.findByRole('article', { name: 'Honda City' });
+    expect(within(carCard).getByText('2022, KA 01 ··· 1234')).toBeInTheDocument();
+    expect(within(carCard).getByText('HDFC Ergo, renews 01/05/2027')).toBeInTheDocument();
+    expect(within(carCard).getByRole('link', { name: /HDFC Bank car loan, ₹3,00,000 left/ })).toHaveAttribute('href', '/loans');
+    const scooterCard = screen.getByRole('article', { name: 'Ather 450X' });
+    expect(within(scooterCard).getByRole('button', { name: 'Link a policy' })).toBeInTheDocument();
+    expect(within(scooterCard).getByText('None')).toBeInTheDocument();
   });
 
   it('gives the asset-type, vehicle-type, and fuel-type chips on one card three distinct colors, not one collapsed color (Q5)', async () => {
@@ -676,7 +689,7 @@ describe('Assets page — Vehicles tab', () => {
 
     const assetTypeChip = screen.getAllByText('Vehicle').find((el) => el.tagName === 'SPAN')!;
     const vehicleTypeChip = screen.getByText('4-Wheeler');
-    const fuelTypeChip = screen.getByText('Electric');
+    const fuelTypeChip = screen.getAllByText('Electric').find((el) => el.tagName === 'SPAN')!;
     expect(assetTypeChip.className).toMatch(/bg-muted text-subtle/);
     expect(vehicleTypeChip.className).toMatch(/bg-pink\/\[0\.12\] text-pink-ink/);
     expect(fuelTypeChip.className).toMatch(/bg-success\/\[0\.12\] text-success-ink/);
@@ -822,7 +835,7 @@ describe('Assets page — Vehicles tab', () => {
       ],
     });
     await screen.findByText('Honda City');
-    expect(screen.getByText(/secures: hdfc bank/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /HDFC Bank car loan/ })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Sell Honda City' }));
     await user.click(await screen.findByRole('button', { name: 'Record sale' }));

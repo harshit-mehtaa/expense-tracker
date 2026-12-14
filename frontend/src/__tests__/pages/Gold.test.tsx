@@ -78,10 +78,10 @@ describe('Gold page — smoke', () => {
     expect(screen.queryByText(/No gold holdings added yet/i)).toBeNull();
   });
 
-  it('renders the page title and breadcrumb', async () => {
+  it('renders under the one Assets title, saying how much gold is held', async () => {
     renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers() });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Gold' })).toBeInTheDocument();
-    expect(screen.getByText('Assets › Gold · all four kinds in one place')).toBeInTheDocument();
+    expect(await screen.findByText('Gold, 20 g held')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Assets' })).toBeInTheDocument();
   });
 
   it('renders the tabs it is given under the header', async () => {
@@ -89,26 +89,31 @@ describe('Gold page — smoke', () => {
     expect(await screen.findByRole('navigation', { name: 'Assets sections' })).toBeInTheDocument();
   });
 
-  it('works out the tiles from the holdings, Decimal strings included', async () => {
+  it('works out By form and the holdings summary from the holdings, Decimal strings included', async () => {
     renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers([HOLDING, SGB]) });
     await screen.findByRole('table');
 
     // Value 1,25,000 + 62,500; paid 1,00,000 + 40,000.
-    expect(screen.getAllByText('₹1,87,500').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('30 g').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('₹1,40,000').length).toBeGreaterThan(0);
-    expect(screen.getByText('Across 2 purchases')).toBeInTheDocument();
-    expect(screen.getAllByText('+₹47,500').length).toBeGreaterThan(0);
-    expect(screen.getByText('+34% overall')).toBeInTheDocument();
+    const byForm = screen.getByRole('region', { name: 'By form' });
+    const tile = (label: string) => within(byForm).getByText(label).closest('li') as HTMLElement;
+    expect(within(tile('Physical, jewellery and coins')).getByText('₹1,25,000')).toBeInTheDocument();
+    expect(within(tile('Physical, jewellery and coins')).getByText('20 g, 1 holding')).toBeInTheDocument();
+    expect(within(tile('Sovereign Gold Bonds')).getByText('₹62,500')).toBeInTheDocument();
     // SGB interest: 2.5% of the ₹40,000 issue value.
-    expect(screen.getByText('₹1,000')).toBeInTheDocument();
-    expect(screen.getByText('2.5% a year on the issue price')).toBeInTheDocument();
+    expect(within(tile('Sovereign Gold Bonds')).getByText(/Interest at 2.5% of the issue price/)).toHaveTextContent('₹1,000 a year');
+    expect(within(tile('Gold ETF')).getByText('0 units, 0 holdings')).toBeInTheDocument();
+    expect(within(byForm).getByText('30 g', { exact: false })).toHaveTextContent('30 g, ₹1,87,500');
+
+    const holdings = screen.getByRole('region', { name: 'Gold holdings' });
+    expect(within(holdings).getByText(/^You paid/)).toHaveTextContent('You paid ₹1,40,000, gain +₹47,500 (+34%)');
   });
 
-  it('says so when no SGBs are held, rather than showing a bare zero', async () => {
+  it('shows no interest line on the SGB tile when no SGBs are held', async () => {
     renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers() });
     await screen.findByRole('table');
-    expect(screen.getByText('No SGBs held')).toBeInTheDocument();
+    const byForm = screen.getByRole('region', { name: 'By form' });
+    expect(within(byForm).queryByText(/Interest at/)).toBeNull();
+    expect(within(byForm).getByText('Sovereign Gold Bonds').closest('li')).toHaveTextContent('0 g, 0 holdings');
   });
 
   it('keeps the empty state when the account genuinely has no gold', async () => {
@@ -157,7 +162,7 @@ describe('Gold page — holdings table', () => {
     renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers([HOLDING, ETF]) });
     await screen.findByRole('table');
 
-    for (const name of ['Holding', 'Kind', 'Owner', 'Quantity', 'Paid', 'Value', 'Gain']) {
+    for (const name of ['Holding', 'Form', 'Owner', 'Weight', 'Cost', 'Value', 'Gain', 'Actions']) {
       expect(within(table()).getByRole('columnheader', { name })).toBeInTheDocument();
     }
     const total = within(table()).getByRole('rowheader', { name: 'Total' }).closest('tr')!;
@@ -184,16 +189,12 @@ describe('Gold page — holdings table', () => {
     expect(sgb.className).toMatch(/bg-info\/\[0\.12\] text-info-ink/);
   });
 
-  it('lists the kinds held in the BY KIND legend with their share', async () => {
-    renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers([HOLDING, SGB]) });
+  it('points a seller at Tax Centre, since the gain is not added to capital gains for them', async () => {
+    renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers() });
     await screen.findByRole('table');
-
-    const byKind = screen.getByRole('region', { name: /by kind/i });
-    expect(within(byKind).getByText('Physical')).toBeInTheDocument();
-    expect(within(byKind).getByText('66.7%')).toBeInTheDocument();
-    expect(within(byKind).getByText('33.3%')).toBeInTheDocument();
-    // Kinds not held are left out of the legend.
-    expect(within(byKind).queryByText('Digital')).toBeNull();
+    const holdings = screen.getByRole('region', { name: 'Gold holdings' });
+    expect(within(holdings).getByText(/Selling gold\?/)).toBeInTheDocument();
+    expect(within(holdings).getByRole('link', { name: 'Tax Centre' })).toHaveAttribute('href', '/tax');
   });
 });
 
@@ -202,9 +203,9 @@ describe('Gold page — price used for valuation', () => {
     renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers([HOLDING, SGB, ETF]) });
     await screen.findByRole('table');
 
-    const card = screen.getByRole('region', { name: /price used for valuation/i });
+    const card = screen.getByRole('region', { name: 'Price per gram' });
     expect(within(card).getByText('₹6,250')).toBeInTheDocument();
-    expect(within(card).getByText(/updated 1 Dec/)).toBeInTheDocument();
+    expect(within(card).getByText(/updated 01\/12\/2026/)).toBeInTheDocument();
   });
 
   it('across the family, does not count another member\'s own price as stale', async () => {
@@ -240,7 +241,7 @@ describe('Gold page — price used for valuation', () => {
     });
     await screen.findByRole('table');
 
-    const update = screen.getByRole('button', { name: 'Update' });
+    const update = screen.getByRole('button', { name: 'Update price' });
     expect(update).toBeDisabled();
     await user.type(screen.getByLabelText(/new price/i), '7000');
     await user.click(update);
@@ -265,7 +266,7 @@ describe('Gold page — price used for valuation', () => {
     });
     await screen.findByRole('table');
     await user.type(screen.getByLabelText(/new price/i), '7000');
-    await user.click(screen.getByRole('button', { name: 'Update' }));
+    await user.click(screen.getByRole('button', { name: 'Update price' }));
     await waitFor(() => expect(query).toBe('?targetUserId=u-member'));
   });
 
@@ -304,16 +305,18 @@ describe('Gold page — recording a sale', () => {
     expect(within(dialog).getByLabelText(/what did you sell/i)).toHaveDisplayValue('Wedding bangles · Ravi · 20 g');
   });
 
-  it('the header\'s Record a sale asks which holding, listing only unsold ones', async () => {
+  it('a row\'s Sell offers only that holding, and a sold one has no Sell', async () => {
     const user = userEvent.setup();
     const SOLD = { ...SGB, soldAt: '2026-06-01T00:00:00.000Z', salePrice: '70000' };
     renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers([HOLDING, ETF, SOLD]), user: MEMBER_USER });
     await screen.findByRole('table');
 
-    await user.click(screen.getAllByRole('button', { name: 'Record a sale' })[0]);
+    expect(screen.queryByRole('button', { name: 'Record a sale' })).toBeNull();
+    expect(within(table()).queryByRole('button', { name: 'Sell 2028 Series SGB' })).toBeNull();
+    await user.click(within(table()).getByRole('button', { name: 'Sell Gold BeES' }));
     const picker = await screen.findByLabelText(/what did you sell/i);
     const options = within(picker).getAllByRole('option').map((o) => o.textContent);
-    expect(options).toEqual(['Wedding bangles · Ravi · 20 g', 'Gold BeES · Ravi · 82 units']);
+    expect(options).toEqual(['Gold BeES · Ravi · 82 units']);
   });
 
   it('sends the sale price and date, and confirms with a success toast', async () => {

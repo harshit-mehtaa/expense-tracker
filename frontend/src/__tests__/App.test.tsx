@@ -109,14 +109,18 @@ describe('App routing — legacy /gold redirect', () => {
       route: '/gold',
       handlers: [
         ...shellHandlers(),
+        // Every tab pill shows its count, so the Assets page asks all three trackers.
         http.get(url('/assets'), () => HttpResponse.json({ data: [] })),
         http.get(url('/investments/gold'), () => HttpResponse.json({ data: { holdings: [], summary: null } })),
+        http.get(url('/investments/real-estate'), () => HttpResponse.json({ data: { properties: [], summary: null } })),
+        http.get(url('/tax/house-property'), () => HttpResponse.json({ data: [] })),
       ],
     });
 
-    // The Gold tab draws its own header under the Assets tab bar.
-    expect(await screen.findByRole('heading', { level: 1, name: /^gold$/i })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /^gold$/i })).toHaveAttribute('aria-selected', 'true');
+    // Every tab keeps the one Assets title; the selected tab says where you are.
+    expect(await screen.findByText(/no gold holdings added yet/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Assets' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /^gold\b/i })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText(/no gold holdings added yet/i)).toBeInTheDocument();
   });
 });
@@ -181,12 +185,16 @@ describe('App routing — legacy /real-estate redirect', () => {
       route: '/real-estate',
       handlers: [
         ...shellHandlers(),
+        // Every tab pill shows its count, so the Assets page asks all three trackers.
+        http.get(url('/assets'), () => HttpResponse.json({ data: [] })),
+        http.get(url('/investments/gold'), () => HttpResponse.json({ data: { holdings: [], summary: null } })),
         http.get(url('/investments/real-estate'), () => HttpResponse.json({ data: { properties: [], summary: null } })),
         http.get(url('/tax/house-property'), () => HttpResponse.json({ data: [] })),
       ],
     });
 
-    expect(await screen.findByRole('heading', { level: 1, name: /^real estate$/i })).toBeInTheDocument();
+    expect(await screen.findByText(/no properties added yet/i)).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /^real estate\b/i })).toHaveAttribute('aria-selected', 'true');
     // Not just "landed somewhere that renders Assets content" — proves the redirect
     // target is exactly /assets?tab=real-estate, not e.g. a default-tab landing that
     // happens to satisfy the h1 assertion.

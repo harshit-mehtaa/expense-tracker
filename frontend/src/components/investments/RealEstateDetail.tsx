@@ -8,12 +8,13 @@ import { formatINRWhole } from '@/lib/indianFormat';
 import { cn } from '@/lib/utils';
 import type { RealEstateProperty } from '@/api/investments';
 import type { HousePropertyDetail } from '@/types/tax';
-import { Rupees, SectionCard, TypePill, gainTone, monthYear } from './parts';
+import { KV } from '@/components/shared/SectionHead';
+import { Rupees, TypePill } from './parts';
 
 /**
- * The cards under the Real estate table: the selected property, what links to it, and
- * the rental working for a let-out one. Split from RealEstate.tsx, which keeps the
- * table, the tiles and every form.
+ * The right-hand half of each Real estate property card: the Schedule HP working (in
+ * place of the mock's rent block, which needs a tenant and lease the app doesn't keep)
+ * and what links to the property. RealEstate.tsx draws the left half and every form.
  */
 
 /** What the property is used for, only where the data says so: the FY's Schedule HP
@@ -43,55 +44,9 @@ export function shareOf(p: RealEstateProperty) {
   };
 }
 
-/**
- * Approved deviation from the mock: there is no value-history chart. Only today's value
- * is stored, so a yearly line would be invented. Two bars, paid and today, say exactly
- * what the data knows.
- */
-export function SelectedPropertyCard({ property: p, use }: { property: RealEstateProperty; use: string | null }) {
-  const sold = !!p.soldAt;
-  const today = sold ? p.salePrice ?? 0 : p.currentValue;
-  const gain = today - p.purchasePrice;
-  const max = Math.max(p.purchasePrice, today, 1);
-  const bars = [
-    { label: `Paid · ${monthYear(p.purchaseDate)}`, amount: p.purchasePrice, tone: 'bg-border-strong' },
-    { label: sold ? `Sold · ${monthYear(p.soldAt)}` : 'Value today', amount: today, tone: 'bg-primary' },
-  ];
-  return (
-    <SectionCard
-      titleId="re-selected-title"
-      title={`${p.propertyName} · ${p.location}`}
-      aside={use ? <UsePill use={use} /> : undefined}
-    >
-      <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <Rupees amount={today} className="figure text-[34px] leading-none" />
-        <span className={cn('text-sm font-semibold', gainTone(gain))}>
-          <Rupees amount={gain} signed /> since purchase
-        </span>
-      </div>
-      <div className="mt-6 space-y-4">
-        {bars.map((b) => (
-          <div key={b.label}>
-            <div className="mb-1.5 flex items-center justify-between gap-3 text-sm">
-              <span className="text-muted-foreground">{b.label}</span>
-              <Rupees amount={b.amount} className="font-semibold" />
-            </div>
-            <div className="h-3 w-full overflow-hidden rounded-full bg-track">
-              <div className={cn('h-3 rounded-full', b.tone)} style={{ width: `${(Math.max(b.amount, 0) / max) * 100}%` }} />
-            </div>
-          </div>
-        ))}
-      </div>
-      <p className="mt-5 text-xs text-muted-foreground">
-        Only today&apos;s value is kept, not a yearly history. Update it whenever you get a valuation or see recent sales nearby.
-      </p>
-    </SectionCard>
-  );
-}
-
 interface DocumentRow { id: string; fileName: string }
 
-export function LinkedRecordsCard({ property: p, hp }: { property: RealEstateProperty; hp?: HousePropertyDetail }) {
+export function LinkedRecords({ property: p, hp }: { property: RealEstateProperty; hp?: HousePropertyDetail }) {
   const { data: documents = [] } = useQuery({
     queryKey: ['documents', 'RealEstate', p.id],
     queryFn: () => api.get<{ data: DocumentRow[] }>('/documents', { params: { entityType: 'RealEstate', entityId: p.id } })
@@ -138,15 +93,16 @@ export function LinkedRecordsCard({ property: p, hp }: { property: RealEstatePro
   ].filter(Boolean) as Array<{ key: string; icon: typeof FileText; tone: string; title: string; note: ReactNode; action: ReactNode }>;
 
   return (
-    <SectionCard titleId="re-linked-title" title="Linked records">
+    <div>
+      <p className="text-[13px] font-semibold">Linked records</p>
       {rows.length === 0 ? (
-        <p className="mt-4 text-sm text-muted-foreground">
+        <p className="mt-2 text-[13px] text-muted-foreground">
           No loan, Schedule HP entry or document is linked to {p.propertyName}.
         </p>
       ) : (
-        <ul className="mt-4 divide-y divide-border border-t border-border">
+        <ul className="mt-1 divide-y divide-border">
           {rows.map((r) => (
-            <li key={r.key} className="flex items-center gap-3 py-4">
+            <li key={r.key} className="flex items-center gap-3 py-3">
               <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl', r.tone)}>
                 <r.icon className="h-4 w-4" aria-hidden="true" />
               </span>
@@ -159,7 +115,7 @@ export function LinkedRecordsCard({ property: p, hp }: { property: RealEstatePro
           ))}
         </ul>
       )}
-    </SectionCard>
+    </div>
   );
 }
 
@@ -169,7 +125,7 @@ export function LinkedRecordsCard({ property: p, hp }: { property: RealEstatePro
  * FY's Schedule HP entry when there is one; otherwise twelve months of the recorded rent,
  * marked as an estimate, since municipal tax and interest are unknown.
  */
-export function RentalCard({ property: p, hp }: { property: RealEstateProperty; hp?: HousePropertyDetail }) {
+export function HpBlock({ property: p, hp }: { property: RealEstateProperty; hp?: HousePropertyDetail }) {
   const fromHp = hp?.grossAnnualRent != null;
   const rent = fromHp ? Number(hp!.grossAnnualRent) : (p.rentalIncomeMonthly ?? 0) * 12;
   const municipal = fromHp ? Number(hp!.municipalTaxesPaid ?? 0) : 0;
@@ -177,34 +133,31 @@ export function RentalCard({ property: p, hp }: { property: RealEstateProperty; 
   const standard = nav * 0.3;
   const interest = fromHp ? Number(hp!.homeLoanInterest ?? 0) : 0;
   const taxable = nav - standard - interest;
-  const cells = [
+  const rows = [
     { label: 'Rent a year', amount: rent },
     { label: 'Municipal tax', amount: -municipal },
     { label: '30% standard deduction', amount: -standard },
     ...(interest > 0 ? [{ label: 'Home-loan interest', amount: -interest }] : []),
-    { label: 'Taxable', amount: taxable },
   ];
+  const money = (v: number) => `${v < 0 ? '−' : ''}₹${formatINRWhole(Math.abs(v))}`;
   return (
-    <SectionCard
-      titleId="re-rental-title"
-      title={`Rental · ${p.propertyName}`}
-      aside={<UsePill use={hp ? propertyUse(p, hp) ?? 'Let out' : 'Let out'} />}
-    >
-      <div className={cn('mt-5 grid gap-3 sm:grid-cols-2', interest > 0 ? 'lg:grid-cols-5' : 'lg:grid-cols-4')}>
-        {cells.map((c) => (
-          <div key={c.label} className="rounded-2xl bg-muted/60 px-4 py-3.5">
-            <p className="text-xs text-muted-foreground">{c.label}</p>
-            <p className="figure mt-1 text-xl tabular-nums">
-              {c.amount < 0 ? '−' : ''}₹{formatINRWhole(Math.abs(c.amount))}
-            </p>
-          </div>
-        ))}
+    <section aria-label={`Schedule HP, ${p.propertyName}`} className="rounded-2xl bg-success/10 p-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="font-semibold">{fromHp ? `Schedule HP, FY ${hp!.fyYear}` : 'Rent, estimated'}</p>
+        <p className="font-display text-[18px] font-semibold text-success-ink">
+          <Rupees amount={p.rentalIncomeMonthly ?? rent / 12} /> a month
+        </p>
       </div>
-      <p className="mt-4 text-xs text-muted-foreground">
+      <dl className="mt-2">
+        {rows.map((r) => <KV key={r.label} k={r.label}><span className="tabular-nums">{money(r.amount)}</span></KV>)}
+        <KV k="Taxable"><span className="font-semibold tabular-nums">{money(taxable)}</span></KV>
+        {p.currentValue > 0 && <KV k="Gross yield">{((rent / p.currentValue) * 100).toFixed(1)}%</KV>}
+      </dl>
+      <p className="mt-2 text-[12px] text-muted-foreground">
         {fromHp
           ? `From this property's Schedule HP entry for FY ${hp!.fyYear}.`
           : 'Estimated from the monthly rent on this property. Add it under Tax Centre › House Property for municipal tax and loan interest.'}
       </p>
-    </SectionCard>
+    </section>
   );
 }

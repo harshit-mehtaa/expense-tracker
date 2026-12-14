@@ -4,9 +4,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Building2, Car, Gem, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Building2, Car, Coins, Gem, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { ComponentType, ReactNode } from 'react';
-import { Button } from '@/components/ui/button';
+import { Button, SmallButton } from '@/components/ui/button';
+import { Card, CardHead } from '@/components/ui/card';
+import { KV } from '@/components/shared/SectionHead';
+import { Pill } from '@/components/shared/Pill';
+import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { StatTile } from '@/components/shared/StatTile';
@@ -19,15 +23,14 @@ import { useToast } from '@/contexts/ToastContext';
 import { cn } from '@/lib/utils';
 import { toDateInputValue, formatDate } from '@/lib/dateFormat';
 import { assetsApi, ASSET_TYPES, VEHICLE_TYPES, FUEL_TYPES, type Asset } from '@/api/assets';
-import { investmentsApi, PER_GRAM_GOLD_TYPES, type GoldHolding, type RealEstateProperty } from '@/api/investments';
-import { fetchNetWorthStatement } from '@/api/dashboard';
-import { ASSET_TYPE_COLORS, CHIP_COLOR_FALLBACK, FUEL_TYPE_COLORS, VEHICLE_TYPE_COLORS } from '@/lib/chipColors';
+import { investmentsApi, type GoldHolding, type RealEstateProperty } from '@/api/investments';
+import { ASSET_TYPE_COLORS, CHIP_COLOR_FALLBACK, FUEL_TYPE_COLORS, TONE, VEHICLE_TYPE_COLORS, type Tone } from '@/lib/chipColors';
 import { insuranceApi } from '@/api/insurance';
 import GoldPage from '@/pages/investments/Gold';
 import RealEstatePage from '@/pages/investments/RealEstate';
 import { RecordSaleDialog, goldSaleOption, propertySaleOption, type SaleOption } from '@/components/investments/RecordSaleDialog';
 import { AddAssetDialog, type AssetKind } from '@/components/investments/AddAssetDialog';
-import { Rupees, dayMonth, firstName, gainTone, monthYear } from '@/components/investments/parts';
+import { Rupees, firstName } from '@/components/investments/parts';
 import { ModalScope } from '@/hooks/useModal';
 
 /**
@@ -91,7 +94,7 @@ const DEFAULT_TAB: AssetsTab = 'assets';
 // empty body, the same silent-gap class `isTab` exists to prevent for bad input. `null`
 // means "rendered by this page"; every other tab's body is exactly `<Child />`.
 const TAB_META: Record<AssetsTab, { label: string; Child: ComponentType<{ viewUserId?: string; tabs?: ReactNode }> | null }> = {
-  assets: { label: 'All assets', Child: null },
+  assets: { label: 'All', Child: null },
   gold: { label: 'Gold', Child: GoldPage },
   'real-estate': { label: 'Real estate', Child: RealEstatePage },
   vehicles: { label: 'Vehicles', Child: null },
@@ -116,7 +119,6 @@ const LOAN_LABEL: Record<string, string> = { HOME: 'home loan', AUTO: 'car loan'
 const goldValue = (h: GoldHolding) => h.quantityGrams * h.currentPricePerGram;
 /** A member's view returns their share of a jointly owned property; family-wide, the whole. */
 const propertyValue = (p: RealEstateProperty) => p.currentValueShare ?? p.currentValue;
-const propertyPaid = (p: RealEstateProperty) => p.purchasePriceShare ?? p.purchasePrice;
 
 /** "MH 12 ··· 4417": state and RTO, then the last four, as the mock masks a plate. */
 function maskedPlate(reg?: string | null): string | null {
@@ -145,7 +147,7 @@ export default function AssetsPage() {
   const [showForm, setShowForm] = useState(false);
   const [addKind, setAddKind] = useState<AssetKind | null>(null);
   const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
-  // undefined: closed. '': opened from the header (pick what was sold). A key: from a card.
+  // undefined: closed. A key: the Sell on that row or card.
   const [saleKey, setSaleKey] = useState<string | undefined>(undefined);
 
   const { user } = useAuth();
@@ -171,28 +173,19 @@ export default function AssetsPage() {
   const onOverview = activeTab === 'assets';
   const ownsBody = activeTab === 'assets' || activeTab === 'vehicles';
 
-  // The child tabs fetch their own data; these run only while this page draws the body.
+  // All three run on every tab: each tab pill shows its count, as in the mock. The Gold
+  // and Real estate tabs use the same keys, so switching tabs reads the cache.
   const { data: allAssets = [] } = useQuery({
     queryKey: ['assets', viewUserId],
     queryFn: () => assetsApi.getAll(viewUserId),
-    enabled: ownsBody,
   });
-  // Same keys the Gold and Real estate tabs use, so switching tabs reads the cache.
   const { data: goldData } = useQuery({
     queryKey: ['gold', viewUserId],
     queryFn: () => investmentsApi.getGold(viewUserId ? { targetUserId: viewUserId } : undefined),
-    enabled: onOverview,
   });
   const { data: reData } = useQuery({
     queryKey: ['realestate', viewUserId],
     queryFn: () => investmentsApi.getRealEstate(viewUserId ? { targetUserId: viewUserId } : undefined),
-    enabled: onOverview,
-  });
-  // For "N% of everything you own" — shared with Home's net-worth bar and Reports.
-  const { data: statement } = useQuery({
-    queryKey: ['report-networth', viewUserId],
-    queryFn: () => fetchNetWorthStatement(isAdmin ? viewUserId : undefined),
-    enabled: onOverview,
   });
 
   const assets = allAssets.filter((a) => !a.realEstateId && !a.goldHoldingId);
@@ -319,19 +312,12 @@ export default function AssetsPage() {
   const vehiclesTotal = heldVehicles.reduce((s, a) => s + a.value, 0);
   const otherTotal = heldOther.reduce((s, a) => s + a.value, 0);
   const grandTotal = realEstateTotal + goldTotal + vehiclesTotal + otherTotal;
-  const shareOfAll = statement && statement.totalAssets > 0 ? Math.round((grandTotal / statement.totalAssets) * 100) : null;
-
-  const goldGrams = heldGold.filter((h) => h.type !== 'GOLD_ETF').reduce((s, h) => s + h.quantityGrams, 0);
-  const goldUnits = heldGold.filter((h) => h.type === 'GOLD_ETF').reduce((s, h) => s + h.quantityGrams, 0);
-  const latestGold = heldGold.filter((h) => PER_GRAM_GOLD_TYPES.has(h.type))
-    .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))[0];
 
   const ownerName = (userId?: string) =>
     members.find((m) => m.id === userId)?.name ?? (userId === user?.id ? user?.name : '') ?? '';
 
-  const saleOptions: SaleOption[] = activeTab === 'vehicles'
-    ? heldVehicles.map((a) => ({ key: `asset:${a.id}`, label: a.name, suggestedPrice: a.value }))
-    : [
+  // Every row's Sell opens the one dialog with that row's key.
+  const saleOptions: SaleOption[] = [
         ...heldProperties.map((p) => propertySaleOption(p, `re:${p.id}`)),
         ...heldGold.map((h) => goldSaleOption(h, {
           key: `gold:${h.id}`,
@@ -342,10 +328,16 @@ export default function AssetsPage() {
         ...[...heldVehicles, ...heldOther].map((a) => ({ key: `asset:${a.id}`, label: a.name, suggestedPrice: a.value })),
       ];
 
+  const counts: Record<AssetsTab, number> = {
+    assets: heldProperties.length + heldGold.length + heldVehicles.length + heldOther.length,
+    gold: heldGold.length,
+    'real-estate': heldProperties.length,
+    vehicles: heldVehicles.length,
+  };
   const tabs = (
     <PageTabs
       label="Assets sections"
-      tabs={TABS.map((id) => ({ id, label: TAB_META[id].label }))}
+      tabs={TABS.map((id) => ({ id, label: TAB_META[id].label, count: counts[id] }))}
       value={activeTab}
       onChange={setActiveTab}
       panelId={panelId}
@@ -362,7 +354,7 @@ export default function AssetsPage() {
 
   function renderAssetActions(a: Asset) {
     return (
-      <div className="flex items-center gap-0.5">
+      <div className="flex shrink-0 items-center gap-0.5">
         <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEdit(a)} title="Edit item" aria-label={`Edit ${a.name}`}>
           <Pencil className="h-4 w-4" aria-hidden="true" />
         </Button>
@@ -378,274 +370,169 @@ export default function AssetsPage() {
     );
   }
 
-  /** The Vehicles tab's full card: every stored detail, the chips, and the actions. */
-  function renderVehicleCard(a: Asset) {
+  /** The owner as the mock's owner tag: avatar and first name, or "Joint". */
+  function ownerTag(userId?: string, joint?: boolean) {
+    if (joint) return <span className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground">Joint</span>;
+    const name = ownerName(userId);
+    if (!name) return null;
     return (
-      <div key={a.id} data-card="" className={cn('space-y-3 rounded-3xl border border-border bg-card p-5', a.soldAt && 'opacity-75')}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', ASSET_TYPE_COLORS[a.assetType] ?? CHIP_COLOR_FALLBACK)}>
-                {ASSET_TYPES[a.assetType] ?? a.assetType}
-              </span>
-              {a.vehicleType && (
-                <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', VEHICLE_TYPE_COLORS[a.vehicleType] ?? CHIP_COLOR_FALLBACK)}>
-                  {VEHICLE_TYPES[a.vehicleType]}
-                </span>
-              )}
-              {a.fuelType && (
-                <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', FUEL_TYPE_COLORS[a.fuelType] ?? CHIP_COLOR_FALLBACK)}>
-                  {FUEL_TYPES[a.fuelType]}
-                </span>
-              )}
-              {a.soldAt && (
-                <span className="rounded-full bg-track px-2 py-0.5 text-xs font-medium text-subtle">Sold {formatDate(a.soldAt)}</span>
-              )}
-            </div>
-            <h3 className="mt-2 font-display text-lg font-semibold">{a.name}</h3>
-            {(a.make || a.model) && <p className="text-xs text-muted-foreground">{[a.make, a.model].filter(Boolean).join(' ')}</p>}
-            {a.registrationNumber && <p className="text-xs text-muted-foreground">{a.registrationNumber}</p>}
-            {a.purchaseDate && <p className="text-xs text-muted-foreground">Bought {formatDate(a.purchaseDate)}</p>}
-            {a.insurancePolicy && (
-              <p className="text-xs text-muted-foreground">
-                {a.insurancePolicy.providerName} · {a.insurancePolicy.policyName}
-                {a.insurancePolicy.endDate && ` (till ${formatDate(a.insurancePolicy.endDate)})`}
-              </p>
-            )}
-          </div>
-          {renderAssetActions(a)}
-        </div>
-        <div className="text-sm">
-          <p className="text-xs text-muted-foreground">{a.soldAt ? 'Sale price' : "Today's value"}</p>
-          <Rupees amount={a.soldAt ? a.salePrice ?? 0 : a.value} className="figure text-xl" />
-        </div>
-        {a.loans && a.loans.length > 0 && (
-          <p className="border-t border-border pt-2 text-xs text-muted-foreground">Secures: {a.loans.map((l) => l.lenderName).join(', ')}</p>
-        )}
-        {a.notes && <p className="text-xs text-muted-foreground">{a.notes}</p>}
-      </div>
+      <span className="inline-flex items-center gap-1.5 text-[13px]">
+        <MemberAvatar name={name} color={members.find((m) => m.id === userId)?.colorTag} />
+        {firstName(name)}
+      </span>
     );
   }
 
-  /** The overview's vehicle row, as drawn in the VEHICLES card. */
-  function renderVehicleRow(a: Asset) {
-    const title = [a.make && a.model ? `${a.make} ${a.model}` : a.name, a.fuelType ? FUEL_TYPES[a.fuelType].toLowerCase() : null].filter(Boolean).join(' · ');
-    const facts = [maskedPlate(a.registrationNumber), a.purchaseDate ? String(new Date(a.purchaseDate).getFullYear()) : null, firstName(ownerName(a.userId))]
-      .filter(Boolean).join(' · ');
+  /** A Vehicles tab card: the mock's layout, with what is stored (no PUC or purchase price). */
+  function renderVehicleCard(a: Asset) {
+    const year = a.purchaseDate ? String(new Date(a.purchaseDate).getFullYear()) : null;
     const loan = a.loans?.[0];
     return (
-      <li key={a.id} className="flex items-start gap-3.5 py-5 first:pt-4">
-        <span aria-hidden="true" className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', a.fuelType === 'ELECTRIC' ? 'bg-success/[0.12] text-success-ink' : 'bg-cyan/[0.12] text-cyan-ink')}>
-          <Car className="h-[18px] w-[18px]" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <button type="button" onClick={() => openEdit(a)} className="max-w-full truncate text-left font-semibold hover:underline" title="Edit item">
-            {title}
-          </button>
-          {facts && <p className="truncate text-xs text-muted-foreground">{facts}</p>}
-          <p className="text-xs text-muted-foreground">
-            {a.insurancePolicy?.endDate
-              ? <>Insured till {monthYear(a.insurancePolicy.endDate)}</>
-              : a.insurancePolicy ? <>Insured with {a.insurancePolicy.providerName}</> : <>No policy linked · <button type="button" className="text-primary-text hover:underline" onClick={() => openEdit(a)}>add the policy</button></>}
-            {loan && (
-              <> · <Link to="/loans" className="font-semibold text-primary-text hover:underline">
-                {loan.lenderName} {LOAN_LABEL[loan.loanType] ?? 'loan'} <Rupees amount={loan.outstandingBalance} />
-              </Link></>
-            )}
-          </p>
+      <Card key={a.id} role="article" aria-label={a.name} className={cn('p-5 sm:p-6', a.soldAt && 'opacity-75')}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="truncate font-display text-[19px] font-semibold">{a.name}</h3>
+            <p className="text-[13px] text-muted-foreground">
+              {[year, a.fuelType ? FUEL_TYPES[a.fuelType] : null, maskedPlate(a.registrationNumber)].filter(Boolean).join(', ') || 'Vehicle'}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {ownerTag(a.userId)}
+            {renderAssetActions(a)}
+          </div>
         </div>
-        <div className="shrink-0 text-right">
-          <Rupees amount={a.value} className="font-bold" />
-          <p className="text-xs text-muted-foreground">today&apos;s value</p>
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', ASSET_TYPE_COLORS[a.assetType] ?? CHIP_COLOR_FALLBACK)}>
+            {ASSET_TYPES[a.assetType] ?? a.assetType}
+          </span>
+          {a.vehicleType && (
+            <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', VEHICLE_TYPE_COLORS[a.vehicleType] ?? CHIP_COLOR_FALLBACK)}>
+              {VEHICLE_TYPES[a.vehicleType]}
+            </span>
+          )}
+          {a.fuelType && (
+            <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', FUEL_TYPE_COLORS[a.fuelType] ?? CHIP_COLOR_FALLBACK)}>
+              {FUEL_TYPES[a.fuelType]}
+            </span>
+          )}
+          {a.soldAt && <Pill tone="slate">Sold {formatDate(a.soldAt)}</Pill>}
         </div>
-      </li>
+        <div className="mt-4">
+          <p className="text-[12.5px] text-muted-foreground">{a.soldAt ? 'Sale price' : 'Value today'}</p>
+          <Rupees amount={a.soldAt ? a.salePrice ?? 0 : a.value} className="font-display text-[22px] font-semibold" />
+        </div>
+        <dl className="mt-4 border-t border-border pt-1">
+          {(a.make || a.model) && <KV k="Make">{[a.make, a.model].filter(Boolean).join(' ')}</KV>}
+          {a.purchaseDate && <KV k="Bought">{formatDate(a.purchaseDate)}</KV>}
+          <KV k="Insurance">
+            {a.insurancePolicy
+              ? <>{a.insurancePolicy.providerName}{a.insurancePolicy.endDate ? `, renews ${formatDate(a.insurancePolicy.endDate)}` : `, ${a.insurancePolicy.policyName}`}</>
+              : <button type="button" className="font-medium text-primary-text hover:underline" onClick={() => openEdit(a)}>Link a policy</button>}
+          </KV>
+          <KV k="Loan">
+            {loan
+              ? <Link to="/loans" className="text-primary-text hover:underline">{loan.lenderName} {LOAN_LABEL[loan.loanType] ?? 'loan'}, <Rupees amount={loan.outstandingBalance} /> left</Link>
+              : 'None'}
+          </KV>
+        </dl>
+        {a.notes && <p className="mt-2 text-[12.5px] text-muted-foreground">{a.notes}</p>}
+      </Card>
     );
   }
 
-  function renderPropertyCard(p: RealEstateProperty) {
-    const use = propertyUse(p);
-    const gain = propertyValue(p) - propertyPaid(p);
-    const city = p.location.split(',')[0]?.trim();
-    return (
-      <div key={p.id} data-card="" className="flex min-w-0 flex-col rounded-3xl border border-border bg-card p-6">
-        <div className="flex items-start gap-3">
-          <span aria-hidden="true" className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', p.propertyType === 'LAND' || p.propertyType === 'PLOT' ? 'bg-success/[0.12] text-success-ink' : 'bg-primary/[0.08] text-primary-text')}>
-            <Building2 className="h-[18px] w-[18px]" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h3 className="truncate font-semibold">{p.propertyName}</h3>
-            <p className="truncate text-xs text-muted-foreground">{[PROPERTY_TYPE_LABEL[p.propertyType] ?? p.propertyType, city].filter(Boolean).join(' · ')}</p>
-          </div>
-          {use && (
-            <span className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold', use.tone)}>
-              {use.label === 'Let out' && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />}
-              {use.label}
-            </span>
-          )}
-        </div>
-        <Rupees amount={propertyValue(p)} className="figure mt-4 text-[28px] leading-tight" />
-        <p className="mt-2 text-sm text-muted-foreground">
-          Bought {monthYear(p.purchaseDate)} for <Rupees amount={propertyPaid(p)} /> ·{' '}
-          <Rupees amount={gain} signed className={cn('font-bold', gainTone(gain))} />
-        </p>
-        <dl className="mt-4 space-y-2 border-t border-border pt-4 text-sm">
-          <div className="flex justify-between gap-3">
-            <dt className="text-muted-foreground">Owners</dt>
-            <dd className="truncate text-right">
-              {p.owners.length ? p.owners.map((o) => `${firstName(o.name || o.email)} ${Number(o.sharePercent)}%`).join(' · ') : firstName(p.userName) || '—'}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-3">
-            <dt className="text-muted-foreground">Use</dt>
-            <dd className="text-right">
-              {use?.label === 'Let out' ? <>Let out · <Rupees amount={p.rentalIncomeMonthly ?? 0} /> / month</> : use?.detail ?? 'Not let out'}
-            </dd>
-          </div>
-          <div className="flex justify-between gap-3">
-            <dt className="text-muted-foreground">Loan</dt>
-            <dd className="text-right">
-              {p.loan ? (
-                <Link to="/loans" className="font-semibold text-primary-text hover:underline">
-                  {p.loan.lenderName} <Rupees amount={p.loan.outstandingBalance} />
-                </Link>
-              ) : 'None'}
-            </dd>
-          </div>
-        </dl>
-      </div>
-    );
-  }
+  /** One line of the All tab's list: everything held, whichever tracker keeps it. */
+  type Line = {
+    key: string; name: string; kind: string; detail: string; tone: Tone; icon: typeof Gem;
+    value: number; owner: ReactNode; open: () => void; asset?: Asset;
+  };
+  const lines: Line[] = [
+    ...heldProperties.map((p): Line => ({
+      key: `re:${p.id}`, name: p.propertyName, kind: 'Real estate', tone: 'violet', icon: Building2,
+      detail: [propertyUse(p)?.label ?? PROPERTY_TYPE_LABEL[p.propertyType] ?? p.propertyType, p.location.split(',')[0]?.trim()].filter(Boolean).join(', '),
+      value: propertyValue(p), owner: ownerTag(p.userId, p.owners.length > 1), open: () => setActiveTab('real-estate'),
+    })),
+    ...heldGold.map((h): Line => {
+      const kind = GOLD_KIND_ROWS.find((k) => k.type === h.type);
+      const qty = Number(h.quantityGrams.toFixed(3)).toLocaleString('en-IN');
+      return {
+        key: `gold:${h.id}`, name: h.description || kind?.label || h.type, kind: 'Gold', tone: 'amber', icon: Coins,
+        detail: `${h.type === 'GOLD_ETF' ? `${qty} units` : `${qty} g`}, ${kind?.short ?? h.type}`,
+        value: goldValue(h), owner: ownerTag(h.userId), open: () => setActiveTab('gold'),
+      };
+    }),
+    ...heldVehicles.map((a): Line => ({
+      key: `asset:${a.id}`, name: a.name, kind: 'Vehicle', tone: 'slate', icon: Car, asset: a,
+      detail: [a.purchaseDate ? String(new Date(a.purchaseDate).getFullYear()) : null, maskedPlate(a.registrationNumber)].filter(Boolean).join(', ') || (a.vehicleType ? VEHICLE_TYPES[a.vehicleType] : 'Vehicle'),
+      value: a.value, owner: ownerTag(a.userId), open: () => setActiveTab('vehicles'),
+    })),
+    ...heldOther.map((a): Line => ({
+      key: `asset:${a.id}`, name: a.name, kind: ASSET_TYPES[a.assetType] ?? a.assetType, tone: 'pink', icon: Gem, asset: a,
+      detail: [a.loans?.length ? `secures ${a.loans.map((l) => l.lenderName).join(', ')}` : null, a.notes].filter(Boolean).join(', ') || 'Added by hand',
+      value: a.value, owner: ownerTag(a.userId), open: () => openEdit(a),
+    })),
+  ].sort((x, y) => y.value - x.value);
+  const classes = ([
+    { id: 'real-estate', label: 'Real estate', tone: 'violet', value: realEstateTotal, n: heldProperties.length },
+    { id: 'gold', label: 'Gold', tone: 'amber', value: goldTotal, n: heldGold.length },
+    { id: 'vehicles', label: 'Vehicles', tone: 'slate', value: vehiclesTotal, n: heldVehicles.length },
+    { id: 'other', label: 'Other', tone: 'pink', value: otherTotal, n: heldOther.length },
+  ] as const).filter((c) => c.n > 0);
+  const shareOf = (v: number) => (grandTotal > 0 ? `${Math.round((v / grandTotal) * 100)}% of physical assets` : undefined);
 
   function renderOverview() {
     return (
-      <div className="space-y-8">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatTile label="Real estate" dot="bg-primary" value={<Rupees amount={realEstateTotal} />} note={`${heldProperties.length} propert${heldProperties.length === 1 ? 'y' : 'ies'}`} />
-          <StatTile
-            label="Gold"
-            dot="bg-caution"
-            value={<Rupees amount={goldTotal} />}
-            note={heldGold.length === 0 ? 'None held' : [goldGrams > 0 ? `${Number(goldGrams.toFixed(3)).toLocaleString('en-IN')} g` : null, goldUnits > 0 ? `${Number(goldUnits.toFixed(3)).toLocaleString('en-IN')} ETF units` : null].filter(Boolean).join(' plus ')}
-          />
-          <StatTile label="Vehicles" dot="bg-cyan" value={<Rupees amount={vehiclesTotal} />} note={`${heldVehicles.length} vehicle${heldVehicles.length === 1 ? '' : 's'}`} />
-          <StatTile
-            label="Total"
-            dot="bg-violet"
-            value={<Rupees amount={grandTotal} />}
-            note={shareOfAll !== null ? `${shareOfAll}% of everything you own` : heldOther.length > 0 ? `Includes ${heldOther.length} other asset${heldOther.length === 1 ? '' : 's'}` : undefined}
-          />
-        </div>
-
-        <section aria-labelledby="assets-re-title" className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <h2 id="assets-re-title" className="eyebrow">Real estate</h2>
-            <button type="button" onClick={() => setActiveTab('real-estate')} className="text-sm font-semibold text-primary-text hover:underline">Open real estate</button>
-          </div>
-          {heldProperties.length === 0 ? (
-            <p className="rounded-3xl border border-dashed border-border p-6 text-sm text-muted-foreground">
-              No property yet. Add a flat, house or plot from the Real estate tab.
-            </p>
-          ) : (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{heldProperties.map(renderPropertyCard)}</div>
-          )}
+      <div className="space-y-5">
+        <section aria-label="Asset summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatTile label="Physical assets" value={<Rupees amount={grandTotal} />} note={`${lines.length} thing${lines.length === 1 ? '' : 's'} you own`} />
+          {classes.map((c) => <StatTile key={c.id} label={c.label} value={<Rupees amount={c.value} />} note={shareOf(c.value)} />)}
         </section>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <section data-card="" aria-labelledby="assets-gold-title" className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-7">
-            <div className="flex items-center justify-between gap-3">
-              <h2 id="assets-gold-title" className="eyebrow">Gold</h2>
-              <button type="button" onClick={() => setActiveTab('gold')} className="text-sm font-semibold text-primary-text hover:underline">Open gold</button>
-            </div>
-            {heldGold.length === 0 ? (
-              <p className="mt-4 text-sm text-muted-foreground">No gold yet. Jewellery, coins, SGBs, ETFs and digital gold all go on the Gold tab.</p>
-            ) : (
-              <>
-                <p className="mt-4 flex flex-wrap items-baseline gap-x-2.5">
-                  <Rupees amount={goldTotal} className="figure text-[28px] leading-tight" />
-                  {latestGold && (
-                    <span className="text-sm text-muted-foreground">
-                      at <Rupees amount={latestGold.currentPricePerGram} /> / g
-                      {latestGold.updatedAt && <> · updated {dayMonth(latestGold.updatedAt)}</>}
-                    </span>
-                  )}
-                </p>
-                {/* Decorative: the rows below carry every figure. */}
-                <div aria-hidden="true" className="mt-4 flex h-3 gap-1 overflow-hidden">
-                  {GOLD_KIND_ROWS.map((k) => {
-                    const v = heldGold.filter((h) => h.type === k.type).reduce((s, h) => s + goldValue(h), 0);
-                    return v > 0 ? <span key={k.type} className="rounded-[3px]" style={{ flexGrow: v, backgroundColor: k.color }} /> : null;
-                  })}
-                </div>
-                <ul className="mt-5 space-y-4">
-                  {GOLD_KIND_ROWS.map((k) => {
-                    const rows = heldGold.filter((h) => h.type === k.type);
-                    if (rows.length === 0) return null;
-                    const qty = rows.reduce((s, h) => s + h.quantityGrams, 0);
-                    const q = Number(qty.toFixed(3)).toLocaleString('en-IN');
-                    return (
-                      <li key={k.type} className="flex items-start gap-3">
-                        <span aria-hidden="true" className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: k.color }} />
-                        <div className="min-w-0 flex-1">
-                          <p className="font-semibold">{k.label}</p>
-                          <p className="text-xs text-muted-foreground">{k.short} · {k.type === 'GOLD_ETF' ? `${q} units` : `${q} g`}</p>
-                        </div>
-                        <Rupees amount={rows.reduce((s, h) => s + goldValue(h), 0)} className="font-bold" />
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            )}
-          </section>
-
-          <section data-card="" aria-labelledby="assets-vehicles-title" className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-7">
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <h2 id="assets-vehicles-title" className="eyebrow">Vehicles</h2>
-              <p className="text-sm text-muted-foreground">Value drops each year; update it at renewal</p>
-            </div>
-            {heldVehicles.length === 0 ? (
-              <p className="mt-4 text-sm text-muted-foreground">No vehicles yet. Add one with Add asset.</p>
-            ) : (
-              <ul className="mt-2 divide-y divide-border border-t border-border">{heldVehicles.map(renderVehicleRow)}</ul>
-            )}
-          </section>
-        </div>
-
-        <section data-card="" aria-labelledby="assets-other-title" className="rounded-3xl border border-border bg-card p-5 sm:p-7">
-          <h2 id="assets-other-title" className="eyebrow">Other assets</h2>
-          {otherItems.length > 0 && (
-            <ul className="mt-3 divide-y divide-border">
-              {otherItems.map((a) => (
-                <li key={a.id} className={cn('flex items-center gap-3 py-3.5', a.soldAt && 'text-muted-foreground')}>
-                  <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet/[0.12] text-violet-ink">
-                    <Gem className="h-[18px] w-[18px]" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-foreground">{a.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {[ASSET_TYPES[a.assetType] ?? a.assetType, a.soldAt ? `Sold ${formatDate(a.soldAt)}` : null, a.loans?.length ? `Secures: ${a.loans.map((l) => l.lenderName).join(', ')}` : null, a.notes].filter(Boolean).join(' · ')}
-                    </p>
-                  </div>
-                  <Rupees amount={a.soldAt ? a.salePrice ?? 0 : a.value} className="shrink-0 font-bold" />
-                  {renderAssetActions(a)}
-                </li>
-              ))}
-            </ul>
+        <Card role="region" aria-labelledby="assets-all-title" className="p-5 sm:p-6">
+          <CardHead id="assets-all-title" title="Everything you own outside the bank" sub="Investments and deposits are on their own pages" />
+          {lines.length === 0 ? (
+            <p className="mt-5 text-sm text-muted-foreground">Nothing yet. Add a property, gold, a vehicle or anything else of value with Add asset.</p>
+          ) : (
+            <>
+              {/* Decorative: every figure is in the tiles and the list. */}
+              <div aria-hidden="true" className="mt-4 flex h-3 gap-[3px]">
+                {classes.map((c) => <div key={c.id} className={cn('rounded-[4px]', TONE[c.tone].fill)} style={{ width: `${(c.value / (grandTotal || 1)) * 100}%` }} />)}
+              </div>
+              <ul className="mt-4 divide-y divide-border">
+                {lines.map((l) => {
+                  const Icon = l.icon;
+                  return (
+                    <li key={l.key} className="flex items-center gap-3 py-3">
+                      <span aria-hidden="true" className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', TONE[l.tone].tint, TONE[l.tone].ink)}>
+                        <Icon className="h-[19px] w-[19px]" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <button type="button" onClick={l.open} className="max-w-full truncate text-left font-medium hover:underline">{l.name}</button>
+                        <p className="truncate text-[12.5px] text-muted-foreground">{l.kind}, {l.detail}</p>
+                      </div>
+                      <span className="hidden sm:block">{l.owner}</span>
+                      <Rupees amount={l.value} className="w-[120px] shrink-0 text-right font-semibold" />
+                      {l.asset && !l.asset.soldAt && l.asset.assetType !== 'VEHICLE' ? renderAssetActions(l.asset) : (
+                        <Button variant="ghost" size="sm" className="h-8 shrink-0 px-2" onClick={() => setSaleKey(l.key)} title="Record sale" aria-label={`Sell ${l.name}`}>
+                          Sell
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
-          <div className="mt-4 flex flex-col gap-4 rounded-2xl border-2 border-dashed border-border p-5 sm:flex-row sm:items-center">
-            <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-violet/[0.12] text-violet-ink">
-              <Gem className="h-5 w-5" />
-            </span>
-            <p className="flex-1 text-sm">
-              Art, collectibles, a business stake or anything else of value. Add it once and update the value when it changes.
+          <div className="mt-4 flex flex-col gap-3 rounded-2xl bg-muted p-4 sm:flex-row sm:items-center">
+            <p className="flex-1 text-[13px] text-muted-foreground">
+              Art, collectibles, a business stake or anything else of value: add it once and update the value when it changes.
             </p>
             {!isViewingFamilyWide && (
-              <Button variant="outline" className="h-11" onClick={() => openAdd('OTHER')}>
+              <SmallButton onClick={() => openAdd('OTHER')}>
                 <Plus className="h-4 w-4" aria-hidden="true" /> Add other asset
-              </Button>
+              </SmallButton>
             )}
           </div>
-        </section>
+        </Card>
       </div>
     );
   }
@@ -653,26 +540,24 @@ export default function AssetsPage() {
   function renderVehiclesTab() {
     if (vehicles.length === 0) {
       return (
-        <div data-card="" className="rounded-3xl border border-border bg-card">
-          <EmptyState
-            icon={Car}
-            title="No vehicles yet"
-            description="Add a car or two-wheeler with its registration, insurance and today's value."
-            actionLabel={isViewingFamilyWide ? undefined : 'Add vehicle'}
-            onAction={isViewingFamilyWide ? undefined : () => openAdd('VEHICLE')}
-          />
-        </div>
+        <EmptyState
+          card
+          icon={Car}
+          title="No vehicles yet"
+          description="Add a car or two-wheeler with its registration, insurance and today's value."
+          actionLabel={isViewingFamilyWide ? undefined : 'Add vehicle'}
+          onAction={isViewingFamilyWide ? undefined : () => openAdd('VEHICLE')}
+        />
       );
     }
-    return <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{vehicles.map(renderVehicleCard)}</div>;
+    return <div className="grid gap-5 md:grid-cols-2">{vehicles.map(renderVehicleCard)}</div>;
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        subtitle={onOverview ? 'Things you own outside bank and market accounts' : `Assets › Vehicles · ${heldVehicles.length} vehicle${heldVehicles.length === 1 ? '' : 's'}`}
-        title={onOverview ? 'Assets' : 'Vehicles'}
-        controls={<Button variant="outline" className="h-11" onClick={() => setSaleKey('')} disabled={saleOptions.length === 0}>Record a sale</Button>}
+        subtitle={onOverview ? 'Things you own outside bank and market accounts' : `Vehicles, ${heldVehicles.length} held. Value drops each year: update it at renewal`}
+        title="Assets"
         action={!isViewingFamilyWide && (
           <HeaderAction label={onOverview ? 'Add asset' : 'Add vehicle'} onClick={() => openAdd(onOverview ? 'GOLD' : 'VEHICLE')} />
         )}
@@ -686,11 +571,8 @@ export default function AssetsPage() {
 
       {saleKey !== undefined && (
         <RecordSaleDialog
-          options={saleKey ? (() => {
-            const a = assets.find((x) => `asset:${x.id}` === saleKey);
-            return a ? [{ key: saleKey, label: a.name, suggestedPrice: a.value }] : [];
-          })() : saleOptions}
-          initialKey={saleKey || undefined}
+          options={saleOptions.filter((o) => o.key === saleKey)}
+          initialKey={saleKey}
           isPending={sellMutation.isPending}
           onConfirm={(key, salePrice, date) => sellMutation.mutate({ key, salePrice, date })}
           onClose={() => setSaleKey(undefined)}

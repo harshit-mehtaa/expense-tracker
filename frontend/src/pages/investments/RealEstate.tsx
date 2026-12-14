@@ -4,7 +4,10 @@ import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Plus, Pencil, Check, X, Trash2, Users, Building2, TrendingUp, Tag } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Link } from 'react-router-dom';
+import { Button, SmallButton } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Pill } from '@/components/shared/Pill';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
@@ -13,19 +16,19 @@ import { investmentsApi, type RealEstateProperty } from '@/api/investments';
 import { useToast } from '@/contexts/ToastContext';
 import { formatDate } from '@/lib/dateFormat';
 import { CHIP_COLOR_FALLBACK, PROPERTY_TYPE_COLORS } from '@/lib/chipColors';
-import { StatTile } from '@/components/shared/StatTile';
+import { buildMemberColorMap, resolveAvatarColor } from '@/lib/memberAvatar';
 import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { useFY } from '@/contexts/FYContext';
 import { taxApi } from '@/api/tax';
 import type { HousePropertyDetail } from '@/types/tax';
 import { cn } from '@/lib/utils';
-import { Rupees, SectionCard, TypePill, gainTone, monthYear, signedPct } from '@/components/investments/parts';
+import { Rupees, TypePill, gainTone, signedPct } from '@/components/investments/parts';
 import { RecordSaleDialog, propertySaleOption } from '@/components/investments/RecordSaleDialog';
 import { AddAssetDialog } from '@/components/investments/AddAssetDialog';
 import { ModalScope } from '@/hooks/useModal';
 import {
-  LinkedRecordsCard, RentalCard, SelectedPropertyCard, propertyUse, shareOf,
+  HpBlock, LinkedRecords, UsePill, propertyUse, shareOf,
 } from '@/components/investments/RealEstateDetail';
 
 const PROPERTY_TYPES: Record<string, string> = {
@@ -93,9 +96,8 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
   const [editingREId, setEditingREId] = useState<string | null>(null);
   const [editREValue, setEditREValue] = useState('');
   const [editingOwnersProperty, setEditingOwnersProperty] = useState<RealEstateProperty | null>(null);
-  // null: closed; 'all': the header's picker; an id: one row's Sell.
+  // null: closed; an id: that property's Sell.
   const [saleFor, setSaleFor] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const { selectedFY } = useFY();
   const { toast } = useToast();
 
@@ -235,17 +237,7 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
     const s = shareOf(p);
     return { paid: t.paid + s.paid, value: t.value + s.value, rentMonthly: t.rentMonthly + s.rentMonthly };
   }, { paid: 0, value: 0, rentMonthly: 0 });
-  const gain = totals.value - totals.paid;
-  const letOutCount = owned.filter((p) => (p.rentalIncomeMonthly ?? 0) > 0).length;
-  const selected = properties.find((p) => p.id === selectedId) ?? owned[0] ?? properties[0];
-  // The mock's rental card follows a let-out property even when another row is selected.
-  const rentalProperty = selected && (selected.rentalIncomeMonthly ?? 0) > 0 || (selected && hpByProperty.get(selected.id)?.usage === 'LET_OUT')
-    ? selected
-    : owned.find((p) => (p.rentalIncomeMonthly ?? 0) > 0 || hpByProperty.get(p.id)?.usage === 'LET_OUT');
-
-  const saleOptions = owned
-    .filter((p) => saleFor === 'all' || p.id === saleFor)
-    .map((p) => propertySaleOption(p, p.id));
+  const saleOptions = owned.map((p) => propertySaleOption(p, p.id));
 
   const plural = (n: number) => `${n} propert${n === 1 ? 'y' : 'ies'}`;
   const iconTone = (type: string) => PROPERTY_TYPE_COLORS[type] ?? CHIP_COLOR_FALLBACK;
@@ -255,207 +247,174 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
     if (v > 0) updateREValueMutation.mutate({ id, value: v });
   }
 
+  /** Growth a year, compounded, from purchase to today; nothing under a year held. */
+  function cagr(p: RealEstateProperty): number | null {
+    const years = (Date.now() - new Date(p.purchaseDate).getTime()) / (365.25 * 864e5);
+    const { paid, value } = shareOf(p);
+    if (years < 1 || paid <= 0 || value <= 0) return null;
+    return (Math.pow(value / paid, 1 / years) - 1) * 100;
+  }
+
+  const colorById = buildMemberColorMap(members);
+
+  function shareBar(p: RealEstateProperty) {
+    const owners = p.owners?.length
+      ? p.owners.map((o) => ({ id: o.userId, name: o.name || o.email || 'Owner', share: Number(o.sharePercent) }))
+      : p.userName ? [{ id: p.userId ?? '', name: p.userName, share: 100 }] : [];
+    if (owners.length === 0) return <p className="text-[13px] text-muted-foreground">No owner recorded</p>;
+    // The member's own colour tag, else their place in the family list, as avatars pick it.
+    const color = (id: string) => resolveAvatarColor(members.find((m) => m.id === id)?.colorTag, colorById.get(id));
+    return (
+      <div>
+        <div aria-hidden="true" className="flex h-2 gap-[2px] overflow-hidden rounded-full">
+          {owners.map((o) => <div key={o.id} className="h-2" style={{ width: `${o.share}%`, backgroundColor: color(o.id) }} />)}
+        </div>
+        <div className="mt-1.5 flex flex-wrap gap-x-3 text-[12.5px] text-muted-foreground">
+          {owners.map((o) => (
+            <span key={o.id} className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: color(o.id) }} />
+              {o.name} {o.share}%
+            </span>
+          ))}
+        </div>
+        {p.sharePercent != null && p.sharePercent < 100 && (
+          <p className="mt-1 text-[12px] text-muted-foreground">This view counts {p.sharePercent}%</p>
+        )}
+      </div>
+    );
+  }
+
+  function renderProperty(p: RealEstateProperty) {
+    const s = shareOf(p);
+    const hp = hpByProperty.get(p.id);
+    const use = propertyUse(p, hp);
+    const sold = !!p.soldAt;
+    const growth = s.value - s.paid;
+    const rate = cagr(p);
+    const letOut = !sold && (s.rentMonthly > 0 || hp?.usage === 'LET_OUT' || hp?.usage === 'DEEMED_LET_OUT');
+    return (
+      <Card key={p.id} role="article" aria-label={p.propertyName} className={cn('p-5 sm:p-6', sold && 'opacity-80')}>
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-display text-[20px] font-semibold tracking-[-0.01em]">{p.propertyName}</h3>
+              {use && <UsePill use={use} />}
+              <TypePill className={iconTone(p.propertyType)}>{PROPERTY_TYPES[p.propertyType] ?? p.propertyType}</TypePill>
+              {sold && <Pill tone="slate">Sold {formatDate(p.soldAt)}</Pill>}
+            </div>
+            <p className="text-[13px] text-muted-foreground">
+              {[p.location, `bought ${formatDate(p.purchaseDate)}`].filter(Boolean).join(', ')}
+              {isViewingFamilyWide && p.userName ? `, ${p.userName}` : ''}
+            </p>
+            <div className="mt-4 grid grid-cols-3 gap-3">
+              <div>
+                <p className="text-[12.5px] text-muted-foreground">{sold ? 'Sold for' : 'Today'}</p>
+                {editingREId === p.id ? (
+                  <div className="mt-1 flex items-center gap-1">
+                    <Input
+                      type="number"
+                      step="1000"
+                      aria-label={`New value for ${p.propertyName}`}
+                      value={editREValue}
+                      onChange={(e) => setEditREValue(e.target.value)}
+                      className="h-8 w-28 text-xs"
+                      autoFocus
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') saveValue(p.id);
+                        if (e.key === 'Escape') setEditingREId(null);
+                      }}
+                    />
+                    <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Save value" onClick={() => saveValue(p.id)}>
+                      <Check className="h-3.5 w-3.5 text-success-ink" aria-hidden="true" />
+                    </Button>
+                    <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Cancel" onClick={() => setEditingREId(null)}>
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="font-display text-[19px] font-semibold"><Rupees amount={sold ? p.salePrice ?? 0 : s.value} /></p>
+                )}
+              </div>
+              <div>
+                <p className="text-[12.5px] text-muted-foreground">Bought for</p>
+                <p className="font-display text-[19px] font-semibold"><Rupees amount={s.paid} /></p>
+              </div>
+              <div>
+                <p className="text-[12.5px] text-muted-foreground">Growth</p>
+                <p className="font-display text-[19px] font-semibold"><Rupees amount={sold ? (p.salePrice ?? 0) - s.paid : growth} signed className={gainTone(growth)} /></p>
+                {!sold && <p className="text-[12px] text-muted-foreground">{rate != null ? `${rate.toFixed(1)}% a year` : s.paid > 0 ? `${signedPct((growth / s.paid) * 100, 0)} so far` : ''}</p>}
+              </div>
+            </div>
+            <div className="mt-5">
+              <p className="mb-2 text-[13px] font-semibold">Owners</p>
+              {shareBar(p)}
+            </div>
+            <div className="mt-5 flex flex-wrap gap-2">
+              {!sold && (
+                <SmallButton onClick={() => { setEditingREId(p.id); setEditREValue(String(p.currentValue)); }} aria-label={`Update value of ${p.propertyName}`}>
+                  <TrendingUp className="h-4 w-4" aria-hidden="true" /> Update value
+                </SmallButton>
+              )}
+              <SmallButton onClick={() => openEditPropertyForm(p)} aria-label={`Edit ${p.propertyName}`}>
+                <Pencil className="h-4 w-4" aria-hidden="true" /> Edit
+              </SmallButton>
+              <SmallButton onClick={() => openOwnersEditor(p)} aria-label={`Edit owners of ${p.propertyName}`}>
+                <Users className="h-4 w-4" aria-hidden="true" /> Owners
+              </SmallButton>
+              {!sold && (
+                <SmallButton onClick={() => setSaleFor(p.id)} aria-label={`Sell ${p.propertyName}`}>
+                  <Tag className="h-4 w-4" aria-hidden="true" /> Sell
+                </SmallButton>
+              )}
+            </div>
+          </div>
+          <div className="space-y-5">
+            {letOut ? <HpBlock property={p} hp={hp} /> : p.loan && !sold ? (
+              <p className="rounded-2xl bg-muted p-4 text-[13.5px]">
+                Linked to the <Link to="/loans" className="font-semibold text-primary-text hover:underline">{p.loan.lenderName} loan</Link>,{' '}
+                <Rupees amount={p.loan.outstandingBalance} className="font-semibold" /> outstanding. Equity in this home:{' '}
+                <Rupees amount={p.currentValue - p.loan.outstandingBalance} className="font-semibold" />.
+              </p>
+            ) : (
+              <p className="rounded-2xl bg-muted p-4 text-[13.5px] text-muted-foreground">
+                {sold ? 'Sold, so it no longer counts toward net worth.' : 'Not let out and no loan against it.'} Only today&apos;s value is kept, not a yearly history:
+                update it when you get a valuation or see recent sales nearby.
+              </p>
+            )}
+            <LinkedRecords property={p} hp={hp} />
+          </div>
+        </div>
+      </Card>
+    );
+  }
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        subtitle={<>Assets › Real estate · {plural(owned.length)}</>}
-        title="Real estate"
-        controls={owned.length > 0 && <Button variant="outline" className="h-11" onClick={() => setSaleFor('all')}>Record a sale</Button>}
+        subtitle={<>Real estate, {plural(owned.length)} worth <Rupees amount={totals.value} />{totals.rentMonthly > 0 && <>, <Rupees amount={totals.rentMonthly} /> rent a month</>}</>}
+        title="Assets"
         action={!isViewingFamilyWide && <HeaderAction label="Add property" onClick={openAddPropertyForm} />}
       >
         {tabs}
       </PageHeader>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile label="Value today" dot="bg-info" value={<Rupees amount={totals.value} />} note={plural(owned.length)} />
-        <StatTile label="You paid" value={<Rupees amount={totals.paid} />} />
-        <StatTile
-          label="Gain"
-          dot={gain < 0 ? 'bg-danger' : 'bg-success'}
-          value={<Rupees amount={gain} signed className={gainTone(gain)} />}
-          note={totals.paid > 0 ? signedPct((gain / totals.paid) * 100, 0) : undefined}
+      {properties.length === 0 ? (
+        <EmptyState
+          card
+          icon={Building2}
+          title="No properties added yet"
+          description="Add a flat, house, office or plot with what you paid and what it is worth today."
+          actionLabel={!isViewingFamilyWide ? 'Add property' : undefined}
+          onAction={!isViewingFamilyWide ? openAddPropertyForm : undefined}
         />
-        {/* Rent actually received is not tracked, only the monthly rent each property is
-            let for, so this says "expected", not "received". */}
-        <StatTile
-          label="Rent expected this FY"
-          dot="bg-cyan"
-          value={<Rupees amount={totals.rentMonthly * 12} />}
-          note={letOutCount > 0
-            ? <><Rupees amount={totals.rentMonthly} /> / month · {letOutCount} let out</>
-            : 'None let out'}
-        />
-      </div>
-
-      <SectionCard titleId="re-properties-title" title="Properties">
-        {properties.length === 0 ? (
-          <EmptyState
-            icon={Building2}
-            title="No properties added yet"
-            description="Add a flat, house, office or plot with what you paid and what it is worth today."
-            actionLabel={!isViewingFamilyWide ? 'Add property' : undefined}
-            onAction={!isViewingFamilyWide ? openAddPropertyForm : undefined}
-          />
-        ) : (
-          <div className="mt-4 md:overflow-x-auto">
-            {/* One markup for both sizes: rows become stacked cards below md. */}
-            <table className="w-full text-sm max-md:block md:min-w-[860px]">
-              <thead className="max-md:hidden">
-                <tr className="border-b border-border text-left text-xs font-semibold text-muted-foreground">
-                  <th scope="col" className="py-2.5 pl-3">Property</th>
-                  <th scope="col" className="py-2.5">Type</th>
-                  <th scope="col" className="py-2.5">Owners</th>
-                  <th scope="col" className="py-2.5 pr-4 text-right">Bought</th>
-                  <th scope="col" className="py-2.5 pr-4 text-right">Value</th>
-                  <th scope="col" className="py-2.5 pr-3 text-right">Income</th>
-                  <th scope="col" className="py-2.5 pr-3"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody className="max-md:block">
-                {properties.map((p: RealEstateProperty) => {
-                  const s = shareOf(p);
-                  const use = propertyUse(p, hpByProperty.get(p.id));
-                  const isSelected = selected?.id === p.id;
-                  const partial = p.sharePercent != null && p.sharePercent < 100;
-                  return (
-                    <tr
-                      key={p.id}
-                      className={cn(
-                        'border-b border-border max-md:grid max-md:grid-cols-2 max-md:gap-x-3 max-md:gap-y-2 max-md:py-4',
-                        isSelected && 'bg-primary/[0.04]',
-                        p.soldAt && 'text-muted-foreground',
-                      )}
-                    >
-                      <td className="py-3.5 pl-3 max-md:col-span-2 max-md:p-0">
-                        <div className="flex items-center gap-3">
-                          <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', iconTone(p.propertyType))}>
-                            <Building2 className="h-[18px] w-[18px]" aria-hidden="true" />
-                          </span>
-                          <div className="min-w-0">
-                            <button
-                              type="button"
-                              aria-pressed={isSelected}
-                              onClick={() => setSelectedId(p.id)}
-                              className="max-w-full truncate text-left font-semibold text-foreground hover:underline"
-                              title="Show details below"
-                            >
-                              {p.propertyName}
-                            </button>
-                            <p className="truncate text-xs text-muted-foreground">
-                              {[p.location, use?.toLowerCase()].filter(Boolean).join(' · ')}
-                              {isViewingFamilyWide && p.userName ? ` · ${p.userName}` : ''}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 max-md:p-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <TypePill className={iconTone(p.propertyType)}>{PROPERTY_TYPES[p.propertyType] ?? p.propertyType}</TypePill>
-                          {p.soldAt && (
-                            <span className="rounded-full bg-track px-2 py-0.5 text-xs font-medium text-subtle">Sold {formatDate(p.soldAt)}</span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3.5 pr-3 max-md:p-0 max-md:text-right">
-                        {p.owners?.length > 0
-                          ? p.owners.map((o) => `${o.name || o.email || 'Owner'} ${o.sharePercent}%`).join(' · ')
-                          : <span className="text-muted-foreground">—</span>}
-                        {partial && <p className="text-xs text-muted-foreground">This view counts {p.sharePercent}%</p>}
-                      </td>
-                      <td className="py-3.5 pr-4 text-right max-md:p-0 max-md:text-left">
-                        <span className="text-muted-foreground md:block">{monthYear(p.purchaseDate)} · </span>
-                        <Rupees amount={s.paid} />
-                      </td>
-                      <td className="py-3.5 pr-4 text-right font-bold max-md:p-0">
-                        {p.soldAt ? (
-                          <span className="font-semibold">Sold for <Rupees amount={p.salePrice ?? 0} /></span>
-                        ) : editingREId === p.id ? (
-                          <div className="flex items-center justify-end gap-1">
-                            <Input
-                              type="number"
-                              step="1000"
-                              aria-label={`New value for ${p.propertyName}`}
-                              value={editREValue}
-                              onChange={(e) => setEditREValue(e.target.value)}
-                              className="h-8 w-32 text-xs"
-                              autoFocus
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') saveValue(p.id);
-                                if (e.key === 'Escape') setEditingREId(null);
-                              }}
-                            />
-                            <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Save value" onClick={() => saveValue(p.id)}>
-                              <Check className="h-3.5 w-3.5 text-success-ink" aria-hidden="true" />
-                            </Button>
-                            <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Cancel" onClick={() => setEditingREId(null)}>
-                              <X className="h-3.5 w-3.5" aria-hidden="true" />
-                            </Button>
-                          </div>
-                        ) : (
-                          <Rupees amount={s.value} />
-                        )}
-                      </td>
-                      <td className="py-3.5 pr-3 text-right max-md:p-0 max-md:text-left">
-                        {!p.soldAt && s.rentMonthly > 0 ? <><Rupees amount={s.rentMonthly} /> / mo</> : <span className="text-muted-foreground">—</span>}
-                      </td>
-                      <td className="py-3.5 pr-3 max-md:p-0">
-                        <div className="flex items-center justify-end gap-0.5">
-                          {!p.soldAt && (
-                            <Button
-                              variant="ghost" size="icon" className="h-8 w-8" aria-label="Update value" title="Update value"
-                              onClick={() => { setEditingREId(p.id); setEditREValue(String(p.currentValue)); }}
-                            >
-                              <TrendingUp className="h-4 w-4" aria-hidden="true" />
-                            </Button>
-                          )}
-                          <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Edit" title="Edit property" onClick={() => openEditPropertyForm(p)}>
-                            <Pencil className="h-4 w-4" aria-hidden="true" />
-                          </Button>
-                          <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Edit owners" title="Edit owners" onClick={() => openOwnersEditor(p)}>
-                            <Users className="h-4 w-4" aria-hidden="true" />
-                          </Button>
-                          {!p.soldAt && (
-                            <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Sell" title="Record sale" onClick={() => setSaleFor(p.id)}>
-                              <Tag className="h-4 w-4" aria-hidden="true" />
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot className="max-md:block">
-                <tr className="border-t-2 border-border font-bold max-md:flex max-md:flex-wrap max-md:justify-between max-md:gap-2 max-md:pt-3">
-                  <th scope="row" className="py-3.5 pl-3 text-left max-md:p-0">Total</th>
-                  <td className="max-md:hidden" />
-                  <td className="max-md:hidden" />
-                  <td className="py-3.5 pr-4 text-right max-md:p-0"><Rupees amount={totals.paid} /></td>
-                  <td className="py-3.5 pr-4 text-right max-md:p-0"><Rupees amount={totals.value} /></td>
-                  <td className="py-3.5 pr-3 text-right max-md:p-0">
-                    {totals.rentMonthly > 0 ? <><Rupees amount={totals.rentMonthly * 12} /> / yr</> : '—'}
-                  </td>
-                  <td className="max-md:hidden" />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        )}
-      </SectionCard>
-
-      {selected && (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-          <SelectedPropertyCard property={selected} use={propertyUse(selected, hpByProperty.get(selected.id))} />
-          <LinkedRecordsCard property={selected} hp={hpByProperty.get(selected.id)} />
-        </div>
+      ) : (
+        <div className="space-y-5">{properties.map(renderProperty)}</div>
       )}
-
-      {rentalProperty && <RentalCard property={rentalProperty} hp={hpByProperty.get(rentalProperty.id)} />}
 
       {saleFor && (
         <RecordSaleDialog
-          options={saleOptions}
-          initialKey={saleFor === 'all' ? undefined : saleFor}
+          options={saleOptions.filter((o) => o.key === saleFor)}
+          initialKey={saleFor}
           isPending={sellMutation.isPending}
           onConfirm={(id, salePrice, date) => sellMutation.mutate({ id, salePrice, date })}
           onClose={() => setSaleFor(null)}
