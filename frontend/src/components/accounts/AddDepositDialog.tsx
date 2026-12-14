@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/shared/Dialog';
+import { BigFigure, Note, PreviewBlock } from '@/components/shared/Preview';
 import { Segmented } from '@/components/shared/Segmented';
 import { AmountInput, FIELD, Field } from '@/components/shared/Field';
 import { investmentsApi } from '@/api/investments';
@@ -145,6 +146,23 @@ export function AddDepositDialog({ targetUserId, ownerOptions, onClose }: {
     <Dialog
       title="Add deposit"
       subtitle="Maturity reminders are set automatically"
+      size="wide"
+      preview={(
+        <div role="status" aria-label="At maturity" className="space-y-3">
+          <BigFigure label="You’ll get">{quote ? rupees(quote.maturity) : '—'}</BigFigure>
+          <PreviewBlock title="At maturity">
+            <div className="flex items-baseline justify-between gap-3 text-[13.5px]">
+              <span className="text-muted-foreground">Matures on</span>
+              <span className="font-semibold tabular-nums">{maturesOn ? dayMonthYear(maturesOn) : '—'}</span>
+            </div>
+            <div className="flex items-baseline justify-between gap-3 text-[13.5px]">
+              <span className="text-muted-foreground">Interest</span>
+              <span className="font-semibold tabular-nums text-success-ink">{quote ? rupees(quote.interest) : '—'}</span>
+            </div>
+          </PreviewBlock>
+          <Note>Interest is taxable at your slab. A reminder goes out before it matures.</Note>
+        </div>
+      )}
       onClose={onClose}
       onSubmit={submit}
       footer={<>
@@ -157,7 +175,7 @@ export function AddDepositDialog({ targetUserId, ownerOptions, onClose }: {
         <Segmented labelledBy="dep-kind-label" value={kind} onChange={(k) => { setKind(k); setSubmitted(false); }} options={KINDS} className="self-start" />
       </div>
 
-      <div className="grid gap-3.5 sm:grid-cols-3">
+      <div className="grid gap-3.5 sm:grid-cols-2">
         <Field id="dep-bank" label="Bank" required error={shown('bank')}>
           <input id="dep-bank" list="dep-bank-options" className={FIELD} placeholder="e.g. SBI" value={bank} onChange={(e) => setBank(e.target.value)} {...err('bank')} />
           <datalist id="dep-bank-options">{banks.map((b) => <option key={b} value={b} />)}</datalist>
@@ -190,21 +208,6 @@ export function AddDepositDialog({ targetUserId, ownerOptions, onClose }: {
             </select>
           </Field>
         )}
-      </div>
-
-      <div role="status" aria-label="At maturity" className="flex flex-wrap gap-x-10 gap-y-3 rounded-2xl bg-cyan/[0.12] px-[18px] py-4 text-cyan-ink">
-        <div>
-          <p className="text-xs font-medium">Matures on</p>
-          <p className="font-display text-[22px] font-semibold tabular-nums">{maturesOn ? dayMonthYear(maturesOn) : '—'}</p>
-        </div>
-        <div>
-          <p className="text-xs font-medium">You’ll get</p>
-          <p className="font-display text-[22px] font-semibold tabular-nums">{quote ? rupees(quote.maturity) : '—'}</p>
-        </div>
-        <div>
-          <p className="text-xs font-medium">Interest</p>
-          <p className="font-display text-[22px] font-semibold tabular-nums">{quote ? rupees(quote.interest) : '—'}</p>
-        </div>
       </div>
 
       <div className="flex flex-col gap-3.5 border-t border-border pt-[18px]">

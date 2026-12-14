@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
  * The reskin's account card: icon tile, name and "Type · ••last4", the owner's avatar,
  * then the balance in the display face and whatever the type adds underneath.
  */
-export function AccountCardShell({ icon: Icon, tone, name, sub, owner, menu, figure, closed, children }: {
+export function AccountCardShell({ icon: Icon, tone, name, sub, owner, menu, figure, figureLabel, aside, closed, children }: {
   icon: LucideIcon;
   tone: string;
   name: string;
@@ -15,6 +15,10 @@ export function AccountCardShell({ icon: Icon, tone, name, sub, owner, menu, fig
   owner: { name: string; color?: string | null } | null;
   menu?: ReactNode;
   figure: ReactNode;
+  /** A caption over the figure ("Due"). */
+  figureLabel?: string;
+  /** Beside the figure, on the right (a card's "Pay by"). */
+  aside?: ReactNode;
   closed?: boolean;
   children?: ReactNode;
 }) {
@@ -39,7 +43,13 @@ export function AccountCardShell({ icon: Icon, tone, name, sub, owner, menu, fig
         )}
         {menu}
       </div>
-      <p className="font-display text-[30px] font-semibold leading-[1.05] tracking-[-0.03em] tabular-nums">{figure}</p>
+      <div className="flex items-end justify-between gap-4">
+        <div className="min-w-0">
+          {figureLabel && <p className="text-[12.5px] text-muted-foreground">{figureLabel}</p>}
+          <p className="font-display text-[30px] font-semibold leading-[1.05] tracking-[-0.03em] tabular-nums">{figure}</p>
+        </div>
+        {aside}
+      </div>
       {children}
     </article>
   );

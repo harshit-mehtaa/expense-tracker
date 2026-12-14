@@ -129,7 +129,7 @@ describe('App routing — reskin pages', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /^my settings$/i })).toBeInTheDocument();
   });
 
-  it('/deposits opens Accounts & deposits on its deposits tab', async () => {
+  it('/deposits opens Accounts & deposits at its deposits section', async () => {
     authState.user = ADMIN_USER;
     authState.isAuthenticated = true;
     renderPage(<><App /><LocationProbe /></>, {
@@ -141,7 +141,7 @@ describe('App routing — reskin pages', () => {
     });
     expect(await screen.findByRole('heading', { level: 1, name: 'Accounts & deposits' })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/accounts?tab=deposits');
-    expect(screen.getByRole('tab', { name: 'Fixed & recurring deposits' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('region', { name: 'Fixed and recurring deposits' })).toHaveAttribute('id', 'deposits');
   });
 
   it('/import opens the Transactions Import tab', async () => {

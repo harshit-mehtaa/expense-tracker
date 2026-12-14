@@ -226,11 +226,21 @@ describe('Accounts page — add account dialog', () => {
     await user.selectOptions(within(dialog).getByLabelText('Statement day'), '2');
     await user.selectOptions(within(dialog).getByLabelText('Payment due'), '22');
     await user.type(within(dialog).getByLabelText(/^Amount owed/), '4500');
+    await user.type(within(dialog).getByLabelText(/^Card number/), '4021');
+    // The preview shows the card as the page will: what is owed, against its limit.
+    const preview = within(dialog).getByRole('complementary', { name: 'Live preview' });
+    expect(preview).toHaveTextContent('Amount owed₹4,5002% of a ₹2,00,000 limit');
+    expect(preview).toHaveTextContent('Axis BankCredit card · ••4021Statement on the 2nd, pay by the 22nd');
+    expect(preview).toHaveTextContent('What you owe on a card counts as a liability in net worth.');
+    await user.click(within(dialog).getByLabelText(/This is a credit balance/));
+    expect(preview).toHaveTextContent('Credit balance₹4,500');
+    expect(preview).toHaveTextContent('A credit balance counts as an asset in net worth.');
+    await user.click(within(dialog).getByLabelText(/This is a credit balance/));
     await user.click(within(dialog).getByRole('button', { name: 'Add credit card account' }));
     await waitFor(() => expect(body).toBeDefined());
     expect(body).toMatchObject({
       bankName: 'Axis Bank', accountType: 'CREDIT_CARD', creditLimit: 200000,
-      billingCycleStartDay: 3, billingCycleEndDay: 2, paymentDueDay: 22, currentBalance: -4500,
+      billingCycleStartDay: 3, billingCycleEndDay: 2, paymentDueDay: 22, currentBalance: -4500, accountNumber: '4021',
     });
     expect(body.ifscCode).toBeUndefined();
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add account' })).toBeNull());
@@ -271,10 +281,10 @@ describe('Accounts page — tiles, filters and sections', () => {
     expect(screen.getByText('5 accounts across 2 family members')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Show balances' }));
     const tile = (label: string) => screen.getByText(label).closest('[data-card]') as HTMLElement;
-    expect(tile('Cash in bank')).toHaveTextContent('₹1,50,000');
+    expect(tile('Bank balances')).toHaveTextContent('₹1,50,000');
     expect(tile('Card dues')).toHaveTextContent('₹30,000');
     expect(tile('Card dues')).toHaveTextContent('1 card with a balance due');
-    expect(tile('EPF & PPF')).toHaveTextContent('₹10,00,000');
+    expect(tile('Credit available')).toHaveTextContent('₹1,70,00015% of limits used');
   });
 
   it('files cards under their sections, with the credit card limit, due date and cycle', async () => {
@@ -288,13 +298,14 @@ describe('Accounts page — tiles, filters and sections', () => {
     const card = within(screen.getByRole('region', { name: 'Credit cards' })).getByRole('article', { name: 'Axis Bank' });
     expect(card).toHaveTextContent('Credit card · ••4021');
     expect(card).toHaveTextContent('Limit ₹2,00,000');
-    expect(card).toHaveTextContent('Due 22 Dec');
+    expect(card).toHaveTextContent('Pay by22/12/2026In 11 days');
     expect(card).toHaveTextContent('Cycle 3rd → 2nd');
     // How much of the limit is used would give a hidden balance away.
-    expect(card).not.toHaveTextContent('% used');
+    expect(card).not.toHaveTextContent('%');
     await user.click(screen.getByRole('button', { name: 'Show balances' }));
-    expect(card).toHaveTextContent('15% used');
-    const savings = screen.getByRole('region', { name: 'Deposits, retirement & demat' });
+    expect(card).toHaveTextContent('Due₹30,000');
+    expect(card).toHaveTextContent('₹30,000 of ₹2,00,000 limit used15%');
+    const savings = screen.getByRole('region', { name: 'Retirement and demat' });
     expect(within(savings).getByRole('article', { name: 'PPF' })).toHaveTextContent('Retirement · SBI');
   });
 
@@ -305,7 +316,9 @@ describe('Accounts page — tiles, filters and sections', () => {
     await user.selectOptions(screen.getByLabelText('Type'), 'CREDIT_CARD');
     expect(screen.queryByRole('region', { name: 'Bank accounts' })).toBeNull();
     expect(screen.getByRole('region', { name: 'Credit cards' })).toBeInTheDocument();
-    expect(screen.getByText('Cash in bank')).toBeInTheDocument();
+    expect(screen.getByText('Bank balances')).toBeInTheDocument();
+    // The balances toggle moves to the first section left showing.
+    expect(within(screen.getByRole('region', { name: 'Credit cards' })).getByRole('button', { name: 'Show balances' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.getByRole('region', { name: 'Bank accounts' })).toBeInTheDocument();
   });
@@ -327,7 +340,7 @@ describe('Accounts page — tiles, filters and sections', () => {
     expect(screen.getByRole('region', { name: 'Bank accounts' })).toBeInTheDocument();
   });
 
-  it('lists running deposits beside EPF and PPF, and counts them in Fixed deposits', async () => {
+  it('lists deposits in their own section, with today’s value, and counts them in the deposits tile', async () => {
     const user = userEvent.setup();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-11T10:00:00+05:30'));
@@ -343,16 +356,21 @@ describe('Accounts page — tiles, filters and sections', () => {
         ),
       ],
     });
-    const section = await screen.findByRole('region', { name: 'Deposits, retirement & demat' });
-    const fd = within(section).getByRole('article', { name: 'HDFC Bank Fixed deposit' });
-    expect(fd).toHaveTextContent('7.10% · 2 years');
-    expect(fd).toHaveTextContent('Matures 14 Mar 2028 → ₹ ••••••');
-    const rd = within(section).getByRole('article', { name: 'ICICI Bank Recurring deposit' });
-    expect(rd).toHaveTextContent('7 of 24 paid · next 6 Jan');
+    const section = await screen.findByRole('region', { name: 'Fixed and recurring deposits' });
+    const row = (name: string) => within(section).getAllByRole('row').find((r) => r.textContent?.startsWith(name)) as HTMLElement;
+    await waitFor(() => expect(row('HDFC Bank FD')).toBeDefined());
+    expect(row('HDFC Bank FD')).toHaveTextContent('2 years, monthly payout');
+    expect(row('HDFC Bank FD')).toHaveTextContent('7.10%14/03/2028');
+    // Hidden balances hide what the deposits hold, and the ladder that would show it.
+    expect(row('HDFC Bank FD')).toHaveTextContent('₹ ••••••');
+    expect(screen.queryByRole('region', { name: 'When deposits mature' })).toBeNull();
+    expect(row('ICICI Bank RD')).toHaveTextContent('a month, 7 paid');
     await user.click(screen.getByRole('button', { name: 'Show balances' }));
-    expect(fd).toHaveTextContent('Matures 14 Mar 2028 → ₹5,75,571');
+    expect(row('HDFC Bank FD')).toHaveTextContent('₹5,00,000');
+    expect(row('HDFC Bank FD')).toHaveTextContent('₹5,75,571');
+    expect(screen.getByRole('region', { name: 'When deposits mature' })).toBeInTheDocument();
     // A monthly-payout FD stays at its principal; an RD counts what has gone in.
-    const tile = screen.getByText('Fixed deposits').closest('[data-card]') as HTMLElement;
+    const tile = screen.getByText('Deposits, today’s value').closest('[data-card]') as HTMLElement;
     expect(tile).toHaveTextContent('₹5,70,000');
     expect(tile).toHaveTextContent('FDs ₹5,00,000 · RDs ₹70,000');
   });

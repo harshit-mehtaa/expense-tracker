@@ -1,11 +1,13 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, Building2, CalendarClock, CreditCard, Eye, EyeOff, FileText, Landmark, Lock, Pencil,
   RefreshCw, Trash2, TrendingUp, Wallet, type LucideIcon,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button, SmallButton } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { SectionHead } from '@/components/shared/SectionHead';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { StatTile } from '@/components/shared/StatTile';
@@ -21,10 +23,11 @@ import { daysUntil, fdValueOn } from '@/lib/depositMaths';
 import { BalanceFromStatement } from '@/components/accounts/BalanceFromStatement';
 import { balanceWarning } from '@/lib/accountWarnings';
 import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
-import { PageTabs, tabPanelProps, usePanelId, type PageTab } from '@/components/shared/PageTabs';
-import { DepositsPanel, DepositCard, heldFD, useDeposits } from './Deposits';
+import { DepositsPanel, heldFD, useDeposits } from './Deposits';
 import { AccountDialog, BANK_TYPES, CARD_TYPES } from './AccountDialog';
-import { MASKED, dayMonth, ordinal, rupees } from './display';
+import { MASKED, ordinal, rupees } from './display';
+import { formatDate } from '@/lib/dateFormat';
+import { relativeDays } from '@/lib/homeMetrics';
 import { useHideAmounts } from '@/contexts/HideAmountsContext';
 import { AccountCardShell } from './AccountCardShell';
 import { invalidateNetWorth } from '@/lib/queryInvalidation';
@@ -71,12 +74,6 @@ const balanceOf = (account: any) => Number(account.currentBalance);
 /** What a credit card owes: its balance below zero, as a positive amount. */
 const owedOn = (account: any) => Math.max(-balanceOf(account), 0);
 
-type AccountsTab = 'accounts' | 'deposits';
-const ACCOUNT_TABS: readonly PageTab<AccountsTab>[] = [
-  { id: 'accounts', label: 'Accounts' },
-  { id: 'deposits', label: 'Fixed & recurring deposits' },
-];
-
 export default function AccountsPage() {
   const qc = useQueryClient();
   const [dialogAccount, setDialogAccount] = useState<any | null | undefined>(undefined);
@@ -92,20 +89,16 @@ export default function AccountsPage() {
 
   const { isAdmin, viewUserId, members } = useMemberSelector();
   const isViewingFamilyWide = isAdmin && !viewUserId;
-  // ?tab=deposits opens Fixed & recurring deposits (it used to be FD/RD on Investments).
-  const [searchParams, setSearchParams] = useSearchParams();
-  const panelId = usePanelId();
-  const tab: AccountsTab = searchParams.get('tab') === 'deposits' ? 'deposits' : 'accounts';
-  // Both tabs show deposits: the Accounts tab totals them and lists the running ones.
+  // ?tab=deposits (old links, and /deposits) lands on the deposits section further down.
+  const [searchParams] = useSearchParams();
+  const wantsDeposits = searchParams.get('tab') === 'deposits';
   const deposits = useDeposits(viewUserId);
-  const setTab = (next: AccountsTab) => setSearchParams((prev) => {
-    const params = new URLSearchParams(prev);
-    if (next === 'accounts') params.delete('tab');
-    else params.set('tab', next);
-    return params;
-  }, { replace: true });
 
   const { data: accounts = [], isLoading } = useAccounts(viewUserId);
+  useEffect(() => {
+    if (!wantsDeposits || isLoading) return;
+    document.getElementById('deposits')?.scrollIntoView?.({ block: 'start' });
+  }, [wantsDeposits, isLoading]);
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/accounts/${id}`),
@@ -184,7 +177,7 @@ export default function AccountsPage() {
   const cardDues = sum(creditCards, owedOn);
   const cardsOwing = creditCards.filter((a: any) => owedOn(a) > 0).length;
   const cardCredit = sum(creditCards, (a) => Math.max(balanceOf(a), 0));
-  const retirement = sum(open.filter((a: any) => RETIREMENT_TYPES.includes(a.accountType)), balanceOf);
+  const cardLimits = sum(creditCards, (a) => Number(a.creditLimit) || 0);
   const now = new Date();
   const runningFDs = deposits.fds.filter((fd) => fd.status === 'ACTIVE');
   const runningRDs = deposits.rds.filter((rd) => rd.status === 'ACTIVE');
@@ -203,14 +196,11 @@ export default function AccountsPage() {
   const savingsAccounts = visible.filter((a: any) => SAVINGS_TYPES.includes(a.accountType));
   // Deposits aren't an account type, so a type filter hides them.
   const showDeposits = typeFilter === 'all';
-  const depositCount = showDeposits ? runningFDs.length + runningRDs.length : 0;
 
   const owners = new Set(accounts.map((a: any) => a.userId).filter(Boolean));
   const viewedName = viewUserId ? memberById.get(viewUserId)?.name ?? 'Member' : null;
   const accountsEyebrow = `${accounts.length} account${accounts.length === 1 ? '' : 's'}`
     + (isViewingFamilyWide ? ` across ${owners.size} family member${owners.size === 1 ? '' : 's'}` : viewedName ? ` · ${viewedName}` : '');
-  const depositsEyebrow = `${deposits.fds.length} fixed deposit${deposits.fds.length === 1 ? '' : 's'} · ${deposits.rds.length} recurring deposit${deposits.rds.length === 1 ? '' : 's'}`
-    + (viewedName ? ` · ${viewedName}` : '');
 
   const money = (amount: number, className?: string) => (
     <span className={cn(!maskedBalances && className)}>{maskedBalances ? MASKED : rupees(amount)}</span>
@@ -295,44 +285,44 @@ export default function AccountsPage() {
     let body: ReactNode = null;
     let subline: ReactNode;
     let figure: ReactNode = money(balance, balance < 0 ? 'text-danger-ink' : undefined);
+    let figureLabel: string | undefined;
+    let aside: ReactNode = null;
 
     if (type === 'CREDIT_CARD') {
       const owed = owedOn(account);
       const limit = Number(account.creditLimit) || 0;
       const used = limit > 0 ? (owed / limit) * 100 : 0;
       const due = account.paymentDueDay ? nextOccurrence(Number(account.paymentDueDay)) : null;
-      const dueSoon = due !== null && owed > 0 && daysUntil(due, now) <= 14;
+      const left = due ? daysUntil(due, now) : null;
+      const dueSoon = left !== null && owed > 0 && left <= 5;
       figure = balance > 0
         ? <>{money(balance, 'text-success-ink')}{!maskedBalances && <span className="ml-2 text-sm font-semibold text-success-ink">credit</span>}</>
-        : money(owed);
+        : money(owed, owed > 0 ? 'text-warning-ink' : undefined);
+      figureLabel = balance > 0 ? 'In credit' : 'Due';
+      aside = due && (
+        <div className="shrink-0 text-right">
+          <p className="text-[12.5px] text-muted-foreground">Pay by</p>
+          <p className="font-semibold tabular-nums">{formatDate(due)}</p>
+          <p className={cn('text-[12.5px] font-semibold', dueSoon ? 'text-caution-ink' : 'text-muted-foreground')}>{relativeDays(left ?? 0)}</p>
+        </div>
+      );
       body = (
         <>
           {limit > 0 ? (
-            <div className="flex flex-col gap-1.5">
+            <div>
               {/* How much of the limit is used would give the hidden balance away. */}
+              <div className="flex justify-between gap-2 text-[12.5px] text-muted-foreground">
+                <span>{maskedBalances ? <>Limit {rupees(limit)}</> : <><span className="font-medium text-foreground">{rupees(owed)}</span> of {rupees(limit)} limit used</>}</span>
+                {!maskedBalances && <span>{Math.round(used)}%</span>}
+              </div>
               {!maskedBalances && (
-                <div className="h-2 rounded-full bg-track" aria-hidden="true">
-                  <div className="h-2 rounded-full bg-violet" style={{ width: `${Math.min(used, 100)}%` }} />
+                <div className="mt-1.5 h-2 rounded-full bg-track" aria-hidden="true">
+                  <div className="h-2 rounded-full bg-warning" style={{ width: `${Math.min(used, 100)}%` }} />
                 </div>
               )}
-              <div className="flex justify-between gap-2 text-xs text-muted-foreground">
-                <span>{maskedBalances ? '' : `${Math.round(used)}% used`}</span>
-                <span>Limit {rupees(limit)}</span>
-              </div>
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">No credit limit saved</p>
-          )}
-          {due && (
-            <div className="flex flex-wrap gap-2">
-              <span className={cn(
-                'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold',
-                dueSoon ? 'bg-warning/[0.13] text-warning-ink' : 'bg-muted text-muted-foreground',
-              )}>
-                {dueSoon && <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden="true" />}
-                Due {dayMonth(due)}
-              </span>
-            </div>
           )}
         </>
       );
@@ -359,6 +349,8 @@ export default function AccountsPage() {
         owner={ownerOf(account)}
         menu={<ActionsMenu label={`Actions for ${name}`} actions={actionsFor(account)} />}
         figure={figure}
+        figureLabel={figureLabel}
+        aside={aside}
         closed={account.isActive === false}
       >
         {body}
@@ -368,55 +360,39 @@ export default function AccountsPage() {
     );
   }
 
-  const section = (title: string, count: number, children: ReactNode, wide = false) => count > 0 && (
-    <section aria-label={title} className="flex flex-col gap-3.5">
-      <h2 className="eyebrow">{title}</h2>
-      <div className={cn('grid gap-4', wide ? 'lg:grid-cols-2' : 'md:grid-cols-2 xl:grid-cols-3')}>{children}</div>
+  const section = (title: string, sub: ReactNode, count: number, children: ReactNode, opts: { wide?: boolean; action?: ReactNode } = {}) => count > 0 && (
+    <section aria-label={title}>
+      <SectionHead title={title} sub={sub} action={opts.action} />
+      <div className={cn('grid gap-4', opts.wide ? 'md:grid-cols-2' : 'sm:grid-cols-2 xl:grid-cols-4')}>{children}</div>
     </section>
   );
+  // "Hide balances" sits on the first section showing, as the mock has it on Bank accounts.
+  const toggleOn = bankAccounts.length > 0 ? 'banks' : cardAccounts.length > 0 ? 'cards' : savingsAccounts.length > 0 ? 'savings' : null;
+
+  // The page's own eye, for balances only. While the sidebar's eye hides every amount it
+  // has nothing to show, so it steps aside: one eye, not two.
+  const balancesToggle = !amountsHiddenEverywhere && (
+    <SmallButton aria-pressed={!maskedBalances} onClick={() => setMaskedBalances(!maskedBalances)}>
+      {maskedBalances ? <Eye className="h-4 w-4" aria-hidden="true" /> : <EyeOff className="h-4 w-4" aria-hidden="true" />}
+      {maskedBalances ? 'Show balances' : 'Hide balances'}
+    </SmallButton>
+  );
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   return (
     <div className="space-y-5">
       <PageHeader
-        subtitle={tab === 'deposits' ? depositsEyebrow : accountsEyebrow}
+        subtitle={accountsEyebrow}
         title="Accounts & deposits"
-        controls={tab === 'accounts' && <>
-          {/* The page's own eye, for balances only. While the sidebar's eye hides every
-              amount it has nothing to show, so it steps aside: one eye, not two. */}
-          {!amountsHiddenEverywhere && <button
-            type="button"
-            onClick={() => setMaskedBalances(!maskedBalances)}
-            aria-label={maskedBalances ? 'Show balances' : 'Hide balances'}
-            title={maskedBalances ? 'Show balances' : 'Hide balances'}
-            className="flex h-11 w-11 flex-none items-center justify-center rounded-xl border border-border bg-card text-foreground transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {maskedBalances
-              ? <Eye className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
-              : <EyeOff className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />}
-          </button>}
-        </>}
         // Anyone can add: an admin viewing the whole family picks whose it is in the form.
-        action={tab === 'accounts'
-          ? <HeaderAction label="Add account" onClick={() => setDialogAccount(null)} />
-          : <HeaderAction label="Add deposit" onClick={() => setAddingDeposit(true)} />}
+        action={<HeaderAction label="Add account" onClick={() => setDialogAccount(null)} />}
       />
 
-      <PageTabs label="Accounts and deposits sections" tabs={ACCOUNT_TABS} value={tab} onChange={setTab} panelId={panelId} />
-
-      <div {...tabPanelProps(panelId, tab)} className="space-y-5">
-        {tab === 'deposits' && (
-          <DepositsPanel
-            viewUserId={viewUserId}
-            isViewingFamilyWide={isViewingFamilyWide}
-            adding={addingDeposit}
-            onAddingChange={setAddingDeposit}
-          />
-        )}
-
-        {tab === 'accounts' && (isLoading ? (
-          <div className="py-12 text-center text-muted-foreground">Loading accounts…</div>
-        ) : accounts.length === 0 && depositCount === 0 ? (
-          <div data-card="" className="rounded-3xl border border-border bg-card">
+      {isLoading ? (
+        <div className="py-12 text-center text-muted-foreground">Loading accounts…</div>
+      ) : (<>
+        {accounts.length === 0 ? (
+          <Card>
             <EmptyState
               icon={Building2}
               title="No accounts added yet"
@@ -424,8 +400,30 @@ export default function AccountsPage() {
               actionLabel="Add account"
               onAction={() => setDialogAccount(null)}
             />
-          </div>
+          </Card>
         ) : (<>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile label="Bank balances" value={money(cashInBank)} />
+            <StatTile
+              label="Deposits, today’s value"
+              value={money(fdNow + rdNow)}
+              note={runningRDs.length > 0 && !maskedBalances ? `FDs ${rupees(fdNow)} · RDs ${rupees(rdNow)}` : undefined}
+            />
+            <StatTile
+              label="Card dues"
+              value={money(cardDues, cardDues > 0 ? 'text-warning-ink' : undefined)}
+              note={creditCards.length === 0 ? 'No credit cards' : <>
+                {cardsOwing === 0 ? 'Nothing owed' : `${plural(cardsOwing, 'card')} with a balance due`}
+                {!maskedBalances && cardCredit > 0 && <span className="text-success-ink"> · {rupees(cardCredit)} in credit</span>}
+              </>}
+            />
+            <StatTile
+              label="Credit available"
+              value={cardLimits > 0 ? money(Math.max(cardLimits - cardDues, 0)) : '—'}
+              note={cardLimits > 0 ? (maskedBalances ? 'Across your card limits' : `${Math.round((cardDues / cardLimits) * 100)}% of limits used`) : 'No card limits saved'}
+            />
+          </div>
+
           <div role="group" aria-label="Account filters" data-card="" className="flex flex-wrap items-center gap-2 rounded-[18px] border border-border bg-card p-2.5">
             <label className={LABELLED_SELECT}>
               <span className="text-muted-foreground" aria-hidden="true">Type</span>
@@ -444,51 +442,35 @@ export default function AccountsPage() {
             </button>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatTile label="Cash in bank" dot="bg-info" value={money(cashInBank)} />
-            <StatTile
-              label="Card dues"
-              dot="bg-violet"
-              value={money(cardDues)}
-              note={creditCards.length === 0 ? 'No credit cards' : <>
-                {cardsOwing === 0 ? 'Nothing owed' : `${cardsOwing} card${cardsOwing === 1 ? '' : 's'} with a balance due`}
-                {!maskedBalances && cardCredit > 0 && <span className="text-success-ink"> · {rupees(cardCredit)} in credit</span>}
-              </>}
-            />
-            <StatTile
-              label="Fixed deposits"
-              dot="bg-cyan"
-              value={money(fdNow + rdNow)}
-              note={runningRDs.length > 0 && !maskedBalances ? `FDs ${rupees(fdNow)} · RDs ${rupees(rdNow)}` : undefined}
-            />
-            <StatTile label="EPF & PPF" dot="bg-caution" value={money(retirement)} />
-          </div>
-
-          {bankAccounts.length + cardAccounts.length + savingsAccounts.length + depositCount === 0 ? (
-            <div data-card="" className="rounded-3xl border border-border bg-card py-10 text-center">
+          {bankAccounts.length + cardAccounts.length + savingsAccounts.length === 0 && !showDeposits ? (
+            <Card className="py-10 text-center">
               <p className="font-medium">No accounts match these filters.</p>
               <Button variant="outline" className="mt-3" onClick={clearFilters}>Clear filters</Button>
-            </div>
+            </Card>
           ) : (<>
-            {section('Bank accounts', bankAccounts.length, bankAccounts.map(renderAccountCard))}
+            {section('Bank accounts', plural(bankAccounts.length, 'account'), bankAccounts.length, bankAccounts.map(renderAccountCard), { action: toggleOn === 'banks' && balancesToggle })}
             {section(
               cardAccounts.every((a: any) => a.accountType === 'CREDIT_CARD') ? 'Credit cards' : 'Cards',
+              'Limit used and the next due date',
               cardAccounts.length,
               cardAccounts.map(renderAccountCard),
-              true,
+              { wide: true, action: toggleOn === 'cards' && balancesToggle },
             )}
-            {section('Deposits, retirement & demat', depositCount + savingsAccounts.length, <>
-              {showDeposits && runningFDs.map((fd) => (
-                <DepositCard key={fd.id} kind="FD" deposit={fd} owner={ownerOf(fd as any)} masked={maskedBalances} now={now} />
-              ))}
-              {showDeposits && runningRDs.map((rd) => (
-                <DepositCard key={rd.id} kind="RD" deposit={rd} owner={ownerOf(rd as any)} masked={maskedBalances} now={now} />
-              ))}
-              {savingsAccounts.map(renderAccountCard)}
-            </>)}
+            {section('Retirement and demat', 'EPF, PPF and demat accounts', savingsAccounts.length, savingsAccounts.map(renderAccountCard), { action: toggleOn === 'savings' && balancesToggle })}
           </>)}
-        </>))}
-      </div>
+        </>)}
+
+        {showDeposits && (
+          <DepositsPanel
+            viewUserId={viewUserId}
+            isViewingFamilyWide={isViewingFamilyWide}
+            adding={addingDeposit}
+            onAddingChange={setAddingDeposit}
+            // With no account section there is no toggle, so nothing stays hidden behind it.
+            masked={maskedBalances && toggleOn !== null}
+          />
+        )}
+      </>)}
 
       {/* Set balance from statement */}
       {statementAccount && (

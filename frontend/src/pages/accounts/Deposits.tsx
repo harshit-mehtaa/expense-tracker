@@ -3,32 +3,35 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Pencil, PiggyBank, Trash2, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { StatTile } from '@/components/shared/StatTile';
+import { Pencil, PiggyBank, Plus, Trash2, X } from 'lucide-react';
+import { Button, SmallButton } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { SectionHead } from '@/components/shared/SectionHead';
+import { MRow, TableWrap, Td, Th } from '@/components/shared/MRow';
+import { MaturityLadder } from '@/components/accounts/MaturityLadder';
+import { buildMemberColorMap, MEMBER_FALLBACK_COLOR } from '@/lib/memberAvatar';
+import { formatDate } from '@/lib/dateFormat';
+import { relativeDays } from '@/lib/homeMetrics';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { ActionsMenu } from '@/components/accounts/ActionsMenu';
 import { investmentsApi, type FD, type RD } from '@/api/investments';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { getCurrentFY } from '@/lib/financialYear';
 import {
-  daysUntil, fdInterestBetween, fdValueOn, fyStart, monthsSince, rdInterestBetween, rdNextInstalment, termProgress,
+  daysUntil, fdInterestBetween, fdValueOn, fyStart, rdInterestBetween,
   type HeldFD, type HeldRD,
 } from '@/lib/depositMaths';
 import { cn } from '@/lib/utils';
-import { AccountCardShell } from './AccountCardShell';
 import { DepositCalculator } from './DepositCalculator';
 import { AddDepositDialog } from '@/components/accounts/AddDepositDialog';
-import { MASKED, dateOf, dayMonth, dayMonthYear, rupees, tenureLabel } from './display';
+import { MASKED, dateOf, rupees, tenureLabel } from './display';
 import { invalidateNetWorth } from '@/lib/queryInvalidation';
 import { ModalScope } from '@/hooks/useModal';
 
-// Fixed and recurring deposits: the "Fixed & recurring deposits" tab of Accounts &
-// deposits. They used to be FD and RD tabs on Investments; the reskin files them with
+// Fixed and recurring deposits: the last section of Accounts & deposits. They used to be FD and RD tabs on Investments; the reskin files them with
 // the bank accounts they sit next to. Same API, same query keys (['fds'], ['rds']).
 
 type Owned = { userId?: string; userName?: string };
-type Owner = { name: string; color?: string | null } | null;
 
 const optionalString = z.preprocess(
   (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
@@ -98,93 +101,19 @@ export function heldRD(rd: RD): HeldRD {
   };
 }
 
-/** "7.10% · quarterly": the rate and how the interest arrives. A cumulative FD compounds
- *  quarterly; the payout kinds hand the interest over. */
-function rateText(rate: number, payout?: string): string {
-  const how = payout === 'MONTHLY' ? 'monthly payout' : payout === 'QUARTERLY' ? 'quarterly payout' : 'quarterly';
-  return `${rate.toFixed(2)}% · ${how}`;
-}
-
 const STATUS_WORD: Record<string, string> = { MATURED: 'Matured', BROKEN: 'Broken early', CLOSED: 'Closed' };
 
-interface Progress { pct: number; text: string; soon: boolean }
+/** How close a maturity is worth calling out: within 45 days, as the mock does. */
+const SOON_DAYS = 45;
 
-/** How far through its term an FD is, said the way the reskin does: days left near the
- *  end, months in before that. */
-function fdProgress(fd: FD, now: Date): Progress {
-  const held = heldFD(fd);
-  if (fd.status !== 'ACTIVE') return { pct: 100, text: STATUS_WORD[fd.status] ?? fd.status, soon: false };
-  if (now < held.start) return { pct: 0, text: `Starts ${dayMonthYear(held.start)}`, soon: false };
-  const pct = termProgress(held.start, held.maturity, now);
-  const left = daysUntil(held.maturity, now);
-  if (left <= 0) return { pct: 100, text: 'Due to mature', soon: true };
-  if (left <= 180) return { pct, text: `${left} day${left === 1 ? '' : 's'} left`, soon: left <= 30 };
-  const months = monthsSince(held.start, now);
-  return { pct, text: `${months} month${months === 1 ? '' : 's'} in`, soon: false };
-}
-
-function rdProgress(rd: RD): Progress {
-  const paid = Number(rd.installmentsPaid);
-  const tenure = Number(rd.tenureMonths);
-  const pct = tenure > 0 ? Math.min((paid / tenure) * 100, 100) : 0;
-  if (rd.status !== 'ACTIVE') return { pct, text: STATUS_WORD[rd.status] ?? rd.status, soon: false };
-  const next = rdNextInstalment(heldRD(rd), paid);
-  return { pct, text: `${paid} of ${tenure} paid${next ? ` · next ${dayMonth(next)}` : ''}`, soon: false };
-}
-
-function ProgressBar({ pct, tone }: { pct: number; tone: string }) {
-  return (
-    <div className="h-2 rounded-full bg-track" aria-hidden="true">
-      <div className={cn('h-2 rounded-full', tone)} style={{ width: `${pct}%` }} />
-    </div>
-  );
-}
-
-/** A running deposit on the Accounts tab, as a card beside EPF, PPF and demat. */
-export function DepositCard({ kind, deposit, owner, masked, now }: {
-  kind: 'FD' | 'RD';
-  deposit: FD | RD;
-  owner: Owner;
-  masked: boolean;
-  now: Date;
-}) {
-  const isFD = kind === 'FD';
-  const fd = deposit as FD;
-  const rd = deposit as RD;
-  const progress = isFD ? fdProgress(fd, now) : rdProgress(rd);
-  const start = dateOf(deposit.startDate);
-  const maturity = dateOf(deposit.maturityDate);
-  const name = `${deposit.bankName} ${isFD ? 'Fixed deposit' : 'Recurring deposit'}`;
-  const hide = (text: string) => (masked ? MASKED : text);
-  return (
-    <AccountCardShell
-      icon={PiggyBank}
-      tone={isFD ? 'bg-cyan/[0.12] text-cyan-ink' : 'bg-violet/[0.12] text-violet-ink'}
-      name={name}
-      sub={`${Number(deposit.interestRate).toFixed(2)}% · ${tenureLabel(Number(deposit.tenureMonths))}`}
-      owner={owner}
-      figure={hide(rupees(isFD ? Number(fd.principalAmount) : Number(rd.totalDeposited)))}
-    >
-      <div className="flex flex-col gap-1.5">
-        <ProgressBar pct={progress.pct} tone={isFD ? 'bg-cyan' : 'bg-violet'} />
-        <div className="flex justify-between gap-2 text-xs text-muted-foreground">
-          <span>Started {dayMonthYear(start)}</span>
-          <span className={cn(progress.soon && 'font-semibold text-caution-ink')}>{progress.text}</span>
-        </div>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Matures {dayMonthYear(maturity)} → {hide(rupees(Number(deposit.maturityAmount)))}
-      </p>
-    </AccountCardShell>
-  );
-}
-
-export function DepositsPanel({ viewUserId, isViewingFamilyWide, adding, onAddingChange }: {
+export function DepositsPanel({ viewUserId, isViewingFamilyWide, adding, onAddingChange, masked = false }: {
   viewUserId?: string;
   isViewingFamilyWide: boolean;
-  /** The header's "Add deposit" opens the form; the page owns the button. */
+  /** The section's "Add deposit" opens the form. */
   adding: boolean;
   onAddingChange: (open: boolean) => void;
+  /** The page's "Hide balances": what the deposits hold and will pay. */
+  masked?: boolean;
 }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState<{ kind: 'FD'; deposit: FD } | { kind: 'RD'; deposit: RD } | null>(null);
@@ -204,14 +133,13 @@ export function DepositsPanel({ viewUserId, isViewingFamilyWide, adding, onAddin
   });
 
   const memberById = new Map(members.map((m) => [m.id, m]));
+  const colors = buildMemberColorMap(members);
   const ownerName = (d: Owned) => d.userName || (d.userId ? memberById.get(d.userId)?.name : undefined);
+  const hide = (text: string) => (masked ? MASKED : text);
 
-  // ── The four figures ────────────────────────────────────────────────────────
   const now = new Date();
   const activeFDs = fds.filter((fd) => fd.status === 'ACTIVE');
   const activeRDs = rds.filter((rd) => rd.status === 'ACTIVE');
-  const fdNow = activeFDs.reduce((s, fd) => s + fdValueOn(heldFD(fd), now), 0);
-  const rdNow = activeRDs.reduce((s, rd) => s + Number(rd.totalDeposited), 0);
   // Interest earned so far this financial year (1 April to today), by every deposit that
   // ran in it — matured ones included, since their interest is still this year's income.
   // Computed here rather than read off the bank: each FD from its rate and payout type,
@@ -220,11 +148,6 @@ export function DepositsPanel({ viewUserId, isViewingFamilyWide, adding, onAddin
   const fy = fyStart(getCurrentFY());
   const interestThisFY = fds.filter((fd) => fd.status !== 'BROKEN').reduce((s, fd) => s + fdInterestBetween(heldFD(fd), fy, now), 0)
     + rds.filter((rd) => rd.status !== 'CLOSED').reduce((s, rd) => s + rdInterestBetween(heldRD(rd), fy, now), 0);
-  const upcoming = [
-    ...activeFDs.map((d) => ({ name: `${d.bankName} FD`, date: dateOf(d.maturityDate), amount: Number(d.maturityAmount) })),
-    ...activeRDs.map((d) => ({ name: `${d.bankName} RD`, date: dateOf(d.maturityDate), amount: Number(d.maturityAmount) })),
-  ].filter((d) => daysUntil(d.date, now) >= 0).sort((a, b) => a.date.getTime() - b.date.getTime());
-  const next = upcoming[0];
   // Each deposit's rate, weighted by what sits in it now (an FD's value, an RD's
   // instalments so far), so a large FD counts for more than a new RD.
   const weighted = [
@@ -233,51 +156,78 @@ export function DepositsPanel({ viewUserId, isViewingFamilyWide, adding, onAddin
   ];
   const totalWeight = weighted.reduce((s, w) => s + w.weight, 0);
   const averageRate = totalWeight > 0 ? weighted.reduce((s, w) => s + w.rate * w.weight, 0) / totalWeight : null;
+  const atMaturity = [...activeFDs, ...activeRDs].reduce((s, d) => s + Number(d.maturityAmount), 0);
+  const running = activeFDs.length + activeRDs.length;
 
-  type Row = { key: string; kind: 'FD' | 'RD'; active: boolean; name: string; sub: string; amount: string; rate: string; progress: Progress; maturityAmount: number; maturity: Date; edit: () => void; remove: () => void };
-  const row = (kind: 'FD' | 'RD', d: FD | RD): Row => ({
-    key: `${kind}-${d.id}`,
-    kind,
-    active: d.status === 'ACTIVE',
-    name: `${d.bankName} ${kind}`,
-    sub: [
-      tenureLabel(Number(d.tenureMonths)),
-      kind === 'FD' && (d as FD).isTaxSaver ? 'Tax saver (80C)' : null,
-      isViewingFamilyWide ? ownerName(d as Owned) : null,
-    ].filter(Boolean).join(' · '),
-    amount: kind === 'FD' ? rupees(Number((d as FD).principalAmount)) : `${rupees(Number((d as RD).monthlyInstallment))} / month`,
-    rate: rateText(Number(d.interestRate), kind === 'FD' ? (d as FD).interestPayoutType : undefined),
-    progress: kind === 'FD' ? fdProgress(d as FD, now) : rdProgress(d as RD),
-    maturityAmount: Number(d.maturityAmount),
-    maturity: dateOf(d.maturityDate),
-    edit: () => setEditing(kind === 'FD' ? { kind, deposit: d as FD } : { kind, deposit: d as RD }),
-    remove: () => (kind === 'FD' ? deleteFD.mutate(d.id) : deleteRD.mutate(d.id)),
-  });
+  type Row = {
+    key: string; kind: 'FD' | 'RD'; active: boolean; name: string; detail: string; owner?: string; ownerId?: string;
+    amount: ReactNode; rate: string; today: number | null; maturityAmount: number; maturity: Date; ended?: string;
+    edit: () => void; remove: () => void;
+  };
+  const row = (kind: 'FD' | 'RD', d: FD | RD): Row => {
+    const fd = d as FD;
+    const rd = d as RD;
+    const active = d.status === 'ACTIVE';
+    return {
+      key: `${kind}-${d.id}`,
+      kind,
+      active,
+      name: `${d.bankName} ${kind}`,
+      detail: [
+        tenureLabel(Number(d.tenureMonths)),
+        kind === 'FD' && fd.isTaxSaver ? 'tax saver (80C)' : null,
+        kind === 'FD' && fd.interestPayoutType === 'MONTHLY' ? 'monthly payout' : null,
+        kind === 'FD' && fd.interestPayoutType === 'QUARTERLY' ? 'quarterly payout' : null,
+      ].filter(Boolean).join(', '),
+      owner: ownerName(d as Owned),
+      ownerId: (d as Owned).userId,
+      amount: kind === 'FD'
+        ? hide(rupees(Number(fd.principalAmount)))
+        : <>{hide(rupees(Number(rd.monthlyInstallment)))}<span className="block text-[12px] text-muted-foreground">a month, {Number(rd.installmentsPaid)} paid</span></>,
+      rate: `${Number(d.interestRate).toFixed(2)}%`,
+      // What it is worth today: an FD's grown value, an RD's instalments so far.
+      today: !active ? null : kind === 'FD' ? fdValueOn(heldFD(fd), now) : Number(rd.totalDeposited),
+      maturityAmount: Number(d.maturityAmount),
+      maturity: dateOf(d.maturityDate),
+      ended: active ? undefined : STATUS_WORD[d.status] ?? d.status,
+      edit: () => setEditing(kind === 'FD' ? { kind, deposit: fd } : { kind, deposit: rd }),
+      remove: () => (kind === 'FD' ? deleteFD.mutate(d.id) : deleteRD.mutate(d.id)),
+    };
+  };
   // Running deposits first, soonest to mature first.
   const rows = [...fds.map((d) => row('FD', d)), ...rds.map((d) => row('RD', d))].sort((a, b) =>
     Number(b.active) - Number(a.active) || a.maturity.getTime() - b.maturity.getTime());
+  const soon = (r: Row) => {
+    const left = daysUntil(r.maturity, now);
+    return r.active && left < SOON_DAYS ? (left <= 0 ? 'Due to mature' : relativeDays(left)) : null;
+  };
+
+  const sub = [
+    `${running} running`,
+    running > 0 ? `${hide(rupees(atMaturity))} at maturity` : null,
+    `interest this FY ${hide(rupees(interestThisFY))}`,
+    averageRate !== null ? `average rate ${averageRate.toFixed(2)}%` : null,
+  ].filter(Boolean).join(', ');
 
   return (
-    <div className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile
-          label="In deposits now"
-          dot="bg-cyan"
-          value={rupees(fdNow + rdNow)}
-          note={`FDs ${rupees(fdNow)} · RD${activeRDs.length === 1 ? '' : 's'} ${rupees(rdNow)}`}
+    <section id="deposits" aria-labelledby="deposits-title" className="scroll-mt-6 space-y-5">
+      <SectionHead
+        id="deposits-title"
+        title="Fixed and recurring deposits"
+        sub={sub.charAt(0).toUpperCase() + sub.slice(1)}
+        action={<SmallButton tone="brand" onClick={() => onAddingChange(true)}><Plus className="h-4 w-4" aria-hidden="true" />Add deposit</SmallButton>}
+        className="mb-0"
+      />
+      {running > 0 && !masked && (
+        <MaturityLadder
+          now={now}
+          colorOf={(id) => (id && colors.get(id)) || MEMBER_FALLBACK_COLOR}
+          deposits={rows.filter((r) => r.active).map((r) => ({
+            id: r.key, name: r.name, ownerId: r.ownerId, ownerName: r.owner, maturity: r.maturity, amount: r.maturityAmount,
+          }))}
         />
-        <StatTile label="Interest this FY" dot="bg-success" value={rupees(interestThisFY)} note="Taxable at your slab" />
-        <StatTile
-          label="Next maturity"
-          dot="bg-warning"
-          value={next ? dayMonthYear(next.date) : '—'}
-          note={next ? `${next.name} · ${rupees(next.amount)}` : 'Nothing running'}
-        />
-        <StatTile label="Average rate" dot="bg-info" value={averageRate === null ? '—' : `${averageRate.toFixed(2)}%`} />
-      </div>
-
-      <section data-card="" aria-labelledby="your-deposits" className="flex min-w-0 flex-col gap-[18px] rounded-3xl border border-border bg-card p-5 sm:p-7">
-        <h2 id="your-deposits" className="eyebrow">Your deposits</h2>
+      )}
+      <Card>
         {rows.length === 0 ? (
           <EmptyState
             icon={PiggyBank}
@@ -287,60 +237,57 @@ export function DepositsPanel({ viewUserId, isViewingFamilyWide, adding, onAddin
             onAction={() => onAddingChange(true)}
           />
         ) : (
-          // One table at every width: on a phone each row stacks into a card instead of
-          // scrolling sideways (the header row is visually hidden but still read out).
-          <table className="block w-full text-sm md:table">
-            <thead className="sr-only md:not-sr-only md:table-header-group">
-              <tr className="border-b border-border text-left text-xs font-semibold text-muted-foreground">
-                <th scope="col" className="pb-2.5 pr-4 font-semibold">Deposit</th>
-                <th scope="col" className="pb-2.5 pr-4 font-semibold">Amount</th>
-                <th scope="col" className="pb-2.5 pr-4 font-semibold">Rate</th>
-                <th scope="col" className="pb-2.5 pr-4 font-semibold">Progress</th>
-                <th scope="col" className="pb-2.5 text-right font-semibold">At maturity</th>
-                <th scope="col" className="w-10 pb-2.5"><span className="sr-only">Actions</span></th>
+          <TableWrap
+            min={860}
+            list={rows.map((r) => (
+              <MRow
+                key={r.key}
+                title={r.name}
+                sub={<>
+                  {[isViewingFamilyWide ? r.owner : null, r.rate, r.ended ?? `matures ${formatDate(r.maturity)}`].filter(Boolean).join(', ')}
+                  {soon(r) && <span className="font-semibold text-caution-ink"> {soon(r)!.toLowerCase()}</span>}
+                </>}
+                right={<span className="inline-flex items-center gap-1"><span className="text-success-ink">{hide(rupees(r.maturityAmount))}</span><ActionsMenuCell r={r} /></span>}
+                rightSub={r.today !== null ? <>Today {hide(rupees(r.today))}</> : undefined}
+              />
+            ))}
+          >
+            <thead>
+              <tr>
+                <Th>Deposit</Th>
+                {isViewingFamilyWide && <Th>Owner</Th>}
+                <Th right>Amount</Th>
+                <Th right>Rate</Th>
+                <Th>Matures</Th>
+                <Th right>Today</Th>
+                <Th right>At maturity</Th>
+                <Th><span className="sr-only">Actions</span></Th>
               </tr>
             </thead>
-            <tbody className="block md:table-row-group">
+            <tbody>
               {rows.map((r) => (
-                <tr key={r.key} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 border-b border-border py-3.5 md:table-row">
-                  <td className="md:py-3.5 md:pr-4">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span aria-hidden="true" className={cn('flex h-10 w-10 flex-none items-center justify-center rounded-xl', r.kind === 'FD' ? 'bg-cyan/[0.12] text-cyan-ink' : 'bg-violet/[0.12] text-violet-ink')}>
-                        <PiggyBank className="h-5 w-5" strokeWidth={1.8} />
-                      </span>
-                      <div className="flex min-w-0 flex-col">
-                        <span className="truncate font-bold">{r.name}</span>
-                        <span className="truncate text-xs text-muted-foreground">{r.sub}</span>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="row-start-1 col-start-2 self-center md:py-3.5 md:pr-4">
-                    <ActionsMenuCell r={r} className="md:hidden" />
-                    <span className="hidden font-semibold tabular-nums md:inline">{r.amount}</span>
-                  </td>
-                  <td className="col-span-2 flex justify-between gap-3 text-subtle md:table-cell md:py-3.5 md:pr-4">
-                    <span className="font-semibold text-foreground tabular-nums md:hidden">{r.amount}</span>
-                    {r.rate}
-                  </td>
-                  <td className="col-span-2 md:w-[22%] md:py-3.5 md:pr-4">
-                    <div className="flex flex-col gap-1.5">
-                      <ProgressBar pct={r.progress.pct} tone={r.kind === 'FD' ? 'bg-cyan' : 'bg-violet'} />
-                      <span className={cn('text-xs text-muted-foreground', r.progress.soon && 'font-semibold text-caution-ink')}>{r.progress.text}</span>
-                    </div>
-                  </td>
-                  <td className="col-span-2 flex items-baseline justify-between gap-3 md:table-cell md:py-3.5 md:text-right">
-                    <span className="font-bold tabular-nums md:block">{rupees(r.maturityAmount)}</span>
-                    <span className="text-xs text-muted-foreground md:block">{dayMonthYear(r.maturity)}</span>
-                  </td>
-                  <td className="hidden md:table-cell md:py-3.5 md:pl-2">
-                    <ActionsMenuCell r={r} />
-                  </td>
+                <tr key={r.key} className={cn(!r.active && 'text-muted-foreground')}>
+                  <Td>
+                    <p className="font-medium text-foreground">{r.name}</p>
+                    <p className="text-[12px] text-muted-foreground">{r.detail}</p>
+                  </Td>
+                  {isViewingFamilyWide && <Td>{r.owner ?? '—'}</Td>}
+                  <Td right>{r.amount}</Td>
+                  <Td right>{r.rate}</Td>
+                  <Td className="whitespace-nowrap">
+                    <span className="tabular-nums">{formatDate(r.maturity)}</span>
+                    {r.ended && <span className="block text-[12px]">{r.ended}</span>}
+                    {soon(r) && <span className="block text-[12px] font-semibold text-caution-ink">{soon(r)}</span>}
+                  </Td>
+                  <Td right>{r.today === null ? '—' : hide(rupees(r.today))}</Td>
+                  <Td right className="font-semibold"><span className={r.active ? 'text-success-ink' : undefined}>{hide(rupees(r.maturityAmount))}</span></Td>
+                  <Td right><ActionsMenuCell r={r} /></Td>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </TableWrap>
         )}
-      </section>
+      </Card>
 
       <DepositCalculator />
 
@@ -357,7 +304,7 @@ export function DepositsPanel({ viewUserId, isViewingFamilyWide, adding, onAddin
           onClose={() => onAddingChange(false)}
         />
       )}
-    </div>
+    </section>
   );
 }
 

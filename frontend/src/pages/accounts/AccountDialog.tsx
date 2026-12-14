@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
@@ -11,7 +10,9 @@ import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { ordinal } from './display';
 import { invalidateNetWorth } from '@/lib/queryInvalidation';
-import { ModalScope } from '@/hooks/useModal';
+import { Dialog } from '@/components/shared/Dialog';
+import { BigFigure, Note, PreviewBlock } from '@/components/shared/Preview';
+import { formatINRWhole } from '@/lib/indianFormat';
 
 // The Add / Edit account dialog. One form for every account type: the type chips at the
 // top decide which of the card, bank and balance fields show, and which of them are sent.
@@ -173,6 +174,16 @@ export function AccountDialog({ account, onClose }: {
   const isCard = isCardType(type);
   const isBank = BANK_TYPES.includes(type);
   const isCreditBalance = watch('isCreditBalance') === true;
+  const typeLabel = ACCOUNT_TYPE_CHIPS.find(([value]) => value === type)?.[1] ?? type;
+  const shownName = (bankName === OTHER_BANK ? watch('customBankName') : bankName) || 'New account';
+  const digits = String(watch('accountNumber') ?? '').replace(/\D/g, '');
+  const balanceText = String(watch('currentBalance') ?? '').trim();
+  const balance = balanceText === '' || Number.isNaN(Number(balanceText)) ? 0 : Math.abs(Number(balanceText));
+  const limitText = String(watch('creditLimit') ?? '').trim();
+  const limit = limitText === '' || Number.isNaN(Number(limitText)) ? 0 : Number(limitText);
+  const statementDay = Number(watch('billingCycleEndDay')) || null;
+  const dueDay = Number(watch('paymentDueDay')) || null;
+  const owes = isCreditCard && !isCreditBalance && balance > 0;
 
 
   const save = useMutation({
@@ -185,25 +196,41 @@ export function AccountDialog({ account, onClose }: {
   });
 
   return (
-    <ModalScope onClose={onClose}>
-      <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4 backdrop-blur-[2px] sm:p-6 md:pt-12">
-        <div role="dialog" aria-modal="true" aria-labelledby="account-dialog-title" className="flex w-full max-w-[760px] flex-col rounded-[28px] border border-border bg-card shadow-popover">
-          <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-5 sm:px-7 sm:py-6">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <h2 id="account-dialog-title" className="font-display text-[26px] font-semibold tracking-[-0.02em]">
-                {editing ? 'Edit account' : 'Add account'}
-              </h2>
-              <p className="text-[13px] text-muted-foreground">
-                {editing ? account.bankName : 'Only bank and type are required. You can fill the rest later.'}
-              </p>
-            </div>
-            <button type="button" aria-label="Close" onClick={onClose} className="flex h-11 w-11 flex-none items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground">
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
-          </div>
-
-          <form onSubmit={handleSubmit((data) => save.mutate(data))} noValidate>
-            <div className="flex flex-col gap-[18px] px-5 py-6 sm:px-7">
+    <Dialog
+      title={editing ? 'Edit account' : 'Add account'}
+      subtitle={editing ? account.bankName : 'Only bank and type are required. You can fill the rest later.'}
+      size="wide"
+      onClose={onClose}
+      onSubmit={handleSubmit((data) => save.mutate(data))}
+      preview={<>
+        <BigFigure
+          label={isCreditCard ? (isCreditBalance ? 'Credit balance' : 'Amount owed') : editing ? 'Balance' : 'Starting balance'}
+          sub={limit > 0 && isCreditCard ? `${Math.round((isCreditBalance ? 0 : balance) / limit * 100)}% of a ₹${formatINRWhole(limit)} limit` : undefined}
+        >
+          <span className={owes ? 'text-warning-ink' : undefined}>₹{formatINRWhole(balance)}</span>
+        </BigFigure>
+        <PreviewBlock title="On the Accounts page">
+          <p className="text-[13.5px] font-semibold">{shownName}</p>
+          <p className="text-[12.5px] text-muted-foreground">{[typeLabel, digits.length >= 4 ? `••${digits.slice(-4)}` : null].filter(Boolean).join(' · ')}</p>
+          {isCreditCard && (
+            <p className="text-[12.5px] text-muted-foreground">
+              {[statementDay ? `Statement on the ${ordinal(statementDay)}` : null, dueDay ? `pay by the ${ordinal(dueDay)}` : 'No due day yet'].filter(Boolean).join(', ')}
+            </p>
+          )}
+        </PreviewBlock>
+        <Note tone={owes ? 'orange' : 'slate'}>
+          {isCreditCard
+            ? (isCreditBalance ? 'A credit balance counts as an asset in net worth.' : 'What you owe on a card counts as a liability in net worth.')
+            : 'The balance counts toward net worth. Imported statements keep it up to date.'}
+        </Note>
+      </>}
+      footer={<>
+        <Button type="button" variant="outline" className="h-11" onClick={onClose}>Cancel</Button>
+        <Button type="submit" className="h-11 px-[18px]" disabled={save.isPending}>
+          {editing ? 'Save changes' : `Add ${typeWord(type)} account`}
+        </Button>
+      </>}
+    >
               <div className="flex flex-col gap-2">
                 <span id="account-type-label" className="text-[13px] font-semibold text-subtle">Account type</span>
                 <div role="group" aria-labelledby="account-type-label" className="grid grid-cols-[repeat(auto-fill,minmax(118px,1fr))] gap-2">
@@ -340,18 +367,7 @@ export function AccountDialog({ account, onClose }: {
                   {(save.error as any)?.response?.data?.message ?? 'Account could not be saved'}
                 </p>
               )}
-            </div>
-
-            <div className="flex justify-end gap-2.5 border-t border-border px-5 py-[18px] sm:px-7">
-              <Button type="button" variant="outline" className="h-11" onClick={onClose}>Cancel</Button>
-              <Button type="submit" className="h-11 px-[18px]" disabled={save.isPending}>
-                {editing ? 'Save changes' : `Add ${typeWord(type)} account`}
-              </Button>
-            </div>
-          </form>
-        </div>
-      </div>
-    </ModalScope>
+    </Dialog>
   );
 }
 
