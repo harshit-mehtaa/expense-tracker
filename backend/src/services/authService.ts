@@ -11,6 +11,7 @@ import {
   verifyRefreshToken,
 } from '../middleware/auth';
 import { recordAuditLog, isNewSignInDevice } from './auditService';
+import { isDemoEmail } from '../config/demo';
 import { UNKNOWN_ACCOUNT_ID, type AuthAction } from './activityRules';
 
 const BCRYPT_ROUNDS = 12;
@@ -61,6 +62,10 @@ export async function login(email: string, password: string): Promise<{ tokens: 
     where: { id: user.id },
     data: { lastLoginAt: new Date() },
   });
+
+  // The demo's password is public, so its sign-ins are anyone's and would only flood the
+  // family's activity log.
+  if (isDemoEmail(user.email)) return { tokens, user };
 
   // Checked before this sign-in is written, or the device would always look known.
   const newDevice = await isNewSignInDevice(user.id).catch((err: unknown) => {
@@ -126,11 +131,13 @@ export async function logout(refreshToken: string): Promise<void> {
   // Sign-out needs no access token, so the refresh token is the only word on who it was:
   // record it only when that token is genuinely ours.
   let userId: string | null = null;
+  let email: string | undefined;
   try {
-    userId = verifyRefreshToken(refreshToken).userId;
+    ({ userId, email } = verifyRefreshToken(refreshToken));
   } catch {
     return;
   }
+  if (isDemoEmail(email)) return; // see login: the demo's sessions are anyone's
   await recordSecurityEvent('SIGN_OUT', userId, userId);
 }
 

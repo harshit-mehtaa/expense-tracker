@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import { env } from '../config/env';
 import { AppError } from '../utils/AppError';
 import { Role } from '@prisma/client';
+import { demoMayRequest, isDemoEmail } from '../config/demo';
 
 export interface AuthPayload {
   userId: string;
@@ -45,6 +46,10 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
       if (!ALLOWED_PENDING_PASSWORD_CHANGE.has(`${req.method} ${path}`)) {
         return next(new AppError('Change your password to continue', 403, 'PASSWORD_CHANGE_REQUIRED'));
       }
+    }
+    // The demo account is read-only: see config/demo.ts.
+    if (isDemoEmail(payload.email) && !demoMayRequest(req.method, req.originalUrl.split('?')[0])) {
+      return next(new AppError('The demo account is read-only', 403, 'DEMO_READ_ONLY'));
     }
     req.user = payload;
     next();

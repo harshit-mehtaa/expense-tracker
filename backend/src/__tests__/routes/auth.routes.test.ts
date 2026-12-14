@@ -300,3 +300,33 @@ describe('refresh cookie Domain attribute', () => {
     expect(await loginFrom('[::1]')).not.toContain('Domain=');
   });
 });
+
+// ─── GET /api/auth/demo ───────────────────────────────────────────────────────
+
+describe('GET /api/auth/demo', () => {
+  it('is null until the demo is seeded', async () => {
+    findUniqueMock.mockResolvedValue(null);
+    const res = await request(makeApp()).get('/api/auth/demo');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toBeNull();
+  });
+
+  it('gives the sign-in once the demo is seeded as an active member', async () => {
+    findUniqueMock.mockResolvedValue({ role: 'MEMBER', isActive: true, deletedAt: null });
+    const res = await request(makeApp()).get('/api/auth/demo');
+    expect(res.body.data).toEqual({ email: 'demo@user.local', password: 'DemoFamily2026' });
+    expect(findUniqueMock).toHaveBeenCalledWith({ where: { email: 'demo@user.local' }, select: { role: true, isActive: true, deletedAt: true, mustChangePassword: true } });
+  });
+
+  it('never shows an admin, an inactive or a deleted account, or a password an admin reset', async () => {
+    for (const user of [
+      { role: 'MEMBER', isActive: true, deletedAt: null, mustChangePassword: true },
+      { role: 'ADMIN', isActive: true, deletedAt: null },
+      { role: 'MEMBER', isActive: false, deletedAt: null },
+      { role: 'MEMBER', isActive: true, deletedAt: new Date() },
+    ]) {
+      findUniqueMock.mockResolvedValueOnce(user);
+      expect((await request(makeApp()).get('/api/auth/demo')).body.data).toBeNull();
+    }
+  });
+});

@@ -289,6 +289,8 @@ describe('createLoan', () => {
     loanMock.create.mockResolvedValue({ ...withAsset, id: 'loan-new', userId: 'u1', owners: [] });
 
     const result = await createLoan('u1', withAsset as any);
+    // The public demo account never counts as an owner.
+    expect(userMock.findMany.mock.calls[0][0].where.email).toEqual({ not: 'demo@user.local' });
 
     expect(loanMock.create).toHaveBeenCalledWith({
       data: {

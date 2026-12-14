@@ -129,6 +129,13 @@ describe('createUser', () => {
     );
   });
 
+  it('refuses the demo account\'s reserved address, in any case', async () => {
+    await expect(
+      createUser({ name: 'Bob', email: 'Demo@User.local', password: 'pass', role: 'MEMBER' }),
+    ).rejects.toThrow(/reserved for the demo/i);
+    expect(userMock.create).not.toHaveBeenCalled();
+  });
+
   it('provisions a cash account for the new user, atomically with user creation', async () => {
     await createUser({ name: 'Bob', email: 'new@example.com', password: 'pass', role: 'MEMBER' });
     expect((prisma as any).$transaction).toHaveBeenCalled();
@@ -194,6 +201,23 @@ describe('updateUser', () => {
     expect(userMock.update).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 'u1' }, data: { email: MOCK_USER.email, name: 'Same Email' } }),
     );
+  });
+
+  it('keeps the demo on its address and its role, so it stays read-only and sees only its own data', async () => {
+    userMock.findFirst.mockResolvedValue({ ...MOCK_USER, email: 'demo@user.local', role: 'MEMBER' });
+    await expect(updateUser('u1', 'admin-1', { email: 'other@example.com' })).rejects.toThrow(/demo account/i);
+    await expect(updateUser('u1', 'admin-1', { role: 'ADMIN' })).rejects.toThrow(/demo account/i);
+    // Not even its case: the checks that recognise it match the address as stored.
+    await expect(updateUser('u1', 'admin-1', { email: 'DEMO@user.local' })).rejects.toThrow(/demo account/i);
+    expect(userMock.update).not.toHaveBeenCalled();
+    // Its name, colour and active flag can still change, and re-sending its address is fine.
+    await updateUser('u1', 'admin-1', { email: 'demo@user.local', name: 'Demo', role: 'MEMBER', isActive: false });
+    expect(userMock.update).toHaveBeenCalled();
+  });
+
+  it('refuses to give anyone else the demo\'s address', async () => {
+    await expect(updateUser('u1', 'admin-1', { email: 'DEMO@user.local' })).rejects.toThrow(/reserved for the demo/i);
+    expect(userMock.update).not.toHaveBeenCalled();
   });
 
   it('updates user when all checks pass', async () => {

@@ -73,6 +73,8 @@ const shellHandlers = () => [
   http.get(url('/snapshots/net-worth'), () => HttpResponse.json({ data: [] })),
   http.post(url('/snapshots/net-worth'), () => HttpResponse.json({ data: {} })),
   http.post(url('/auth/change-password'), () => HttpResponse.json({ data: {} })),
+  // The sign-in page asks whether a demo account is set up.
+  http.get(url('/auth/demo'), () => HttpResponse.json({ data: null })),
 ];
 
 describe('App routing — ProtectedRoute', () => {

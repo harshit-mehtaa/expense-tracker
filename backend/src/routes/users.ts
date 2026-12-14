@@ -3,6 +3,7 @@ import { requireAuth } from '../middleware/auth';
 import { asyncHandler } from '../utils/asyncHandler';
 import { sendSuccess } from '../utils/response';
 import { prisma } from '../config/prisma';
+import { DEMO_EMAIL } from '../config/demo';
 
 const router = Router();
 router.use(requireAuth);
@@ -29,7 +30,8 @@ router.use(requireAuth);
  */
 router.get('/members', asyncHandler(async (_req, res) => {
   const members = await prisma.user.findMany({
-    where: { isActive: true, deletedAt: null },
+    // Not the demo: no one should share a real loan or property with a public account.
+    where: { isActive: true, deletedAt: null, email: { not: DEMO_EMAIL } },
     select: { id: true, name: true, colorTag: true },
     orderBy: { name: 'asc' },
   });

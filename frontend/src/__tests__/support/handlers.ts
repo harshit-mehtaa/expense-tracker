@@ -53,6 +53,8 @@ export function anonHandlers() {
   return [
     http.post(url('/auth/refresh'), () => new HttpResponse(null, { status: 401 })),
     http.get(url('/auth/me'), () => new HttpResponse(null, { status: 401 })),
+    // The sign-in page asks whether a demo account is set up; by default none is.
+    http.get(url('/auth/demo'), () => HttpResponse.json({ data: null })),
   ];
 }
 

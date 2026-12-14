@@ -8,6 +8,7 @@ import { findActiveLoanSecuring, type RecordSaleInput } from './assetService';
 import type { Prisma, InvestmentType, FDStatus, RDStatus, SIPStatus } from '@prisma/client';
 import { NOMINATION_FOR_AUDIT } from './nominationAudit';
 import { holdingPosition, sumDebits, unitlessSipDebits, type HoldingInput, type HoldingPosition } from '../utils/investmentValue';
+import { DEMO_EMAIL } from '../config/demo';
 
 type Flow = { amount: number; date: Date };
 
@@ -837,7 +838,8 @@ function normalizeRealEstateOwners(defaultUserId: string, owners?: RealEstateOwn
 async function assertActiveRealEstateOwners(owners: RealEstateOwnerInput[]) {
   const ownerIds = owners.map((owner) => owner.userId);
   const activeUsers = await prisma.user.findMany({
-    where: { id: { in: ownerIds }, isActive: true, deletedAt: null },
+    // The demo never co-owns anything: its password is public.
+    where: { id: { in: ownerIds }, isActive: true, deletedAt: null, email: { not: DEMO_EMAIL } },
     select: { id: true },
   });
   const activeIds = new Set(activeUsers.map((user) => user.id));

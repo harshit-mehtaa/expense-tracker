@@ -1,4 +1,5 @@
 import { useForm } from 'react-hook-form';
+import { useQuery } from '@tanstack/react-query';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useNavigate } from 'react-router-dom';
@@ -11,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useState } from 'react';
 import { BUILD_INFO, versionLabel } from '@/lib/appVersion';
+import api from '@/lib/api';
 
 const loginSchema = z.object({
   email: z.string().email('Please enter a valid email'),
@@ -19,17 +21,41 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>;
 
+interface DemoCredentials { email: string; password: string }
+
+/**
+ * The demo account's sign-in, while one is seeded (`make seed-demo`), else
+ * null. Its password is public on purpose: the account holds only made-up data and the
+ * server refuses its changes. A failed check just leaves the hint out.
+ */
+function useDemoCredentials() {
+  return useQuery({
+    queryKey: ['auth', 'demo'],
+    queryFn: async () => (await api.get<{ data: DemoCredentials | null }>('/auth/demo')).data.data,
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const { data: demo } = useDemoCredentials();
 
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormData>({ resolver: zodResolver(loginSchema) });
+
+  const fillDemo = (credentials: DemoCredentials) => {
+    setError(null);
+    setValue('email', credentials.email, { shouldValidate: true });
+    setValue('password', credentials.password, { shouldValidate: true });
+  };
 
   const onSubmit = async (data: LoginFormData) => {
     setError(null);
@@ -105,6 +131,24 @@ export default function LoginPage() {
               {isSubmitting ? 'Signing in...' : 'Sign in'}
             </Button>
           </form>
+
+          {demo && (
+            <div className="mt-5 rounded-2xl border border-dashed border-border bg-muted/40 px-4 py-3.5 text-[13px]">
+              <p className="font-medium text-foreground">Just looking? Try the demo.</p>
+              <p className="mt-0.5 text-muted-foreground">
+                A made-up family member with a year of data. It is read-only: you can look around but not change anything.
+              </p>
+              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+                <dt className="text-muted-foreground">Email</dt>
+                <dd className="font-mono text-foreground">{demo.email}</dd>
+                <dt className="text-muted-foreground">Password</dt>
+                <dd className="font-mono text-foreground">{demo.password}</dd>
+              </dl>
+              <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => fillDemo(demo)}>
+                Fill in the demo
+              </Button>
+            </div>
+          )}
 
           {/* No reset-by-email flow exists; an admin resets passwords in Family settings. */}
           <p className="mt-5 text-center text-[13px] text-muted-foreground">Forgot your password? Ask a family admin to reset it.</p>

@@ -180,9 +180,37 @@ transactions cannot be created without it.
 | `make migrate` | Create a new migration after editing `schema.prisma` |
 | `make generate` | Regenerate the Prisma client after a schema edit while running |
 | `make seed` | Re-run the seed |
+| `make seed-demo` / `make remove-demo` | Create, refresh or remove the read-only demo account |
 | `make backup-db` | Dump the database to `backups/` (gitignored) |
 | `make reset-db` | **Destroys all data** and starts clean |
 | `make build` | Rebuild images from scratch (after dependency changes) |
+
+### A demo account
+
+To let someone look around without seeing the family's money, add a demo member with a
+year of made-up data:
+
+```bash
+make seed-demo
+```
+
+The sign-in page then shows the demo's email (`demo@user.local`) and password, with a
+button that fills them in. The demo is a **member**, and the server refuses every change
+it tries to make, so it can browse but not edit anything, including the family's shared
+categories. Admins cannot change its email or role, give its address to anyone else, or
+make it a co-owner of a loan or property, and it is left out of member pickers. Its
+sign-ins are not written to the activity log. Two things to know before you turn it on:
+
+- **Its made-up money counts in the family's totals.** An admin's "Everyone" views add up
+  every member, the demo included. Look at one person at a time, or remove the demo when
+  you are done showing it.
+- **Anyone who can reach the sign-in page can use it.** It sees only its own made-up data,
+  but it does see the family members' names and the family's category names.
+
+`make seed-demo` again brings the demo's data up to today, replacing all of it. To take it
+away, run `make remove-demo`, which deletes the account and everything it owns; the sign-in
+page stops showing it at once. The seed refuses to touch an existing account at that
+address that is not the demo.
 
 ### Moving data between machines
 

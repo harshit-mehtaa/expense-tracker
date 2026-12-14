@@ -145,6 +145,19 @@ never uses it again, and every container started with `env_file: .env` can read 
 The first sign-in asks for a new password, and the server refuses everything else until
 it is changed. Later starts never touch the account again.
 
+### A demo account (optional)
+
+To show the app without showing the family's money, create the read-only demo member
+(`demo@user.local`) with a year of made-up data:
+
+```bash
+docker compose -f docker-compose.deploy.yml run --rm migrate npm run seed:demo:prod
+```
+
+The sign-in page then shows the demo's email and password. Its made-up money is counted in
+an admin's "Everyone" totals; see README → "A demo account" for what that means. Run the
+same command again to refresh its data, or with `-- --remove` to delete it.
+
 ---
 
 ## Updating to a new version

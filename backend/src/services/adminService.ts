@@ -2,6 +2,9 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '../config/prisma';
 import { AppError } from '../utils/AppError';
 import { ensureCashAccount } from './accountService';
+import { isDemoEmail } from '../config/demo';
+
+const DEMO_ADDRESS_RESERVED = 'That email is reserved for the demo account';
 
 // PII/credential allow-list for the audit trail — excludes passwordHash so it never
 // lands in auditLog.oldValueJson, which getAuditLog() below serves back to any ADMIN.
@@ -47,6 +50,7 @@ export async function createUser(data: {
   panNumberMasked?: string;
   colorTag?: string;
 }) {
+  if (isDemoEmail(data.email)) throw AppError.conflict(DEMO_ADDRESS_RESERVED);
   const exists = await prisma.user.findUnique({ where: { email: data.email } });
   if (exists) throw AppError.conflict('Email already in use');
 
@@ -81,6 +85,20 @@ export async function updateUser(id: string, requesterId: string, data: {
   if (!user) throw AppError.notFound('User');
   if (id === requesterId && data.role !== undefined && data.role !== user.role) {
     throw AppError.badRequest('Cannot change your own role');
+  }
+  // The read-only guard keys on the demo's fixed address (config/demo.ts): moving the
+  // demo off it would make its public password open a writable account, and making it an
+  // admin would show the family's data to anyone. Giving the address to someone else
+  // would lock that person into read-only.
+  if (isDemoEmail(user.email) && (
+    // Exactly as stored: even a change of case would hide it from the checks that match it.
+    (data.email !== undefined && data.email !== user.email)
+    || (data.role !== undefined && data.role !== user.role)
+  )) {
+    throw AppError.badRequest('The demo account’s email and role cannot be changed');
+  }
+  if (data.email && !isDemoEmail(user.email) && isDemoEmail(data.email)) {
+    throw AppError.conflict(DEMO_ADDRESS_RESERVED);
   }
   if (data.email && data.email !== user.email) {
     const conflict = await prisma.user.findUnique({ where: { email: data.email } });

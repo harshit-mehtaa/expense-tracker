@@ -2,9 +2,9 @@
  * Login page — smoke.
  *
  * Deviates from the standard bar in two documented ways:
- *   - Legs 2/3 (loading -> loaded sentinel) do not apply: Login loads no data. It is a
- *     synchronous form. There is no loading affordance to assert and no fixture data to
- *     wait for, so the transition legs are replaced by asserting the form is present.
+ *   - Legs 2/3 (loading -> loaded sentinel) do not apply: the form needs no data. Its one
+ *     request, whether a demo account is set up, only adds a hint below the form, so the
+ *     transition legs are replaced by asserting the form is present.
  *   - Leg 4 (money) does not apply: the page renders no currency.
  *
  * Uses anonHandlers() — Login is an unauthenticated page, and the real AuthProvider
@@ -179,5 +179,54 @@ describe('Login page — smoke', () => {
     expect(screen.getByText(`To the family’s Family Finance at ${window.location.hostname}`)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /passkey/i })).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  describe('the demo account', () => {
+    const demoSet = () => http.get(url('/auth/demo'), () =>
+      HttpResponse.json({ data: { email: 'demo@user.local', password: 'DemoFamily2026' } }));
+
+    it('shows nothing about a demo while none is set up', async () => {
+      mount();
+      await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+      expect(screen.queryByText(/try the demo/i)).toBeNull();
+      expect(screen.queryByRole('button', { name: /fill in the demo/i })).toBeNull();
+    });
+
+    it('shows the demo email and password, and fills both in on request', async () => {
+      const user = userEvent.setup();
+      mount([demoSet()]);
+
+      expect(await screen.findByText(/try the demo/i)).toBeInTheDocument();
+      expect(screen.getByText('demo@user.local')).toBeInTheDocument();
+      expect(screen.getByText('DemoFamily2026')).toBeInTheDocument();
+      expect(screen.getByText(/read-only/i)).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: /fill in the demo/i }));
+      expect(screen.getByLabelText(/email/i)).toHaveValue('demo@user.local');
+      expect(screen.getByLabelText(/^password/i)).toHaveValue('DemoFamily2026');
+    });
+
+    it('signs in with the demo credentials once filled in', async () => {
+      const user = userEvent.setup();
+      let sent: unknown = null;
+      mount([
+        demoSet(),
+        http.post(url('/auth/login'), async ({ request }) => {
+          sent = await request.json();
+          return HttpResponse.json({ data: { user: ADMIN_USER, accessToken: 'new-token' } });
+        }),
+      ]);
+
+      await user.click(await screen.findByRole('button', { name: /fill in the demo/i }));
+      await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+      await waitFor(() => expect(sent).toEqual({ email: 'demo@user.local', password: 'DemoFamily2026' }));
+    });
+
+    it('keeps the form usable when the demo check fails', async () => {
+      mount([http.get(url('/auth/demo'), () => HttpResponse.json({ message: 'down' }, { status: 500 }))]);
+      await screen.findByRole('heading', { level: 1, name: 'Sign in' });
+      expect(screen.queryByText(/try the demo/i)).toBeNull();
+      expect(screen.getByRole('button', { name: /^sign in$/i })).toBeEnabled();
+    });
   });
 });

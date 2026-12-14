@@ -323,6 +323,15 @@ describe('sign-in activity', () => {
     expect(audit).toHaveBeenCalledWith(securityRow('SIGN_IN', 'u1', 'u1', { newDevice: true }));
   });
 
+  it('records nothing for the public demo account signing in or out: anyone can', async () => {
+    userMock.findUnique.mockResolvedValue({ ...MOCK_USER, email: 'demo@user.local' });
+    await expect(login('demo@user.local', 'correct-pass')).resolves.toMatchObject({ tokens: expect.any(Object) });
+    verifyRefresh.mockReturnValue({ userId: 'u1', email: 'demo@user.local', role: 'MEMBER' });
+    await logout('demo-refresh-token');
+    expect(newDevice).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
   it('records a wrong password against the account, by nobody', async () => {
     bcryptCompare.mockResolvedValue(false);
     await expect(login('test@x.com', 'wrong')).rejects.toThrow(/invalid/i);

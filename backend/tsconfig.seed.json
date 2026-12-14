@@ -1,7 +1,8 @@
 {
-  // Compiles the seed to plain JS for the production image, which has no tsx (a dev
-  // dependency): `node dist-seed/prisma/seed.js`. It emits the seed and what it imports
-  // from src (utils/categoryStyle) under dist-seed/, keeping the relative paths.
+  // Compiles the seeds to plain JS for the production image, which has no tsx (a dev
+  // dependency): `node dist-seed/prisma/seed.js` and `node dist-seed/prisma/seed-demo.js`.
+  // It emits them and what they import from src (utils/categoryStyle, utils/loanMath,
+  // config/demoAccount) under dist-seed/, keeping the relative paths.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "rootDir": ".",
@@ -10,5 +11,5 @@
     "declarationMap": false,
     "sourceMap": false
   },
-  "include": ["prisma/seed.ts"]
+  "include": ["prisma/seed.ts", "prisma/seed-demo.ts"]
 }
