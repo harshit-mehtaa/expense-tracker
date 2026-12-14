@@ -1,17 +1,10 @@
 import { Card, CardHead } from '@/components/ui/card';
 import { formatINRShort, formatINRWhole } from '@/lib/indianFormat';
 import { monthLabel } from '@/lib/financialYear';
+import { niceMax } from '@/lib/chartScale';
 
 const W = 600;
 const H = 200;
-
-/** A round axis top above `v`: 1, 2, 2.5 or 5 times a power of ten. */
-function niceMax(v: number): number {
-  if (v <= 0) return 1000;
-  const p = 10 ** Math.floor(Math.log10(v));
-  const step = [1, 2, 2.5, 5, 10].find((m) => m * p >= v) ?? 10;
-  return step * p;
-}
 
 const rupees = (v: number) => `₹${formatINRWhole(Math.round(v))}`;
 
@@ -67,7 +60,7 @@ export function BurnDown({ month, budget, daily, today, inProgress }: {
   );
 
   return (
-    <Card role="region" aria-labelledby="burn-title">
+    <Card role="region" aria-labelledby="burn-title" className="p-5 sm:p-6">
       <CardHead
         id="burn-title"
         title={inProgress ? `${name} so far` : name}

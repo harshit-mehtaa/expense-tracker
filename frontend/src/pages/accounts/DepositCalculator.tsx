@@ -50,7 +50,7 @@ export function DepositCalculator() {
   };
 
   return (
-    <Card role="region" aria-labelledby="calculator-title">
+    <Card role="region" aria-labelledby="calculator-title" className="p-5 sm:p-6">
       <CardHead id="calculator-title" title="Maturity calculator" sub="Quarterly compounding, as Indian banks quote it" />
       <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-5">

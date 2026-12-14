@@ -394,7 +394,7 @@ export default function BudgetsPage() {
                 sub={lastMonthRange}
                 action={<Link to="/reports" className={textLinkClass}>Full report</Link>}
               />
-              <Card>
+              <Card className="p-5 sm:p-6">
                 {recapSpent === 0 ? (
                   <p className="text-sm text-muted-foreground">
                     Nothing was spent against your monthly budgets in {monthLabel(lastMonth, 'short')}.

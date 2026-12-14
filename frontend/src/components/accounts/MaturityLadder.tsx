@@ -38,7 +38,7 @@ export function MaturityLadder({ deposits, colorOf, now }: {
   const count = (n: number) => `${n} deposit${n === 1 ? '' : 's'}`;
 
   return (
-    <Card role="region" aria-labelledby="ladder-title">
+    <Card role="region" aria-labelledby="ladder-title" className="p-5 sm:p-6">
       <CardHead
         id="ladder-title"
         title="When deposits mature"

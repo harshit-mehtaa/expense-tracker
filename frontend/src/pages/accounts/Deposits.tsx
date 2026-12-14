@@ -227,7 +227,7 @@ export function DepositsPanel({ viewUserId, isViewingFamilyWide, adding, onAddin
           }))}
         />
       )}
-      <Card>
+      <Card className="p-5 sm:p-6">
         {rows.length === 0 ? (
           <EmptyState
             icon={PiggyBank}
