@@ -28,6 +28,7 @@ import { createRecurringRule } from '@/api/recurring';
 import { parseTagInput } from '@/lib/tags';
 import { nextMonthlyAfter } from '@/lib/monthly';
 import { keptBalanceToast, type StatementBalanceKept } from '@/api/imports';
+import { AddTransactionPreview } from '@/components/transactions/AddTransactionPreview';
 
 /** Fields the app may fill from the merchant's history, while the user has not set them. */
 type FillableField = 'categoryId' | 'paymentMode' | 'tags';
@@ -426,16 +427,38 @@ export function AddTransactionModal({
   const paidLabel = selectedType === 'INCOME' ? 'Received in' : 'Paid from';
   const categoryNote = filledNote('categoryId');
 
+  // The live preview's inputs: the account as chosen (Cash in hand is the member's cash
+  // account, when they have one yet) and the owner's budgets.
+  const findAccount = (id: string) => (id === CASH
+    ? allAccounts.find((a: any) => a.isCashAccount)
+    : accounts.find((a: any) => a.id === id));
+  const previewAmount = Number(watch('amount'));
+  const previewDate = watch('date') || toDateInputValue(new Date());
+  const ownerBudgets = budgetActuals.filter((b) => b.userId === owner);
+
   return (
     <Dialog
       title="Add transaction"
       subtitle="Or press ⌘K and type “450 swiggy dinner”"
+      size="wide"
       onClose={onClose}
       onSubmit={submit}
       footerStart={(
         <Link to="/transactions?tab=import" onClick={onClose} className="font-semibold text-primary-text hover:underline">
           Import a statement instead
         </Link>
+      )}
+      preview={(
+        <AddTransactionPreview
+          kind={selectedType}
+          amount={previewAmount}
+          date={previewDate}
+          categoryId={categoryId}
+          categoryName={categories.find((c: any) => c.id === categoryId)?.name}
+          account={bankAccountId ? findAccount(bankAccountId) : undefined}
+          toAccount={transferToAccountId ? findAccount(transferToAccountId) : undefined}
+          budgets={ownerBudgets}
+        />
       )}
       footer={(
         <>

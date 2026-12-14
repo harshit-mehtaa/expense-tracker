@@ -77,6 +77,27 @@ describe('AddTransactionModal — the form', () => {
     expect(screen.getByLabelText(/^Paid from/)).toBeInTheDocument();
   });
 
+  it('a live preview beside the form follows the amount, the category’s budget and the account', async () => {
+    const user = userEvent.setup();
+    const food: BudgetActualItem = {
+      id: 'b-food', userId: 'u-admin', categoryId: 'cat-food', amount: 10000, period: 'MONTHLY', fyYear: null,
+      category: { id: 'cat-food', name: 'Food', color: null, icon: null },
+      actual: 9000, remaining: 1000, pctUsed: 90,
+    };
+    renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[food]} />, { route: '/', handlers: formHandlers() });
+    const preview = screen.getByRole('complementary', { name: 'Live preview' });
+    expect(within(preview).getByText('Choose a category to see its budget.')).toBeInTheDocument();
+
+    await fillMinimalForm(user);
+    // The ₹500 typed: Food goes from ₹9,000 to ₹9,500 of ₹10,000, the account down by ₹500.
+    expect(within(preview).getByText('Food envelope')).toBeInTheDocument();
+    expect(within(preview).getByText('Spent').parentElement).toHaveTextContent(/₹9,000.*₹9,500/);
+    expect(within(preview).getByText(/HDFC Bank.* balance/).parentElement).toHaveTextContent(/₹1,25,000.*₹1,24,500/);
+
+    await user.type(amount(), '0');
+    expect(within(preview).getByText('This takes Food over budget.')).toBeInTheDocument();
+  });
+
   it('starts on Income for defaultType="INCOME": income categories only, "Received in", "Save income"', async () => {
     renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} defaultType="INCOME" />, { route: '/', handlers: formHandlers() });
     expect(kind('Income')).toHaveAttribute('aria-pressed', 'true');

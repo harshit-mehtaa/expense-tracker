@@ -120,14 +120,23 @@ async function openEdit(user: User, name = 'Netflix') {
   await screen.findByRole('heading', { name: 'Edit subscription' });
 }
 
-/** The table row for a subscription. */
-const rowFor = (name: string) => screen.getByRole('row', { name: new RegExp(name) });
+/** The card for a subscription, named by its title. */
+const cardFor = (name: string) => screen.getByRole('article', { name });
 
-/** One cell of that row, by its column heading. */
-function cellFor(name: string, column: 'Subscription' | 'Price' | 'Monthly cost' | 'Next charge' | 'Paid from' | 'Status') {
-  const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
-  return within(rowFor(name)).getAllByRole('cell')[headers.indexOf(column)];
+/**
+ * One part of that card: its price ("Price"), the line under the name ("Subscription"),
+ * or a labelled row of its details by the row's label.
+ */
+function cellFor(name: string, part: 'Subscription' | 'Price' | 'Renews' | 'Trial ends' | 'Works out to' | 'Charged to' | 'Status') {
+  const card = cardFor(name);
+  if (part === 'Price') return card.querySelector('[data-price]') as HTMLElement;
+  if (part === 'Subscription') return card.querySelector('button')!.parentElement as HTMLElement;
+  const dt = within(card).getByText(part, { selector: 'dt' });
+  return dt.nextElementSibling as HTMLElement;
 }
+
+/** A banner above the cards, found by the text in it. */
+const banner = (text: RegExp) => screen.getAllByRole('note').find((n) => text.test(n.textContent ?? ''));
 
 /** A summary tile, by its label. */
 function tile(label: string) {
@@ -156,9 +165,10 @@ describe('Subscriptions page — smoke', () => {
     renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
     await screen.findByRole('button', { name: 'Netflix' });
 
-    expect(cellFor('Netflix', 'Price')).toHaveTextContent('₹649 / month');
-    expect(cellFor('Netflix', 'Monthly cost')).toHaveTextContent('₹649');
-    expect(cellFor('Netflix', 'Next charge')).toHaveTextContent('1 Sep');
+    expect(cellFor('Netflix', 'Price')).toHaveTextContent('₹649a month');
+    // A monthly price is already the monthly cost: no "works out to" line.
+    expect(within(cardFor('Netflix')).queryByText('Works out to')).not.toBeInTheDocument();
+    expect(cellFor('Netflix', 'Renews')).toHaveTextContent('01/09/2026');
     // Annualised: 649 x 12 = 7,788 — the number that decides whether it is worth keeping.
     expect(tile('Per year')).toHaveTextContent('₹7,788');
     expect(tile('Per month')).toHaveTextContent('₹649');
@@ -173,13 +183,12 @@ describe('Subscriptions page — smoke', () => {
     expect(tile('Per year')).not.toHaveTextContent('7,788');
   });
 
-  it('renders list dates as "D Mon", not dd/mm/yyyy', async () => {
-    // Replaces the old "dates as dd/mm/yyyy" check: the table now uses the short form.
+  it('renders card dates as dd/mm/yyyy, as the mock does', async () => {
     renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
     await screen.findByRole('button', { name: 'Netflix' });
 
-    expect(screen.getByText('1 Sep')).toBeInTheDocument();
-    expect(screen.queryByText('01/09/2026')).not.toBeInTheDocument();
+    expect(screen.getByText('01/09/2026')).toBeInTheDocument();
+    expect(screen.queryByText('1 Sep')).not.toBeInTheDocument();
   });
 
   it('links to the cancellation page from the edit dialog', async () => {
@@ -207,7 +216,8 @@ describe('Subscriptions page — smoke', () => {
     });
     await screen.findByRole('button', { name: 'Netflix' });
 
-    expect(cellFor('Netflix', 'Next charge')).toHaveTextContent('15 Sep');
+    expect(cellFor('Netflix', 'Trial ends')).toHaveTextContent('15/09/2030');
+    expect(within(cardFor('Netflix')).queryByText('Renews')).not.toBeInTheDocument();
     expect(cellFor('Netflix', 'Status')).toHaveTextContent(/Trial ends in \d+ days/);
   });
 
@@ -228,7 +238,7 @@ describe('Subscriptions page — smoke', () => {
 
     // The accessible name inserts a space after each amount's <span>; the visible text
     // does not, so check both.
-    const warning = within(cellFor('Netflix', 'Status'))
+    const warning = within(cardFor('Netflix'))
       .getByRole('button', { name: /charged ₹799(\.00)?\s*, not ₹649(\.00)?\s*· record the new price/i });
     expect(warning).toHaveTextContent(/^Charged ₹799(\.00)?, not ₹649(\.00)? · record the new price$/);
     await user.click(warning);
@@ -661,7 +671,7 @@ describe('Subscriptions page — payment method', () => {
     });
 
     await screen.findByRole('button', { name: 'Netflix' });
-    expect(cellFor('Netflix', 'Paid from')).toHaveTextContent('HDFC Bank ··4821 · UPI');
+    expect(cellFor('Netflix', 'Charged to')).toHaveTextContent('HDFC Bank ··4821 · UPI');
   });
 
   it('names the category under a subscription that has no vendor or notes', async () => {
@@ -689,7 +699,7 @@ describe('Subscriptions page — payment method', () => {
     });
 
     await screen.findByRole('button', { name: 'Netflix' });
-    expect(cellFor('Netflix', 'Paid from')).toHaveTextContent('Not set');
+    expect(cellFor('Netflix', 'Charged to')).toHaveTextContent('Not set');
   });
 
   it('prefills the payment method when editing, rather than silently clearing it', async () => {
@@ -901,13 +911,20 @@ describe('Subscriptions page — summary tiles, footer and status', () => {
     expect(tile('Per month')).toHaveTextContent('2 active');
     expect(tile('Per year')).toHaveTextContent('₹9,287');
     expect(tile('Per year')).toHaveTextContent('If nothing changes');
-    // Hotstar's trial ends before iCloud's.
-    expect(tile('Trial ending')).toHaveTextContent('Hotstar');
-    expect(tile('Trial ending')).toHaveTextContent('Turns paid on 25 Jun');
+    expect(tile('Active subscriptions')).toHaveTextContent('2');
+    expect(tile('Active subscriptions')).toHaveTextContent('+ 2 on a free trial');
+    // One banner per trial, the soonest first: Hotstar's ends before iCloud's.
+    const trials = screen.getAllByRole('note').filter((n) => /free trial ends/.test(n.textContent ?? ''));
+    expect(trials.map((n) => n.textContent)).toEqual([
+      expect.stringContaining('Hotstar’s free trial ends 25/06/2026'),
+      expect.stringContaining('iCloud’s free trial ends 10/07/2026'),
+    ]);
+    expect(within(trials[1]).getByRole('button', { name: 'Review iCloud' })).toBeInTheDocument();
     // Prime (₹300 a month → ₹3,600 a year) was cancelled this FY; Zee5 last FY.
-    expect(tile('Cancelled this year')).toHaveTextContent('₹3,600 saved');
-    expect(tile('Cancelled this year')).toHaveTextContent('Prime');
-    expect(tile('Cancelled this year')).not.toHaveTextContent('Zee5');
+    const cancelled = banner(/Cancelled this year/)!;
+    expect(cancelled).toHaveTextContent('₹3,600');
+    expect(cancelled).toHaveTextContent('Prime');
+    expect(cancelled).not.toHaveTextContent('Zee5');
   });
 
   it('works out a cancelled subscription\'s saving from its newest price, whatever order the prices come in', async () => {
@@ -922,7 +939,7 @@ describe('Subscriptions page — summary tiles, footer and status', () => {
     };
     renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers([raised]) });
     await screen.findByRole('button', { name: 'Prime' });
-    expect(tile('Cancelled this year')).toHaveTextContent('₹6,000 saved');
+    expect(banner(/Cancelled this year/)).toHaveTextContent('saving ₹6,000 a year');
   });
 
   it('counts several cancellations this year instead of naming one', async () => {
@@ -931,8 +948,8 @@ describe('Subscriptions page — summary tiles, footer and status', () => {
     renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers([PRIME_CANCELLED, second]) });
     await screen.findByRole('button', { name: 'Prime' });
 
-    expect(tile('Cancelled this year')).toHaveTextContent('₹4,800 saved');
-    expect(tile('Cancelled this year')).toHaveTextContent('2 subscriptions');
+    expect(banner(/Cancelled this year/)).toHaveTextContent('Prime, SonyLIV');
+    expect(banner(/Cancelled this year/)).toHaveTextContent('saving ₹4,800 a year');
   });
 
   it('says plainly when there are no trials and nothing cancelled', async () => {
@@ -940,8 +957,8 @@ describe('Subscriptions page — summary tiles, footer and status', () => {
     renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
     await screen.findByRole('button', { name: 'Netflix' });
 
-    expect(tile('Trial ending')).toHaveTextContent('No trials running');
-    expect(tile('Cancelled this year')).toHaveTextContent('Nothing cancelled since 1 April');
+    expect(tile('Active subscriptions')).toHaveTextContent('No trials running');
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 
   it('footer counts active and trial subscriptions, and its monthly total includes trials', async () => {
@@ -949,7 +966,7 @@ describe('Subscriptions page — summary tiles, footer and status', () => {
     renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers(ALL) });
     await screen.findByRole('button', { name: 'Netflix' });
 
-    const footer = screen.getAllByRole('rowgroup').at(-1)!;
+    const footer = screen.getByTestId('subscriptions-total');
     // ₹774 paying + (2,388 + 1,188) / 12 = ₹298 of trials.
     expect(footer).toHaveTextContent('2 active + 2 trials');
     expect(footer).toHaveTextContent('₹1,072');
@@ -962,7 +979,7 @@ describe('Subscriptions page — summary tiles, footer and status', () => {
     });
     await screen.findByRole('button', { name: 'Netflix' });
 
-    expect(screen.getAllByRole('rowgroup').at(-1)).toHaveTextContent(/1 active \+ 1 trial(?!s)/);
+    expect(screen.getByTestId('subscriptions-total')).toHaveTextContent(/1 active \+ 1 trial(?!s)/);
   });
 
   it('counts down to the end of a trial', async () => {
@@ -984,19 +1001,19 @@ describe('Subscriptions page — summary tiles, footer and status', () => {
     expect(cellFor('Charlie', 'Status')).toHaveTextContent('Trial ends today');
     expect(cellFor('Delta', 'Status')).toHaveTextContent('Trial ended');
     // Next charge is the day the trial turns paid.
-    expect(cellFor('Alpha', 'Next charge')).toHaveTextContent('25 Jun');
+    expect(cellFor('Alpha', 'Trial ends')).toHaveTextContent('25/06/2026');
   });
 
   it('a cancelled row says when, and shows no monthly cost, next charge or account', async () => {
     renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers([PRIME_CANCELLED]) });
     await screen.findByRole('button', { name: 'Prime' });
 
-    expect(cellFor('Prime', 'Status')).toHaveTextContent('Cancelled 10 May');
-    expect(cellFor('Prime', 'Monthly cost')).toHaveTextContent('—');
-    expect(cellFor('Prime', 'Next charge')).toHaveTextContent('—');
-    expect(cellFor('Prime', 'Paid from')).toHaveTextContent('—');
+    expect(cellFor('Prime', 'Status')).toHaveTextContent('Cancelled 10/05/2026');
+    expect(within(cardFor('Prime')).queryByText('Works out to')).not.toBeInTheDocument();
+    expect(cellFor('Prime', 'Renews')).toHaveTextContent('—');
+    expect(cellFor('Prime', 'Charged to')).toHaveTextContent('—');
     // The price it had stays on show.
-    expect(cellFor('Prime', 'Price')).toHaveTextContent('₹300 / month');
+    expect(cellFor('Prime', 'Price')).toHaveTextContent('₹300a month');
   });
 
   it('an active row reads "Active"', async () => {
@@ -1012,6 +1029,25 @@ describe('Subscriptions page — summary tiles, footer and status', () => {
 
     // 499 → 649 from July 2026 (the prices arrive newest first; order must not matter).
     expect(cellFor('Netflix', 'Status')).toHaveTextContent('Up from ₹499 in Jul');
+  });
+
+  it('a yearly plan says what it works out to a month', async () => {
+    renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers([SPOTIFY_YEARLY]) });
+    await screen.findByRole('button', { name: 'Spotify' });
+
+    expect(cellFor('Spotify', 'Price')).toHaveTextContent('₹1,499a year');
+    expect(cellFor('Spotify', 'Works out to')).toHaveTextContent('₹125 a month');
+  });
+
+  it('names the owner on each card in the family view, and not once a member is chosen', async () => {
+    const { unmount } = renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', user: ADMIN_USER, handlers: handlers() });
+    await screen.findByRole('button', { name: 'Netflix' });
+    await waitFor(() => expect(cellFor('Netflix', 'Subscription')).toHaveTextContent(/^NetflixRavi/));
+    unmount();
+
+    renderPage(<Harness viewUserId="u-member" />, { route: '/subscriptions', user: ADMIN_USER, handlers: handlers() });
+    await screen.findByRole('button', { name: 'Netflix' });
+    expect(cellFor('Netflix', 'Subscription')).not.toHaveTextContent('Ravi');
   });
 
   it('says nothing about a price move with a single price on record, or once cancelled', async () => {

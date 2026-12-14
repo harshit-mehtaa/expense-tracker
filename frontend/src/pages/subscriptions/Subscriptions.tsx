@@ -3,14 +3,17 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { CalendarClock, Trash2, ExternalLink, TrendingUp } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { AlertTriangle, CalendarClock, CheckCircle2, Trash2, ExternalLink, TrendingUp } from 'lucide-react';
+import { Button, SmallButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatINRWhole } from '@/lib/indianFormat';
 import { Label } from '@/components/ui/label';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { StatTile } from '@/components/shared/StatTile';
-import { MerchantTile } from '@/components/transactions/MerchantTile';
+import { SectionHead, KV } from '@/components/shared/SectionHead';
+import { Card } from '@/components/ui/card';
+import { Amount } from '@/components/home/homeParts';
+import { firstName } from '@/lib/memberAvatar';
 import { Dialog } from '@/components/shared/Dialog';
 import { AddSubscriptionDialog } from '@/components/subscriptions/AddSubscriptionDialog';
 import {
@@ -72,11 +75,11 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const PER_YEAR: Record<Frequency, number> = { DAILY: 365, WEEKLY: 52, MONTHLY: 12, QUARTERLY: 4, YEARLY: 1 };
 const UNIT: Record<Frequency, string> = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month', QUARTERLY: 'quarter', YEARLY: 'year' };
 
-/** "4 Jan" from an ISO date; the date part is the date (no zone shift). */
+/** dd/mm/yyyy from an ISO date; the date part is the date (no zone shift). */
 function shortDate(iso?: string | null): string {
   if (!iso) return '—';
-  const [, m, d] = iso.slice(0, 10).split('-').map(Number);
-  return `${d} ${MONTHS[m - 1]}`;
+  const [y, m, d] = iso.slice(0, 10).split('-');
+  return `${d}/${m}/${y}`;
 }
 
 /** Whole days from today to an ISO date (negative once it has passed). */
@@ -161,7 +164,8 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
   const { toast } = useToast();
   // Role only — never the hook's own selection state, which this page must not read in
   // place of the `viewUserId` prop.
-  const { isAdmin } = useMemberSelector();
+  const { isAdmin, members } = useMemberSelector();
+  const showOwner = isAdmin && !viewUserId;
   const [editing, setEditing] = useState<Subscription | null>(null);
   const [pricingFor, setPricingFor] = useState<Subscription | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -327,9 +331,6 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
   const trials = subscriptions.filter((s) => s.status === 'TRIALING');
   const perYear = paying.reduce((sum, s) => sum + yearlyCost(s), 0);
   const perMonth = Math.round(perYear / 12);
-  const nextTrial = [...trials]
-    .filter((s) => s.trialEndDate)
-    .sort((a, b) => a.trialEndDate!.localeCompare(b.trialEndDate!))[0];
   const fy = getCurrentFY();
   const cancelledThisYear = subscriptions.filter(
     (s) => s.status === 'CANCELLED' && s.cancelledAt && getFYFromDate(new Date(s.cancelledAt)) === fy,
@@ -348,130 +349,147 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
         <p className="text-sm text-muted-foreground">Choose a member in the sidebar to add a subscription.</p>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile label="Per month" dot="bg-violet" value={rupees(perMonth)} note={`${paying.length} active`} />
-        <StatTile label="Per year" value={rupees(perYear)} note="If nothing changes" />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <StatTile label="Per month" value={<Amount v={perMonth} />} note={`${paying.length} active`} />
+        <StatTile label="Per year" value={<Amount v={perYear} />} note="If nothing changes" />
         <StatTile
-          label="Trial ending"
-          dot="bg-warning"
-          value={nextTrial ? nextTrial.name : '—'}
-          note={nextTrial ? `Turns paid on ${shortDate(nextTrial.trialEndDate)}` : 'No trials running'}
-        />
-        <StatTile
-          label="Cancelled this year"
-          dot="bg-success"
-          value={cancelledThisYear.length ? `${rupees(saved)} saved` : '—'}
-          note={cancelledThisYear.length === 0
-            ? 'Nothing cancelled since 1 April'
-            : cancelledThisYear.length === 1 ? cancelledThisYear[0].name : `${cancelledThisYear.length} subscriptions`}
+          label="Active subscriptions"
+          className="col-span-2 lg:col-span-1"
+          value={paying.length}
+          note={trials.length === 0 ? 'No trials running' : `+ ${trials.length} on a free trial`}
         />
       </div>
 
-      <section data-card="" aria-labelledby="subscriptions-title" className="rounded-2xl border border-border bg-card p-5 sm:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="subscriptions-title" className="eyebrow">Subscriptions</h2>
-          <p className="text-sm text-muted-foreground">Each charge is added to Transactions on its date</p>
+      {/* The mock's amber "idle" banners need a last-used date the app does not record.
+          The same banner carries what the app does know and can act on: a free trial
+          about to turn into a charge. */}
+      {trials.filter((t) => t.trialEndDate).sort((a, b) => a.trialEndDate!.localeCompare(b.trialEndDate!)).map((t) => {
+        const freq = t.recurringRule?.frequency;
+        return (
+          <div key={t.id} role="note" className="flex flex-col gap-3 rounded-[20px] border border-caution/50 bg-caution/10 p-4 sm:flex-row sm:items-center">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-caution-ink" aria-hidden="true" />
+            <p className="flex-1 text-[14px]">
+              <span className="font-semibold">{t.name}</span>’s free trial ends {shortDate(t.trialEndDate)}.
+              {t.currentPrice !== null && freq && (
+                <> After that it costs <Amount v={t.currentPrice} className="font-semibold" /> a {UNIT[freq]}.</>
+              )}
+            </p>
+            <SmallButton type="button" onClick={() => startEdit(t)}>Review {t.name}</SmallButton>
+          </div>
+        );
+      })}
+      {cancelledThisYear.length > 0 && (
+        <div role="note" className="flex items-center gap-3 rounded-[20px] border border-success/40 bg-success/10 p-4">
+          <CheckCircle2 className="h-5 w-5 shrink-0 text-success-ink" aria-hidden="true" />
+          <p className="flex-1 text-[14px]">
+            Cancelled this year: <span className="font-semibold">{cancelledThisYear.map((c) => c.name).join(', ')}</span>, saving{' '}
+            <Amount v={saved} className="font-semibold" /> a year.
+          </p>
         </div>
+      )}
+
+      <section aria-labelledby="subscriptions-title">
+        <SectionHead
+          id="subscriptions-title"
+          title="Subscriptions"
+          sub={subscriptions.length === 0
+            ? 'Each charge is added to Transactions on its date'
+            : <span data-testid="subscriptions-total">{paying.length} active{trials.length > 0 && ` + ${trials.length} trial${trials.length === 1 ? '' : 's'}`}, <Amount v={monthlyWithTrials} /> a month. Each charge is added to Transactions on its date.</span>}
+        />
 
         {subscriptions.length === 0 ? (
-          <div className="mt-4 rounded-xl border border-dashed border-border p-10 text-center text-muted-foreground">
+          <Card className="p-10 text-center text-muted-foreground">
             <CalendarClock className="mx-auto mb-2 h-8 w-8 opacity-50" aria-hidden="true" />
             <p>No subscriptions yet.</p>
             <p className="text-sm">Add Netflix, Spotify, iCloud — anything that bills you on a schedule.</p>
-          </div>
+          </Card>
         ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[820px] text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-xs font-semibold text-muted-foreground">
-                  <th className="py-2.5 pl-3">Subscription</th>
-                  <th className="py-2.5 pr-6 text-right">Price</th>
-                  <th className="py-2.5 pr-6 text-right">Monthly cost</th>
-                  <th className="py-2.5">Next charge</th>
-                  <th className="py-2.5">Paid from</th>
-                  <th className="py-2.5">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {subscriptions.map((s) => {
-                  const rule = s.recurringRule;
-                  const cancelled = s.status === 'CANCELLED';
-                  const freq = rule?.frequency;
-                  const sub = [s.vendor, s.notes].filter(Boolean).join(' · ') || rule?.category?.name || '';
-                  const account = rule?.bankAccount;
-                  const move = priceMove(s);
-                  return (
-                    <tr key={s.id} className={cn('border-b border-border', editing?.id === s.id && 'bg-primary/[0.06]')}>
-                      <td className="py-3.5 pl-3">
-                        <div className="flex items-center gap-3">
-                          <MerchantTile name={s.name} type="EXPENSE" />
-                          <div className="min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => startEdit(s)}
-                              className="max-w-full truncate text-left font-semibold hover:underline"
-                              title="Edit, change the price, cancel or delete"
-                            >
-                              {s.name}
-                            </button>
-                            {sub && <p className="truncate text-xs text-muted-foreground">{sub}</p>}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="whitespace-nowrap py-3.5 pr-6 text-right">
-                        {s.currentPrice !== null ? rupees(s.currentPrice) : '—'}
-                        {freq && <span> / {UNIT[freq]}</span>}
-                      </td>
-                      <td className="py-3.5 pr-6 text-right font-semibold tabular-nums">
-                        {cancelled ? '—' : rupees(yearlyCost(s) / 12)}
-                      </td>
-                      <td className="py-3.5">
-                        {cancelled ? '—' : shortDate(s.status === 'TRIALING' ? s.trialEndDate : s.nextRenewalDate)}
-                      </td>
-                      <td className="py-3.5">
-                        {cancelled || !account
-                          ? <span className="text-muted-foreground">{cancelled ? '—' : 'Not set'}</span>
-                          : <>
-                              {account.bankName}
-                              {account.accountNumberLast4 && ` ··${account.accountNumberLast4}`}
-                              {rule?.paymentMode && <span className="text-muted-foreground"> · {paymentModeLabel(rule.paymentMode)}</span>}
-                            </>}
-                      </td>
-                      <td className="py-3.5">
-                        <StatusPill s={s} />
-                        {move && !cancelled && (
-                          <p className={cn('mt-1 text-xs', move.up ? 'text-warning-ink' : 'text-muted-foreground')}>{move.text}</p>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {subscriptions.map((s) => {
+              const rule = s.recurringRule;
+              const cancelled = s.status === 'CANCELLED';
+              const freq = rule?.frequency;
+              const sub = [s.vendor, s.notes].filter(Boolean).join(' · ') || rule?.category?.name || '';
+              const account = rule?.bankAccount;
+              const move = priceMove(s);
+              const owner = showOwner ? members.find((m) => m.id === s.userId) : undefined;
+              const titleId = `sub-${s.id}-name`;
+              return (
+                <Card
+                  key={s.id}
+                  role="article"
+                  aria-labelledby={titleId}
+                  className={cn('p-5', editing?.id === s.id && 'ring-2 ring-primary/40', cancelled && 'opacity-75')}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet/10 text-[15px] font-semibold text-violet-ink">
+                        {[...s.name][0]?.toUpperCase()}
+                      </span>
+                      <div className="min-w-0">
+                        <button
+                          id={titleId}
+                          type="button"
+                          onClick={() => startEdit(s)}
+                          className="max-w-full truncate text-left font-medium hover:underline"
+                          title="Edit, change the price, cancel or delete"
+                        >
+                          {s.name}
+                        </button>
+                        {(owner || sub) && (
+                          <p className="truncate text-[12.5px] text-muted-foreground">
+                            {[owner ? firstName(owner.name) : null, sub || null].filter(Boolean).join(' · ')}
+                          </p>
                         )}
-                        {/* The honest use of transaction data: it cannot say whether you
-                            used the service, but it can say the vendor charged more than
-                            you have on record. */}
-                        {s.usage.priceMismatch && (
-                          <button
-                            type="button"
-                            onClick={() => openPriceChange(s)}
-                            className="mt-1 block text-left text-xs text-caution-ink underline"
-                            title={`Charged on ${formatDate(s.usage.priceMismatch.date)}`}
-                          >
-                            Charged <INRDisplay amount={s.usage.priceMismatch.charged} className="inline" />, not{' '}
-                            <INRDisplay amount={s.usage.priceMismatch.expected} className="inline" /> · record the new price
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr className="border-t-2 border-border font-semibold">
-                  <td className="py-3.5 pl-3">
-                    {paying.length} active{trials.length > 0 && ` + ${trials.length} trial${trials.length === 1 ? '' : 's'}`}
-                  </td>
-                  <td />
-                  <td className="py-3.5 pr-6 text-right tabular-nums">{rupees(monthlyWithTrials)}</td>
-                  <td colSpan={3} />
-                </tr>
-              </tfoot>
-            </table>
+                      </div>
+                    </div>
+                    <p className="shrink-0 text-right" data-price="">
+                      {s.currentPrice !== null
+                        ? <Amount v={s.currentPrice} className="font-display text-[18px] font-semibold" />
+                        : <span className="font-display text-[18px] font-semibold">—</span>}
+                      {freq && <span className="block text-[12px] text-muted-foreground">a {UNIT[freq]}</span>}
+                    </p>
+                  </div>
+                  <dl className="mt-4 border-t border-border pt-2">
+                    <KV k={cancelled ? 'Renews' : s.status === 'TRIALING' ? 'Trial ends' : 'Renews'}>
+                      <span className="tabular-nums">{cancelled ? '—' : shortDate(s.status === 'TRIALING' ? s.trialEndDate : s.nextRenewalDate)}</span>
+                    </KV>
+                    {!cancelled && freq && freq !== 'MONTHLY' && (
+                      <KV k="Works out to"><Amount v={yearlyCost(s) / 12} /> a month</KV>
+                    )}
+                    <KV k="Charged to">
+                      {cancelled || !account
+                        ? <span className="text-muted-foreground">{cancelled ? '—' : 'Not set'}</span>
+                        : <>
+                            {account.bankName}
+                            {account.accountNumberLast4 && ` ··${account.accountNumberLast4}`}
+                            {rule?.paymentMode && <span className="font-normal text-muted-foreground"> · {paymentModeLabel(rule.paymentMode)}</span>}
+                          </>}
+                    </KV>
+                    <KV k="Status">
+                      <StatusPill s={s} />
+                      {move && !cancelled && (
+                        <span className={cn('mt-1 block text-xs font-normal', move.up ? 'text-warning-ink' : 'text-muted-foreground')}>{move.text}</span>
+                      )}
+                    </KV>
+                  </dl>
+                  {/* The honest use of transaction data: it cannot say whether you used
+                      the service, but it can say the vendor charged more than you have on
+                      record. */}
+                  {s.usage.priceMismatch && (
+                    <button
+                      type="button"
+                      onClick={() => openPriceChange(s)}
+                      className="mt-2 block text-left text-xs text-caution-ink underline"
+                      title={`Charged on ${formatDate(s.usage.priceMismatch.date)}`}
+                    >
+                      Charged <INRDisplay amount={s.usage.priceMismatch.charged} className="inline" />, not{' '}
+                      <INRDisplay amount={s.usage.priceMismatch.expected} className="inline" /> · record the new price
+                    </button>
+                  )}
+                </Card>
+              );
+            })}
           </div>
         )}
       </section>

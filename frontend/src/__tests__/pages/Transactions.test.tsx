@@ -607,44 +607,54 @@ describe('Recurring tab — summary, filters and rows', () => {
     localStorage.setItem(HIDE_AMOUNTS_KEY, '1');
     renderRules();
     await screen.findByRole('button', { name: 'Salary' });
-    expect(tile('Coming in each month')).toHaveTextContent('₹••••');
-    expect(tile('Coming in each month')).not.toHaveTextContent('3,18,000');
-    expect(tile('Going out each month')).toHaveTextContent('₹••••');
+    expect(tile('Regular money in, monthly')).toHaveTextContent('₹••••');
+    expect(tile('Regular money in, monthly')).not.toHaveTextContent('3,18,000');
+    expect(tile('Regular money out, monthly')).toHaveTextContent('₹••••');
   });
 
-  it('totals the active monthly money in and out, and names what sits outside the totals', async () => {
+  it('totals the active monthly money in and out, what is left, and names what sits outside the totals', async () => {
     renderRules();
     await screen.findByRole('button', { name: 'Salary' });
-    const inTile = tile('Coming in each month');
+    const inTile = tile('Regular money in, monthly');
     expect(inTile).toHaveTextContent('₹3,18,000');
     expect(inTile).toHaveTextContent('1 rule');
     // The paused ELSS SIP and the yearly premium are not in the monthly figure.
-    const outTile = tile('Going out each month');
+    const outTile = tile('Regular money out, monthly');
     expect(outTile).toHaveTextContent('₹42,850');
     expect(outTile).toHaveTextContent('1 monthly rule + 1 yearly');
-    const next = tile('Next run');
-    expect(next).toHaveTextContent('1 Jan');
-    expect(next).toHaveTextContent('Salary');
-    const paused = tile('Paused');
-    expect(paused).toHaveTextContent('1');
-    expect(paused).toHaveTextContent('ELSS SIP');
+    const left = tile('Left after regular items');
+    expect(left).toHaveTextContent('₹2,75,150');
+    expect(left).toHaveTextContent('1 paused, not counted');
   });
 
-  it('shows each rule’s schedule, next run, account and kind', async () => {
+  it('shows each rule’s schedule, next run, account, autopay and kind', async () => {
     renderRules();
     const salary = (await screen.findByRole('button', { name: 'Salary' })).closest('tr')!;
     expect(salary).toHaveTextContent('Monthly · 1st');
+    expect(salary).toHaveTextContent('01/01/2030');
+    expect(salary).toHaveTextContent(/In \d+ days/);
     expect(salary).toHaveTextContent('HDFC salary ··7730');
+    expect(within(salary).getByText('Manual')).toBeInTheDocument();
     expect(salary).toHaveTextContent('+₹3,18,000');
-    expect(within(screen.getByRole('button', { name: 'Home loan EMI' }).closest('tr')!).getByText('Loan · auto-debit')).toBeInTheDocument();
+    const emi = screen.getByRole('button', { name: 'Home loan EMI' }).closest('tr')!;
+    expect(within(emi).getByText('Loan · auto-debit')).toBeInTheDocument();
+    expect(within(emi).getByText('Autopay')).toBeInTheDocument();
     const term = screen.getByRole('button', { name: 'Term life premium' }).closest('tr')!;
     expect(term).toHaveTextContent('Yearly · 18 Dec');
-    expect(term).toHaveTextContent('18 Dec');
+    expect(term).toHaveTextContent('18/12/2030');
     // A paused rule has no next run.
     const elss = screen.getByRole('button', { name: 'ELSS SIP' }).closest('tr')!;
-    expect(within(elss).getAllByRole('cell')[3]).toHaveTextContent(/^—$/);
+    const nextCol = screen.getAllByRole('columnheader').findIndex((h) => h.textContent === 'Next');
+    expect(within(elss).getAllByRole('cell')[nextCol]).toHaveTextContent(/^—$/);
     expect(within(elss).getByRole('switch')).not.toBeChecked();
     expect(elss).toHaveTextContent('Paused');
+  });
+
+  it('names whose rule it is in the family view', async () => {
+    renderRules();
+    const salary = (await screen.findByRole('button', { name: 'Salary' })).closest('tr')!;
+    expect(screen.getByRole('columnheader', { name: 'Who' })).toBeInTheDocument();
+    await waitFor(() => expect(salary).toHaveTextContent('Ravi'));
   });
 
   it('the switch pauses a rule in place', async () => {
@@ -729,7 +739,7 @@ describe('Transactions page — URL-driven tabs', () => {
     // Transactions' from the child — so findByRole({level:1}) alone would throw on
     // multiple matches. Match by name.
     expect(
-      await screen.findByRole('heading', { level: 2, name: 'Rules' }),
+      await screen.findByRole('heading', { level: 2, name: 'Recurring' }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { level: 1, name: 'Transactions' }),
@@ -739,7 +749,7 @@ describe('Transactions page — URL-driven tabs', () => {
   it('an unknown ?tab value falls back to Transactions, never a blank page', async () => {
     renderPage(<TransactionsPage />, { route: '/transactions?tab=bogus', handlers: txHandlers() });
     expect((await screen.findAllByText('Grocery run')).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('heading', { level: 2, name: 'Rules' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Recurring' })).not.toBeInTheDocument();
     // "Recurring" also appears as the tab-switcher button's own label, so absence of
     // that heading (not absence of the text "recurring") is the real signal here.
     expect(screen.getByRole('tab', { name: /^transactions$/i })).toHaveAttribute('aria-selected', 'true');
@@ -750,7 +760,7 @@ describe('Transactions page — URL-driven tabs', () => {
     // inherited keys (constructor, toString, __proto__, ...) are truthy lookups too.
     renderPage(<TransactionsPage />, { route: '/transactions?tab=constructor', handlers: txHandlers() });
     expect((await screen.findAllByText('Grocery run')).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('heading', { level: 2, name: 'Rules' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Recurring' })).not.toBeInTheDocument();
   });
 
   it('?tab=bogus&add=1 still opens the Add modal, over the (fallback) Transactions tab, and the bogus tab survives in the URL', async () => {
@@ -1103,19 +1113,21 @@ describe('Transactions page — import panel: steps, what we found, Back', () =>
   function currentStep() {
     const items = within(screen.getByRole('list', { name: 'Import steps' })).getAllByRole('listitem');
     expect(items.map((li) => li.textContent)).toEqual([
-      expect.stringContaining('Upload file'), expect.stringContaining('Review'), expect.stringContaining('Done'),
+      expect.stringContaining('Choose file'), expect.stringContaining('Review'), expect.stringContaining('Done'),
     ]);
     const current = items.filter((li) => li.getAttribute('aria-current') === 'step');
     expect(current.length).toBeLessThanOrEqual(1);
     return current[0]?.textContent?.replace(/^\d/, '') ?? null;
   }
 
-  /** A "What we found" tile's number, found by its label. */
-  const tile = (label: string) => screen.getByText(label).previousElementSibling;
+  /** A result tile's figure, found by its label. */
+  const tile = (label: string) => (screen.getByText(label, { selector: 'p' }).closest('[data-card]') as HTMLElement).children[1];
+  /** A result tile's note line. */
+  const tileNote = (label: string) => (screen.getByText(label, { selector: 'p' }).closest('[data-card]') as HTMLElement).children[2];
 
-  it('the stepper moves from Upload file to Review on choosing a file, and is all done after the import', async () => {
+  it('the stepper moves from Choose file to Review on choosing a file, and is all done after the import', async () => {
     const { user, input } = await openImportTab();
-    expect(currentStep()).toBe('Upload file');
+    expect(currentStep()).toBe('Choose file');
 
     await user.upload(input, statement());
     expect(currentStep()).toBe('Review');
@@ -1131,15 +1143,18 @@ describe('Transactions page — import panel: steps, what we found, Back', () =>
     expect(screen.getByTestId('search-params')).toBeEmptyDOMElement();
   });
 
-  it('"What we found" shows new, already imported, and need a category (imported − rules − memory)', async () => {
+  it('the result tiles show new, already imported, and how many still need a category (imported − rules − memory)', async () => {
     const { user, input } = await openImportTab({ imported: 10, duplicatesSkipped: 4, categorized: 2, rememberedCategories: 5 });
     await user.upload(input, statement());
     await user.click(screen.getByRole('button', { name: /^import$/i }));
     await screen.findByText('Import complete');
 
-    expect(tile('new transactions')).toHaveTextContent(/^10$/);
-    expect(tile('already imported')).toHaveTextContent(/^4$/);
-    expect(tile('need a category')).toHaveTextContent(/^3$/);
+    expect(tile('New')).toHaveTextContent(/^10$/);
+    expect(tile('Already imported')).toHaveTextContent(/^4$/);
+    expect(tile('Auto-categorised')).toHaveTextContent(/^7 of 10$/);
+    expect(tileNote('Auto-categorised')).toHaveTextContent(/^3 need a category$/);
+    expect(tile('Rows read')).toHaveTextContent(/^10$/);
+    expect(tileNote('Rows read')).toHaveTextContent('HDFC format');
     expect(screen.getByText('7 of 10 sorted using your past categories and rules')).toBeInTheDocument();
   });
 
@@ -1148,7 +1163,7 @@ describe('Transactions page — import panel: steps, what we found, Back', () =>
     await first.user.upload(first.input, statement());
     await first.user.click(screen.getByRole('button', { name: /^import$/i }));
     await screen.findByText('Import complete');
-    expect(tile('need a category')).toHaveTextContent(/^6$/);
+    expect(tileNote('Auto-categorised')).toHaveTextContent(/^6 need a category$/);
     expect(screen.getByText('0 of 6 sorted using your past categories and rules')).toBeInTheDocument();
   });
 
@@ -1157,10 +1172,22 @@ describe('Transactions page — import panel: steps, what we found, Back', () =>
     await user.upload(input, statement());
     await user.click(screen.getByRole('button', { name: /^import$/i }));
     await screen.findByText('Import complete');
-    expect(tile('need a category')).toHaveTextContent(/^0$/);
+    expect(tileNote('Auto-categorised')).toHaveTextContent(/^0 need a category$/);
   });
 
-  it('Back clears the chosen file and returns to Upload file, and the same file can be picked again', async () => {
+  it('the drop zone is a button: Enter or Space opens the file picker', async () => {
+    const { user, input } = await openImportTab();
+    const pick = vi.spyOn(input as HTMLInputElement, 'click').mockImplementation(() => {});
+    const zone = screen.getByRole('button', { name: 'Choose a statement file' });
+    zone.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(pick).toHaveBeenCalledTimes(2);
+    await user.keyboard('a');
+    expect(pick).toHaveBeenCalledTimes(2);
+  });
+
+  it('Back clears the chosen file and returns to Choose file, and the same file can be picked again', async () => {
     const { user, input } = await openImportTab();
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
 
@@ -1170,11 +1197,14 @@ describe('Transactions page — import panel: steps, what we found, Back', () =>
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.queryByText('statement.csv')).toBeNull();
-    expect(screen.getByText('Drop CSV or PDF here, or click to browse')).toBeInTheDocument();
+    expect(screen.getByText('Drop a statement here')).toBeInTheDocument();
+    // Only what the parsers read, and where the file goes.
+    expect(screen.getByText(/CSV or PDF from HDFC, SBI, ICICI, Axis and Kotak/)).toBeInTheDocument();
+    expect(screen.getByText(/deleted once read/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^import$/i })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
     expect(input.value).toBe('');
-    expect(currentStep()).toBe('Upload file');
+    expect(currentStep()).toBe('Choose file');
 
     // The input was cleared, so re-picking the very same file fires onChange again.
     await user.upload(input, statement());
@@ -1275,7 +1305,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     await waitFor(() => expect(txRequests).toEqual([null, 'u-member']));
 
     await user.click(screen.getByRole('tab', { name: /^recurring\b/i }));
-    await screen.findByRole('heading', { level: 2, name: 'Rules' });
+    await screen.findByRole('heading', { level: 2, name: 'Recurring' });
     // The regression this guards: before the fix, RecurringRulesPage held its own
     // independent viewUserId state and this request would carry no targetUserId param
     // at all (null). The Recurring tab's count is fetched from the list tab too, so the
@@ -1306,7 +1336,7 @@ describe('Transactions page — member filter persists across tabs', () => {
       route: '/transactions?tab=recurring',
       handlers: txHandlers({ recurringRequests }),
     });
-    await screen.findByRole('heading', { level: 2, name: 'Rules' });
+    await screen.findByRole('heading', { level: 2, name: 'Recurring' });
     await waitFor(() => expect(recurringRequests).toEqual([null]));
 
     await pickMember(user, 'Ravi');
@@ -1325,7 +1355,7 @@ describe('Transactions page — member filter persists across tabs', () => {
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('tab', { name: /^recurring\b/i }));
-    await screen.findByRole('heading', { level: 2, name: 'Rules' });
+    await screen.findByRole('heading', { level: 2, name: 'Recurring' });
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
     // A member's view is always their own, so no own-data note either.
     expect(screen.queryByText(/Showing your own data/)).toBeNull();
@@ -1341,7 +1371,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     expect(screen.queryByText(/Showing your own data/)).toBeNull();
 
     await user.click(screen.getByRole('tab', { name: /^recurring\b/i }));
-    await screen.findByRole('heading', { level: 2, name: 'Rules' });
+    await screen.findByRole('heading', { level: 2, name: 'Recurring' });
     // Recurring can't express true family-wide scope (backend falls back to the
     // admin's own data when unselected) — the page must say so, not lie.
     expect(screen.getByText(/Showing your own data: recurring rules belong to one person\./)).toBeInTheDocument();
@@ -1353,7 +1383,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     await waitFor(() => expect(screen.queryByText(/Showing your own data/)).toBeNull());
 
     await user.click(screen.getByRole('tab', { name: /^recurring\b/i }));
-    await screen.findByRole('heading', { level: 2, name: 'Rules' });
+    await screen.findByRole('heading', { level: 2, name: 'Recurring' });
     expect(screen.queryByText(/Showing your own data/)).toBeNull();
   });
 });
@@ -1395,7 +1425,7 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
         }),
       ],
     });
-    await screen.findByRole('heading', { level: 2, name: 'Rules' });
+    await screen.findByRole('heading', { level: 2, name: 'Recurring' });
     await pickMember(user, 'Ravi');
 
     await user.click(screen.getByRole('button', { name: /new recurring rule/i }));

@@ -6,7 +6,11 @@ import { RecurringRuleDialog } from '@/components/transactions/RecurringRuleDial
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { StatTile } from '@/components/shared/StatTile';
-import { MerchantTile } from '@/components/transactions/MerchantTile';
+import { Card, CardHead } from '@/components/ui/card';
+import { Pill } from '@/components/shared/Pill';
+import { TableWrap, Th, Td } from '@/components/shared/MRow';
+import { MemberAvatar } from '@/components/shared/MemberAvatar';
+import { Amount } from '@/components/home/homeParts';
 import { TxAmount } from '@/components/transactions/TxAmount';
 import { useToast } from '@/contexts/ToastContext';
 import {
@@ -18,9 +22,11 @@ import {
   type RecurringFrequency,
 } from '@/api/recurring';
 import api from '@/lib/api';
-import { toDateInputValue } from '@/lib/dateFormat';
+import { formatDate, toDateInputValue } from '@/lib/dateFormat';
+import { relativeDays } from '@/lib/homeMetrics';
+import { buildMemberColorMap, firstName } from '@/lib/memberAvatar';
+import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { cn } from '@/lib/utils';
-import { formatINRWhole } from '@/lib/indianFormat';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import { paymentModeLabel } from '@/lib/paymentModes';
 import { useAuth } from '@/contexts/AuthContext';
@@ -164,6 +170,9 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
   const qc = useQueryClient();
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
+  const { members } = useMemberSelector();
+  const memberColors = useMemo(() => buildMemberColorMap(members), [members]);
+  const showWho = isAdmin && !viewUserId;
   const [editingRule, setEditingRule] = useState<RecurringRule | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [search, setSearch] = useState('');
@@ -260,23 +269,16 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
 
   // ── Summary tiles ──────────────────────────────────────────────────────────
   const today = toDateInputValue(new Date());
-  const tomorrowDate = new Date();
-  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
-  const tomorrow = toDateInputValue(tomorrowDate);
   const active = rules.filter((r) => r.isActive);
   const incoming = monthlyTotal(active.filter((r) => r.type === 'INCOME'));
   const outgoing = monthlyTotal(active.filter((r) => r.type !== 'INCOME'));
   const paused = rules.filter((r) => !r.isActive);
-  const nextIso = active.map((r) => runDate(r).iso).sort()[0];
-  const nextRules = nextIso ? active.filter((r) => runDate(r).iso === nextIso) : [];
-
-  function dayLabel(iso: string): string {
-    const [, m, d] = iso.split('-').map(Number);
-    const short = `${d} ${MONTHS[m - 1]}`;
-    if (iso === today) return `Today, ${short}`;
-    if (iso === tomorrow) return `Tomorrow, ${short}`;
-    return short;
-  }
+  /** Whole days from today to a rule's next run (both calendar dates, so no zone drift). */
+  const daysAway = (iso: string) => {
+    const [ty, tm, td] = today.split('-').map(Number);
+    const [y, m, d] = iso.split('-').map(Number);
+    return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(ty, tm - 1, td)) / 86_400_000);
+  };
 
   // ── Filtered list ──────────────────────────────────────────────────────────
   const filtersActive = search.trim() !== '' || direction !== 'all' || status !== 'all';
@@ -337,20 +339,14 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
         </button>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile label="Coming in each month" dot="bg-success" value={`₹${formatINRWhole(incoming.total)}`} note={monthlyNote(incoming)} />
-        <StatTile label="Going out each month" dot="bg-warning" value={`₹${formatINRWhole(outgoing.total)}`} note={monthlyNote(outgoing)} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <StatTile label="Regular money in, monthly" value={<Amount v={incoming.total} tone="in" />} note={monthlyNote(incoming)} />
+        <StatTile label="Regular money out, monthly" value={<Amount v={outgoing.total} tone="out" />} note={monthlyNote(outgoing)} />
         <StatTile
-          label="Next run"
-          dot="bg-primary"
-          value={nextIso ? dayLabel(nextIso) : '—'}
-          note={nextRules.length === 0 ? 'Nothing scheduled' : nextRules.length === 1 ? nextRules[0].description : `${nextRules.length} rules`}
-        />
-        <StatTile
-          label="Paused"
-          dot="bg-caution"
-          value={paused.length}
-          note={paused.length === 0 ? 'Every rule is running' : paused.length === 1 ? paused[0].description : 'Switch one back on below'}
+          label="Left after regular items"
+          className="col-span-2 lg:col-span-1"
+          value={<Amount v={incoming.total - outgoing.total} />}
+          note={paused.length === 0 ? 'Every rule is running' : `${paused.length} paused, not counted`}
         />
       </div>
 
@@ -391,85 +387,104 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
         />
       )}
 
-      <section data-card="" aria-labelledby="recurring-rules-title" className="rounded-2xl border border-border bg-card p-5 sm:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="recurring-rules-title" className="eyebrow">Rules</h2>
-          <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-            <span>Each run creates a transaction you can still edit</span>
+      <Card role="region" aria-labelledby="recurring-rules-title" className="p-5 sm:p-6">
+        <CardHead
+          id="recurring-rules-title"
+          title="Recurring"
+          sub="Each run creates a transaction you can still edit"
+          action={(
             <button
               type="button"
               onClick={() => generateMutation.mutate()}
               disabled={generateMutation.isPending}
-              className="inline-flex items-center gap-1 font-semibold text-primary-text hover:underline disabled:opacity-60"
+              className="inline-flex shrink-0 items-center gap-1 text-[13px] font-semibold text-primary-text hover:underline disabled:opacity-60"
             >
               <RefreshCw className={cn('h-3.5 w-3.5', generateMutation.isPending && 'animate-spin')} aria-hidden="true" />
               Run due rules now
             </button>
-          </div>
-        </div>
+          )}
+        />
 
         {isLoading ? (
           <p className="mt-4 text-sm text-muted-foreground">Loading...</p>
         ) : rules.length === 0 ? (
-          <div className="mt-4 rounded-xl border border-dashed border-border p-8 text-center">
+          <div className="mt-4 rounded-2xl border border-dashed border-border p-8 text-center">
             <p className="text-sm text-muted-foreground">No recurring rules set up yet.</p>
             <p className="mt-1 text-xs text-muted-foreground">Add a rule to auto-generate transactions on a schedule.</p>
           </div>
         ) : visible.length === 0 ? (
-          <div className="mt-4 rounded-xl border border-dashed border-border p-8 text-center">
+          <div className="mt-4 rounded-2xl border border-dashed border-border p-8 text-center">
             <p className="text-sm text-muted-foreground">No rules match these filters.</p>
             <button type="button" onClick={clearFilters} className="mt-2 text-sm font-semibold text-primary-text hover:underline">Clear filters</button>
           </div>
         ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[760px] text-sm">
+          <div className="mt-4">
+            <TableWrap min={showWho ? 900 : 820}>
               <thead>
-                <tr className="border-b border-border text-left text-xs font-semibold text-muted-foreground">
-                  <th className="py-2.5 pl-3">Rule</th>
-                  <th className="py-2.5 pr-6 text-right">Amount</th>
-                  <th className="py-2.5">How often</th>
-                  <th className="py-2.5">Next</th>
-                  <th className="py-2.5">Account</th>
-                  <th className="py-2.5">Status</th>
+                <tr>
+                  <Th>Name</Th>
+                  {showWho && <Th>Who</Th>}
+                  <Th>Repeats</Th>
+                  <Th>Next</Th>
+                  <Th>Account</Th>
+                  <Th right>Amount</Th>
+                  <Th>Status</Th>
                 </tr>
               </thead>
               <tbody>
                 {visible.map((rule) => {
                   const next = runDate(rule);
-                  const dueToday = rule.isActive && next.iso <= today;
+                  const away = daysAway(next.iso);
+                  const owner = members.find((m) => m.id === rule.userId);
+                  const autopay = rule.paymentMode === 'AUTO_DEBIT';
                   return (
-                    <tr key={rule.id} className={cn('border-b border-border last:border-0', editingRule?.id === rule.id && 'bg-primary/[0.06]')}>
-                      <td className="py-3.5 pl-3">
-                        <div className="flex items-center gap-3">
-                          <MerchantTile name={rule.description} type={rule.type} />
-                          <div className="min-w-0">
-                            {/* A subscription owns this rule, so edit/delete would 409: it
-                                is managed on the Subscriptions tab instead. */}
-                            {rule.subscriptionId ? (
-                              <p className="truncate font-semibold">{rule.description}</p>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => startEdit(rule)}
-                                className="max-w-full truncate text-left font-semibold hover:underline"
-                                title="Edit, run now or delete"
-                              >
-                                {rule.description}
-                              </button>
-                            )}
-                            <p className="truncate text-xs text-muted-foreground">{subline(rule)}</p>
-                          </div>
+                    <tr key={rule.id} className={cn(editingRule?.id === rule.id && 'bg-primary/[0.06]')}>
+                      <Td>
+                        <div className="min-w-0 max-w-[260px]">
+                          {/* A subscription owns this rule, so edit/delete would 409: it
+                              is managed on the Subscriptions tab instead. */}
+                          {rule.subscriptionId ? (
+                            <p className="truncate font-medium">{rule.description}</p>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => startEdit(rule)}
+                              className="max-w-full truncate text-left font-medium hover:underline"
+                              title="Edit, run now or delete"
+                            >
+                              {rule.description}
+                            </button>
+                          )}
+                          <p className="truncate text-[12.5px] text-muted-foreground">{subline(rule)}</p>
                         </div>
-                      </td>
-                      <td className="py-3.5 pr-6 text-right">
-                        <TxAmount amount={Number(rule.amount)} type={rule.type} className="font-semibold" />
-                      </td>
-                      <td className="py-3.5">{scheduleLabel(rule)}</td>
-                      <td className={cn('py-3.5', dueToday && 'font-semibold')}>
-                        {!rule.isActive ? '—' : dueToday ? 'Today' : `${next.d} ${MONTHS[next.m]}`}
-                      </td>
-                      <td className="py-3.5">{accountLabel(rule)}</td>
-                      <td className="py-3.5">
+                      </Td>
+                      {showWho && (
+                        <Td>
+                          {owner ? (
+                            <span className="flex items-center gap-2 whitespace-nowrap">
+                              <MemberAvatar name={firstName(owner.name)} color={owner.colorTag ?? memberColors.get(owner.id)} className="h-[22px] w-[22px] text-[10px]" />
+                              {firstName(owner.name)}
+                            </span>
+                          ) : '—'}
+                        </Td>
+                      )}
+                      <Td className="whitespace-nowrap text-muted-foreground">{scheduleLabel(rule)}</Td>
+                      <Td className="whitespace-nowrap">
+                        {!rule.isActive ? '—' : (
+                          <>
+                            <span className="tabular-nums">{formatDate(new Date(next.y, next.m, next.d))}</span>{' '}
+                            <span className={cn('text-[12px]', away <= 3 ? 'font-semibold text-caution-ink' : 'text-muted-foreground')}>{relativeDays(away)}</span>
+                          </>
+                        )}
+                      </Td>
+                      <Td>
+                        <span className="whitespace-nowrap">{accountLabel(rule)}</span>
+                        {autopay ? <Pill tone="green" className="ml-2">Autopay</Pill> : <Pill tone="slate" className="ml-2">Manual</Pill>}
+                      </Td>
+                      <Td right className="whitespace-nowrap font-semibold">
+                        <TxAmount amount={Number(rule.amount)} type={rule.type} />
+                      </Td>
+                      <Td>
                         {rule.subscriptionId ? (
                           /* A Link (not a tab setter) keeps this page free of its parent:
                              same pathname, so the Transactions page stays mounted with its
@@ -488,15 +503,15 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
                             onToggle={() => toggleMutation.mutate({ id: rule.id, isActive: !rule.isActive })}
                           />
                         )}
-                      </td>
+                      </Td>
                     </tr>
                   );
                 })}
               </tbody>
-            </table>
+            </TableWrap>
           </div>
         )}
-      </section>
+      </Card>
     </div>
   );
 }
