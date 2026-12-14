@@ -8,6 +8,9 @@ A production-grade, Docker-based, locally-hosted Family Finance Management Syste
 
 - **Indian Numbering System** — All amounts displayed as ₹1,23,456 (lakhs/crores), never ₹1,234,567
 - **Indian Financial Year** — All reports and dashboards default to April 1 – March 31 FY
+- **Home** — Net worth, this month's budget, the financial year at a glance (advance tax by
+  quarter, last year's ITR deadline, yearly insurance renewals), cash flow, the next 30 days
+  and recent transactions, for the whole family or one member
 - **Tax Centre** — 80C/80D tracker, HRA calculator, advance tax calendar, Old vs New Regime comparison
 - **Bank Statement Import** — CSV import for HDFC, SBI, ICICI, Axis, Kotak with duplicate detection
 - **FD/RD Management** — Fixed and Recurring Deposits with maturity calculators

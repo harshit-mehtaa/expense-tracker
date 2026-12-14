@@ -9,20 +9,16 @@ import { loansApi } from '@/api/loans';
 import { useAuth } from '@/contexts/AuthContext';
 import { useHideAmounts } from '@/contexts/HideAmountsContext';
 import { INRDisplay } from '@/components/shared/INRDisplay';
-import { formatINRShort, formatINRHeadline } from '@/lib/indianFormat';
 import { fetchRecentTransactions } from '@/api/transactions';
 import { firstName as memberFirstName } from '@/lib/memberAvatar';
 import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { HomeLoading } from '@/components/home/HomeLoading';
 import { FYSelect } from '@/components/shared/FYSelect';
-import { SearchField } from '@/components/shared/SearchField';
 import {
   assetClassSlices,
   formatLongDate,
   fyMonths,
   fyProgress,
-  fyTaxDates,
-  greeting,
   monthDay,
   monthName,
   monthPaceNote,
@@ -46,15 +42,17 @@ import { BudgetCard, monthlyEnvelopes } from '@/components/home/BudgetCard';
 import { CashFlowCard } from '@/components/home/CashFlowCard';
 import { Next30Card } from '@/components/home/Next30Card';
 import { RecentCard } from '@/components/home/RecentCard';
+import { FYCard } from '@/components/home/FYCard';
+import { useTaxPeople } from '@/components/tax/useTaxPeople';
 
 /**
  * Named + exported (not inlined in the AreaChart's onClick prop) so it can be unit
  * tested directly — Recharts renders at 0x0 under jsdom, so a real coordinate click can
  * never produce activePayload, and Dashboard.tsx renders other, unrelated charts (the
  * net-worth sparkline, the family chart) with no such onClick, so a module-level mock
- * capturing "the" onClick prop would collide between instances. The FY strip's month
- * buttons call it too, with a synthetic payload of the same shape. Calling this function directly with a
- * synthetic payload exercises the exact same runtime closure production uses.
+ * capturing "the" onClick prop would collide between instances. The Cash flow card's
+ * month buttons call it with a synthetic payload of the same shape. Calling this function
+ * directly with a synthetic payload exercises the exact same runtime closure production uses.
  *
  * monthIndex is 1-indexed (SQL EXTRACT(MONTH...) convention, see
  * backend/src/services/dashboardService.ts's getCashflow) — JS Date's month argument is
@@ -109,7 +107,6 @@ export default function DashboardPage() {
 }
 
 function AdminDashboard() {
-  const { user } = useAuth();
   // Family-wide on purpose (no userId): Welcome is about the family being empty, not
   // whichever member the Showing switch is on. ['accounts', undefined] is the Accounts
   // page's family-wide key, so the two share one fetch.
@@ -123,7 +120,7 @@ function AdminDashboard() {
     queryKey: ['dashboard', 'has-transactions'],
     queryFn: () => api.get<{ data: unknown[] }>('/transactions', { params: { limit: 1 } }).then((r) => (r.data.data ?? []).length > 0),
   });
-  if (accounts.isLoading || anyTransaction.isLoading) return <HomeLoading name={user?.name} />;
+  if (accounts.isLoading || anyTransaction.isLoading) return <HomeLoading />;
   // A failed check shows the dashboard: better than a checklist over real data.
   if (accounts.data && anyTransaction.data !== undefined && isNewFamily(accounts.data, anyTransaction.data)) {
     return <WelcomeHome accounts={accounts.data} />;
@@ -133,9 +130,10 @@ function AdminDashboard() {
 
 function AdminHome() {
   const { selectedFY } = useFY();
-  const { user } = useAuth();
   const navigate = useNavigate();
-  const { isAdmin, viewUserId, isMembersLoading } = useMemberSelector();
+  const { isAdmin, viewUserId, isMembersLoading, isMembersError } = useMemberSelector();
+  // Whose advance tax the FY card adds up; read here, not in the card (see FYCard).
+  const { people: taxPeople } = useTaxPeople();
   const isViewingFamilyWide = isAdmin && !viewUserId;
 
   // Changing the FY must not drop back to the full-page loader, which would unmount the
@@ -207,21 +205,16 @@ function AdminHome() {
   // Records this month's snapshot for the line (it is what fills the trend in).
   useNetWorthSnapshots();
 
-  if (summaryLoading || (isAdmin && isMembersLoading)) return <HomeLoading name={user?.name} />;
+  if (summaryLoading || (isAdmin && isMembersLoading)) return <HomeLoading />;
 
   const now = new Date();
-  const firstName = (user?.name ?? '').trim().split(/\s+/)[0];
-  const { monthOfFY, daysToGo } = fyProgress(selectedFY, now);
-  const fyStart = parseInt(selectedFY.split('-')[0], 10);
+  const { monthOfFY } = fyProgress(selectedFY, now);
   const months = fyMonths(selectedFY, now);
   const cashByMonth = new Map((cashflow ?? []).map((c) => [`${c.year}-${c.monthIndex}`, c]));
   const currentMonth = months.find((m) => m.state === 'current');
   const monthSpent = currentMonth ? cashByMonth.get(`${currentMonth.year}-${currentMonth.monthIndex}`)?.expense ?? 0 : 0;
   const monthBudget = monthlyBudgetTotal(budgetActuals ?? []);
   const pacing = monthPacing(monthSpent, monthBudget, now);
-  const taxDates = fyTaxDates(selectedFY, now);
-  const nextTaxDate = taxDates.filter((d) => d.daysAway >= 0).sort((a, b) => a.daysAway - b.daysAway)[0];
-  const maxMonthSpend = Math.max(0, ...months.map((m) => cashByMonth.get(`${m.year}-${m.monthIndex}`)?.expense ?? 0));
   const slices = assetClassSlices(statement?.assets);
   const prevMonth = currentMonth ? months[months.indexOf(currentMonth) - 1] : undefined;
   const prevMonthSpent = prevMonth ? cashByMonth.get(`${prevMonth.year}-${prevMonth.monthIndex}`)?.expense ?? 0 : 0;
@@ -253,17 +246,12 @@ function AdminHome() {
   return (
     <div className="space-y-5">
       <PageHeader
-        subtitle={<>{formatLongDate(now)} · FY {selectedFY}{monthOfFY ? `, month ${monthOfFY} of 12` : ''}</>}
-        // A phone drops the name so the title stays on one row; the heading's name keeps it
-        // on every screen.
-        title={<>{greeting(now)}{firstName && <span className="hidden sm:inline">, {firstName}</span>}.</>}
-        titleLabel={`${greeting(now)}${firstName ? `, ${firstName}` : ''}.`}
-        // A phone hides the year for the current one; another year stays in view so the
-        // page never shows last year's figures without saying so.
-        controls={<>
-          <SearchField compact className="hidden md:inline-flex" />
-          <FYSelect className={selectedFY === getCurrentFY() ? 'hidden md:flex' : 'flex'} />
-        </>}
+        subtitle={formatLongDate(now)}
+        title="Home"
+        // Every figure here is for one financial year, so the year stays in reach. A phone
+        // hides it for the current year; another year stays in view so the page never shows
+        // last year's figures without saying so.
+        controls={<FYSelect className={selectedFY === getCurrentFY() ? 'hidden md:flex' : 'flex'} />}
         // Always available, even family-wide (Transactions decides whose row it is). A phone
         // has the tab bar's Quick add instead.
         action={<HeaderAction label="Add transaction" to="/transactions?add=1" className="hidden md:inline-flex" />}
@@ -323,84 +311,7 @@ function AdminHome() {
           )}
         </div>
 
-        <div className="min-w-0 xl:col-span-12">
-      {/* The financial year at a glance */}
-      <section data-card="" aria-labelledby="home-fy" className="hidden min-w-0 rounded-3xl border border-border bg-card p-6 md:block md:p-7">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 id="home-fy" className="fy-heading">Your financial year</h2>
-            <p className="mt-1.5 font-display text-2xl font-semibold tracking-[-0.02em]">
-              April {fyStart} → March {fyStart + 1}
-              {daysToGo !== null && <span className="text-faint"> · {daysToGo} days to go</span>}
-            </p>
-          </div>
-          <div className="flex items-center gap-4 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[8px] bg-track" />Monthly spend</span>
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border-2 border-primary" />Tax dates</span>
-          </div>
-        </div>
-        <div className="mt-6 overflow-x-auto">
-          <div className="grid min-w-[720px] grid-cols-12 gap-2">
-            {months.map((m) => {
-              const row = cashByMonth.get(`${m.year}-${m.monthIndex}`);
-              const spend = row?.expense ?? 0;
-              const height = maxMonthSpend > 0 ? Math.max(6, (spend / maxMonthSpend) * 100) : 6;
-              return (
-                <div key={`${m.year}-${m.monthIndex}`} className="flex flex-col">
-                  <div className="relative flex h-24 items-end">
-                    {m.state === 'current' && (
-                      <span className="absolute inset-x-0 text-center text-[10px] font-bold uppercase tracking-[0.08em] text-primary-text" style={{ bottom: `calc(${height}% + 6px)` }}>
-                        Now
-                      </span>
-                    )}
-                    {m.state === 'future' ? (
-                      <div className="h-full w-full rounded-[12px] border border-dashed border-border-strong" />
-                    ) : (
-                      <button
-                        type="button"
-                        aria-label={`${m.label} ${m.year}: ${formatINRShort(spend)} spent. Show transactions`}
-                        onClick={() => handleCashflowClick({ activePayload: [{ payload: { ...row, monthIndex: m.monthIndex, year: m.year } }] }, navigate)}
-                        className={cn(
-                          'w-full rounded-[12px] transition-colors',
-                          m.state === 'current' ? 'bg-primary hover:bg-primary-hover' : 'bg-track hover:bg-border-strong',
-                        )}
-                        style={{ height: `${height}%` }}
-                      />
-                    )}
-                  </div>
-                  <div className="mt-2 flex items-baseline justify-between gap-1">
-                    <span className={cn('text-sm', m.state === 'current' ? 'font-bold' : 'font-semibold')}>{m.label}</span>
-                    {m.state !== 'future' && <span className="text-[11px] text-faint">{spend > 0 ? formatINRHeadline(spend).replace('₹', '') : '—'}</span>}
-                  </div>
-                </div>
-              );
-            })}
-            {months.map((m) => {
-              const t = taxDates.find((d) => d.year === m.year && d.monthIndex === m.monthIndex);
-              if (!t) return <div key={`tax-${m.year}-${m.monthIndex}`} />;
-              const isNext = t === nextTaxDate;
-              return (
-                <div
-                  key={`tax-${m.year}-${m.monthIndex}`}
-                  className={cn(
-                    'mt-1 rounded-[14px] border px-2 py-1.5 text-[11px] leading-tight',
-                    isNext ? 'border-primary bg-primary/[0.08] text-primary-text' : t.daysAway < 0 ? 'border-transparent bg-muted text-faint' : 'border-border text-muted-foreground',
-                  )}
-                >
-                  <p className="font-bold">{t.day} {m.label}</p>
-                  <p>{t.label}</p>
-                  {isNext && (
-                    <p className="mt-0.5 font-semibold">
-                      {t.daysAway === 0 ? 'Today' : `In ${t.daysAway} ${t.daysAway === 1 ? 'day' : 'days'}`}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-        </div>
+        <FYCard fy={selectedFY} now={now} people={taxPeople} viewUserId={viewUserId} peopleFailed={isAdmin && isMembersError} />
 
         <CashFlowCard
           months={elapsedCashflow}

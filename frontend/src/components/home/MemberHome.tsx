@@ -4,12 +4,11 @@ import { Lock } from 'lucide-react';
 import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { HomeLoading } from './HomeLoading';
 import { INRDisplay } from '@/components/shared/INRDisplay';
-import { useAuth } from '@/contexts/AuthContext';
 import { fetchCashflow, fetchNetWorthStatement, fetchSpendingByCategory, fetchUpcomingAlerts } from '@/api/dashboard';
 import { CHART_PALETTE, reportCategoryName } from '@/lib/chartUtils';
 import { alertsQueryKey } from '@/lib/alertMeta';
 import { getCurrentFY } from '@/lib/financialYear';
-import { dateTile, formatLongDate, fyMonths, greeting, monthName } from '@/lib/homeMetrics';
+import { dateTile, formatLongDate, fyMonths, monthName } from '@/lib/homeMetrics';
 import { formatINR, formatINRWhole } from '@/lib/indianFormat';
 import { netWorthLines } from '@/lib/memberNetWorth';
 import { cn } from '@/lib/utils';
@@ -42,7 +41,6 @@ function WholeINR({ amount, className }: { amount: number; className?: string })
  * the admin Home's with no member picked, so the same invalidations refresh it.
  */
 export function MemberHome() {
-  const { user } = useAuth();
   const now = new Date();
   const fy = getCurrentFY();
   const thisMonth = fyMonths(fy, now).find((m) => m.state === 'current');
@@ -67,9 +65,8 @@ export function MemberHome() {
     queryFn: () => fetchUpcomingAlerts(),
   });
 
-  if (isLoading) return <HomeLoading name={user?.name} />;
+  if (isLoading) return <HomeLoading />;
 
-  const firstName = (user?.name ?? '').trim().split(/\s+/)[0];
   const lines = netWorthLines(statement);
   const netWorth = Number(statement?.netWorth ?? 0);
   const monthSpent = thisMonth
@@ -82,8 +79,7 @@ export function MemberHome() {
     <div className="space-y-5">
       <PageHeader
         subtitle={<>{formatLongDate(now)} · signed in as a Member</>}
-        title={<>{greeting(now)}{firstName && <span className="hidden sm:inline">, {firstName}</span>}.</>}
-        titleLabel={`${greeting(now)}${firstName ? `, ${firstName}` : ''}.`}
+        title="Home"
         action={<HeaderAction label="Add transaction" to="/transactions?add=1" className="hidden md:inline-flex" />}
       />
 

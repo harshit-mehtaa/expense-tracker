@@ -202,11 +202,6 @@
   .sub-heading {
     @apply text-[13px] font-semibold text-muted-foreground;
   }
-  /* Home "Your financial year" card heading. Kept as it was before the reskin, at the
-     user's request, so it does not follow later changes to section headings. */
-  .fy-heading {
-    @apply text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground;
-  }
   /* Large figure (net worth, totals) in the display face. */
   .figure {
     @apply font-display font-semibold tracking-[-0.02em];

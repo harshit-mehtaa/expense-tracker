@@ -1,12 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   statMonth,
-  greeting,
   formatLongDate,
   monthName,
   fyMonths,
   fyProgress,
-  fyTaxDates,
   monthlyBudgetTotal,
   monthPacing,
   assetClassSlices,
@@ -22,19 +20,11 @@ import {
 // whatever zone the test runner is in.
 const ist = (iso: string) => new Date(`${iso}+05:30`);
 
-describe('greeting', () => {
-  it('follows the IST clock, not the runner clock', () => {
-    expect(greeting(ist('2026-12-10T06:00:00'))).toBe('Good morning');
-    expect(greeting(ist('2026-12-10T13:00:00'))).toBe('Good afternoon');
-    expect(greeting(ist('2026-12-10T19:00:00'))).toBe('Good evening');
-    // 20:00 UTC on the 9th is 01:30 IST on the 10th: still morning there.
-    expect(greeting(new Date('2026-12-09T20:00:00Z'))).toBe('Good morning');
-  });
-});
-
 describe('formatLongDate / monthName', () => {
   it('formats the IST calendar date', () => {
-    expect(formatLongDate(ist('2026-12-10T00:30:00'))).toBe('Thursday, 10 December');
+    expect(formatLongDate(ist('2026-12-10T00:30:00'))).toBe('Thursday, 10/12/2026');
+    // 20:00 UTC on the 9th is already the 10th in IST.
+    expect(formatLongDate(new Date('2026-12-09T20:00:00Z'))).toBe('Thursday, 10/12/2026');
     expect(monthName(3)).toBe('March');
   });
 });
@@ -54,23 +44,13 @@ describe('fyMonths', () => {
 });
 
 describe('fyProgress', () => {
-  it('counts the month of the FY and the days to 31 March', () => {
-    expect(fyProgress('2026-27', ist('2026-12-10T10:00:00'))).toEqual({ monthOfFY: 9, daysToGo: 111 });
-    expect(fyProgress('2026-27', ist('2027-03-31T10:00:00'))).toEqual({ monthOfFY: 12, daysToGo: 0 });
+  it('counts the month of the FY', () => {
+    expect(fyProgress('2026-27', ist('2026-12-10T10:00:00'))).toEqual({ monthOfFY: 9 });
+    expect(fyProgress('2026-27', ist('2027-03-31T10:00:00'))).toEqual({ monthOfFY: 12 });
   });
 
   it('returns nulls outside the FY', () => {
-    expect(fyProgress('2025-26', ist('2026-12-10T10:00:00'))).toEqual({ monthOfFY: null, daysToGo: null });
-  });
-});
-
-describe('fyTaxDates', () => {
-  it('lists the advance-tax instalments and the ITR deadline with day distances', () => {
-    const dates = fyTaxDates('2026-27', ist('2026-12-10T10:00:00'));
-    expect(dates.map((d) => d.label)).toEqual(['Adv. tax Q1', 'ITR, last year', 'Adv. tax Q2', 'Adv. tax Q3', 'Adv. tax Q4']);
-    expect(dates.find((d) => d.label === 'Adv. tax Q3')).toMatchObject({ year: 2026, monthIndex: 12, day: 15, daysAway: 5 });
-    expect(dates.find((d) => d.label === 'Adv. tax Q4')).toMatchObject({ year: 2027, monthIndex: 3, daysAway: 95 });
-    expect(dates[0].daysAway).toBeLessThan(0);
+    expect(fyProgress('2025-26', ist('2026-12-10T10:00:00'))).toEqual({ monthOfFY: null });
   });
 });
 

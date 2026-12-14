@@ -8,18 +8,11 @@
  */
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** IST wall-clock parts of an instant, read via offset-shift then UTC getters. */
 function istParts(now: Date) {
   const d = new Date(now.getTime() + IST_OFFSET_MS);
   return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(), hour: d.getUTCHours() };
-}
-
-/** Whole IST calendar days from `now` to the IST calendar date y-m-d (negative if past). */
-function daysUntil(now: Date, y: number, m: number, d: number): number {
-  const p = istParts(now);
-  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(p.year, p.month - 1, p.day)) / DAY_MS);
 }
 
 function fyStartYear(fy: string): number {
@@ -29,18 +22,11 @@ function fyStartYear(fy: string): number {
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-export function greeting(now: Date): string {
-  const { hour } = istParts(now);
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  return 'Good evening';
-}
-
-/** "Thursday, 10 December", for the IST calendar date of `now`. */
+/** "Thursday, 10/12/2026", for the IST calendar date of `now`: Home's subtitle. */
 export function formatLongDate(now: Date): string {
   const p = istParts(now);
   const weekday = new Date(Date.UTC(p.year, p.month - 1, p.day)).toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' });
-  return `${weekday}, ${p.day} ${MONTH_LONG[p.month - 1]}`;
+  return `${weekday}, ${String(p.day).padStart(2, '0')}/${String(p.month).padStart(2, '0')}/${p.year}`;
 }
 
 export function monthName(monthIndex: number): string {
@@ -76,40 +62,11 @@ export function fyMonths(fy: string, now: Date): FYMonth[] {
 export interface FYProgress {
   /** 1-12 while `now` is inside `fy`; null for a past or future FY. */
   monthOfFY: number | null;
-  /** Days left until 31 March, inclusive of neither end; null outside `fy`. */
-  daysToGo: number | null;
 }
 
 export function fyProgress(fy: string, now: Date): FYProgress {
   const current = fyMonths(fy, now).findIndex((m) => m.state === 'current');
-  if (current === -1) return { monthOfFY: null, daysToGo: null };
-  return { monthOfFY: current + 1, daysToGo: daysUntil(now, fyStartYear(fy) + 1, 3, 31) };
-}
-
-export interface TaxDate {
-  year: number;
-  monthIndex: number;
-  day: number;
-  label: string;
-  /** Days from `now`; negative once the date has passed. */
-  daysAway: number;
-}
-
-/**
- * Statutory dates an individual meets during `fy`: the four advance-tax instalments
- * (s.211) and the non-audit ITR deadline for the previous FY (s.139(1)). Dates only.
- * Whether a person has paid or filed is not tracked here, so nothing claims it.
- */
-export function fyTaxDates(fy: string, now: Date): TaxDate[] {
-  const start = fyStartYear(fy);
-  const rows: Array<Omit<TaxDate, 'daysAway'>> = [
-    { year: start, monthIndex: 6, day: 15, label: 'Adv. tax Q1' },
-    { year: start, monthIndex: 7, day: 31, label: 'ITR, last year' },
-    { year: start, monthIndex: 9, day: 15, label: 'Adv. tax Q2' },
-    { year: start, monthIndex: 12, day: 15, label: 'Adv. tax Q3' },
-    { year: start + 1, monthIndex: 3, day: 15, label: 'Adv. tax Q4' },
-  ];
-  return rows.map((r) => ({ ...r, daysAway: daysUntil(now, r.year, r.monthIndex, r.day) }));
+  return { monthOfFY: current === -1 ? null : current + 1 };
 }
 
 /**

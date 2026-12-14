@@ -10,8 +10,6 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { FYSelect } from '@/components/shared/FYSelect';
-import { SearchField } from '@/components/shared/SearchField';
-import { CommandPaletteContext } from '@/contexts/CommandPaletteContext';
 import { useFY } from '@/contexts/FYContext';
 import { listFYOptions } from '@/lib/financialYear';
 import { http, HttpResponse } from 'msw';
@@ -157,25 +155,7 @@ describe('FYSelect', () => {
   });
 });
 
-describe('SearchField', () => {
-  it('opens the palette when clicked', async () => {
-    const user = userEvent.setup();
-    const open = vi.fn();
-    renderPage(
-      <CommandPaletteContext.Provider value={{ open }}>
-        <SearchField />
-      </CommandPaletteContext.Provider>,
-    );
-    await user.click(await screen.findByRole('button', { name: 'Search or quick add' }));
-    expect(open).toHaveBeenCalledTimes(1);
-  });
-
-  it('renders nothing outside the app shell (no palette to open)', async () => {
-    const { container } = renderPage(<SearchField />);
-    await Promise.resolve();
-    expect(container.querySelector('button')).toBeNull();
-  });
-
+describe('header controls', () => {
   describe('reminders bell', () => {
     const alert = (daysUntilDue: number) => ({
       type: 'EMI', title: `Due in ${daysUntilDue}`, dueDate: '2026-12-20', daysUntilDue, entityId: `e${daysUntilDue}`, amount: 12500,

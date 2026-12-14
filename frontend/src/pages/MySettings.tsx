@@ -93,7 +93,7 @@ function ProfileSection() {
     mutationFn: ({ name, email, pan }: ProfileForm) =>
       // PAN only when it changed, so saving a name never turns a missing PAN into ''.
       api.put(`/admin/users/${user?.id}`, { name, email, ...(pan !== savedPan ? { panNumberMasked: pan } : {}) }),
-    // Re-read the signed-in user so the sidebar, greeting and this form show the new
+    // Re-read the signed-in user so the sidebar and this form show the new
     // name, and the form stops counting as edited. The member lists (Family settings ›
     // Members, the sidebar's Showing switch) carry the name too.
     onSuccess: () => {

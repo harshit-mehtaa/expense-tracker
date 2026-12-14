@@ -22,8 +22,8 @@ import { useLocation } from 'react-router-dom';
 import DashboardPage, { handleCashflowClick } from '@/pages/Dashboard';
 import { renderPage, failOnConsoleError, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
-import { listFYOptions } from '@/lib/financialYear';
-import { istDayKey } from '@/lib/homeMetrics';
+import { getCurrentFY, listFYOptions } from '@/lib/financialYear';
+import { formatLongDate, istDayKey } from '@/lib/homeMetrics';
 import { HIDE_AMOUNTS_KEY } from '@/contexts/HideAmountsContext';
 import { MONEY, MONEY_FORMATTED, BUDGETS_VS_ACTUALS, MEMBER_USER } from '../support/fixtures';
 
@@ -112,12 +112,28 @@ const HOME_LOAN = {
   principalAmount: '2500000', emiAmount: '25000', closedAt: null,
 };
 
+const regime = (tax: number) => ({ taxableIncome: 0, tax, taxAfterPaid: tax, refund: 0 });
+const NO_SALARY = {
+  fy: '2026-27', grossSalary: 0, deductions: {}, oldRegime: regime(0), newRegime: regime(0),
+  taxPaid: 0, electedRegime: 'NEW', recommendedRegime: 'NEW', savings: 0,
+};
+
 function dashboardHandlers(over: Partial<{
   summary: unknown; cashflow: unknown; alerts: unknown;
   history: unknown; budgets: unknown; spending: unknown; statement: unknown; recent: unknown;
   trend: unknown; loans: unknown; family: unknown;
+  /** Tax summary for the signed-in user; everyone else has no salary. */
+  taxSummary: unknown; taxProfile: unknown; policies: unknown;
 }> = {}) {
   return [
+    // The FY card's advance tax (the Tax Centre's own queries) and yearly renewals.
+    http.get(url('/tax/summary'), ({ request }) =>
+      HttpResponse.json({ data: new URL(request.url).searchParams.get('targetUserId') ? NO_SALARY : over.taxSummary ?? NO_SALARY })),
+    http.get(url('/tax/profile'), ({ request }) =>
+      HttpResponse.json({ data: new URL(request.url).searchParams.get('targetUserId') ? null : over.taxProfile ?? null })),
+    http.get(url('/tax/itr2-summary'), () => HttpResponse.json({ data: null })),
+    http.get(url('/tax/advance-tax-calendar'), () => HttpResponse.json({ data: [] })),
+    http.get(url('/insurance'), () => HttpResponse.json({ data: over.policies ?? [] })),
     http.get(url('/dashboard/summary'), () =>
       HttpResponse.json({ data: over.summary ?? SUMMARY })),
     http.get(url('/dashboard/cashflow'), () =>
@@ -155,11 +171,11 @@ async function card(name: string | RegExp) {
 /**
  * Wait for the page to reach its FINAL settled state: isAdmin flips false->true when the
  * session restores, which enables the members query, so the page renders loaded,
- * re-enters loading, then loads again. The greeting also heads the loading view
- * (HomeLoading), so the true end is the greeting with the page's loader gone.
+ * re-enters loading, then loads again. "Home" also heads the loading view
+ * (HomeLoading), so the true end is the heading with the page's loader gone.
  */
 async function settled() {
-  const heading = await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), \S+\.$/ });
+  const heading = await screen.findByRole('heading', { level: 1, name: 'Home' });
   await waitFor(() => expect(screen.queryByRole('status', { name: 'Loading...' })).toBeNull());
   return heading;
 }
@@ -178,12 +194,13 @@ describe('Dashboard page — smoke', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('greets the signed-in user by first name, under a date and FY line', async () => {
+  it('is titled Home under today, with the year select and no search', async () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
-    expect(
-      await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), Asha\.$/ }),
-    ).toBeInTheDocument();
-    expect(await screen.findByText(/· FY \d{4}-\d{2}, month \d+ of 12$/)).toBeInTheDocument();
+    const heading = await settled();
+    const header = heading.closest('[data-page-header]') as HTMLElement;
+    expect(header).toHaveTextContent(formatLongDate(new Date()));
+    expect(within(header).queryByRole('searchbox')).toBeNull();
+    expect(within(header).queryByRole('textbox')).toBeNull();
   });
 
   it('reflects the selected member when an ADMIN switches views', async () => {
@@ -763,21 +780,101 @@ describe('Dashboard page — recent transactions card', () => {
   });
 });
 
-describe('Dashboard page — your financial year', () => {
-  it('opens a month of transactions from the FY strip', async () => {
-    const user = userEvent.setup();
-    renderPage(<><DashboardPage /><LocationProbe /></>, { route: '/', handlers: dashboardHandlers() });
-    await settled();
+describe('Dashboard page — the FY card', () => {
+  const OWED = {
+    taxSummary: { ...NO_SALARY, grossSalary: 2_000_000, newRegime: regime(160_000) },
+    taxProfile: { taxPaidTds: '0', taxPaidAdvance: '72000', estimatedTaxLiability: null },
+  };
 
-    const fy = await card('Your financial year');
-    expect(within(fy).getByText(/^April \d{4} → March \d{4}/)).toBeInTheDocument();
-    // Every month that has started is a button; the current FY always has at least one.
-    const [first] = within(fy).getAllByRole('button', { name: /Show transactions$/ });
-    await user.click(first);
-    expect(screen.getByTestId('location')).toHaveTextContent(/^\/transactions\?startDate=\d{4}-\d{2}-01&endDate=\d{4}-\d{2}-\d{2}$/);
-    // The statutory dates are listed, and only dates, never a paid/filed claim.
-    expect(within(fy).getByText('Adv. tax Q4')).toBeInTheDocument();
-    expect(within(fy).queryByText(/Paid|Filed/)).toBeNull();
+  it('lays out the year with the family advance tax and links to the tax calendar', async () => {
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: dashboardHandlers({
+        // ₹1,60,000 on salary, none of it under TDS, ₹72,000 paid: Q1 and Q2 covered.
+        ...OWED,
+        policies: [{ id: 'pol', providerName: 'Star Health', policyName: 'Floater', premiumFrequency: 'ANNUALLY', startDate: `${Number(getCurrentFY().slice(0, 4)) - 2}-12-28T00:00:00.000Z`, premiumAmount: 38_420 }],
+      }),
+    });
+    await settled();
+    const start = Number(getCurrentFY().slice(0, 4));
+    const fy = await card(`FY ${start}–${String(start + 1).slice(-2)}, April to March`);
+    expect(within(fy).getByText(new RegExp(`^01/04/${start} to 31/03/${start + 1}\\. Day \\d+ of 36[56]\\.$`))).toBeInTheDocument();
+    expect(within(fy).getByRole('link', { name: 'Tax calendar' })).toHaveAttribute('href', '/tax?tab=calendar');
+    await waitFor(() => expect(fy).toHaveTextContent('Advance tax: ₹72,000 paid of ₹1,60,000 for the year.'));
+    // The current month is marked, and every quarter has its card.
+    expect(within(fy).getAllByText('Q1').length).toBeGreaterThan(0);
+    expect(fy.querySelector('[aria-current="date"]')).not.toBeNull();
+    // Last year's return is a deadline, never a claim that it was filed.
+    expect(within(fy).getAllByText('ITR deadline').length).toBeGreaterThan(0);
+    expect(within(fy).queryByText(/filed/i)).toBeNull();
+    expect(within(fy).getAllByText('Star Health').length).toBeGreaterThan(0);
+  });
+
+  it('masks its rupee figures while amounts are hidden', async () => {
+    localStorage.setItem(HIDE_AMOUNTS_KEY, '1');
+    renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers(OWED) });
+    await settled();
+    const fy = await card(/, April to March$/);
+    await waitFor(() => expect(fy).toHaveTextContent(/^.*Advance tax: ₹?\s*••••.*paid of/));
+    expect(fy).not.toHaveTextContent('72,000');
+    expect(fy).not.toHaveTextContent('1,60,000');
+  });
+
+  it("counts only the chosen member's tax", async () => {
+    const user = userEvent.setup();
+    const targets: Array<string | null> = [];
+    renderPage(<DashboardPage />, {
+      memberSwitch: true,
+      route: '/',
+      handlers: [
+        // Ravi owes; the signed-in admin (no targetUserId) has no salary.
+        http.get(url('/tax/summary'), ({ request }) => {
+          const target = new URL(request.url).searchParams.get('targetUserId');
+          targets.push(target);
+          return HttpResponse.json({ data: target === 'u-member' ? OWED.taxSummary : NO_SALARY });
+        }),
+        http.get(url('/tax/profile'), ({ request }) =>
+          HttpResponse.json({ data: new URL(request.url).searchParams.get('targetUserId') === 'u-member' ? OWED.taxProfile : null })),
+        ...dashboardHandlers(),
+      ],
+    });
+    await settled();
+    await pickMember(user, 'Ravi');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/));
+    const fy = await card(/, April to March$/);
+    await waitFor(() => expect(fy).toHaveTextContent('Advance tax: ₹72,000 paid of ₹1,60,000 for the year.'));
+    expect(targets).toContain('u-member');
+  });
+
+  it('shows another year without a today, under its own dates', async () => {
+    const user = userEvent.setup();
+    renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
+    await settled();
+    const last = listFYOptions(5)[1];
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Financial year' }), last);
+    const start = Number(last.slice(0, 4));
+    const fy = await card(`FY ${start}–${String(start + 1).slice(-2)}, April to March`);
+    expect(within(fy).getByText(`01/04/${start} to 31/03/${start + 1}.`)).toBeInTheDocument();
+    expect(fy.querySelector('[aria-current="date"]')).toBeNull();
+  });
+
+  it('never says "no advance tax" when the member list failed', async () => {
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: [http.get(url('/users/members'), () => HttpResponse.json({ message: 'boom' }, { status: 500 })), ...dashboardHandlers()],
+    });
+    await settled();
+    const fy = await card(/, April to March$/);
+    await waitFor(() => expect(fy).toHaveTextContent('Advance tax could not be loaded.'));
+    expect(fy).not.toHaveTextContent('No advance tax');
+  });
+
+  it('says when nobody owes advance tax', async () => {
+    renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
+    await settled();
+    const fy = await card(/, April to March$/);
+    await waitFor(() => expect(fy).toHaveTextContent('No advance tax this year: tax beyond TDS is under ₹10,000.'));
+    expect(within(fy).getAllByText('Not needed').length).toBeGreaterThan(0);
   });
 });
 
@@ -898,7 +995,7 @@ describe('Dashboard — a MEMBER’s Home', () => {
     expect(screen.getByText(/signed in as a Member/)).toBeInTheDocument();
     expect(screen.getByRole('note')).toHaveTextContent(/your own money, plus loans and property you co-own/i);
     // Not the admin's dashboard.
-    expect(screen.queryByRole('heading', { name: 'Your financial year' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /, April to March$/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Whose money to show' })).toBeNull();
   });
 
