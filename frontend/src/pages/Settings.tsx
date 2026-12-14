@@ -14,7 +14,7 @@ import api from '@/lib/api';
 import { formatDate } from '@/lib/dateFormat';
 import CategoriesPage from '@/pages/admin/Categories';
 import FamilyMembersPage from '@/pages/admin/FamilyMembers';
-import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { FYSelect } from '@/components/shared/FYSelect';
 import { PageTabs, tabPanelProps, usePanelId } from '@/components/shared/PageTabs';
 import { PermissionsCard } from '@/components/settings/PermissionsCard';
@@ -42,7 +42,7 @@ function ExchangeRateSettings() {
 
   return (
     <div data-card="" className="rounded-3xl border border-border bg-card p-5 sm:p-7 space-y-4">
-      <h2 className="eyebrow flex items-center gap-2"><Globe className="h-4 w-4" aria-hidden="true" /> Exchange rates (₹ per 1 unit)</h2>
+      <h2 className="card-title flex items-center gap-2"><Globe className="h-4 w-4" aria-hidden="true" /> Exchange rates (₹ per 1 unit)</h2>
       <p className="text-sm text-muted-foreground">Used for foreign equity INR valuation. Update periodically for accurate portfolio values.</p>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
         {rates.map((r: any) => (
@@ -104,8 +104,6 @@ export default function SettingsPage() {
   const isAdmin = user?.role === 'ADMIN';
   const [searchParams, setSearchParams] = useSearchParams();
   const panelId = usePanelId();
-  // Above the early return below: hooks must run in the same order on every render.
-  const [inviting, setInviting] = useState(false);
   const visibleTabs = TABS.filter((tab) => !ADMIN_ONLY_TABS.has(tab) || isAdmin);
   const defaultTab = visibleTabs[0];
   const rawTab = searchParams.get('tab');
@@ -132,7 +130,6 @@ export default function SettingsPage() {
         title="Family settings"
         // The CSV export on Data & backup is per financial year.
         controls={activeTab === 'data' && <FYSelect />}
-        action={activeTab === 'members' && isAdmin && <HeaderAction label="Add member" onClick={() => setInviting(true)} />}
       />
 
       <PageTabs
@@ -145,7 +142,7 @@ export default function SettingsPage() {
 
       <div {...tabPanelProps(panelId, activeTab)}>
         {activeTab === 'members'
-          ? <MembersTab inviting={inviting} setInviting={setInviting} />
+          ? <MembersTab />
           : TAB_CONTENT[activeTab]()}
       </div>
     </div>
@@ -153,26 +150,26 @@ export default function SettingsPage() {
 }
 
 /**
- * Members, as the reskin lays it out: the roster and the permissions table on the left,
- * the family's fixed conventions and the backup on the right.
+ * Members, as the mock lays it out: the roster full width, then what each role can do,
+ * with the family's fixed conventions and the backup beside it.
  */
-function MembersTab({ inviting, setInviting }: { inviting: boolean; setInviting: (open: boolean) => void }) {
+function MembersTab() {
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-      <div className="min-w-0 space-y-5">
-        <FamilyMembersPage addOpen={inviting} onAddOpenChange={setInviting} />
+    <div className="space-y-5">
+      <FamilyMembersPage />
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <PermissionsCard />
-      </div>
-      <div className="min-w-0 space-y-5">
-        <FamilyCard />
-        <DataBackupSettings compact />
+        <div className="min-w-0 space-y-5">
+          <FamilyCard />
+          <DataBackupSettings compact />
+        </div>
       </div>
     </div>
   );
 }
 
 // A map, not a ternary: a new tab id can't silently fall through to another tab.
-// Members is drawn by MembersTab above, since it shares the header's invite state.
+// Members is drawn by MembersTab above.
 const TAB_CONTENT: Record<Exclude<SettingsTab, 'members'>, () => JSX.Element> = {
   categories: () => <CategoriesPage />,
   nominees: () => <NomineesTab />,
@@ -225,7 +222,7 @@ function DataBackupSettings({ compact = false }: { compact?: boolean }) {
   if (compact) {
     return (
       <div data-card="" className="rounded-3xl border border-border bg-card p-5 sm:p-7 space-y-4">
-        <h2 className="eyebrow">Data &amp; backup</h2>
+        <h2 className="card-title">Data &amp; backup</h2>
         <div className="flex items-center gap-3">
           <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-success/[0.12] text-success-ink">
             <DatabaseBackup className="h-5 w-5" />
@@ -249,7 +246,7 @@ function DataBackupSettings({ compact = false }: { compact?: boolean }) {
 
   return (
     <div data-card="" className="rounded-3xl border border-border bg-card p-5 sm:p-7 space-y-5">
-      <h2 className="eyebrow">Data &amp; backup</h2>
+      <h2 className="card-title">Data &amp; backup</h2>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">

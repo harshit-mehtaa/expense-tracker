@@ -142,8 +142,8 @@ describe('MemberAvatar and AvatarStack', () => {
 });
 
 describe('StatTile', () => {
-  it('renders label, value and note without the old dot', () => {
-    const { container } = render(<StatTile label="Spent" value="₹10" note="this month" dot="bg-success" />);
+  it('renders label, value and note with no dot', () => {
+    const { container } = render(<StatTile label="Spent" value="₹10" note="this month" />);
     expect(screen.getByText('Spent')).toBeInTheDocument();
     expect(screen.getByText('this month')).toBeInTheDocument();
     expect(container.querySelector('.bg-success')).toBeNull();

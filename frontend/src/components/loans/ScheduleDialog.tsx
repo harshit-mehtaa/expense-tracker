@@ -81,7 +81,7 @@ export function ScheduleDialog({ loan, schedule, dates, totalInterest, onClose }
       {/* The read half of "record a prepayment": what has been paid early, and what it did. */}
       {prepayments.length > 0 && (
         <section aria-label="Prepayment history">
-          <h3 className="eyebrow mb-2">Prepayment history ({prepayments.length})</h3>
+          <h3 className="sub-heading mb-2">Prepayment history ({prepayments.length})</h3>
           <ul className="divide-y divide-border rounded-2xl border border-border">
             {prepayments.map((p) => (
               <li key={p.id} className="flex items-center justify-between px-3 py-2 text-sm">
@@ -108,7 +108,7 @@ export function ScheduleDialog({ loan, schedule, dates, totalInterest, onClose }
       {/* Every change to the rate: applied, waiting, or one that could not be applied. */}
       {rateChanges.length > 0 && (
         <section aria-label="Rate history">
-          <h3 className="eyebrow mb-2">Rate history ({rateChanges.length})</h3>
+          <h3 className="sub-heading mb-2">Rate history ({rateChanges.length})</h3>
           <ul className="divide-y divide-border rounded-2xl border border-border">
             {rateChanges.map((c) => (
               <li key={c.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
@@ -160,7 +160,7 @@ export function ScheduleDialog({ loan, schedule, dates, totalInterest, onClose }
       )}
 
       <section aria-label="Every EMI">
-        <h3 className="eyebrow mb-2">Full schedule ({schedule.length} months)</h3>
+        <h3 className="sub-heading mb-2">Full schedule ({schedule.length} months)</h3>
         <div className="overflow-x-auto rounded-2xl border border-border">
           <table className="w-full text-xs">
             <thead className="sticky top-0 bg-card">

@@ -194,9 +194,13 @@
   .page-title {
     @apply font-display text-3xl font-semibold leading-[1.05] tracking-[-0.035em] md:text-[2.625rem];
   }
-  /* Card/section eyebrow heading: small caps label above a section's content. */
-  .eyebrow {
-    @apply text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground;
+  /* A card's title, as CardHead draws it, for cards that lay out their own heading row. */
+  .card-title {
+    @apply font-display text-[18px] font-semibold leading-tight tracking-[-0.01em];
+  }
+  /* A small heading inside a card: a group of chips, a list, a figure's label. */
+  .sub-heading {
+    @apply text-[13px] font-semibold text-muted-foreground;
   }
   /* Home "Your financial year" card heading. Kept as it was before the reskin, at the
      user's request, so it does not follow later changes to section headings. */

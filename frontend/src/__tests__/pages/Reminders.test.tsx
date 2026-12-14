@@ -11,7 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import RemindersPage from '@/pages/Reminders';
+import RemindersPage, { REMINDER_DAYS } from '@/pages/Reminders';
 import { ALERT_TYPE_ROUTE, alertsQueryKey } from '@/lib/alertMeta';
 import { renderPage, failOnConsoleError, pickMember } from '../support/renderPage';
 import { url } from '../support/handlers';
@@ -53,18 +53,22 @@ describe('Reminders page — smoke', () => {
     // ALERTS is deliberately NOT sorted by daysUntilDue (60 appears before 20) — if
     // Reminders.tsx ever added a client-side `.sort()`, this would catch it, unlike
     // just checking every title is present somewhere on the page.
+    // Grouped by how soon (this week, the next 30 days, later), each group keeps the
+    // server's order.
     const renderedTitles = reminderLinks().map((el) => el.querySelector('p')?.textContent);
-    expect(renderedTitles).toEqual(ALERTS.map((a) => a.title));
+    const bucket = (d: number) => (d <= 7 ? 0 : d <= 30 ? 1 : 2);
+    expect(renderedTitles).toEqual([0, 1, 2].flatMap((b) => ALERTS.filter((a) => bucket(a.daysUntilDue) === b).map((a) => a.title)));
   });
 
-  it('shares Dashboard\'s exact query key (cache is really shared, not just coincidentally identical requests)', async () => {
+  it('asks for 90 days under the alerts key the bell and Home share', async () => {
     const { queryClient } = renderPage(<RemindersPage />, { route: '/reminders', handlers: remindersHandlers() });
     await screen.findByText('Home loan EMI');
 
     // A typo'd key (e.g. ['dashboard','reminders',...]) would pass every other test in
-    // this file while silently defeating cache sharing with Dashboard.tsx in production.
-    expect(queryClient.getQueryData(['dashboard', 'alerts', undefined, 30])).toEqual(ALERTS);
-    expect(queryClient.getQueryData(alertsQueryKey(undefined))).toEqual(ALERTS);
+    // this file while silently defeating cache sharing with the bell and Home, which ask
+    // for the same alerts over other windows under the same prefix.
+    expect(queryClient.getQueryData(['dashboard', 'alerts', undefined, 90])).toEqual(ALERTS);
+    expect(queryClient.getQueryData(alertsQueryKey(undefined, REMINDER_DAYS))).toEqual(ALERTS);
   });
 
   it('renders the page heading', async () => {
@@ -158,7 +162,8 @@ describe('Reminders page — smoke', () => {
     await screen.findByText('Home loan EMI');
     expect(await screen.findByText('Mine + shared')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Whose money to show' })).toBeNull();
-    expect(screen.queryByRole('radiogroup')).toBeNull();
+    // The only radiogroup is the reminder-type chips, not a member picker.
+    expect(screen.getAllByRole('radiogroup').map((g) => g.getAttribute('aria-label'))).toEqual(['Reminder type']);
   });
 });
 
@@ -182,75 +187,55 @@ describe('Reminders page — grouped and filtered', () => {
   const titlesIn = (name: RegExp | string) =>
     within(screen.getByRole('region', { name })).getAllByRole('link').map((a) => a.querySelector('p')?.textContent);
 
-  it('groups into today, this week, this month and later, each with its count', async () => {
+  it('groups into this week, the next 30 days and later, each with its count', async () => {
     render();
     await screen.findByText('Home loan EMI');
-    expect(titlesIn('Today · Sat, 5 Dec')).toEqual(['Home loan EMI']);
-    expect(titlesIn('This week')).toEqual(['Trial ending: JioHotstar', 'SIP: Flexi cap']);
-    expect(titlesIn('This month')).toEqual(['Advance tax, Q3']);
-    expect(titlesIn('Later')).toEqual(['FD with SBI matures']);
-    expect(within(screen.getByRole('region', { name: 'This week' })).getByText('2')).toBeInTheDocument();
+    expect(titlesIn('This week')).toEqual(['Home loan EMI', 'Trial ending: JioHotstar', 'SIP: Flexi cap']);
+    expect(titlesIn('Next 30 days')).toEqual(['Advance tax, Q3', 'FD with SBI matures']);
+    expect(within(screen.getByRole('region', { name: 'This week' })).getByText('3')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Later' })).toBeNull();
   });
 
-  it('shows the date and kind under each, money back in green, and how soon it is due', async () => {
+  it('sums the money due and coming in over 30 days', async () => {
+    render();
+    await screen.findByText('Home loan EMI');
+    const stats = screen.getByRole('region', { name: 'Reminder summary' });
+    expect(within(stats).getByText('Open reminders').parentElement).toHaveTextContent('5');
+    expect(within(stats).getByText('Due this week').parentElement).toHaveTextContent('3');
+    // Out: 42,850 + 299 + 25,000 + 48,000 = 1,16,149. In: the FD.
+    expect(within(stats).getByText('₹1.2L')).toBeInTheDocument();
+    expect(within(stats).getByText('₹10.7L')).toHaveClass('text-success-ink');
+  });
+
+  it('shows the kind under each, money back in green, and how soon it is due', async () => {
     render();
     const sip = (await screen.findByText('SIP: Flexi cap')).closest('a') as HTMLElement;
-    expect(sip).toHaveTextContent('10 Dec · SIP');
-    expect(within(sip).getByText('₹25,000')).toBeInTheDocument();
-    expect(within(sip).getByText('5 days')).toBeInTheDocument();
+    expect(sip).toHaveTextContent('SIP');
+    expect(within(sip).getByText('−₹25,000')).toBeInTheDocument();
+    expect(sip).toHaveTextContent('10 Dec, in 5 days');
 
     const trial = screen.getByText('Trial ending: JioHotstar').closest('a') as HTMLElement;
-    expect(within(trial).getByText('4 days')).toHaveClass('text-warning-ink');
+    expect(within(trial).getByText('in 4 days')).not.toHaveClass('text-caution-ink');
+    const emi = screen.getByText('Home loan EMI').closest('a') as HTMLElement;
+    expect(within(emi).getByText('Today')).toHaveClass('text-caution-ink');
 
     const fd = screen.getByText('FD with SBI matures').closest('a') as HTMLElement;
     expect(within(fd).getByText('+₹10,72,913')).toHaveClass('text-success-ink');
-    // Next month: the month, not a day count.
-    expect(within(fd).getByText('Jan')).toBeInTheDocument();
   });
 
-  it('filters by kind and by how soon, and Clear brings everything back', async () => {
+  it('filters by kind with chips, only offering the kinds there are reminders for', async () => {
     const user = userEvent.setup();
     render();
     await screen.findByText('Home loan EMI');
-    const clear = screen.getByRole('button', { name: 'Clear' });
-    expect(clear).toBeDisabled();
-
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Kind' }), 'subscriptions');
+    const chips = screen.getByRole('radiogroup', { name: 'Reminder type' });
+    expect(within(chips).getAllByRole('radio').map((c) => c.textContent))
+      .toEqual(['All', 'Loans & EMIs', 'SIPs', 'Deposits', 'Subscriptions', 'Tax']);
+    expect(within(chips).getByRole('radio', { name: 'All' })).toHaveAttribute('aria-checked', 'true');
+    await user.click(within(chips).getByRole('radio', { name: 'Subscriptions' }));
     expect(reminderLinks()).toHaveLength(1);
     expect(screen.getByText('Trial ending: JioHotstar')).toBeInTheDocument();
-
-    await user.click(clear);
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Due' }), 'week');
-    expect(reminderLinks().map((a) => a.querySelector('p')?.textContent))
-      .toEqual(['Home loan EMI', 'Trial ending: JioHotstar', 'SIP: Flexi cap']);
-
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Due' }), 'today');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Kind' }), 'tax');
-    expect(screen.getByText('Nothing matches these filters.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await user.click(within(chips).getByRole('radio', { name: 'All' }));
     expect(reminderLinks()).toHaveLength(5);
-  });
-
-  it('on a phone, the kinds are chips that share the Kind filter', async () => {
-    const user = userEvent.setup();
-    render();
-    await screen.findByText('Home loan EMI');
-    const chips = screen.getByRole('group', { name: 'Show' });
-    expect(within(chips).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
-    await user.click(within(chips).getByRole('button', { name: 'Subscriptions' }));
-    expect(within(chips).getByRole('button', { name: 'Subscriptions' })).toHaveAttribute('aria-pressed', 'true');
-    expect(reminderLinks()).toHaveLength(1);
-    // The same state as the select, so the bigger screen agrees.
-    expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveValue('subscriptions');
-    await user.click(within(chips).getByRole('button', { name: 'All' }));
-    expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveValue('all');
-  });
-
-  it('only offers the kinds there are reminders for', async () => {
-    render();
-    await screen.findByText('Home loan EMI');
-    const options = within(screen.getByRole('combobox', { name: 'Kind' })).getAllByRole('option').map((o) => o.textContent);
-    expect(options).toEqual(['All reminders', 'Loans & EMIs', 'SIPs', 'Deposits', 'Subscriptions', 'Tax']);
   });
 
   it('marks an overdue reminder, and shows an unknown kind as a plain row', async () => {
@@ -265,6 +250,7 @@ describe('Reminders page — grouped and filtered', () => {
     expect(within(missed).getByText('Overdue')).toHaveClass('text-danger-ink');
     const mystery = screen.getByText('Mystery');
     expect(mystery.closest('a')).toBeNull();
-    expect(mystery.parentElement).toHaveTextContent('7 Dec · Reminder');
+    expect(mystery.closest('li')).toHaveTextContent('7 Dec, in 2 days');
   });
+
 });

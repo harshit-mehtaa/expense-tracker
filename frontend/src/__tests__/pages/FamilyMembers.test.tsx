@@ -5,7 +5,7 @@
  * Bar deviation, documented: leg 4 (money) does not apply — this page renders a user
  * roster, no currency.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -64,12 +64,37 @@ describe('Family Members page — smoke', () => {
     ).toBeInTheDocument();
   });
 
-  it('badges each member with their role', async () => {
+  it('badges you with your role, and gives everyone else a role select', async () => {
     renderPage(<FamilyMembersPage />, { route: '/family', handlers: memberHandlers() });
     await screen.findByText('asha@example.com');
 
-    expect(screen.getByText('Admin')).toBeInTheDocument();
-    expect(screen.getByText('Member')).toBeInTheDocument();
+    // You can't demote yourself, so your own row is a badge.
+    expect(screen.getByText('(you)')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Role for Asha' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Role for Ravi' })).toHaveValue('MEMBER');
+  });
+
+  it('changes a role straight from the select, and says so when it fails', async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    let fail = false;
+    renderPage(<FamilyMembersPage />, {
+      route: '/family',
+      handlers: [
+        http.put(url('/admin/users/:id'), async ({ request, params }) => {
+          bodies.push({ id: params.id, body: await request.json() });
+          return fail
+            ? HttpResponse.json({ message: 'Nope' }, { status: 400 })
+            : HttpResponse.json({ data: {} });
+        }),
+        ...memberHandlers(),
+      ],
+    });
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Role for Ravi' }), 'ADMIN');
+    await waitFor(() => expect(bodies).toEqual([{ id: 'u-member', body: { role: 'ADMIN' } }]));
+    fail = true;
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Role for Ravi' }), 'ADMIN');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nope');
   });
 
   it('marks a deactivated member as inactive', async () => {
@@ -326,10 +351,10 @@ describe('Family Members page — reskin card', () => {
         USERS[1],
       ]),
     });
-    expect(await screen.findByText('1 person · 1 inactive')).toBeInTheDocument();
-    expect(screen.getByText('Sees everyone’s money')).toBeInTheDocument();
-    expect(screen.getByText('Sees only their own money')).toBeInTheDocument();
-    expect(screen.getByText('3 accounts · 120 transactions')).toBeInTheDocument();
+    expect(await screen.findByText(/1 person, 1 inactive/)).toBeInTheDocument();
+    expect(screen.getByText('Sees: everyone’s money')).toBeInTheDocument();
+    expect(screen.getByText('Sees: their own money only')).toBeInTheDocument();
+    expect(screen.getByText('asha@example.com, 3 accounts, 120 transactions')).toBeInTheDocument();
   });
 
   it('Manage is a menu button that reports whether it is open', async () => {
@@ -342,14 +367,4 @@ describe('Family Members page — reskin card', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument();
   });
 
-  it('when the page header owns the invite button, the card has none and the form follows addOpen', async () => {
-    const onAddOpenChange = vi.fn();
-    renderPage(<FamilyMembersPage addOpen onAddOpenChange={onAddOpenChange} />, { route: '/family', handlers: memberHandlers() });
-    await screen.findByText('ravi@example.com');
-    // The open dialog's own submit says "Add member"; the card itself has no such button.
-    expect(screen.getAllByRole('button', { name: 'Add member' }).filter((b) => !b.closest('[role="dialog"]'))).toHaveLength(0);
-    expect(screen.getByRole('dialog', { name: 'Add a family member' })).toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(onAddOpenChange).toHaveBeenCalledWith(false);
-  });
 });

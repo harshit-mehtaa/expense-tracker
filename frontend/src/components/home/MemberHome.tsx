@@ -100,7 +100,7 @@ export function MemberHome() {
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <section data-card="" aria-labelledby="member-net-worth" className="min-w-0 rounded-3xl border border-border bg-card p-6 md:p-7">
           <div className="flex items-center justify-between gap-3">
-            <h2 id="member-net-worth" className="eyebrow">My net worth</h2>
+            <h2 id="member-net-worth" className="card-title">My net worth</h2>
             <Link to="/reports" className="text-sm font-semibold text-primary-text hover:underline">Details</Link>
           </div>
           <p className="mt-4 font-display text-[2.25rem] font-semibold leading-none tracking-[-0.045em] sm:text-[3rem]">
@@ -126,7 +126,7 @@ export function MemberHome() {
         </section>
 
         <section data-card="" aria-labelledby="member-month" className="min-w-0 rounded-3xl border border-border bg-card p-6 md:p-7">
-          <h2 id="member-month" className="eyebrow">{thisMonth ? `${monthName(thisMonth.monthIndex)} so far` : 'This month'}</h2>
+          <h2 id="member-month" className="card-title">{thisMonth ? `${monthName(thisMonth.monthIndex)} so far` : 'This month'}</h2>
           <p className="figure mt-4 text-[2rem] leading-none"><INRDisplay amount={monthSpent} headline /></p>
           <p className="mt-2 text-sm text-muted-foreground">spent by you this month</p>
           <div className="mt-5">
@@ -163,7 +163,7 @@ export function MemberHome() {
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <section data-card="" aria-labelledby="member-upcoming" className="min-w-0 rounded-3xl border border-border bg-card p-6 md:p-7">
           <div className="flex items-center justify-between gap-3">
-            <h2 id="member-upcoming" className="eyebrow">Coming up for you</h2>
+            <h2 id="member-upcoming" className="card-title">Coming up for you</h2>
             <Link to="/reminders" className="text-sm font-semibold text-primary-text hover:underline">View all</Link>
           </div>
           {!alerts || alerts.length === 0 ? (
@@ -187,7 +187,7 @@ export function MemberHome() {
         </section>
 
         <section data-card="" aria-labelledby="member-limits" className="min-w-0 rounded-3xl border border-border bg-card p-6 md:p-7">
-          <h2 id="member-limits" className="eyebrow">What members can’t do</h2>
+          <h2 id="member-limits" className="card-title">What members can’t do</h2>
           <ul className="mt-4 space-y-3 text-sm">
             {MEMBER_LIMITS.map((text) => (
               <li key={text} className="flex items-center gap-3">

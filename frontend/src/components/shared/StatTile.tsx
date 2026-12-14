@@ -6,15 +6,12 @@ import { cn } from '@/lib/utils';
  * pages (the mock's StatCard). `value` is usually an INRDisplay; the tile sets its size
  * and weight, the value keeps its own colour.
  */
-export function StatTile({ label, value, note, dot, className }: {
+export function StatTile({ label, value, note, className }: {
   label: string;
   value: ReactNode;
   note?: ReactNode;
-  /** @deprecated The mock's stat cards have no dot; kept so callers compile until they move. */
-  dot?: string;
   className?: string;
 }) {
-  void dot;
   return (
     <div data-card="" className={cn('min-w-0 rounded-3xl border border-border bg-card p-5', className)}>
       <p className="text-[12.5px] text-muted-foreground">{label}</p>

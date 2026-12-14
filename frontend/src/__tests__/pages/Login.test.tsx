@@ -166,14 +166,18 @@ describe('Login page — smoke', () => {
     expect(localStorage.getItem('theme')).toBe('dark');
   });
 
-  it('says the data stays on the server, without claiming nothing leaves (fonts come from Google)', async () => {
+  it('is one card under the brand, with a footer that says the data stays on the server (fonts come from Google)', async () => {
     mount();
     await screen.findByRole('heading', { level: 1, name: 'Sign in' });
-    expect(screen.getByText('Your data stays on this server.')).toBeInTheDocument();
+    // The footer names the build and makes the one promise that is true.
+    expect(screen.getByText(/^Self-hosted Family Finance v.+ · .+\. Your data stays on this server\.$/)).toBeInTheDocument();
     expect(screen.queryByText(/nothing is sent to the cloud/i)).toBeNull();
     expect(screen.getByText(/ask a family admin to reset it/i)).toBeInTheDocument();
-    // The brand panel: name, headline and promise (the mosaic is decorative, aria-hidden).
-    expect(screen.getAllByText('Family Finance').length).toBeGreaterThan(0);
-    expect(screen.getByText('Every rupee, the whole family, one place.')).toBeInTheDocument();
+    // One centred card under the brand, saying which server this is; no passkey or
+    // "keep me signed in", which the server doesn't offer.
+    expect(screen.getByText('Family Finance')).toBeInTheDocument();
+    expect(screen.getByText(`To the family’s Family Finance at ${window.location.hostname}`)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /passkey/i })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 });

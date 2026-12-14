@@ -6,13 +6,13 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Tag, Plus, MoreHorizontal, Lock, ChevronRight, Search, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Card, CardHead } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { CategoryIcon } from '@/components/shared/CategoryIcon';
 import { INRDisplay } from '@/components/shared/INRDisplay';
-import { SectionCard } from '@/components/investments/parts';
 import {
   CategoryRulesManager,
   useCategoryRules,
@@ -413,15 +413,16 @@ export default function CategoriesPage() {
         <>
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
             <div className="min-w-0 space-y-5">
-              <SectionCard
-                title="Spending categories · whole family"
-                titleId={`${ids}-spending`}
-                aside={(
-                  <Button variant="outline" className="h-10 rounded-xl" onClick={() => openAdd()}>
-                    <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> New category
-                  </Button>
-                )}
-              >
+              <Card role="region" aria-labelledby={`${ids}-spending`} className="p-5 sm:p-6">
+                <CardHead
+                  title="Spending categories · whole family"
+                  id={`${ids}-spending`}
+                  action={(
+                    <Button variant="outline" className="h-10 rounded-xl" onClick={() => openAdd()}>
+                      <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> New category
+                    </Button>
+                  )}
+                />
                 {!visibleTypes.includes('EXPENSE') ? (
                   <p className="mt-4 text-sm text-muted-foreground">
                     Spending categories are hidden by the Type filter.
@@ -455,7 +456,7 @@ export default function CategoriesPage() {
                   const list = sortCategoriesByNameAsc(categories.filter((c) => c.type === g.type && shown(c)));
                   return (
                     <div key={g.type} className="mt-6">
-                      <h3 className="eyebrow">{g.title}</h3>
+                      <h3 className="sub-heading">{g.title}</h3>
                       {list.length === 0 ? (
                         <p className="mt-2 text-sm text-muted-foreground">
                           {needle ? `No ${g.title.toLowerCase()} categories match.` : `No ${g.title.toLowerCase()} categories yet.`}
@@ -493,7 +494,7 @@ export default function CategoriesPage() {
                     </button>
                   </p>
                 )}
-              </SectionCard>
+              </Card>
             </div>
 
             {/* ── Edit panel ─────────────────────────────────────────────────── */}
@@ -504,7 +505,7 @@ export default function CategoriesPage() {
               className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-7 lg:sticky lg:top-[96px]"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 id={`${ids}-edit`} className="eyebrow">
+                <h2 id={`${ids}-edit`} className="card-title">
                   {editCat ? `Edit · ${editCat.name}` : 'Edit'}
                 </h2>
                 {editCat && (

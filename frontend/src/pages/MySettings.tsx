@@ -4,9 +4,11 @@ import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { AlertTriangle, Lock, LogOut, SlidersHorizontal, User } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { AlertTriangle, LogOut } from 'lucide-react';
+import { Button, SmallButton } from '@/components/ui/button';
+import { CardHead } from '@/components/ui/card';
+import { Dialog } from '@/components/shared/Dialog';
+import { Pill } from '@/components/shared/Pill';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/contexts/AuthContext';
@@ -42,13 +44,8 @@ function makePwdSchema(getEmail: () => string | undefined) {
 
 type PwdForm = z.infer<ReturnType<typeof makePwdSchema>>;
 
-// Notifications and Devices from the design are left out: nothing about either is
-// stored, and the server can't list sessions. Log out lives under Sign-in & security.
-const SECTIONS: Array<{ id: string; label: string; icon: LucideIcon }> = [
-  { id: 'profile', label: 'Profile', icon: User },
-  { id: 'security', label: 'Sign-in & security', icon: Lock },
-  { id: 'preferences', label: 'Preferences', icon: SlidersHorizontal },
-];
+// Notifications, two-step sign-in, passkeys and the device list from the design are left
+// out: nothing about any of them is stored, and the server can't list sessions.
 
 /** /auth/me carries the PAN, which the session object (AuthContext) does not type. */
 function useMyProfile() {
@@ -60,11 +57,8 @@ function useMyProfile() {
 
 function Section({ id, title, aside, children }: { id: string; title: string; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-heading`} data-card="" className="scroll-mt-24 lg:scroll-mt-6 rounded-3xl border border-border bg-card p-6 md:p-7">
-      <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id={`${id}-heading`} className="eyebrow">{title}</h2>
-        {aside}
-      </div>
+    <section id={id} aria-labelledby={`${id}-heading`} data-card="" className="min-w-0 scroll-mt-24 rounded-3xl border border-border bg-card p-5 sm:p-6">
+      <CardHead id={`${id}-heading`} title={title} action={aside} className="mb-4" />
       {children}
     </section>
   );
@@ -175,6 +169,7 @@ function SecuritySection() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const [done, setDone] = useState(false);
+  const [changing, setChanging] = useState(false);
   const userEmailRef = useLatest(user?.email);
   const [schema] = useState(() => makePwdSchema(() => userEmailRef.current));
   const form = useForm<PwdForm>({ resolver: zodResolver(schema), defaultValues: { oldPassword: '', newPassword: '', confirmPassword: '' } });
@@ -185,6 +180,7 @@ function SecuritySection() {
     // leave a session that dies at its next refresh with the setup-password banner still up.
     onSuccess: async () => {
       setDone(true);
+      setChanging(false);
       form.reset();
       toast({ title: 'Password changed. Sign in with your new password.', variant: 'success' });
       await logout();
@@ -194,10 +190,12 @@ function SecuritySection() {
   const newPassword = form.watch('newPassword') ?? '';
   const { errors } = form.formState;
 
+  const close = () => { setChanging(false); form.reset(); change.reset(); };
+
   return (
-    <Section id="security" title="Sign-in & security">
+    <Section id="security" title="Sign-in and security">
       {user?.mustChangePassword && (
-        <div role="status" className="mb-5 flex items-start gap-3 rounded-2xl bg-caution/[0.14] px-4 py-3 text-sm">
+        <div role="status" className="mb-3 flex items-start gap-3 rounded-2xl bg-caution/[0.14] px-4 py-3 text-sm">
           <AlertTriangle className="mt-0.5 h-[18px] w-[18px] shrink-0 text-caution-ink" strokeWidth={2} aria-hidden="true" />
           <p>
             <span className="font-semibold">You’re still using the password from setup.</span>{' '}
@@ -205,8 +203,39 @@ function SecuritySection() {
           </p>
         </div>
       )}
-      <form onSubmit={form.handleSubmit((data) => { setDone(false); change.mutate(data); })} className="space-y-4">
-        <div className="grid gap-4 md:grid-cols-3">
+      <div className="divide-y divide-border">
+        <Row
+          title="Password"
+          sub="Changing it signs you out on every device"
+          control={<SmallButton onClick={() => { setDone(false); setChanging(true); }}>Change</SmallButton>}
+        />
+        <Row
+          title="This device"
+          sub="Each sign-in lasts 7 days, then asks for your password again."
+          control={(
+            <SmallButton onClick={() => { void logout(); }}>
+              <LogOut className="h-4 w-4" aria-hidden="true" /> Log out
+            </SmallButton>
+          )}
+        />
+      </div>
+      <div aria-live="polite" className="text-sm">
+        {/* authService.changePassword deletes every refresh token, this device's too. */}
+        {done && <p className="mt-3 text-success-ink">Password changed. Signing you out of every device, this one included.</p>}
+      </div>
+
+      {changing && (
+        <Dialog
+          title="Change password"
+          subtitle="You’ll be signed out everywhere and sign in again with the new one."
+          size="md"
+          onClose={close}
+          onSubmit={form.handleSubmit((data) => { setDone(false); change.mutate(data); })}
+          footer={<>
+            <Button type="button" variant="outline" onClick={close}>Cancel</Button>
+            <Button type="submit" disabled={change.isPending}>Update password</Button>
+          </>}
+        >
           <Field label={<Label htmlFor="me-old-pwd" required>Current password</Label>} error={errors.oldPassword?.message}>
             <Input id="me-old-pwd" {...form.register('oldPassword')} type="password" autoComplete="current-password" />
           </Field>
@@ -216,27 +245,24 @@ function SecuritySection() {
           <Field label={<Label htmlFor="me-confirm-pwd" required>Confirm new password</Label>} error={errors.confirmPassword?.message}>
             <Input id="me-confirm-pwd" {...form.register('confirmPassword')} type="password" autoComplete="new-password" />
           </Field>
-        </div>
-        <PasswordStrength id="me-pwd-rules" password={newPassword} email={user?.email} showMeter={false} />
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={change.isPending}>Update password</Button>
-          <div aria-live="polite" className="text-sm">
-            {/* authService.changePassword deletes every refresh token, this device's too. */}
-            {done && <p className="text-success-ink">Password changed. Signing you out of every device, this one included.</p>}
-          </div>
-        </div>
-      </form>
-
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
-        <div>
-          <p className="text-sm font-semibold">This device</p>
-          <p className="text-[13px] text-muted-foreground">Each sign-in lasts 7 days, then asks for your password again.</p>
-        </div>
-        <Button variant="outline" onClick={() => { void logout(); }}>
-          <LogOut className="mr-2 h-4 w-4" aria-hidden="true" /> Log out
-        </Button>
-      </div>
+          <PasswordStrength id="me-pwd-rules" password={newPassword} email={user?.email} showMeter={false} />
+          {change.isError && <p role="alert" className="text-sm text-destructive">Password not changed. Check the current password and try again.</p>}
+        </Dialog>
+      )}
     </Section>
+  );
+}
+
+/** One setting: what it is on the left, its control on the right (the mock's row). */
+function Row({ title, sub, control }: { title: ReactNode; sub?: ReactNode; control: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-3.5">
+      <div className="min-w-0">
+        <p className="font-medium">{title}</p>
+        {sub && <p className="text-[12.5px] text-muted-foreground">{sub}</p>}
+      </div>
+      <div className="shrink-0">{control}</div>
+    </div>
   );
 }
 
@@ -253,61 +279,43 @@ const THEME_OPTIONS: Array<{ value: ThemePreference; label: string }> = [
   { value: 'system', label: 'Match my device' },
 ];
 
-function PreferencesSection() {
+function DisplaySection() {
   const { preference, setPreference } = useTheme();
   return (
-    <Section id="preferences" title="Preferences">
-      <p id="me-theme-label" className="mb-2.5 text-sm font-semibold">Theme</p>
-      <div role="group" aria-labelledby="me-theme-label" className="inline-flex gap-1 rounded-2xl bg-muted p-1">
-        {THEME_OPTIONS.map(({ value, label }) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={preference === value}
-            onClick={() => setPreference(value)}
-            className={cn(
-              'h-10 rounded-xl px-4 text-sm font-semibold transition-colors',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              preference === value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {label}
-          </button>
-        ))}
+    <Section id="display" title="Display">
+      <div className="divide-y divide-border">
+        <div className="py-3.5">
+          <p id="me-theme-label" className="mb-2.5 font-medium">Theme</p>
+          <div role="group" aria-labelledby="me-theme-label" className="inline-flex flex-wrap gap-1 rounded-2xl bg-muted p-1">
+            {THEME_OPTIONS.map(({ value, label }) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={preference === value}
+                onClick={() => setPreference(value)}
+                className={cn(
+                  'h-10 rounded-xl px-4 text-sm font-semibold transition-colors',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  preference === value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {/* Fixed for the whole app, shown so nobody hunts for a switch that isn't there. */}
+        <Row title="Number format" sub="₹1,24,38,560 and ₹1.24 Cr" control={<Pill tone="slate">Lakh and crore</Pill>} />
+        <Row title="Date format" sub="Day, month, year" control={<Pill tone="slate">DD/MM/YYYY</Pill>} />
+        <Row title="Financial year" sub="April to March" control={<Pill tone="slate">Indian FY</Pill>} />
       </div>
     </Section>
   );
 }
 
-/**
- * Which section is in view, for the side nav's highlight. Clicking a link sets it at once;
- * scrolling updates it where IntersectionObserver exists (not in jsdom).
- */
-function useActiveSection(ids: string[]) {
-  const [active, setActive] = useState(ids[0]);
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver((entries) => {
-      const top = entries
-        .filter((e) => e.isIntersecting)
-        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-      if (top) setActive(top.target.id);
-    }, { rootMargin: '0px 0px -60% 0px' });
-    ids.forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) observer.observe(el);
-    });
-    return () => observer.disconnect();
-  }, [ids]);
-  return [active, setActive] as const;
-}
-
-const SECTION_IDS = SECTIONS.map((s) => s.id);
-
 /** The reskin's "My settings": what only you see. Family-wide options are in Family settings. */
 export default function MySettingsPage() {
   const { user } = useAuth();
-  const [active, setActive] = useActiveSection(SECTION_IDS);
   return (
     <div className="space-y-6">
       <PageHeader
@@ -318,36 +326,10 @@ export default function MySettingsPage() {
         action={user?.role === 'ADMIN' && <HeaderAction label="Save changes" icon={null} type="submit" form={PROFILE_FORM_ID} />}
       />
 
-      <div className="grid items-start gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <nav aria-label="My settings sections" className="rounded-3xl border border-border bg-card p-2 lg:sticky lg:top-[96px]">
-          <ul className="flex flex-wrap gap-0.5 lg:flex-col">
-            {SECTIONS.map(({ id, label, icon: Icon }) => {
-              const isActive = active === id;
-              return (
-                <li key={id}>
-                  <a
-                    href={`#${id}`}
-                    onClick={() => setActive(id)}
-                    aria-current={isActive ? 'location' : undefined}
-                    className={cn(
-                      'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
-                      isActive ? 'bg-primary/[0.08] font-semibold text-primary-text' : 'text-foreground hover:bg-muted',
-                    )}
-                  >
-                    <Icon className={cn('h-[18px] w-[18px] shrink-0', isActive ? 'text-primary-text' : 'text-muted-foreground')} strokeWidth={1.8} aria-hidden="true" />
-                    {label}
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-
-        <div className="min-w-0 space-y-5">
-          <ProfileSection />
-          <SecuritySection />
-          <PreferencesSection />
-        </div>
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <ProfileSection />
+        <SecuritySection />
+        <DisplaySection />
       </div>
     </div>
   );

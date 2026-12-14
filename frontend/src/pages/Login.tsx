@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useState } from 'react';
+import { BUILD_INFO, versionLabel } from '@/lib/appVersion';
 
 const loginSchema = z.object({
   email: z.string().email('Please enter a valid email'),
@@ -41,39 +42,21 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-wrap bg-background">
-      {/* Brand panel */}
-      <section className="hidden flex-1 basis-[520px] flex-col bg-card p-12 lg:flex">
-        <div className="flex items-center gap-3">
+    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-10">
+      {/* The header with its toggle isn't shown before sign-in, so this page has its own. */}
+      <ThemeToggle className="absolute right-6 top-6" />
+
+      <div className="w-full max-w-[420px]">
+        <div className="mb-8 flex items-center justify-center gap-2.5">
           <BrandMark />
-          <span className="font-display text-xl font-semibold tracking-tight">Family Finance</span>
-        </div>
-        <div className="flex flex-1 flex-col justify-center py-10">
-          <Mosaic />
-          <p className="mt-12 max-w-[30rem] font-display text-[2.75rem] font-semibold leading-[1.05] tracking-[-0.035em]">
-            Every rupee, the whole family, one place.
-          </p>
-          <p className="mt-6 max-w-md text-muted-foreground">
-            Expenses, investments, loans and tax for your household — running on your own home server.
-          </p>
-        </div>
-      </section>
-
-      {/* Form panel */}
-      <section className="relative flex flex-1 basis-[420px] flex-col items-center justify-center border-border p-8 lg:border-l">
-        {/* The header with its toggle isn't shown before sign-in, so this page has its own. */}
-        <ThemeToggle className="absolute right-6 top-6" />
-
-        {/* Logo for small screens, where the brand panel is hidden */}
-        <div className="mb-10 flex items-center gap-3 lg:hidden">
-          <BrandMark />
-          <span className="font-display text-xl font-semibold tracking-tight">Family Finance</span>
+          <span className="font-display text-[28px] font-semibold tracking-[-0.03em]">Family Finance</span>
         </div>
 
-        <div className="w-full max-w-[380px]">
-          <h1 className="mb-7 font-display text-[1.75rem] font-semibold tracking-[-0.02em]">Sign in</h1>
+        <div data-card="" className="rounded-3xl border border-border bg-card p-7">
+          <h1 className="font-display text-[24px] font-semibold tracking-[-0.015em]">Sign in</h1>
+          <p className="mt-1 text-[14px] text-muted-foreground">To the family’s Family Finance at {window.location.hostname}</p>
 
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+          <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="email" className="text-sm font-medium" required>Email</Label>
               <Input
@@ -121,40 +104,19 @@ export default function LoginPage() {
             <Button type="submit" className="w-full" size="lg" disabled={isSubmitting}>
               {isSubmitting ? 'Signing in...' : 'Sign in'}
             </Button>
-
           </form>
 
-          {/* Not the design's "Nothing is sent to the cloud": index.html loads its fonts
-              from Google Fonts, so the browser does reach out. The data itself stays here. */}
-          <p className="mt-5 flex items-start gap-2 text-xs text-muted-foreground">
-            <Lock className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Your data stays on this server.
-          </p>
           {/* No reset-by-email flow exists; an admin resets passwords in Family settings. */}
-          <p className="mt-2 pl-[22px] text-xs text-muted-foreground">Forgot your password? Ask a family admin to reset it.</p>
+          <p className="mt-5 text-center text-[13px] text-muted-foreground">Forgot your password? Ask a family admin to reset it.</p>
         </div>
-      </section>
-    </div>
-  );
-}
 
-/** Decorative colour mosaic for the brand panel: the semantic palette, nothing more. */
-function Mosaic() {
-  const tiles = [
-    'col-span-2 row-span-2 bg-primary',
-    'bg-success',
-    'row-span-2 bg-warning',
-    'bg-violet',
-    'bg-pink',
-    'col-span-2 bg-cyan',
-    'bg-caution',
-    'bg-danger',
-    'bg-success',
-    'col-span-2 bg-primary',
-  ];
-  return (
-    <div aria-hidden="true" className="grid max-w-[520px] grid-cols-4 grid-rows-[repeat(4,5.75rem)] gap-2.5">
-      {tiles.map((t, i) => <div key={i} className={`rounded-3xl ${t}`} />)}
+        {/* Not the design's "Nothing is sent to the cloud": index.html loads its fonts
+            from Google Fonts, so the browser does reach out. The data itself stays here. */}
+        <p className="mt-6 flex items-center justify-center gap-1.5 text-center text-[12.5px] text-muted-foreground">
+          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Self-hosted Family Finance {versionLabel(BUILD_INFO)}. Your data stays on this server.
+        </p>
+      </div>
     </div>
   );
 }

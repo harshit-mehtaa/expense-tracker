@@ -1,4 +1,4 @@
-import { SectionCard } from '@/components/investments/parts';
+import { Card, CardHead } from '@/components/ui/card';
 
 /**
  * FAMILY: the conventions the whole app runs on, read-only because they are fixed in
@@ -7,12 +7,13 @@ import { SectionCard } from '@/components/investments/parts';
  */
 export function FamilyCard() {
   return (
-    <SectionCard title="Family" titleId="settings-family">
+    <Card role="region" aria-labelledby="settings-family" className="p-5 sm:p-6">
+      <CardHead title="Family" id="settings-family" sub="Fixed for every member" />
       <dl className="mt-4 space-y-4">
         <Fact term="Financial year" value="April to March" note="Fixed for Indian tax" />
         <Fact term="Amounts" value="₹1,23,456" note="Lakh and crore grouping" />
       </dl>
-    </SectionCard>
+    </Card>
   );
 }
 

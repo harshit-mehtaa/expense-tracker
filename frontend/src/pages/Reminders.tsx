@@ -8,82 +8,66 @@ import { EmptyState } from '@/components/shared/EmptyState';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { ChipGroup } from '@/components/shared/Controls';
+import { SectionHead } from '@/components/shared/SectionHead';
+import { StatTile } from '@/components/shared/StatTile';
+import { compactRupees } from '@/components/investments/parts';
 import { formatINRWhole } from '@/lib/indianFormat';
-import { getISTMonthKey } from '@/lib/financialYear';
 import { cn } from '@/lib/utils';
 import { INFLOW_TYPES, KIND_LABEL, alertsQueryKey, metaFor, routeFor, type Kind } from '@/lib/alertMeta';
 
-type Due = 'all' | 'week' | 'today';
-const DUE_LABEL: Record<Due, string> = { all: 'Next 30 days', week: 'Next 7 days', today: 'Today' };
-const DUE_LIMIT: Record<Due, number> = { all: Infinity, week: 7, today: 0 };
-
-const LABELLED_SELECT = 'flex h-11 items-center gap-1.5 rounded-xl border border-border bg-card pl-3.5 pr-2 text-sm focus-within:ring-2 focus-within:ring-ring';
-const SELECT = 'h-full cursor-pointer bg-transparent pr-1 font-semibold focus:outline-none';
+/** How far ahead the page looks: past the Home card's 30 days, so "Later" has something in it. */
+export const REMINDER_DAYS = 90;
 
 const IST = 'Asia/Kolkata';
 const dayMonth = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: IST });
-const shortMonth = (d: Date) => d.toLocaleDateString('en-IN', { month: 'short', timeZone: IST });
 
-type GroupKey = 'today' | 'week' | 'month' | 'later';
+type GroupKey = 'week' | 'month' | 'later';
 
-/** Today (or already past), the next seven days, the rest of this month, then later. */
-function groupOf(alert: UpcomingAlert, thisMonth: string): GroupKey {
-  if (alert.daysUntilDue <= 0) return 'today';
+/** This week (anything past or due within 7 days), the next 30 days, then later. */
+function groupOf(alert: UpcomingAlert): GroupKey {
   if (alert.daysUntilDue <= 7) return 'week';
-  return getISTMonthKey(new Date(alert.dueDate)) === thisMonth ? 'month' : 'later';
+  return alert.daysUntilDue <= 30 ? 'month' : 'later';
 }
 
-function DuePill({ alert, group }: { alert: UpcomingAlert; group: GroupKey }) {
-  const d = alert.daysUntilDue;
-  const [text, tone] = d < 0
-    ? ['Overdue', 'bg-danger/[0.11] text-danger-ink']
-    : d === 0 ? ['Today', 'bg-warning/[0.13] text-warning-ink']
-    : d === 1 ? ['Tomorrow', 'bg-warning/[0.13] text-warning-ink']
-    : group === 'later' ? [shortMonth(new Date(alert.dueDate)), 'bg-muted text-muted-foreground']
-    : [`${d} days`, d <= 4 ? 'bg-warning/[0.13] text-warning-ink' : 'bg-muted text-muted-foreground'];
-  const urgent = tone.includes('warning') || tone.includes('danger');
-  return (
-    <span className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold', tone)}>
-      {urgent && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />}
-      {text}
-    </span>
-  );
+/** "Today", "Tomorrow", "in 12 days", "Overdue". */
+function whenText(d: number): string {
+  if (d < 0) return 'Overdue';
+  if (d === 0) return 'Today';
+  if (d === 1) return 'Tomorrow';
+  return `in ${d} days`;
 }
+
+const hasAmount = (a: UpcomingAlert) => a.amount != null && Number.isFinite(a.amount);
 
 export default function RemindersPage() {
   const { viewUserId } = useMemberSelector();
   const [kind, setKind] = useState<Kind | 'all'>('all');
-  const [due, setDue] = useState<Due>('all');
 
-  // Byte-identical to Dashboard.tsx's own alerts query — shares one cache entry
-  // instead of a duplicate fetch when both pages have been visited this session.
   const { data: alerts = [], isLoading, isError } = useQuery({
-    queryKey: alertsQueryKey(viewUserId),
-    queryFn: () => fetchUpcomingAlerts(viewUserId),
+    queryKey: alertsQueryKey(viewUserId, REMINDER_DAYS),
+    queryFn: () => fetchUpcomingAlerts(viewUserId, REMINDER_DAYS),
   });
 
-  const now = new Date();
-  const thisMonth = getISTMonthKey(now);
-  const visible = alerts.filter((a) =>
-    (kind === 'all' || metaFor(a.type).kind === kind) && a.daysUntilDue <= DUE_LIMIT[due]);
+  const visible = alerts.filter((a) => kind === 'all' || metaFor(a.type).kind === kind);
   const kindsPresent = (Object.keys(KIND_LABEL) as Kind[]).filter((k) => alerts.some((a) => metaFor(a.type).kind === k));
-  const filtersActive = kind !== 'all' || due !== 'all';
-  const clearFilters = () => { setKind('all'); setDue('all'); };
+  const soon = alerts.filter((a) => a.daysUntilDue <= 30 && hasAmount(a));
+  const goingOut = soon.filter((a) => !INFLOW_TYPES.has(a.type)).reduce((sum, a) => sum + (a.amount as number), 0);
+  const comingIn = soon.filter((a) => INFLOW_TYPES.has(a.type)).reduce((sum, a) => sum + (a.amount as number), 0);
 
   // The server sends them soonest first; grouping keeps that order inside each group.
   const groups: { key: GroupKey; title: string; items: UpcomingAlert[] }[] = [
-    { key: 'today' as const, title: `Today · ${now.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: IST })}` },
     { key: 'week' as const, title: 'This week' },
-    { key: 'month' as const, title: 'This month' },
+    { key: 'month' as const, title: 'Next 30 days' },
     { key: 'later' as const, title: 'Later' },
-  ].map((g) => ({ ...g, items: visible.filter((a) => groupOf(a, thisMonth) === g.key) }))
+  ].map((g) => ({ ...g, items: visible.filter((a) => groupOf(a) === g.key) }))
     .filter((g) => g.items.length > 0);
 
   return (
-    <div className="space-y-6">
-      {/* Not FY-scoped — getUpcomingAlerts is a rolling ~30-day window off today's
-          date, so there is no FY select. */}
-      <PageHeader subtitle="Everything due in the next 30 days" title="Reminders" />
+    <div className="space-y-5">
+      {/* Not FY-scoped: a rolling window off today's date, so there is no FY select. */}
+      <PageHeader subtitle={`Everything due in the next ${REMINDER_DAYS} days`} title="Reminders" />
 
       {isLoading ? (
         <PageLoader />
@@ -93,126 +77,89 @@ export default function RemindersPage() {
         </p>
       ) : alerts.length === 0 ? (
         <EmptyState
+          card
           icon={Check}
           tone="success"
           title="Nothing due soon"
-          description="No bills, EMIs, premiums or tax dates in the next 30 days."
+          description={`No bills, EMIs, premiums or tax dates in the next ${REMINDER_DAYS} days.`}
         />
       ) : (
         <>
-          {/* A phone gets the kinds as one row of chips; the due window and Clear are a
-              bigger-screen nicety. */}
-          <div role="group" aria-label="Show" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:hidden">
-            {(['all', ...kindsPresent] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={kind === k}
-                onClick={() => setKind(k)}
-                className={cn(
-                  'h-10 shrink-0 rounded-full border px-4 text-sm font-semibold',
-                  kind === k ? 'border-foreground bg-foreground text-background' : 'border-border bg-card',
-                )}
-              >
-                {k === 'all' ? 'All' : KIND_LABEL[k]}
-              </button>
-            ))}
-          </div>
-          <div data-card="" className="hidden flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-3 md:flex">
-            <label className={LABELLED_SELECT}>
-              <span className="text-muted-foreground">Kind</span>
-              <select value={kind} onChange={(e) => setKind(e.target.value as Kind | 'all')} className={SELECT}>
-                <option value="all">All reminders</option>
-                {kindsPresent.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-              </select>
-            </label>
-            <label className={LABELLED_SELECT}>
-              <span className="text-muted-foreground">Due</span>
-              <select value={due} onChange={(e) => setDue(e.target.value as Due)} className={SELECT}>
-                {(Object.keys(DUE_LABEL) as Due[]).map((d) => <option key={d} value={d}>{DUE_LABEL[d]}</option>)}
-              </select>
-            </label>
-            <button
-              type="button"
-              onClick={clearFilters}
-              disabled={!filtersActive}
-              className="ml-auto px-2 text-sm font-semibold text-primary-text hover:underline disabled:cursor-default disabled:text-muted-foreground disabled:no-underline"
-            >
-              Clear
-            </button>
-          </div>
+          <section aria-label="Reminder summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4 [&>*]:min-w-0">
+            <StatTile label="Open reminders" value={alerts.length} />
+            <StatTile label="Due this week" value={alerts.filter((a) => a.daysUntilDue <= 7).length} />
+            <StatTile label="Money due in 30 days" value={<span className="text-warning-ink">{compactRupees(goingOut)}</span>} />
+            <StatTile label="Money coming in 30 days" value={<span className="text-success-ink">{compactRupees(comingIn)}</span>} />
+          </section>
+
+          <ChipGroup
+            label="Reminder type"
+            value={kind}
+            onChange={setKind}
+            options={[{ value: 'all' as const, label: 'All' }, ...kindsPresent.map((k) => ({ value: k, label: KIND_LABEL[k] }))]}
+          />
 
           {groups.length === 0 ? (
-            <div className="rounded-2xl border border-border bg-card py-10 text-center">
-              <p className="font-medium">Nothing matches these filters.</p>
-              <Button variant="outline" className="mt-3" onClick={clearFilters}>Clear filters</Button>
+            <div className="rounded-3xl border border-border bg-card py-10 text-center">
+              <p className="font-medium">Nothing of this kind is due.</p>
+              <Button variant="outline" className="mt-3" onClick={() => setKind('all')}>Show all</Button>
             </div>
           ) : groups.map((group) => (
-            <section
-              key={group.key}
-              aria-labelledby={`reminders-${group.key}`}
-              data-card=""
-              // On a phone the heading sits above the card, as in the reskin's phone frame.
-              className="md:rounded-3xl md:border md:border-border md:bg-card md:px-7 md:pb-3 md:pt-6"
-            >
-              <div className="flex items-center justify-between px-1 pb-2 md:border-b md:border-border md:px-0 md:pb-4">
-                <h2 id={`reminders-${group.key}`} className="text-xs font-semibold text-muted-foreground md:font-bold md:uppercase md:tracking-[0.08em]">
-                  {group.title}
-                </h2>
-                <span className="hidden text-xs text-muted-foreground tabular-nums md:inline">{group.items.length}</span>
-              </div>
-              <ul className="divide-y divide-border rounded-2xl border border-border bg-card px-4 md:rounded-none md:border-0 md:bg-transparent md:px-0">
-                {group.items.map((alert) => {
-                  const meta = metaFor(alert.type);
-                  const Icon = meta.icon;
-                  // Runtime-guarded: see the comment on ALERT_TYPE_ROUTE in lib/alertMeta — an alert
-                  // type this frontend doesn't know about renders as a plain, non-clickable
-                  // row instead of a misleading link (an unguarded lookup would silently
-                  // pass `undefined` to `Link`'s `to`, which React Router treats as "stay on
-                  // this page" — no crash, no console error, no test would catch it).
-                  const href = routeFor(alert.type);
-                  const inflow = INFLOW_TYPES.has(alert.type);
-                  const rowClassName = 'flex items-center gap-4 py-3.5';
-                  const content = (
-                    <>
-                      <span aria-hidden="true" className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', meta.tone)}>
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold">{alert.title}</p>
-                        <p className="truncate text-sm text-muted-foreground">
-                          {dayMonth(new Date(alert.dueDate))}<span className="hidden md:inline"> · {meta.label}</span>
-                        </p>
-                      </div>
-                      {/* Stacked on a phone, the pill under the amount; side by side above. */}
-                      <div className="flex shrink-0 flex-col items-end gap-1 md:flex-row md:items-center md:gap-4">
-                        {alert.amount != null && Number.isFinite(alert.amount) && (
-                          <span className={cn('text-sm font-bold tabular-nums', inflow && 'text-success-ink')}>
-                            {inflow ? '+' : ''}₹{formatINRWhole(alert.amount)}
-                          </span>
-                        )}
-                        <DuePill alert={alert} group={group.key} />
-                      </div>
-                      {href && (
-                        <span aria-hidden="true" className="hidden h-10 shrink-0 items-center rounded-xl border border-border px-4 text-sm font-semibold sm:inline-flex">
-                          Open
+            <section key={group.key} aria-labelledby={`reminders-${group.key}`}>
+              <SectionHead
+                id={`reminders-${group.key}`}
+                title={group.title}
+                action={<span className="text-[13px] text-muted-foreground tabular-nums">{group.items.length}</span>}
+              />
+              <Card className="px-5 py-2 sm:px-6">
+                <ul className="divide-y divide-border">
+                  {group.items.map((alert) => {
+                    const meta = metaFor(alert.type);
+                    const Icon = meta.icon;
+                    // Runtime-guarded: see the comment on ALERT_TYPE_ROUTE in lib/alertMeta — an
+                    // alert type this frontend doesn't know renders as a plain row, never a link
+                    // whose `undefined` target React Router would treat as "stay on this page".
+                    const href = routeFor(alert.type);
+                    const inflow = INFLOW_TYPES.has(alert.type);
+                    const d = alert.daysUntilDue;
+                    const urgent = d <= 3;
+                    const rowClassName = 'flex items-center gap-3 py-3.5';
+                    const content = (
+                      <>
+                        <span aria-hidden="true" className={cn('hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:flex', meta.tone)}>
+                          <Icon className="h-[18px] w-[18px]" />
                         </span>
-                      )}
-                    </>
-                  );
-                  return (
-                    <li key={`${alert.type}:${alert.entityId}`}>
-                      {href ? (
-                        <Link to={href} className={cn(rowClassName, '-mx-2 rounded-xl px-2 transition-colors hover:bg-muted/40')}>
-                          {content}
-                        </Link>
-                      ) : (
-                        <div className={rowClassName}>{content}</div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-medium">{alert.title}</p>
+                          <p className="truncate text-[12.5px] text-muted-foreground">{meta.label}</p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          {hasAmount(alert) && (
+                            <p className={cn('font-semibold tabular-nums', inflow && 'text-success-ink')}>
+                              {inflow ? '+' : '−'}₹{formatINRWhole(alert.amount as number)}
+                            </p>
+                          )}
+                          <p className="text-[12.5px] text-muted-foreground">
+                            <span className="tabular-nums">{dayMonth(new Date(alert.dueDate))}</span>,{' '}
+                            <span className={cn(d < 0 ? 'font-semibold text-danger-ink' : urgent && 'font-semibold text-caution-ink')}>{whenText(d)}</span>
+                          </p>
+                        </div>
+                      </>
+                    );
+                    return (
+                      <li key={`${alert.type}:${alert.entityId}`}>
+                        {href ? (
+                          <Link to={href} className={cn(rowClassName, '-mx-2 rounded-xl px-2 transition-colors hover:bg-muted/40')}>
+                            {content}
+                          </Link>
+                        ) : (
+                          <div className={rowClassName}>{content}</div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Card>
             </section>
           ))}
         </>

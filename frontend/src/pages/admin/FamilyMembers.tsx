@@ -3,15 +3,16 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Users, Plus, UserX, Key, Pencil, Trash2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { ChevronDown, Users, Plus, UserX, Key, Pencil, Trash2 } from 'lucide-react';
+import { Button, SmallButton } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
-import { SectionCard } from '@/components/investments/parts';
+import { Card, CardHead } from '@/components/ui/card';
+import { Pill } from '@/components/shared/Pill';
 import { AddMemberDialog } from '@/components/settings/AddMemberDialog';
 import { ModalScope } from '@/hooks/useModal';
 
@@ -39,11 +40,7 @@ const MEMBER_COLORS = ['#FF9933', '#138808', '#000080', '#9B2335', '#2E86C1', '#
  * dialogs behind it. There are no email invites: "Add member" adds the member with a
  * temporary password they change at first sign-in.
  */
-export default function FamilyMembersPage({ addOpen, onAddOpenChange }: {
-  /** Controlled by the page header's "Add member" button when given. */
-  addOpen?: boolean;
-  onAddOpenChange?: (open: boolean) => void;
-} = {}) {
+export default function FamilyMembersPage() {
   const qc = useQueryClient();
   // Both member lists: this page's (admin-users) and the one behind the sidebar's
   // Showing switch and the owner pickers (family-members).
@@ -52,12 +49,8 @@ export default function FamilyMembersPage({ addOpen, onAddOpenChange }: {
     qc.invalidateQueries({ queryKey: ['family-members'] });
   };
   const { user: currentUser } = useAuth();
-  const [showFormLocal, setShowFormLocal] = useState(false);
-  // The header's "Add member" button drives the form when Settings passes it in;
-  // rendered on its own, the card carries the button itself.
-  const controlled = addOpen !== undefined;
-  const showForm = controlled ? addOpen : showFormLocal;
-  const setShowForm = (open: boolean) => (controlled ? onAddOpenChange?.(open) : setShowFormLocal(open));
+  // "Add member" sits in the card's head, as in the mock.
+  const [showForm, setShowForm] = useState(false);
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const [resetPwdUser, setResetPwdUser] = useState<{ id: string; name: string } | null>(null);
   const [newPwd, setNewPwd] = useState('');
@@ -109,6 +102,15 @@ export default function FamilyMembersPage({ addOpen, onAddOpenChange }: {
     },
   });
 
+  // The role select changes a member's role straight away, as the mock's does.
+  const [roleError, setRoleError] = useState<string | null>(null);
+  const roleMutation = useMutation({
+    mutationFn: ({ id, role }: { id: string; role: 'ADMIN' | 'MEMBER' }) => api.put(`/admin/users/${id}`, { role }),
+    onMutate: () => setRoleError(null),
+    onSuccess: () => invalidateMembers(),
+    onError: (err: any) => setRoleError(err?.response?.data?.message ?? 'Role not changed. Try again.'),
+  });
+
   const deleteMutation = useMutation({
     mutationFn: ({ id }: { id: string }) => api.delete(`/admin/users/${id}`),
     onSuccess: () => { invalidateMembers(); setDeleteUser(null); setDeleteError(null); },
@@ -142,23 +144,18 @@ export default function FamilyMembersPage({ addOpen, onAddOpenChange }: {
 
   return (
     <div className="space-y-6">
-      <SectionCard
-        title="Members"
-        titleId="family-members-title"
-        aside={(
-          <span className="flex items-center gap-3">
-            {!isLoading && (
-              <span>
-                {activeCount} {activeCount === 1 ? 'person' : 'people'}
-                {users.length > activeCount && ` · ${users.length - activeCount} inactive`}
-              </span>
-            )}
-            {isAdmin && !controlled && (
-              <Button size="sm" onClick={() => setShowForm(true)}><Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Add member</Button>
-            )}
-          </span>
-        )}
-      >
+      <Card role="region" aria-labelledby="family-members-title" className="p-5 sm:p-6">
+        <CardHead
+          id="family-members-title"
+          title="Members"
+          sub={isLoading ? 'Who can sign in, and what they can see' : <>
+            Who can sign in, and what they can see · {activeCount} {activeCount === 1 ? 'person' : 'people'}
+            {users.length > activeCount && `, ${users.length - activeCount} inactive`}
+          </>}
+          action={isAdmin ? (
+            <SmallButton tone="brand" onClick={() => setShowForm(true)}><Plus className="h-4 w-4" aria-hidden="true" /> Add member</SmallButton>
+          ) : undefined}
+        />
         {isLoading ? (
           <div className="py-12 text-center text-muted-foreground">Loading members…</div>
         ) : users.length === 0 ? (
@@ -171,29 +168,38 @@ export default function FamilyMembersPage({ addOpen, onAddOpenChange }: {
             {users.map((user: any) => (
               <li key={user.id} className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 py-4', !user.isActive && 'opacity-70')}>
                 <MemberAvatar name={user.name} color={user.colorTag} className="h-10 w-10 text-[13px]" />
-                <div className="min-w-0 flex-1 basis-40">
-                  <p className="truncate font-semibold">{user.name}</p>
-                  <p className="truncate text-xs text-muted-foreground">{user.email}</p>
-                </div>
-                <div className="min-w-0 basis-44 text-sm sm:flex-1">
+                <div className="min-w-0 flex-1 basis-56">
+                  <p className="truncate font-semibold">
+                    {user.name}
+                    {user.id === currentUser?.id && <span className="text-[12.5px] font-normal text-muted-foreground"> (you)</span>}
+                  </p>
+                  <p className="truncate text-[12.5px] text-muted-foreground">
+                    {user.email}
+                    {user._count && <>, {user._count.accounts} account{user._count.accounts === 1 ? '' : 's'}, {user._count.transactions} transaction{user._count.transactions === 1 ? '' : 's'}</>}
+                  </p>
                   {/* What the role means for whose money they see: admins every member's,
                       members only their own (the server scopes every read by role). */}
-                  <p>{user.role === 'ADMIN' ? 'Sees everyone’s money' : 'Sees only their own money'}</p>
-                  {user._count && (
-                    <p className="text-xs text-muted-foreground">
-                      {user._count.accounts} account{user._count.accounts === 1 ? '' : 's'} · {user._count.transactions} transaction{user._count.transactions === 1 ? '' : 's'}
-                    </p>
-                  )}
+                  <p className="text-[12.5px] text-muted-foreground">Sees: {user.role === 'ADMIN' ? 'everyone’s money' : 'their own money only'}</p>
                 </div>
                 <div className="flex items-center gap-2">
-                  {!user.isActive && <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">Inactive</span>}
-                  <span className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold',
-                    user.role === 'ADMIN' ? 'bg-primary/[0.1] text-primary-text' : 'bg-track text-muted-foreground',
-                  )}>
-                    {user.role === 'ADMIN' && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />}
-                    {user.role === 'ADMIN' ? 'Admin' : 'Member'}
-                  </span>
+                  {!user.isActive && <Pill tone="slate">Inactive</Pill>}
+                  {isAdmin && user.id !== currentUser?.id ? (
+                    <label className="relative flex items-center">
+                      <span className="sr-only">Role for {user.name}</span>
+                      <select
+                        value={user.role}
+                        disabled={roleMutation.isPending}
+                        onChange={(e) => roleMutation.mutate({ id: user.id, role: e.target.value as 'ADMIN' | 'MEMBER' })}
+                        className="h-10 w-[130px] cursor-pointer appearance-none rounded-xl border border-border bg-card pl-3 pr-8 text-sm font-semibold hover:border-border-strong focus:outline-none focus:ring-2 focus:ring-ring"
+                      >
+                        <option value="ADMIN">Admin</option>
+                        <option value="MEMBER">Member</option>
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute right-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                    </label>
+                  ) : (
+                    <Pill tone={user.role === 'ADMIN' ? 'brand' : 'slate'}>{user.role === 'ADMIN' ? 'Admin' : 'Member'}</Pill>
+                  )}
                   {isAdmin && (
                     <div className="relative">
                       <Button
@@ -238,7 +244,9 @@ export default function FamilyMembersPage({ addOpen, onAddOpenChange }: {
             ))}
           </ul>
         )}
-      </SectionCard>
+        {roleError && <p role="alert" className="mt-2 text-sm text-danger-ink">{roleError}</p>}
+      </Card>
+
 
       {/* ── Transparent overlay to close dropdown on outside click ─────── */}
       {activeMenu && (

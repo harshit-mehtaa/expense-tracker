@@ -35,28 +35,25 @@ const section = (id: string) => {
 };
 
 describe('My settings — page', () => {
-  it('is titled My settings, says only you see it, and lists its three sections as anchors', async () => {
+  it('is titled My settings, says only you see it, and shows its three cards', async () => {
     renderPage(<MySettingsPage />, { route: '/me' });
     expect(await screen.findByRole('heading', { level: 1, name: /^my settings$/i })).toBeInTheDocument();
     expect(screen.getByText(/only you see these/i)).toBeInTheDocument();
-    const nav = screen.getByRole('navigation', { name: 'My settings sections' });
-    const links = within(nav).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Profile', 'Sign-in & security', 'Preferences']);
-    expect(links.map((l) => l.getAttribute('href'))).toEqual(['#profile', '#security', '#preferences']);
-    for (const l of links) expect(document.querySelector(l.getAttribute('href')!)).not.toBeNull();
+    expect(section('profile')).toHaveAccessibleName('Profile');
+    expect(section('security')).toHaveAccessibleName('Sign-in and security');
+    expect(section('display')).toHaveAccessibleName('Display');
     // Nothing for settings that aren't stored anywhere.
     expect(document.getElementById('notifications')).toBeNull();
     expect(document.getElementById('devices')).toBeNull();
+    expect(screen.queryByText(/two-step|passkey/i)).toBeNull();
   });
 
-  it('highlights the section picked in the side nav', async () => {
-    const user = userEvent.setup();
+  it('lists the formats the whole app uses, read-only', async () => {
     renderPage(<MySettingsPage />, { route: '/me' });
-    const nav = await screen.findByRole('navigation', { name: 'My settings sections' });
-    expect(within(nav).getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'location');
-    await user.click(within(nav).getByRole('link', { name: 'Preferences' }));
-    expect(within(nav).getByRole('link', { name: 'Preferences' })).toHaveAttribute('aria-current', 'location');
-    expect(within(nav).getByRole('link', { name: 'Profile' })).not.toHaveAttribute('aria-current');
+    const display = await waitFor(() => section('display'));
+    expect(within(display).getByText('Lakh and crore')).toBeInTheDocument();
+    expect(within(display).getByText('DD/MM/YYYY')).toBeInTheDocument();
+    expect(within(display).getByText('April to March')).toBeInTheDocument();
   });
 });
 
@@ -139,7 +136,14 @@ describe('My settings — profile', () => {
 });
 
 describe('My settings — sign-in & security', () => {
+  /** Change opens the password form in a dialog. */
+  async function openChange(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: 'Change' }));
+    return screen.getByRole('dialog', { name: 'Change password' });
+  }
+
   async function fill(user: ReturnType<typeof userEvent.setup>, oldPwd: string, newPwd: string, confirm: string) {
+    await openChange(user);
     await user.type(await screen.findByLabelText(/current password/i), oldPwd);
     await user.type(screen.getByLabelText(/^new password/i), newPwd);
     await user.type(screen.getByLabelText(/confirm new password/i), confirm);
@@ -165,12 +169,13 @@ describe('My settings — sign-in & security', () => {
     expect(await screen.findByText(/Sign in with your new password/)).toBeInTheDocument();
     expect(body).toEqual({ oldPassword: 'OldPass@1', newPassword: 'NewPass1x' });
     await waitFor(() => expect(loggedOut).toBe(true));
+    expect(screen.queryByRole('dialog', { name: 'Change password' })).toBeNull();
   });
 
   it('ticks the server’s rules as they are met', async () => {
     const user = userEvent.setup();
     renderPage(<MySettingsPage />, { route: '/me' });
-    await screen.findByLabelText(/^new password/i);
+    await openChange(user);
     const ruleItems = () => within(screen.getByLabelText(/^new password/i).closest('form')!).getAllByRole('listitem');
     expect(ruleItems().map((li) => li.textContent)).toEqual([
       '8+ characters (not met)', 'An uppercase letter (not met)', 'A number (not met)', 'Not your email (not met)',
@@ -188,7 +193,7 @@ describe('My settings — sign-in & security', () => {
 
   it('shows no setup-password warning once it has been changed', async () => {
     renderPage(<MySettingsPage />, { route: '/me' });
-    await screen.findByLabelText(/^new password/i);
+    await screen.findByRole('button', { name: 'Change' });
     expect(screen.queryByText(/still using the password from setup/i)).toBeNull();
   });
 
@@ -205,9 +210,22 @@ describe('My settings — sign-in & security', () => {
     expect(screen.getByText(/doesn.t match the new password/i)).toBeInTheDocument();
     expect(calls).toBe(0);
   });
+
+  it('says so when the server refuses, and Cancel closes the form', async () => {
+    const user = userEvent.setup();
+    renderPage(<MySettingsPage />, {
+      route: '/me',
+      handlers: [http.post(url('/auth/change-password'), () => HttpResponse.json({ message: 'Wrong password' }, { status: 400 }))],
+    });
+    await fill(user, 'OldPass@1', 'NewPass1x', 'NewPass1x');
+    const dialog = screen.getByRole('dialog', { name: 'Change password' });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/password not changed/i);
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Change password' })).toBeNull();
+  });
 });
 
-describe('My settings — preferences', () => {
+describe('My settings — display', () => {
   it('switches the theme, which persists and themes the document', async () => {
     const user = userEvent.setup();
     renderPage(<MySettingsPage />, { route: '/me' });

@@ -197,24 +197,24 @@ function Tiles({ data }: { data: NomineesOverview }) {
     <section aria-labelledby={titleId} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <h2 id={titleId} className="sr-only">Summary</h2>
       <div data-card="" className={tile}>
-        <p className="eyebrow">Covered</p>
+        <p className="sub-heading">Covered</p>
         <p className="mt-1 text-2xl font-semibold tabular-nums">{summary.covered} of {summary.total}</p>
         <p className="text-xs text-muted-foreground">Nominee or beneficiary set</p>
       </div>
       <div data-card="" className={tile}>
-        <p className="eyebrow">Missing</p>
+        <p className="sub-heading">Missing</p>
         <p className={cn('mt-1 text-2xl font-semibold tabular-nums', summary.missing > 0 && 'text-danger-ink')}>{summary.missing}</p>
         <p className="text-xs text-muted-foreground">
           {summary.missing > 0 ? `Worth ${formatINRShort(summary.missingValue)} together` : 'Every holding has one'}
         </p>
       </div>
       <div data-card="" className={tile}>
-        <p className="eyebrow">Needs updating</p>
+        <p className="sub-heading">Needs updating</p>
         <p className="mt-1 text-2xl font-semibold tabular-nums">{summary.needsUpdate}</p>
         <p className="text-xs text-muted-foreground">{summary.firstNeedsUpdateReason ?? 'Nothing flagged'}</p>
       </div>
       <div data-card="" className={tile}>
-        <p className="eyebrow">Will</p>
+        <p className="sub-heading">Will</p>
         <p className="mt-1 text-2xl font-semibold">
           {recorded === 0 ? 'Not recorded' : wills.length === 1 ? 'Recorded' : `${recorded} of ${wills.length}`}
         </p>
@@ -231,7 +231,7 @@ function SectionTable({ title, lines, onEdit }: { title: string; lines: NomineeL
   const { hidden } = useHideAmounts();
   return (
     <section data-card="" aria-labelledby={titleId} className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-6">
-      <h2 id={titleId} className="eyebrow">
+      <h2 id={titleId} className="card-title">
         {title} <span className="ml-1 text-muted-foreground">{lines.length}</span>
       </h2>
       <div className="mt-3 overflow-x-auto">
@@ -296,7 +296,7 @@ function FixFirst({ lines, onEdit }: { lines: NomineeLine[]; onEdit: (l: Nominee
   if (due.length === 0) return null;
   return (
     <section data-card="" aria-labelledby={titleId} className="rounded-3xl border border-border bg-card p-5 sm:p-6">
-      <h2 id={titleId} className="eyebrow">Fix these first</h2>
+      <h2 id={titleId} className="card-title">Fix these first</h2>
       <ul className="mt-3 space-y-4">
         {due.map((l) => (
           <li key={l.key} className="space-y-1">
@@ -323,7 +323,7 @@ function Wills({ wills, onEdit }: { wills: WillEntry[]; onEdit: (w: WillEntry) =
   const titleId = useId();
   return (
     <section data-card="" aria-labelledby={titleId} className="rounded-3xl border border-border bg-card p-5 sm:p-6">
-      <h2 id={titleId} className="eyebrow">Wills</h2>
+      <h2 id={titleId} className="card-title">Wills</h2>
       <ul className="mt-3 space-y-3">
         {wills.map((w) => (
           <li key={w.user.id} className="flex items-center gap-3">

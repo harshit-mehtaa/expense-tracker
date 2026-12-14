@@ -46,7 +46,7 @@ const SPENDING_SECTION_ID = 'report-spending';
 type StatementId = 'trialbalance' | 'balance' | 'income';
 const TAB_TO_STATEMENT: Record<string, StatementId> = { trialbalance: 'trialbalance', networth: 'balance' };
 
-/** "11 December": today in India, for the eyebrow's date range. */
+/** "11 December": today in India, for the subtitle's date range. */
 function todayLabel(now: Date): string {
   return now.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' });
 }
@@ -181,7 +181,7 @@ export default function ReportsPage() {
   const topIncome = [...(pnl?.incomeCategories ?? [])].sort((a, b) => b.total - a.total)[0];
 
   const fyStart = Number(selectedFY.slice(0, 4));
-  const eyebrow = months === 0
+  const subtitle = months === 0
     ? `Financial year ${selectedFY.replace('-', '–')} · starts 1 April ${fyStart}`
     : `Financial year ${selectedFY.replace('-', '–')} · 1 April to ${partialLast ? todayLabel(now) : '31 March'}`;
 
@@ -223,7 +223,7 @@ export default function ReportsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        subtitle={eyebrow}
+        subtitle={subtitle}
         title="Reports"
         controls={(
           <>

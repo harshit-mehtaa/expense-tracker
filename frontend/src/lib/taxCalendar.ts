@@ -134,22 +134,6 @@ export function buildTaxCalendar(opts: {
   return rows.sort((a, b) => a.date.getTime() - b.date.getTime());
 }
 
-/** Rows grouped by calendar month, in date order: "Jun 2026" → rows. */
-export function groupByMonth(rows: TaxDeadline[]): { key: string; label: string; rows: TaxDeadline[] }[] {
-  const groups: { key: string; label: string; rows: TaxDeadline[] }[] = [];
-  for (const row of rows) {
-    const key = `${row.date.getFullYear()}-${String(row.date.getMonth() + 1).padStart(2, '0')}`;
-    let group = groups.find((g) => g.key === key);
-    if (!group) {
-      const label = row.date.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-      group = { key, label, rows: [] };
-      groups.push(group);
-    }
-    group.rows.push(row);
-  }
-  return groups;
-}
-
 // ─── iCalendar ────────────────────────────────────────────────────────────────
 
 const pad = (n: number) => String(n).padStart(2, '0');

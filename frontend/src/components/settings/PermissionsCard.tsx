@@ -1,5 +1,5 @@
 import { Check, X } from 'lucide-react';
-import { SectionCard } from '@/components/investments/parts';
+import { Card, CardHead } from '@/components/ui/card';
 import { PERMISSIONS } from '@/lib/permissions';
 
 function Mark({ yes }: { yes: boolean }) {
@@ -18,7 +18,8 @@ function Mark({ yes }: { yes: boolean }) {
 
 export function PermissionsCard() {
   return (
-    <SectionCard title="Who can do what" titleId="settings-permissions">
+    <Card role="region" aria-labelledby="settings-permissions" className="p-5 sm:p-6">
+      <CardHead title="Who can do what" id="settings-permissions" sub="A member’s role decides what they can see and change" />
       <div className="mt-4 overflow-x-auto">
         <table className="w-full min-w-[420px] text-sm">
           <thead>
@@ -39,6 +40,6 @@ export function PermissionsCard() {
           </tbody>
         </table>
       </div>
-    </SectionCard>
+    </Card>
   );
 }

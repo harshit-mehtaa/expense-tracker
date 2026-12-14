@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 
 /**
  * Small pieces the reskinned Investments and Assets pages (Assets, Gold, Real estate)
- * share: whole-rupee figures, the dotted type pill, the card shell and its eyebrow row.
+ * share: whole-rupee figures and the dotted type pill.
  */
 
 /**
@@ -48,27 +48,6 @@ export function TypePill({ className, children }: { className?: string; children
       <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
       {children}
     </span>
-  );
-}
-
-/** The reskin's section card: rounded-3xl on a card surface, the eyebrow row on top. */
-export function SectionCard({ title, titleId, aside, className, children }: {
-  title: ReactNode;
-  /** Ties the card's region to its eyebrow for screen readers. */
-  titleId: string;
-  /** Right side of the eyebrow row: a note or a link. */
-  aside?: ReactNode;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section data-card="" aria-labelledby={titleId} className={cn('min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-7', className)}>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h2 id={titleId} className="eyebrow">{title}</h2>
-        {aside && <div className="text-sm text-muted-foreground">{aside}</div>}
-      </div>
-      {children}
-    </section>
   );
 }
 

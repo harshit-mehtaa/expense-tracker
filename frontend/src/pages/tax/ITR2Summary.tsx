@@ -114,13 +114,13 @@ export default function ITR2Summary() {
     >
       <h2 className="hidden text-xl font-bold print:block">ITR-2 summary — {name} — FY {fy}</h2>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile dot="bg-primary" label="Gross total income" value={<Rupees amount={gross} />} note="Salary, other sources, property and gains" />
+        <StatTile label="Gross total income" value={<Rupees amount={gross} />} note="Salary, other sources, property and gains" />
         <StatTile label="Tax on salary" value={<Rupees amount={elected?.tax ?? 0} />} note={`${regimeWord} regime · gains and other income not included`} />
-        <StatTile dot="bg-success" label="Paid so far" value={<Rupees amount={summary?.taxPaid ?? 0} />}
+        <StatTile label="Paid so far" value={<Rupees amount={summary?.taxPaid ?? 0} />}
           note={`TDS ${rupees(tds)} + advance ${rupees(advance)}${selfAssessment > 0 ? ` + self-assessment ${rupees(selfAssessment)}` : ''}`} />
         {elected && elected.refund > 0
-          ? <StatTile dot="bg-success" label="Refund due" value={<Rupees amount={elected.refund} />} note="Against the tax on salary" />
-          : <StatTile dot="bg-warning" label="Still to pay" value={<Rupees amount={elected?.taxAfterPaid ?? 0} />} note="Against the tax on salary" />}
+          ? <StatTile label="Refund due" value={<Rupees amount={elected.refund} />} note="Against the tax on salary" />
+          : <StatTile label="Still to pay" value={<Rupees amount={elected?.taxAfterPaid ?? 0} />} note="Against the tax on salary" />}
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
@@ -215,7 +215,7 @@ function ScheduleCard({ id, title, aside, onEdit, editLabel, footnote, children 
   return (
     <section id={`itr2-${id}`} data-card="" aria-labelledby={`itr2-${id}-title`} className="min-w-0 scroll-mt-6 rounded-3xl border border-border bg-card p-5 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={`itr2-${id}-title`} className="eyebrow">{title}</h2>
+        <h2 id={`itr2-${id}-title`} className="card-title">{title}</h2>
         <div className="flex items-center gap-3 text-sm text-muted-foreground">
           {aside}
           <Button variant="outline" size="sm" onClick={onEdit} className="print:hidden" aria-label={editLabel}>Edit</Button>

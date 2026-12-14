@@ -145,7 +145,7 @@ export function WelcomeHome({ accounts }: { accounts: WelcomeAccount[] }) {
         </ol>
 
         <section data-card="" aria-labelledby="welcome-later" className="rounded-3xl border border-border bg-card p-6 md:p-7">
-          <h2 id="welcome-later" className="eyebrow">Once you’re set up</h2>
+          <h2 id="welcome-later" className="card-title">Once you’re set up</h2>
           {/* A sketch of the dashboard to come: decoration only. */}
           <div aria-hidden="true" className="mt-5 space-y-2.5">
             <div className="flex h-28 items-end gap-2 rounded-2xl border-2 border-dashed border-border-strong p-3">

@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { setAmountsHidden } from '@/lib/indianFormat';
-import { buildIcs, buildTaxCalendar, groupByMonth, icsEscape, icsFold, listNames } from '@/lib/taxCalendar';
+import { buildIcs, buildTaxCalendar, icsEscape, icsFold, listNames } from '@/lib/taxCalendar';
 import { advanceTaxPlan } from '@/lib/taxPlanning';
 
 const today = new Date(2026, 11, 5);
@@ -86,12 +86,12 @@ describe('buildTaxCalendar', () => {
     expect(rows.find((r) => r.id === 'itr-this')).toMatchObject({ title: 'File ITR for 2026–27', status: 'upcoming' });
   });
 
-  it('sorts by date and groups by month', () => {
+  it('sorts by date, from June to the July filing deadline', () => {
     const rows = buildTaxCalendar({ fy: '2026-27', today, advance: [], oldRegimeNames: [] });
-    const groups = groupByMonth(rows);
-    expect(groups[0].key).toBe('2026-06');
-    expect(groups.map((g) => g.key)).toEqual([...groups.map((g) => g.key)].sort());
-    expect(groups[groups.length - 1].key).toBe('2027-07');
+    const times = rows.map((r) => r.date.getTime());
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    expect(rows[0].date.getMonth()).toBe(5);
+    expect(rows[rows.length - 1].date).toEqual(new Date(2027, 6, 31));
   });
 });
 
