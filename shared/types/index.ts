@@ -38,18 +38,6 @@ export interface LoginResponse {
   accessToken: string;
 }
 
-/** One demo sign-in the sign-in page offers (GET /api/auth/demo). */
-export interface DemoLogin {
-  email: string;
-  password: string;
-}
-
-/** GET /api/auth/demo: the demo family's admin and member sign-ins, or null. */
-export interface DemoLogins {
-  admin: DemoLogin | null;
-  member: DemoLogin | null;
-}
-
 export interface UserProfile {
   id: string;
   name: string;

@@ -13,7 +13,12 @@ import { Label } from '@/components/ui/label';
 import { useState } from 'react';
 import { BUILD_INFO, versionLabel } from '@/lib/appVersion';
 import api from '@/lib/api';
-import type { DemoLogin, DemoLogins } from '@shared/types';
+
+// Mirrors backend demoService's response. Kept here rather than in `@shared`: the
+// production frontend image is built from ./frontend alone and can't see ../shared.
+interface DemoLogin { email: string; password: string }
+/** GET /api/auth/demo: the demo family's admin and member sign-ins, or null. */
+interface DemoLogins { admin: DemoLogin | null; member: DemoLogin | null }
 
 const loginSchema = z.object({
   email: z.string().email('Please enter a valid email'),

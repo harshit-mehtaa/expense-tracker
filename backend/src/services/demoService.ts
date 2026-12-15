@@ -5,7 +5,7 @@ import { databaseNameOf, demoDatabaseUrl } from '../config/demoDatabase';
 import { runAsTenant } from '../config/tenant';
 import { AppError } from '../utils/AppError';
 
-/** One demo sign-in the sign-in page offers. Mirrors DemoLogin in shared/types. */
+/** One demo sign-in the sign-in page offers. Mirrored in the frontend's Login.tsx. */
 export interface DemoLogin { email: string; password: string }
 /** What GET /api/auth/demo returns when the demo can be used. Mirrors shared/types. */
 export interface DemoLogins { admin: DemoLogin | null; member: DemoLogin | null }

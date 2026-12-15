@@ -53,7 +53,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
-      '@shared': path.resolve(__dirname, '../shared'),
+      // No '@shared' alias: the production image is built from ./frontend alone, so an
+      // import of ../shared passes here and fails in CI. Mirror the type locally instead.
     },
   },
   server: {
