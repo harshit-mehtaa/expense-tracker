@@ -5,7 +5,7 @@ import {
   computeEmi, planPrepayment, planRateChange, PLAN_FAILURE_MESSAGES, type LoanState,
 } from '../utils/loanMath';
 import { getFYRange, istDay } from '../utils/financialYear';
-import { replayLoanInterest } from '../utils/loanInterestReplay';
+import { replayLoanInterest, type ReplayLoan } from '../utils/loanInterestReplay';
 import { prepareTransaction, writeTransactionTx, type NewTransactionInput } from './transactionService';
 import { ensureCashAccount, lockAccountsForBalanceWrite } from './accountService';
 import { recordAuditLog } from './auditService';
@@ -140,14 +140,59 @@ const loanInclude = {
 
 // ─── CRUD ─────────────────────────────────────────────────────────────────────
 
-export async function getLoans(userId?: string) {
+/** The loan and its history in the shape the replay takes. */
+function toReplayLoan(
+  loan: Loan,
+  rateChanges: { effectiveFrom: Date; newRate: unknown; oldRate: unknown; newEmi: unknown; oldEmi: unknown }[],
+  prepayments: { date: Date; amount: unknown; reducedEmi: unknown }[],
+): ReplayLoan {
+  const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  return {
+    principalAmount: Number(loan.principalAmount),
+    interestRate: Number(loan.interestRate),
+    emiAmount: Number(loan.emiAmount),
+    emiDate: loan.emiDate,
+    tenureMonths: loan.tenureMonths,
+    disbursementDate: loan.disbursementDate,
+    firstEmiDate: loan.firstEmiDate,
+    closedAt: loan.closedAt,
+    rateChanges: rateChanges.map((c) => ({
+      effectiveFrom: c.effectiveFrom,
+      newRate: Number(c.newRate),
+      oldRate: num(c.oldRate),
+      newEmi: num(c.newEmi),
+      oldEmi: num(c.oldEmi),
+    })),
+    prepayments: prepayments.map((p) => ({ date: p.date, amount: Number(p.amount), reducedEmi: num(p.reducedEmi) })),
+  };
+}
+
+/**
+ * Each loan with `scheduledBalance`: what its repayment schedule says is owed today,
+ * replayed from its terms, applied rate changes and prepayments (null when the start
+ * data is incomplete). EMI links don't move the stored balance, so this is the figure
+ * the Loans page offers to update it to.
+ */
+export async function getLoans(userId?: string, now: Date = new Date()) {
   await applyDueRateChanges();
   const rows = await prisma.loan.findMany({
     where: userId ? userLoanWhere(userId) : {},
     include: loanInclude,
     orderBy: { emiDate: 'asc' },
   });
-  return rows.map((row) => decorateLoan(row, userId));
+  const ids = rows.map((row) => row.id);
+  const [applied, prepayments] = ids.length === 0 ? [[], []] : await Promise.all([
+    prisma.loanRateChange.findMany({ where: { loanId: { in: ids }, appliedAt: { not: null }, failedReason: null } }),
+    prisma.loanPrepayment.findMany({ where: { loanId: { in: ids } } }),
+  ]);
+  return rows.map((row) => {
+    const replay = replayLoanInterest(
+      toReplayLoan(row, applied.filter((c) => c.loanId === row.id), prepayments.filter((p) => p.loanId === row.id)),
+      now,
+      now,
+    );
+    return { ...decorateLoan(row, userId), scheduledBalance: replay ? replay.balance : null };
+  });
 }
 
 // ─── Interest paid in a financial year (estimated) ───────────────────────────
@@ -192,28 +237,7 @@ export async function getInterestPaidInFY(
   let total = 0;
   for (const loan of loans) {
     const share = decorateLoan({ ...loan, owners: loan.owners }, scopedUserId).sharePercent / 100;
-    const replay = replayLoanInterest({
-      principalAmount: Number(loan.principalAmount),
-      interestRate: Number(loan.interestRate),
-      emiAmount: Number(loan.emiAmount),
-      emiDate: loan.emiDate,
-      tenureMonths: loan.tenureMonths,
-      disbursementDate: loan.disbursementDate,
-      firstEmiDate: loan.firstEmiDate,
-      closedAt: loan.closedAt,
-      rateChanges: loan.rateChanges.map((c) => ({
-        effectiveFrom: c.effectiveFrom,
-        newRate: Number(c.newRate),
-        oldRate: c.oldRate === null ? null : Number(c.oldRate),
-        newEmi: c.newEmi === null ? null : Number(c.newEmi),
-        oldEmi: c.oldEmi === null ? null : Number(c.oldEmi),
-      })),
-      prepayments: loan.prepayments.map((p) => ({
-        date: p.date,
-        amount: Number(p.amount),
-        reducedEmi: p.reducedEmi === null ? null : Number(p.reducedEmi),
-      })),
-    }, start, to);
+    const replay = replayLoanInterest(toReplayLoan(loan, loan.rateChanges, loan.prepayments), start, to);
     if (replay && replay.emis === 0 && replay.interest === 0) continue;
     const interest = replay ? Math.round(replay.interest * share * 100) / 100 : null;
     if (interest !== null) total += interest;
@@ -567,13 +591,13 @@ export async function previewPrepayment(
  * liability that drops with no matching drop in an asset silently inflates net worth by
  * the prepayment amount.
  *
- * ONE database transaction, under the loan's row lock: the payment (an ordinary EXPENSE
- * linked via `loanId` — the same single writer of `outstandingBalance` an EMI payment
- * uses), the bank's charge (an EXPENSE NOT linked to the loan, which would otherwise cut
- * the balance by the charge), the LoanPrepayment row and the EMI/tenure update commit
- * together or not at all. The plan is made from the row as it stands under the lock, so
- * it is the same maths as the preview (planPrepayment) on figures no one else can change
- * meanwhile.
+ * ONE database transaction, under the loan's row lock: the payment (an EXPENSE linked via
+ * `loanId` and recorded as the prepayment's `transactionId`), the bank's charge (an
+ * EXPENSE NOT linked to the loan: a fee, not a repayment), the LoanPrepayment row, the
+ * balance cut and the EMI/tenure update commit together or not at all. This is the only
+ * place a payment lowers `outstandingBalance`: an ordinary loan link only records. The
+ * plan is made from the row as it stands under the lock, so it is the same maths as the
+ * preview (planPrepayment) on figures no one else can change meanwhile.
  */
 export async function recordLoanPrepayment(
   requesterId: string,
@@ -608,17 +632,19 @@ export async function recordLoanPrepayment(
     : null;
 
   return prisma.$transaction(async (tx) => {
-    // Accounts before the loan: the order every other loan-linked write takes its locks
-    // in (createTransaction locks the account, then updates the loan), so two of them
-    // can never wait on each other.
+    // Accounts before the loan, the order every loan write takes its locks in (rate
+    // changes lock only the loan), so two of them can never wait on each other.
     await lockAccountsForBalanceWrite(tx, [input.bankAccountId]);
     const current = await lockLoan(tx, loanId);
     const result = planPrepayment(loanState(current), input.amount, input.mode);
     if (!result.ok) throw AppError.validationError(PLAN_FAILURE_MESSAGES[result.reason]);
     const { plan } = result;
 
-    // Validates amount <= outstandingBalance and decrements it — the ONLY write to that
-    // field anywhere in this flow.
+    // Checked here, on the locked row: planPrepayment treats anything at or above the
+    // balance as a closure, so an overpayment is refused rather than closing the loan.
+    if (input.amount > Number(current.outstandingBalance)) {
+      throw AppError.badRequest('Payment amount exceeds outstanding loan balance');
+    }
     const transaction = await writeTransactionTx(tx, loan.userId, payment.data, payment.categoryId);
     const chargeTransaction = charge
       ? await writeTransactionTx(tx, loan.userId, charge.data, charge.categoryId)
@@ -647,9 +673,13 @@ export async function recordLoanPrepayment(
         tenureReduced: input.mode === 'reduce_tenure' ? plan.remainingBefore - plan.remainingAfter : null,
         chargeAmount: input.chargeAmount ?? null,
         chargeTransactionId: chargeTransaction?.id ?? null,
+        transactionId: transaction.id,
       },
     });
-    const updatedLoan = await tx.loan.update({ where: { id: loanId }, data: loanUpdate });
+    const updatedLoan = await tx.loan.update({
+      where: { id: loanId },
+      data: { ...loanUpdate, outstandingBalance: { decrement: input.amount } },
+    });
     return { transaction, chargeTransaction, prepayment, loan: updatedLoan, plan };
   });
 }

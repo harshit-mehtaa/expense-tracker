@@ -307,6 +307,9 @@ export async function getTransactions(
         },
       },
       insurancePolicy: { select: { id: true, policyName: true, providerName: true, policyNumber: true, policyType: true, premiumAmount: true } },
+      loan: { select: { id: true, lenderName: true, loanType: true, closedAt: true } },
+      // A prepayment's own payment is locked; the row's menu needs to know.
+      prepaymentPayment: { select: { id: true } },
       refundFor: {
         select: {
           id: true,
@@ -362,6 +365,9 @@ export async function getTransactionById(
         },
       },
       insurancePolicy: { select: { id: true, policyName: true, providerName: true, policyNumber: true, policyType: true, premiumAmount: true } },
+      loan: { select: { id: true, lenderName: true, loanType: true, closedAt: true } },
+      // A prepayment's own payment is locked; the row's menu needs to know.
+      prepaymentPayment: { select: { id: true } },
       refundFor: {
         select: {
           id: true,
@@ -420,11 +426,34 @@ export type NewTransactionInput = {
   isRecurring?: boolean;
   gstAmount?: number;
   transferToAccountId?: string; // Double-entry: destination account for TRANSFER type
-  loanId?: string; // Linked loan — decrements outstandingBalance when type=EXPENSE
+  loanId?: string; // Linked loan (EXPENSE only): records the payment, never moves outstandingBalance
   insurancePolicyId?: string; // Linked policy premium payment; remains an EXPENSE
   subscriptionId?: string; // Linked subscription charge; remains an EXPENSE
   refundForTransactionId?: string; // Linked refund income for a previous EXPENSE
 };
+
+/** A loan the given user holds or co-owns — loanService's visibility rule. */
+function loanVisibleTo(loanId: string, userId: string): Prisma.LoanWhereInput {
+  return { id: loanId, OR: [{ userId }, { owners: { some: { userId } } }] };
+}
+
+export const PREPAYMENT_PAYMENT_LOCKED =
+  'This payment recorded a loan prepayment, which lowered the loan balance. It can\'t be changed, unlinked or deleted here.';
+
+/**
+ * A prepayment's own payment is the one loan-linked row whose amount DID move the loan
+ * (recordLoanPrepayment lowered the balance and rewrote the EMI or tenure). Unlinking,
+ * retyping, re-amounting, converting or deleting it would leave all of that behind, and
+ * there is no prepayment undo yet, so the row is locked.
+ */
+async function assertNotPrepaymentPayment(
+  ptx: Prisma.TransactionClient,
+  original: { id: string; loanId: string | null },
+) {
+  if (!original.loanId) return;
+  const prepayment = await ptx.loanPrepayment.findUnique({ where: { transactionId: original.id }, select: { id: true } });
+  if (prepayment) throw AppError.badRequest(PREPAYMENT_PAYMENT_LOCKED);
+}
 
 /**
  * The checks and category resolution that run BEFORE any write, outside a database
@@ -579,21 +608,18 @@ export async function writeTransactionTx(
     throw AppError.badRequest('Only incoming transactions can be linked as refunds');
   }
 
-  // Validate loan ownership and balance if loanId provided
+  // Validate loan ownership if loanId provided. A link only records the payment: the
+  // balance is the one the user entered from the bank, so no amount check (a closed loan
+  // can take a late-posted EMI too). Only recordLoanPrepayment moves outstandingBalance.
   if (effectiveLoanId) {
     // Owner-inclusive, matching loanService's visibility rule. Scoping this to
     // `userId` alone would let a co-owner view and edit a loan but not record an EMI
     // payment against it — requirement 4 half-landing as a confusing "Loan not found".
     const loan = await tx.loan.findFirst({
-      where: {
-        id: effectiveLoanId,
-        OR: [{ userId }, { owners: { some: { userId } } }],
-      },
+      where: loanVisibleTo(effectiveLoanId, userId),
+      select: { id: true },
     });
     if (!loan) throw AppError.notFound('Loan');
-    if (data.amount > Number(loan.outstandingBalance)) {
-      throw AppError.badRequest('Payment amount exceeds outstanding loan balance');
-    }
   }
   if (effectiveInsurancePolicyId) {
     const policy = await tx.insurancePolicy.findFirst({ where: { id: effectiveInsurancePolicyId, userId } });
@@ -660,14 +686,6 @@ export async function writeTransactionTx(
     await tx.bankAccount.update({
       where: { id: cashResolvedBankAccountId },
       data: { currentBalance: { increment: delta } },
-    });
-  }
-
-  // Decrement loan outstanding balance for linked EXPENSE transactions
-  if (effectiveLoanId) {
-    await tx.loan.update({
-      where: { id: effectiveLoanId },
-      data: { outstandingBalance: { decrement: data.amount } },
     });
   }
 
@@ -765,6 +783,7 @@ export async function updateTransaction(
     if (original.transferPairId && (amountChanged || typeChanged)) {
       throw AppError.badRequest('Transfer-paired transactions cannot have amount or type changed. Delete and re-create the transfer instead.');
     }
+    if (amountChanged || typeChanged) await assertNotPrepaymentPayment(ptx, original);
 
     // Auto-resolve to the user's cash account when a paymentMode edit turns an unlinked
     // transaction into a CASH one — mirrors createTransaction's create-time behavior.
@@ -895,6 +914,8 @@ export async function updateTransaction(
         type: data.type as TransactionType | undefined,
         date: data.date ? new Date(data.date) : undefined,
         insurancePolicyId: data.type && data.type !== 'EXPENSE' ? null : undefined,
+        // A loan link is for outgoing payments only, like the policy link.
+        loanId: data.type && data.type !== 'EXPENSE' ? null : undefined,
         refundForTransactionId: data.type && data.type !== 'INCOME' ? null : undefined,
         bankAccountId: cashAccountNewlyLinked ? cashResolvedBankAccountId : (cashAccountUnlinking ? null : undefined),
         balanceSupersededByAnchor: cashAccountUnlinking ? false : undefined,
@@ -956,28 +977,6 @@ export async function updateTransaction(
           where: { id: cashResolvedBankAccountId! },
           data: { currentBalance: { increment: netChange } },
         });
-      }
-    }
-
-    // Recalculate loan outstanding balance if a loan-linked EXPENSE has its amount changed
-    if ((amountChanged || typeChanged) && original.loanId) {
-      const newType = data.type ?? original.type;
-      const newAmount = data.amount ?? Number(original.amount);
-      const wasLoanExpense = original.type === 'EXPENSE';
-      const isLoanExpense = newType === 'EXPENSE';
-
-      if (wasLoanExpense || isLoanExpense) {
-        // Reverse old loan impact, apply new
-        const oldLoanDecrement = wasLoanExpense ? Number(original.amount) : 0;
-        const newLoanDecrement = isLoanExpense ? newAmount : 0;
-        const loanNetChange = oldLoanDecrement - newLoanDecrement; // positive = restore, negative = more decrement
-
-        if (loanNetChange !== 0) {
-          await ptx.loan.update({
-            where: { id: original.loanId },
-            data: { outstandingBalance: { increment: loanNetChange } },
-          });
-        }
       }
     }
 
@@ -1051,7 +1050,7 @@ export async function assignAccountToTransactions(
 
     // And the rows: an amount, type or date edit committed by now is what gets read below,
     // and one arriving later waits for this batch.
-    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ANY(${ids}) FOR UPDATE`;
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
     const rows = await ptx.transaction.findMany({
       where: { id: { in: ids }, deletedAt: null },
       select: {
@@ -1149,6 +1148,7 @@ export async function convertTransactionToTransfer(
     if (!original || original.deletedAt) throw AppError.notFound('Transaction');
     if (requesterRole !== 'ADMIN' && original.userId !== requesterId) throw AppError.forbidden();
     if (original.transferPairId) throw AppError.badRequest('Transaction is already marked as a transfer');
+    await assertNotPrepaymentPayment(ptx, original);
     if (original.sipId) throw AppError.badRequest('SIP transactions cannot be converted to transfers');
     if (original.insurancePolicyId) throw AppError.badRequest('Policy-linked transactions cannot be converted to transfers');
     if (original.refundForTransactionId) throw AppError.badRequest('Refund transactions cannot be converted to transfers');
@@ -1349,6 +1349,7 @@ export async function convertTransactionToSIP(
     if (!original || original.deletedAt) throw AppError.notFound('Transaction');
     if (requesterRole !== 'ADMIN' && original.userId !== requesterId) throw AppError.forbidden();
     if (original.transferPairId) throw AppError.badRequest('Transfer transactions cannot be marked as SIP');
+    await assertNotPrepaymentPayment(ptx, original);
     if (original.sipId || original.sipTransactionId) throw AppError.badRequest('Transaction is already marked as SIP');
     if (original.insurancePolicyId) throw AppError.badRequest('Policy-linked transactions cannot be marked as SIP');
     if (original.refundForTransactionId) throw AppError.badRequest('Refund transactions cannot be marked as SIP');
@@ -1494,6 +1495,7 @@ export async function updateTransactionInsurancePolicyLink(
     if (!original || original.deletedAt) throw AppError.notFound('Transaction');
     if (requesterRole !== 'ADMIN' && original.userId !== requesterId) throw AppError.forbidden();
     if (original.transferPairId) throw AppError.badRequest('Transfer transactions cannot be linked to an insurance policy');
+    await assertNotPrepaymentPayment(ptx, original);
     if (original.sipId || original.sipTransactionId) throw AppError.badRequest('SIP transactions cannot be linked to an insurance policy');
     if (original.refundForTransactionId) throw AppError.badRequest('Refund transactions cannot be linked to an insurance policy');
     if (original.type !== 'EXPENSE') throw AppError.badRequest('Only outgoing expense transactions can be linked to an insurance policy');
@@ -1535,6 +1537,160 @@ export async function removeTransactionInsurancePolicyLink(
         updatedAt: new Date(),
       },
     });
+  });
+}
+
+/**
+ * Why a row can't be linked to a loan, or null when it can. The same shape of row the
+ * policy link takes: a plain outgoing expense, not part of a transfer, a SIP, a premium
+ * or a refund pair. The link only records the payment, so the amount is not checked.
+ */
+function loanLinkBlocker(row: {
+  type: string; transferPairId: string | null; sipId: string | null; sipTransactionId: string | null;
+  insurancePolicyId: string | null; refundForTransactionId: string | null;
+}, refundCount: number): string | null {
+  if (row.transferPairId) return 'Transfer transactions cannot be linked to a loan';
+  if (row.sipId || row.sipTransactionId) return 'SIP transactions cannot be linked to a loan';
+  if (row.insurancePolicyId) return 'Policy-linked transactions cannot be linked to a loan';
+  if (row.refundForTransactionId) return 'Refund transactions cannot be linked to a loan';
+  if (row.type !== 'EXPENSE') return 'Only outgoing expense transactions can be linked to a loan';
+  if (refundCount > 0) return 'Transactions with refunds cannot be linked to a loan';
+  return null;
+}
+
+/**
+ * Links an existing expense (a statement's EMI debit, say) to a loan, or moves it to
+ * another. Record-only: the loan's outstanding balance stays as entered. The loan must be
+ * one the ROW's owner holds or co-owns, so an admin can't file a member's payment
+ * against a loan that isn't theirs; a closed loan is fine.
+ */
+export async function updateTransactionLoanLink(
+  transactionId: string,
+  requesterId: string,
+  requesterRole: string,
+  data: { loanId: string },
+) {
+  return prisma.$transaction(async (ptx) => {
+    // Row locked so a concurrent policy link or type change can't land between check and write.
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${transactionId} FOR UPDATE`;
+    const original = await ptx.transaction.findUnique({ where: { id: transactionId } });
+    if (!original || original.deletedAt) throw AppError.notFound('Transaction');
+    if (requesterRole !== 'ADMIN' && original.userId !== requesterId) throw AppError.forbidden();
+    const refundCount = await ptx.transaction.count({ where: { refundForTransactionId: original.id, deletedAt: null } });
+    const blocker = loanLinkBlocker(original, refundCount);
+    if (blocker) throw AppError.badRequest(blocker);
+    if (original.loanId !== data.loanId) await assertNotPrepaymentPayment(ptx, original);
+
+    const loan = await ptx.loan.findFirst({ where: loanVisibleTo(data.loanId, original.userId), select: { id: true } });
+    if (!loan) throw AppError.notFound('Loan');
+
+    return ptx.transaction.update({
+      where: { id: original.id },
+      data: { loanId: loan.id, updatedAt: new Date() },
+    });
+  });
+}
+
+export async function removeTransactionLoanLink(
+  transactionId: string,
+  requesterId: string,
+  requesterRole: string,
+) {
+  return prisma.$transaction(async (ptx) => {
+    // Row locked so a concurrent policy link or type change can't land between check and write.
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${transactionId} FOR UPDATE`;
+    const original = await ptx.transaction.findUnique({ where: { id: transactionId } });
+    if (!original || original.deletedAt) throw AppError.notFound('Transaction');
+    if (requesterRole !== 'ADMIN' && original.userId !== requesterId) throw AppError.forbidden();
+    if (!original.loanId) throw AppError.badRequest('Transaction is not linked to a loan');
+    await assertNotPrepaymentPayment(ptx, original);
+
+    return ptx.transaction.update({
+      where: { id: original.id },
+      data: { loanId: null, updatedAt: new Date() },
+    });
+  });
+}
+
+/** What bulk "Link to loan" did, row by row. */
+export interface LinkLoanResult {
+  linked: number;
+  skipped: {
+    /** Missing, deleted, or another member's row (to a member). */
+    notFound: number;
+    /** Already on this loan. */
+    alreadyLinked: number;
+    /** Not a plain expense: income, a transfer, a SIP, a premium, a refund, or refunded. */
+    notEligible: number;
+    /** A loan prepayment's own payment, on another loan. */
+    prepayment: number;
+    /** Already linked to a different loan: moved only one at a time, from the row's menu. */
+    linkedElsewhere: number;
+    /** The row's owner neither holds nor co-owns the loan. */
+    loanNotOwned: number;
+  };
+}
+
+/**
+ * Bulk "Link to loan": e.g. a year of EMI debits imported from a statement. Each row is
+ * linked when it could be linked on its own and skipped otherwise, with a count per
+ * reason, so a mixed selection links what it can. Record-only, like the single link.
+ */
+export async function linkTransactionsToLoan(
+  transactionIds: string[],
+  loanId: string,
+  requesterId: string,
+  requesterRole: string,
+): Promise<LinkLoanResult> {
+  const ids = Array.from(new Set(transactionIds));
+  return prisma.$transaction(async (ptx) => {
+    const loan = await ptx.loan.findFirst({
+      where: { id: loanId },
+      select: { id: true, userId: true, owners: { select: { userId: true } } },
+    });
+    const holders = new Set(loan ? [loan.userId, ...loan.owners.map((o) => o.userId)] : []);
+    // A member sees only loans they hold; an admin, any of the family's.
+    if (!loan || (requesterRole !== 'ADMIN' && !holders.has(requesterId))) throw AppError.notFound('Loan');
+
+    // Rows locked so a concurrent edit (a type change, a policy link) lands before or after
+    // this batch, never between the check and the write.
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
+    const rows = await ptx.transaction.findMany({
+      where: { id: { in: ids }, deletedAt: null },
+      select: {
+        id: true, userId: true, type: true, loanId: true, transferPairId: true, sipId: true, sipTransactionId: true,
+        insurancePolicyId: true, refundForTransactionId: true,
+      },
+    });
+    const refunded = new Set((await ptx.transaction.findMany({
+      where: { refundForTransactionId: { in: ids }, deletedAt: null },
+      select: { refundForTransactionId: true },
+    })).map((r) => r.refundForTransactionId));
+    const prepaymentPayments = new Set((await ptx.loanPrepayment.findMany({
+      where: { transactionId: { in: ids } },
+      select: { transactionId: true },
+    })).map((p) => p.transactionId));
+
+    const skipped = {
+      notFound: ids.length - rows.length, alreadyLinked: 0, notEligible: 0, prepayment: 0, linkedElsewhere: 0, loanNotOwned: 0,
+    };
+    const eligible = rows.filter((row) => {
+      if (requesterRole !== 'ADMIN' && row.userId !== requesterId) { skipped.notFound += 1; return false; }
+      if (row.loanId === loan.id) { skipped.alreadyLinked += 1; return false; }
+      if (loanLinkBlocker(row, refunded.has(row.id) ? 1 : 0)) { skipped.notEligible += 1; return false; }
+      if (prepaymentPayments.has(row.id)) { skipped.prepayment += 1; return false; }
+      if (row.loanId) { skipped.linkedElsewhere += 1; return false; }
+      if (!holders.has(row.userId)) { skipped.loanNotOwned += 1; return false; }
+      return true;
+    });
+
+    if (eligible.length > 0) {
+      await ptx.transaction.updateMany({
+        where: { id: { in: eligible.map((row) => row.id) } },
+        data: { loanId: loan.id, updatedAt: new Date() },
+      });
+    }
+    return { linked: eligible.length, skipped };
   });
 }
 
@@ -1601,6 +1757,7 @@ export async function softDeleteTransaction(
     let original = await ptx.transaction.findUnique({ where: { id: transactionId } });
     if (!original || original.deletedAt) throw AppError.notFound('Transaction');
     if (requesterRole !== 'ADMIN' && original.userId !== userId) throw AppError.forbidden();
+    await assertNotPrepaymentPayment(ptx, original);
     const activeRefundCount = await ptx.transaction.count({
       where: { refundForTransactionId: original.id, deletedAt: null },
     });

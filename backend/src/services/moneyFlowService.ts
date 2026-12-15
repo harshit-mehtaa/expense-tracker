@@ -56,9 +56,10 @@ export async function getDailySpend(
  * loan prepayments, insurance premiums, transfers out, SIP instalments and (for the
  * whole year only) advance tax paid.
  *
- * A prepayment is posted as a loan-linked expense like an EMI, with nothing on the
- * transaction to tell the two apart; its LoanPrepayment row is the record. So EMIs are
- * the loan-linked expenses less the prepayments recorded in the same range.
+ * A prepayment is posted as a loan-linked expense like an EMI; its LoanPrepayment row
+ * names that payment (transactionId). So EMIs are the loan-linked expenses that are not a
+ * prepayment's payment, less any prepayment in range recorded before that link existed
+ * and never paired with its payment (its payment is still among the linked expenses).
  */
 export async function getFlowBreakdown(
   userId: string,
@@ -86,12 +87,15 @@ export async function getFlowBreakdown(
     prisma.transaction.aggregate({ where, _sum: { amount: true } })
       .then((r) => Number(r._sum.amount ?? 0));
 
-  const [loanLinked, prepayments, premiums, transfersOut, sipInvested, advanceTax] = await Promise.all([
-    sum(expenseWhere({ loanId: { not: null }, transferPairId: null })),
-    prisma.loanPrepayment.aggregate({
-      where: { date, ...(effectiveUserId ? { loan: { userId: effectiveUserId } } : {}) },
-      _sum: { amount: true },
-    }).then((r) => Number(r._sum.amount ?? 0)),
+  const prepaymentSum = (extra: Prisma.LoanPrepaymentWhereInput) => prisma.loanPrepayment.aggregate({
+    where: { date, ...(effectiveUserId ? { loan: { userId: effectiveUserId } } : {}), ...extra },
+    _sum: { amount: true },
+  }).then((r) => Number(r._sum.amount ?? 0));
+
+  const [loanLinked, prepayments, unpairedPrepayments, premiums, transfersOut, sipInvested, advanceTax] = await Promise.all([
+    sum(expenseWhere({ loanId: { not: null }, transferPairId: null, prepaymentPayment: null })),
+    prepaymentSum({}),
+    prepaymentSum({ transactionId: null }),
     sum(expenseWhere({ insurancePolicyId: { not: null }, transferPairId: null })),
     sum(expenseWhere({ transferPairId: { not: null } })),
     sum(expenseWhere({ sipId: { not: null }, transferPairId: null })),
@@ -107,8 +111,8 @@ export async function getFlowBreakdown(
   return {
     fy,
     month: month ?? null,
-    // A prepayment whose transaction was later deleted would make this negative.
-    emi: roundPaise(Math.max(loanLinked - prepayments, 0)),
+    // An unpaired prepayment whose payment was since deleted would make this negative.
+    emi: roundPaise(Math.max(loanLinked - unpairedPrepayments, 0)),
     prepayments: roundPaise(prepayments),
     premiums: roundPaise(premiums),
     advanceTax: advanceTax === null ? null : roundPaise(advanceTax),

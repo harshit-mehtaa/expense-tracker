@@ -94,7 +94,7 @@ describe('getFlowBreakdown', () => {
   const sumFor = (key: string, value: number | null) => (args: any) =>
     Promise.resolve({ _sum: { amount: args.where[key] ? value : null } });
 
-  it('splits committed outflows over the FY, EMIs net of prepayments, with advance tax', async () => {
+  it('splits committed outflows over the FY, EMIs apart from prepayments, with advance tax', async () => {
     db.transaction.aggregate.mockImplementation((args: any) => {
       const w = args.where;
       let amount = 0;
@@ -104,7 +104,9 @@ describe('getFlowBreakdown', () => {
       else if (w.sipId) amount = 5000;
       return Promise.resolve({ _sum: { amount } });
     });
-    db.loanPrepayment.aggregate.mockResolvedValue({ _sum: { amount: 10000 } });
+    // ₹10,000 of prepayments, ₹4,000 of it recorded before payments were paired.
+    db.loanPrepayment.aggregate.mockImplementation((args: any) =>
+      Promise.resolve({ _sum: { amount: args.where.transactionId === null ? 4000 : 10000 } }));
     db.taxProfile.aggregate.mockResolvedValue({ _sum: { taxPaidAdvance: '45000' } });
 
     const out = await getFlowBreakdown('m1', 'MEMBER', '2026-27', undefined);
@@ -112,7 +114,8 @@ describe('getFlowBreakdown', () => {
     expect(out).toEqual({
       fy: '2026-27',
       month: null,
-      emi: 20000,
+      // Loan-linked rows that are not a paired prepayment's payment, less the unpaired ones.
+      emi: 26000,
       prepayments: 10000,
       premiums: 12000.5,
       advanceTax: 45000,
@@ -126,7 +129,9 @@ describe('getFlowBreakdown', () => {
     // Loan-linked, premium and SIP sums leave transfer legs out; the transfer sum is only them.
     const wheres = db.transaction.aggregate.mock.calls.map(([a]: any[]) => a.where);
     expect(wheres.filter((w: any) => w.transferPairId === null)).toHaveLength(3);
+    expect(wheres.find((w: any) => w.loanId)).toMatchObject({ loanId: { not: null }, prepaymentPayment: null });
     expect(db.loanPrepayment.aggregate.mock.calls[0][0].where).toEqual({ date: { gte: start, lte: end }, loan: { userId: 'm1' } });
+    expect(db.loanPrepayment.aggregate.mock.calls[1][0].where).toEqual({ date: { gte: start, lte: end }, loan: { userId: 'm1' }, transactionId: null });
     expect(db.taxProfile.aggregate.mock.calls[0][0].where).toEqual({ userId: 'm1', fyYear: '2026-27' });
   });
 
@@ -142,7 +147,7 @@ describe('getFlowBreakdown', () => {
     expect(db.loanPrepayment.aggregate.mock.calls[0][0].where).not.toHaveProperty('loan');
   });
 
-  it('never reports negative EMIs when prepayments outweigh loan-linked expenses', async () => {
+  it('never reports negative EMIs when unpaired prepayments outweigh loan-linked expenses', async () => {
     db.transaction.aggregate.mockImplementation(sumFor('loanId', 1000));
     db.loanPrepayment.aggregate.mockResolvedValue({ _sum: { amount: 5000 } });
     const out = await getFlowBreakdown('admin', 'ADMIN', '2026-27', undefined, 'u2');

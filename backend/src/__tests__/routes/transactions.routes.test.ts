@@ -33,6 +33,9 @@ vi.mock('../../services/transactionService', () => ({
   removeTransactionSIPLink: vi.fn(),
   updateTransactionInsurancePolicyLink: vi.fn(),
   removeTransactionInsurancePolicyLink: vi.fn(),
+  updateTransactionLoanLink: vi.fn(),
+  removeTransactionLoanLink: vi.fn(),
+  linkTransactionsToLoan: vi.fn(),
   updateTransactionRefundLink: vi.fn(),
   removeTransactionRefundLink: vi.fn(),
   softDeleteTransaction: vi.fn(),
@@ -85,6 +88,9 @@ const removeRefundLinkMock = txSvc.removeTransactionRefundLink as ReturnType<typ
 const softDeleteMock = txSvc.softDeleteTransaction as ReturnType<typeof vi.fn>;
 const counterpartCandidatesMock = txSvc.getTransferCounterpartCandidates as ReturnType<typeof vi.fn>;
 const assignMock = txSvc.assignAccountToTransactions as ReturnType<typeof vi.fn>;
+const updateLoanLinkMock = txSvc.updateTransactionLoanLink as ReturnType<typeof vi.fn>;
+const removeLoanLinkMock = txSvc.removeTransactionLoanLink as ReturnType<typeof vi.fn>;
+const bulkLoanLinkMock = txSvc.linkTransactionsToLoan as ReturnType<typeof vi.fn>;
 const auditMock = recordAuditLog as ReturnType<typeof vi.fn>;
 const userFindFirstMock = (prisma as any).user.findFirst as ReturnType<typeof vi.fn>;
 
@@ -128,6 +134,8 @@ beforeEach(() => {
   removeSIPLinkMock.mockResolvedValue({ ...MOCK_TX, sipId: null, sipTransactionId: null });
   updatePolicyLinkMock.mockResolvedValue({ ...MOCK_TX, insurancePolicyId: 'clm1234567890abcdefghij' });
   removePolicyLinkMock.mockResolvedValue({ ...MOCK_TX, insurancePolicyId: null });
+  updateLoanLinkMock.mockResolvedValue({ ...MOCK_TX, loanId: 'clm1234567890abcdefghij' });
+  removeLoanLinkMock.mockResolvedValue({ ...MOCK_TX, loanId: null });
   updateRefundLinkMock.mockResolvedValue({ ...MOCK_TX, refundForTransactionId: 'clm1234567890abcdefghij' });
   removeRefundLinkMock.mockResolvedValue({ ...MOCK_TX, refundForTransactionId: null });
   softDeleteMock.mockResolvedValue(undefined);
@@ -671,6 +679,74 @@ describe('DELETE /api/transactions/:id/policy-link', () => {
     const res = await request(makeApp()).delete('/api/transactions/tx-1/policy-link');
     expect(res.status).toBe(200);
     expect(removePolicyLinkMock).toHaveBeenCalledWith('tx-1', 'admin-id', 'ADMIN');
+  });
+});
+
+// ─── Loan links: PUT/DELETE /:id/loan-link, POST /bulk/loan-link ─────────────
+
+describe('PUT /api/transactions/:id/loan-link', () => {
+  it('links the row as the requester and records the change', async () => {
+    const body = { loanId: 'clm1234567890abcdefghij' };
+    const res = await request(makeApp()).put('/api/transactions/tx-1/loan-link').send(body);
+    expect(res.status).toBe(200);
+    expect(updateLoanLinkMock).toHaveBeenCalledWith('tx-1', 'admin-id', 'ADMIN', body);
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'UPDATE', entityType: 'Transaction', newValue: expect.objectContaining({ loanId: body.loanId }),
+    }));
+  });
+
+  it('returns 422 for a malformed loan id', async () => {
+    const res = await request(makeApp()).put('/api/transactions/tx-1/loan-link').send({ loanId: 'bad' });
+    expect(res.status).toBe(422);
+    expect(updateLoanLinkMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('DELETE /api/transactions/:id/loan-link', () => {
+  it('unlinks the row and records the change', async () => {
+    const res = await request(makeMemberApp()).delete('/api/transactions/tx-1/loan-link');
+    expect(res.status).toBe(200);
+    expect(removeLoanLinkMock).toHaveBeenCalledWith('tx-1', 'member-id', 'MEMBER');
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({ newValue: expect.objectContaining({ loanId: null }) }));
+  });
+});
+
+describe('POST /api/transactions/bulk/loan-link', () => {
+  const LOAN = 'clm1234567890abcdefghij';
+  const IDS = ['clm1234567890abcdefgh01', 'clm1234567890abcdefgh02'];
+  const RESULT = { linked: 2, skipped: { notFound: 0, alreadyLinked: 0, notEligible: 0, prepayment: 0, loanNotOwned: 0 } };
+
+  it('links as the requester, returns the counts and records one entry under the loan', async () => {
+    bulkLoanLinkMock.mockResolvedValue(RESULT);
+    const res = await request(makeMemberApp()).post('/api/transactions/bulk/loan-link').send({ ids: IDS, loanId: LOAN });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(RESULT);
+    expect(bulkLoanLinkMock).toHaveBeenCalledWith(IDS, LOAN, 'member-id', 'MEMBER');
+    expect(auditMock).toHaveBeenCalledTimes(1);
+    expect(auditMock).toHaveBeenCalledWith({
+      performedByUserId: 'member-id',
+      action: 'LINK_TRANSACTIONS',
+      entityType: 'Loan',
+      entityId: LOAN,
+      newValue: { transactionIds: IDS, ...RESULT },
+    });
+  });
+
+  it('records nothing when nothing was linked', async () => {
+    bulkLoanLinkMock.mockResolvedValue({ ...RESULT, linked: 0 });
+    const res = await request(makeApp()).post('/api/transactions/bulk/loan-link').send({ ids: IDS, loanId: LOAN });
+    expect(res.status).toBe(200);
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no ids', { ids: [], loanId: LOAN }],
+    ['more than 500 ids', { ids: Array.from({ length: 501 }, () => IDS[0]), loanId: LOAN }],
+    ['a malformed loan id', { ids: IDS, loanId: 'bad' }],
+  ])('returns 422 for %s', async (_label, body) => {
+    const res = await request(makeApp()).post('/api/transactions/bulk/loan-link').send(body);
+    expect(res.status).toBe(422);
+    expect(bulkLoanLinkMock).not.toHaveBeenCalled();
   });
 });
 

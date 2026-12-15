@@ -37,7 +37,7 @@ import { PAYMENT_MODES, PAYMENT_MODE_LABELS, paymentModeLabel } from '@/lib/paym
 import { formatAccountOption } from '@/lib/accountFormat';
 import { fyOfMonth, getCurrentFY, getISTDateKey, getISTMonthKey } from '@/lib/financialYear';
 import { invalidateFinancialReports, invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
-import { useCategories, useAccounts } from '@/hooks/useTransactionFormOptions';
+import { useCategories, useAccounts, useLoans } from '@/hooks/useTransactionFormOptions';
 import { AddTransactionModal } from '@/components/transactions/AddTransactionModal';
 import { TransactionStats, dailySpendQuery, useUncategorizedCount } from '@/components/transactions/TransactionStats';
 import { DailySpendStrip } from '@/components/transactions/DailySpendStrip';
@@ -48,7 +48,9 @@ import { fetchRecurringRules } from '@/api/recurring';
 import { subscriptionsApi } from '@/api/subscriptions';
 import {
   ASSIGN_ACCOUNT_LIMIT, assignAccount, describeAssignResult, downloadTransactionsCsv, fetchLinkSuggestion, type SuggestedLink,
+  LINK_LOAN_LIMIT, linkLoan, unlinkLoan, linkLoanBulk, describeLinkLoanResult,
 } from '@/api/transactions';
+import type { Loan } from '@/api/loans';
 import { draftFromParams, type QuickAddDraft } from '@/lib/quickAdd';
 import { formatTagInput, parseTagInput } from '@/lib/tags';
 import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
@@ -90,6 +92,10 @@ interface Transaction {
   insurancePolicyId?: string | null;
   insurancePolicyName?: string;
   insuranceProviderName?: string;
+  loanId?: string | null;
+  loanName?: string;
+  /** This row paid a loan prepayment: it lowered the balance, so it is locked. */
+  isPrepaymentPayment?: boolean;
   refundForTransactionId?: string | null;
   refundForDescription?: string;
   refundForAmount?: number | null;
@@ -124,6 +130,8 @@ interface RawTransaction extends Omit<Transaction, 'categoryName' | 'bankAccount
     investment?: { name: string } | null;
   } | null;
   insurancePolicy?: { id: string; policyName: string; providerName: string; policyNumber?: string; policyType?: string; premiumAmount?: string | number } | null;
+  loan?: { id: string; lenderName: string; loanType: string; closedAt?: string | null } | null;
+  prepaymentPayment?: { id: string } | null;
   refundFor?: { id: string; description: string; amount: string | number; date: string; category?: CategoryLike | null } | null;
   refunds?: { id: string; amount: string | number; date: string; description: string }[];
   user?: { name: string; colorTag?: string | null } | null;
@@ -302,6 +310,8 @@ function mapRawTransaction(tx: RawTransaction): Transaction {
     sipDate: tx.sip?.sipDate ?? null,
     insurancePolicyName: tx.insurancePolicy?.policyName,
     insuranceProviderName: tx.insurancePolicy?.providerName,
+    loanName: tx.loan?.lenderName,
+    isPrepaymentPayment: !!tx.prepaymentPayment,
     refundForTransactionId: tx.refundForTransactionId ?? tx.refundFor?.id,
     refundForDescription: tx.refundFor?.description,
     refundForAmount: tx.refundFor ? Number(tx.refundFor.amount) : null,
@@ -1222,6 +1232,104 @@ function LinkPolicyModal({ tx, onClose }: { tx: Transaction; onClose: () => void
   );
 }
 
+/** A loan as a picker option: lender, type, and "closed" when it is. */
+function formatLoanOption(loan: Pick<Loan, 'lenderName' | 'loanType' | 'closedAt'>) {
+  return `${loan.lenderName} (${loan.loanType})${loan.closedAt ? ' · closed' : ''}`;
+}
+
+/**
+ * Links an expense — typically an EMI debit imported from a statement — to a loan, or
+ * moves or removes the link. It only records the payment: the loan's outstanding balance
+ * stays as entered (the Loans page offers the schedule's figure to update it to).
+ */
+function LinkLoanModal({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const { user } = useAuth();
+  // The loans the ROW's owner holds or co-owns: those are the ones it can be linked to.
+  const { data: loans = [], isLoading } = useLoans(user?.role === 'ADMIN' ? tx.userId : undefined);
+  const [loanId, setLoanId] = useState(tx.loanId ?? '');
+  const isEditing = !!tx.loanId;
+
+  const onError = (title: string) => (err: any) => {
+    toast({ title, description: err?.response?.data?.message ?? 'Something went wrong', variant: 'error' });
+  };
+  const linkMutation = useMutation({
+    mutationFn: () => linkLoan(tx.id, loanId),
+    onSuccess: () => {
+      invalidateTransactionMutationCaches(qc);
+      toast({ title: isEditing ? 'Loan link updated' : 'Transaction linked to loan', variant: 'success' });
+      onClose();
+    },
+    onError: onError('Could not link loan'),
+  });
+  const removeMutation = useMutation({
+    mutationFn: () => unlinkLoan(tx.id),
+    onSuccess: () => {
+      invalidateTransactionMutationCaches(qc);
+      toast({ title: 'Loan link removed', variant: 'success' });
+      onClose();
+    },
+    onError: onError('Could not remove loan link'),
+  });
+  const busy = linkMutation.isPending || removeMutation.isPending;
+
+  return (
+    <ModalScope onClose={onClose}>
+      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+        <div role="dialog" aria-modal="true" aria-label={isEditing ? 'Change loan link' : 'Link to loan'} className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-semibold">{isEditing ? 'Change Loan Link' : 'Link to Loan'}</h2>
+            <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X className="h-4 w-4" /></Button>
+          </div>
+
+          <div className="rounded-lg border bg-muted/30 p-3 text-sm space-y-1">
+            <p className="font-medium truncate">{tx.description}</p>
+            <p className="text-muted-foreground">
+              {formatDate(tx.date)} · <INRDisplay amount={tx.amount} />
+            </p>
+            {tx.loanName && <p className="text-muted-foreground">Current loan: {tx.loanName}</p>}
+          </div>
+
+          <div className="space-y-1">
+            <Label required>Loan</Label>
+            <select
+              aria-label="Loan"
+              value={loanId}
+              onChange={(e) => setLoanId(e.target.value)}
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              disabled={isLoading || loans.length === 0}
+            >
+              <option value="">{isLoading ? 'Loading loans…' : 'Select loan'}</option>
+              {loans.map((loan) => (
+                <option key={loan.id} value={loan.id}>{formatLoanOption(loan)}</option>
+              ))}
+            </select>
+            {!isLoading && loans.length === 0 && (
+              <p className="text-xs text-muted-foreground">Add the loan under Loans before linking this payment.</p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Records this payment against the loan. The loan&apos;s outstanding balance doesn&apos;t change.
+            </p>
+          </div>
+
+          <div className="flex justify-end gap-3">
+            {isEditing && (
+              <Button variant="destructive" onClick={() => removeMutation.mutate()} disabled={busy} className="mr-auto">
+                {removeMutation.isPending ? 'Removing…' : 'Remove Link'}
+              </Button>
+            )}
+            <Button variant="outline" onClick={onClose}>Cancel</Button>
+            <Button onClick={() => linkMutation.mutate()} disabled={!loanId || loanId === tx.loanId || busy}>
+              {linkMutation.isPending ? 'Saving…' : 'Save Link'}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </ModalScope>
+  );
+}
+
 function LinkRefundModal({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -1643,6 +1751,7 @@ function linkedLines(tx: Transaction): string[] {
   if (tx.transferPairId) return [transferRoute(tx)].filter(Boolean) as string[];
   if (tx.sipId || tx.sipTransactionId) return [tx.sipName ? `SIP: ${tx.sipName}` : 'SIP', ...sipLines(tx)];
   if (tx.insurancePolicyId) return [[tx.insurancePolicyName, tx.insuranceProviderName].filter(Boolean).join(' · ') || 'Insurance policy'];
+  if (tx.loanId) return [`${tx.isPrepaymentPayment ? 'Prepayment' : 'EMI'}: ${tx.loanName ?? 'Loan'}`];
   if (tx.refundForTransactionId) return [`Refund for: ${tx.refundForDescription ?? 'Original expense'}`];
   return [];
 }
@@ -1667,6 +1776,7 @@ export default function TransactionsPage() {
   const [convertingTx, setConvertingTx] = useState<Transaction | null>(null);
   const [convertingSIPTx, setConvertingSIPTx] = useState<Transaction | null>(null);
   const [linkingPolicyTx, setLinkingPolicyTx] = useState<Transaction | null>(null);
+  const [linkingLoanTx, setLinkingLoanTx] = useState<Transaction | null>(null);
   const [linkingRefundTx, setLinkingRefundTx] = useState<Transaction | null>(null);
   const [documentsTx, setDocumentsTx] = useState<Transaction | null>(null);
   // The row opened in the detail pane, and a row being copied into a new one.
@@ -1687,6 +1797,8 @@ export default function TransactionsPage() {
   const [isBulkCategorizing, setIsBulkCategorizing] = useState(false);
   const [bulkAccountId, setBulkAccountId] = useState('');
   const [isBulkAssigning, setIsBulkAssigning] = useState(false);
+  const [bulkLoanId, setBulkLoanId] = useState('');
+  const [isBulkLinkingLoan, setIsBulkLinkingLoan] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   // Any value not in TABS (missing, bogus, or a stale/hand-typed query param) must
   // fall back to the default tab, never render neither. Deliberately not normalized
@@ -1783,8 +1895,11 @@ export default function TransactionsPage() {
 
   const canEdit = (tx: Transaction) =>
     user?.role === 'ADMIN' || user?.id === tx.userId;
+  // A prepayment's own payment is locked (it is what lowered the loan balance): the server
+  // refuses converting or relinking it, so the menu doesn't offer it.
   const canConvertToTransfer = (tx: Transaction) =>
     canEdit(tx)
+    && !tx.isPrepaymentPayment
     && !tx.transferPairId
     && !tx.sipId
     && !tx.sipTransactionId
@@ -1794,11 +1909,14 @@ export default function TransactionsPage() {
     // No account is not a reason to hide it: the dialog explains and lets one be set.
     && (tx.type === 'EXPENSE' || tx.type === 'INCOME');
   const canConvertToSIP = (tx: Transaction) =>
-    canEdit(tx) && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !tx.insurancePolicyId && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
+    canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !tx.insurancePolicyId
+    && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
   const canManageSIPLink = (tx: Transaction) =>
     canEdit(tx) && !tx.transferPairId && !!(tx.sipId || tx.sipTransactionId) && tx.type === 'EXPENSE';
   const canManagePolicyLink = (tx: Transaction) =>
-    canEdit(tx) && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
+    canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
+  const canManageLoanLink = (tx: Transaction) =>
+    canManagePolicyLink(tx) && !tx.insurancePolicyId && !tx.refundForTransactionId;
   const canManageRefundLink = (tx: Transaction) =>
     canEdit(tx)
     && !tx.transferPairId
@@ -1906,6 +2024,27 @@ export default function TransactionsPage() {
     }
   }
 
+  async function handleBulkLinkLoan() {
+    const ids = [...selectedIds];
+    if (ids.length > LINK_LOAN_LIMIT) {
+      toast({ title: `Link at most ${LINK_LOAN_LIMIT} transactions at a time`, variant: 'warning' });
+      return;
+    }
+    const loan = bulkLoans.find((l) => l.id === bulkLoanId);
+    setIsBulkLinkingLoan(true);
+    try {
+      const result = await linkLoanBulk(ids, bulkLoanId);
+      invalidateTransactionMutationCaches(qc);
+      toast(describeLinkLoanResult(result, loan ? loan.lenderName : 'the loan'));
+      setSelectedIds(new Set());
+      setBulkLoanId('');
+    } catch {
+      // The global api:error toast carries the server's reason; the selection stays for a retry.
+    } finally {
+      setIsBulkLinkingLoan(false);
+    }
+  }
+
   async function handleExport() {
     setExporting(true);
     try {
@@ -1916,6 +2055,7 @@ export default function TransactionsPage() {
   }
 
   const { data: categories = [] } = useCategories();
+  const { data: bulkLoans = [] } = useLoans(viewUserId);
   const { data: budgetActuals = [] } = useBudgetsVsActuals(selectedFY, viewUserId);
 
   // categoryId -> hex color, for the mobile card's category chip (previously flat gray
@@ -2037,6 +2177,7 @@ export default function TransactionsPage() {
     if (tx.refundForTransactionId) return <span className={cn(pill, 'bg-caution/[0.12] text-caution-ink')} title={tx.refundForDescription ? `For ${tx.refundForDescription}` : undefined}><Undo2 className="h-3 w-3" aria-hidden="true" />Refund</span>;
     if (tx.sipId || tx.sipTransactionId) return <span className={cn(pill, 'bg-success/[0.12] text-success-ink')} title={tx.sipName}><TrendingUp className="h-3 w-3" aria-hidden="true" />SIP{tx.sipName ? ` · ${tx.sipName}` : ''}</span>;
     if (tx.insurancePolicyId) return <span className={cn(pill, 'bg-cyan/[0.12] text-cyan-ink')} title={tx.insurancePolicyName}><Shield className="h-3 w-3" aria-hidden="true" />Policy{tx.insurancePolicyName ? ` · ${tx.insurancePolicyName}` : ''}</span>;
+    if (tx.loanId && tx.type === 'EXPENSE') return <span className={cn(pill, 'bg-violet/[0.12] text-violet-ink')} title={tx.loanName}><Landmark className="h-3 w-3" aria-hidden="true" />{tx.isPrepaymentPayment ? 'Prepayment' : 'EMI'}{tx.loanName ? ` · ${tx.loanName}` : ''}</span>;
     if (!tx.categoryName) return <span className="text-sm text-faint">—</span>;
     const soft = softAvatarStyle(tx.categoryId ? categoryColorById.get(tx.categoryId) : null);
     return (
@@ -2059,6 +2200,7 @@ export default function TransactionsPage() {
     }
     if (canConvertToSIP(tx)) out.push({ key: 'sip', title: 'SIP investment', hint: 'Links to a fund; updates units', icon: <TrendingUp className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setConvertingSIPTx(tx) });
     if (canManageSIPLink(tx)) out.push({ key: 'sip', title: 'Change SIP link', hint: 'Move it to another SIP', icon: <TrendingUp className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setConvertingSIPTx(tx) });
+    if (canManageLoanLink(tx)) out.push({ key: 'loan', title: tx.loanId ? 'Change loan link' : 'Loan EMI', hint: 'Records it against a loan', icon: <Landmark className="h-4 w-4" />, tone: 'bg-violet/[0.12] text-violet-ink', onSelect: () => setLinkingLoanTx(tx) });
     if (canManagePolicyLink(tx)) out.push({ key: 'policy', title: tx.insurancePolicyId ? 'Change policy link' : 'Insurance premium', hint: 'Links to a policy and 80C/80D', icon: <Shield className="h-4 w-4" />, tone: 'bg-danger/[0.10] text-danger-ink', onSelect: () => setLinkingPolicyTx(tx) });
     if (canManageRefundLink(tx)) {
       out.push(tx.type === 'EXPENSE'
@@ -2461,6 +2603,25 @@ export default function TransactionsPage() {
                   <Button size="sm" variant="outline" onClick={handleBulkAssignAccount} disabled={!bulkAccountId || isBulkAssigning}>
                     {isBulkAssigning ? 'Setting…' : 'Set'}
                   </Button>
+                  {/* e.g. a statement's EMI debits: records them against the loan. */}
+                  {bulkLoans.length > 0 && (
+                    <>
+                      <select
+                        aria-label="Link to loan"
+                        value={bulkLoanId}
+                        onChange={(e) => setBulkLoanId(e.target.value)}
+                        className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+                      >
+                        <option value="">Link to loan…</option>
+                        {bulkLoans.map((l) => (
+                          <option key={l.id} value={l.id}>{formatLoanOption(l)}</option>
+                        ))}
+                      </select>
+                      <Button size="sm" variant="outline" onClick={handleBulkLinkLoan} disabled={!bulkLoanId || isBulkLinkingLoan}>
+                        {isBulkLinkingLoan ? 'Linking…' : 'Link'}
+                      </Button>
+                    </>
+                  )}
                   {bulkConfirmDelete ? (
                     <>
                       <span className="text-sm font-medium text-destructive">Delete {selectedIds.size}?</span>
@@ -2690,6 +2851,7 @@ export default function TransactionsPage() {
       {convertingTx && <ConvertToTransferModal tx={convertingTx} onClose={() => setConvertingTx(null)} />}
       {convertingSIPTx && <ConvertToSIPModal tx={convertingSIPTx} onClose={() => setConvertingSIPTx(null)} />}
       {linkingPolicyTx && <LinkPolicyModal tx={linkingPolicyTx} onClose={() => setLinkingPolicyTx(null)} />}
+      {linkingLoanTx && <LinkLoanModal tx={linkingLoanTx} onClose={() => setLinkingLoanTx(null)} />}
       {linkingRefundTx && <LinkRefundModal tx={linkingRefundTx} onClose={() => setLinkingRefundTx(null)} />}
       {editingTx && <EditTransactionModal tx={editingTx} onClose={() => setEditingTx(null)} />}
       {deletingTx && <DeleteConfirmModal tx={deletingTx} onClose={() => setDeletingTx(null)} />}

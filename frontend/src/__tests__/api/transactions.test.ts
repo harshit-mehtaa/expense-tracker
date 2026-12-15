@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   fetchRecentTransactions, downloadTransactionsCsv, assignAccount, describeAssignResult,
-  fetchTransactionSummary, fetchPayeeHistory,
+  fetchTransactionSummary, fetchPayeeHistory, linkLoan, unlinkLoan, linkLoanBulk, describeLinkLoanResult,
 } from '@/api/transactions';
 import * as download from '@/lib/download';
 import { capture } from './captureRequest';
@@ -165,5 +165,57 @@ describe('fetchPayeeHistory', () => {
     const c = capture('get', '/transactions/t%2F1/payee-history', { data: history });
     expect(await fetchPayeeHistory('t/1')).toEqual(history);
     expect(c.seen?.method).toBe('GET');
+  });
+});
+
+describe('loan links', () => {
+  it('links one row: PUT with the loan id', async () => {
+    const c = capture('put', '/transactions/t1/loan-link', { data: { id: 't1', loanId: 'loan-1' } });
+    await expect(linkLoan('t1', 'loan-1')).resolves.toEqual({ id: 't1', loanId: 'loan-1' });
+    expect(c.seen?.body).toEqual({ loanId: 'loan-1' });
+  });
+
+  it('unlinks one row: DELETE', async () => {
+    const c = capture('delete', '/transactions/t1/loan-link', { data: { id: 't1', loanId: null } });
+    await expect(unlinkLoan('t1')).resolves.toEqual({ id: 't1', loanId: null });
+    expect(c.seen?.method).toBe('DELETE');
+  });
+
+  it('links several rows: POST the ids and the loan, returns the counts', async () => {
+    const result = { linked: 2, skipped: { notFound: 0, alreadyLinked: 0, notEligible: 0, prepayment: 0, linkedElsewhere: 0, loanNotOwned: 0 } };
+    const c = capture('post', '/transactions/bulk/loan-link', { data: result });
+    await expect(linkLoanBulk(['t1', 't2'], 'loan-1')).resolves.toEqual(result);
+    expect(c.seen?.body).toEqual({ ids: ['t1', 't2'], loanId: 'loan-1' });
+  });
+});
+
+describe('describeLinkLoanResult', () => {
+  const none = { notFound: 0, alreadyLinked: 0, notEligible: 0, prepayment: 0, linkedElsewhere: 0, loanNotOwned: 0 };
+
+  it('is a plain success when every row was linked', () => {
+    expect(describeLinkLoanResult({ linked: 1, skipped: none }, 'HDFC Bank'))
+      .toEqual({ title: 'Linked 1 transaction to HDFC Bank', description: undefined, variant: 'success' });
+  });
+
+  it('counts and explains every reason a row was skipped', () => {
+    const d = describeLinkLoanResult({
+      linked: 12, skipped: { notFound: 1, alreadyLinked: 2, notEligible: 1, prepayment: 1, linkedElsewhere: 1, loanNotOwned: 2 },
+    }, 'HDFC Bank');
+    expect(d.title).toBe('Linked 12 transactions to HDFC Bank · skipped 8');
+    expect(d.variant).toBe('warning');
+    expect(d.description).toBe(
+      'Skipped: 2 are already linked to it; 1 is not a plain expense (income, a transfer, a SIP, a premium or a refund); '
+      + '1 pays a prepayment on another loan; 1 is linked to another loan (change those one at a time); 2 belong to a member who doesn\'t hold this loan; 1 no longer exists.',
+    );
+  });
+
+  it('uses the plural forms', () => {
+    const d = describeLinkLoanResult({
+      linked: 0, skipped: { notFound: 2, alreadyLinked: 1, notEligible: 2, prepayment: 2, linkedElsewhere: 2, loanNotOwned: 1 },
+    }, 'SBI');
+    expect(d.description).toBe(
+      'Skipped: 1 is already linked to it; 2 are not plain expenses (income, a transfer, a SIP, a premium or a refund); '
+      + '2 pay a prepayment on another loan; 2 are linked to another loan (change those one at a time); 1 belongs to a member who doesn\'t hold this loan; 2 no longer exist.',
+    );
   });
 });

@@ -97,6 +97,10 @@ export interface Loan {
   asset?: LoanAsset | null;
   /** The account the EMIs are paid from. */
   bankAccountId?: string | null;
+  /** What the repayment schedule says is owed today, from the loan's terms, rate changes
+   *  and prepayments; null when its start data is incomplete. Linking EMIs doesn't move
+   *  outstandingBalance, so this is the figure offered to update it to. */
+  scheduledBalance?: number | null;
   rateType?: LoanRateType | null;
   rateBenchmark?: RateBenchmark | null;
   /** The bank's margin over the benchmark, in percentage points. */
@@ -194,6 +198,7 @@ export function normalizeLoan(l: Loan): Loan {
     emiAmount: Number(l.emiAmount),
     prepaymentChargesAmount: Number(l.prepaymentChargesAmount ?? 0),
     preEmiAmount: numOrNull(l.preEmiAmount),
+    scheduledBalance: numOrNull(l.scheduledBalance),
     sharePercent: numOrNull(l.sharePercent) ?? undefined,
     outstandingBalanceShare: numOrNull(l.outstandingBalanceShare) ?? undefined,
     emiAmountShare: numOrNull(l.emiAmountShare) ?? undefined,

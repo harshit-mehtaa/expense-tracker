@@ -941,3 +941,49 @@ describe('Loans page — the table drives the cards', () => {
     expect(await screen.findByText(/1 loan missing start details/)).toBeInTheDocument();
   });
 });
+
+describe('Loans — the balance the schedule expects today', () => {
+  const DRIFTED = { ...LOAN, scheduledBalance: 3812345.4 };
+
+  function setup(loan: unknown, put = () => HttpResponse.json({ data: { ...LOAN, outstandingBalance: 3812345.4 } })) {
+    const sent: unknown[] = [];
+    renderPage(<LoansPage />, {
+      route: '/loans', user: MEMBER_USER,
+      handlers: [
+        http.put(url('/loans/:id'), async ({ request }) => { sent.push(await request.json()); return put(); }),
+        ...loanHandlers([loan]),
+      ],
+    });
+    return sent;
+  }
+
+  it('offers to update the stored balance to the schedule\'s figure, and saves just that', async () => {
+    const user = userEvent.setup();
+    const sent = setup(DRIFTED);
+    expect(await screen.findByText(/By its repayment schedule \(an estimate\), about/)).toBeInTheDocument();
+    expect(screen.getByText(/Linked EMIs don’t change the outstanding figure/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Update to ₹38,12,345' }));
+    expect(await screen.findByText('Outstanding balance updated')).toBeInTheDocument();
+    expect(sent).toEqual([{ outstandingBalance: 3812345.4 }]);
+  });
+
+  it('says why an update failed', async () => {
+    const user = userEvent.setup();
+    setup(DRIFTED, () => HttpResponse.json({ message: 'Loan not found' }, { status: 404 }));
+    await user.click(await screen.findByRole('button', { name: 'Update to ₹38,12,345' }));
+    expect((await screen.findAllByText('Loan not found')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Outstanding balance updated')).toBeNull();
+  });
+
+  it.each([
+    ['the figures agree to the rupee', { ...LOAN, scheduledBalance: 4000000.6 }],
+    // A tenth of the ₹1,25,000 EMI is the noise between a monthly-rest schedule and a bank's daily rest.
+    ['the gap is under a tenth of an EMI', { ...LOAN, scheduledBalance: 4012499 }],
+    ['the schedule has no figure', { ...LOAN, scheduledBalance: null }],
+    ['the loan is closed', { ...LOAN, outstandingBalance: 0, scheduledBalance: 12000, closedAt: '2026-06-01T00:00:00.000Z' }],
+  ])('says nothing when %s', async (_label, loan) => {
+    setup(loan);
+    await screen.findAllByText('HDFC Home Loan');
+    expect(screen.queryByText(/By its repayment schedule/)).toBeNull();
+  });
+});

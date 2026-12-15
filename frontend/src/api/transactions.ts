@@ -202,3 +202,58 @@ export function describeAssignResult(result: AssignAccountResult, accountName: s
     variant: skippedCount > 0 ? 'warning' : 'success',
   };
 }
+
+// ─── Loan links ──────────────────────────────────────────────────────────────
+
+/** What bulk "Link to loan" did; mirrors the server's LinkLoanResult. */
+export interface LinkLoanResult {
+  linked: number;
+  skipped: {
+    notFound: number; alreadyLinked: number; notEligible: number; prepayment: number; linkedElsewhere: number; loanNotOwned: number;
+  };
+}
+
+/** The server takes at most this many rows per request. */
+export const LINK_LOAN_LIMIT = 500;
+
+/** Links one expense to a loan (or moves it to another). Records only: the balance stays. */
+export async function linkLoan(transactionId: string, loanId: string) {
+  const res = await api.put(`/transactions/${transactionId}/loan-link`, { loanId });
+  return res.data.data;
+}
+
+export async function unlinkLoan(transactionId: string) {
+  const res = await api.delete(`/transactions/${transactionId}/loan-link`);
+  return res.data.data;
+}
+
+/** Links several rows at once; the ones that can't be linked are skipped and counted. */
+export async function linkLoanBulk(ids: string[], loanId: string): Promise<LinkLoanResult> {
+  const res = await api.post<{ data: LinkLoanResult }>('/transactions/bulk/loan-link', { ids, loanId });
+  return res.data.data;
+}
+
+/** A toast for a LinkLoanResult: what was linked, and why anything wasn't. */
+export function describeLinkLoanResult(result: LinkLoanResult, loanName: string): {
+  title: string;
+  description?: string;
+  variant: 'success' | 'warning';
+} {
+  const { skipped } = result;
+  const reasons = [
+    skipped.alreadyLinked > 0 && `${plural(skipped.alreadyLinked, 'is', 'are')} already linked to it`,
+    skipped.notEligible > 0 && `${plural(skipped.notEligible, 'is not a plain expense', 'are not plain expenses')} (income, a transfer, a SIP, a premium or a refund)`,
+    skipped.prepayment > 0 && `${plural(skipped.prepayment, 'pays', 'pay')} a prepayment on another loan`,
+    skipped.linkedElsewhere > 0 && `${plural(skipped.linkedElsewhere, 'is', 'are')} linked to another loan (change those one at a time)`,
+    skipped.loanNotOwned > 0 && `${plural(skipped.loanNotOwned, 'belongs', 'belong')} to a member who doesn't hold this loan`,
+    skipped.notFound > 0 && `${plural(skipped.notFound, 'no longer exists', 'no longer exist')}`,
+  ].filter(Boolean) as string[];
+  const skippedCount = skipped.alreadyLinked + skipped.notEligible + skipped.prepayment + skipped.linkedElsewhere
+    + skipped.loanNotOwned + skipped.notFound;
+  const linked = `Linked ${plural(result.linked, 'transaction')} to ${loanName}`;
+  return {
+    title: skippedCount > 0 ? `${linked} · skipped ${skippedCount}` : linked,
+    description: reasons.length > 0 ? `Skipped: ${reasons.join('; ')}.` : undefined,
+    variant: skippedCount > 0 ? 'warning' : 'success',
+  };
+}

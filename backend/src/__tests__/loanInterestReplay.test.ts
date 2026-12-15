@@ -29,6 +29,31 @@ function loan(over: Partial<ReplayLoan> = {}): ReplayLoan {
 const FY21 = getFYRange('2021-22');
 
 describe('replayLoanInterest', () => {
+  it('reports the amortised balance at the end of the window, as the schedule has it', () => {
+    // Through 5 Mar 2022: EMIs 1-26 paid, so the balance left after the 26th.
+    const schedule = buildAmortizationSchedule(P, RATE, EMI, 5, ist('2020-02-05'));
+    const r = replayLoanInterest(loan(), FY21.start, FY21.end)!;
+    expect(Math.abs(r.balance - schedule[25].closingBalance)).toBeLessThan(1);
+  });
+
+  it('takes off a prepayment made after the last EMI in the window', () => {
+    const base = replayLoanInterest(loan(), FY21.start, ist('2021-06-20'))!;
+    const prepaid = replayLoanInterest(
+      loan({ prepayments: [{ date: ist('2021-06-15'), amount: 100_000, reducedEmi: null }] }),
+      FY21.start, ist('2021-06-20'),
+    )!;
+    expect(prepaid.balance).toBeCloseTo(base.balance - 100_000, 2);
+    expect(prepaid.interest).toBeCloseTo(base.interest, 2);
+  });
+
+  it('reports nothing owed once a prepayment closed the loan', () => {
+    const closed = loan({
+      prepayments: [{ date: ist('2021-06-20'), amount: 300_000, reducedEmi: null }],
+      closedAt: ist('2021-06-20'),
+    });
+    expect(replayLoanInterest(closed, FY21.start, ist('2021-12-31'))!.balance).toBe(0);
+  });
+
   it('matches the schedule view to the rupee for a loan with no history', () => {
     // First EMI 5 Feb 2020 is month 1, so FY 2021-22 (Apr 2021 to Mar 2022) is months 15-26.
     const schedule = buildAmortizationSchedule(P, RATE, EMI, 5, ist('2020-02-05'));
@@ -48,7 +73,7 @@ describe('replayLoanInterest', () => {
     });
     const r = replayLoanInterest(closed, FY21.start, FY21.end)!;
     expect(r.emis).toBe(3);
-    expect(replayLoanInterest(closed, getFYRange('2022-23').start, getFYRange('2022-23').end)).toEqual({ interest: 0, emis: 0 });
+    expect(replayLoanInterest(closed, getFYRange('2022-23').start, getFYRange('2022-23').end)).toEqual({ interest: 0, emis: 0, balance: 0 });
   });
 
   it('stops at the window end, so a year still running counts only the EMIs so far', () => {
@@ -130,7 +155,7 @@ describe('replayLoanInterest', () => {
     const r = replayLoanInterest(loan({
       prepayments: [{ date: ist('2021-03-20'), amount: 5_000_000, reducedEmi: null }],
     }), FY21.start, FY21.end)!;
-    expect(r).toEqual({ interest: 0, emis: 0 });
+    expect(r).toEqual({ interest: 0, emis: 0, balance: 0 });
   });
 
   it('an EMI below the interest leaves the shortfall on the balance (it keeps counting)', () => {

@@ -780,7 +780,7 @@ model Transaction {
   importHash             String? // SHA-256(date+amount+description+accountId) — null for manual
   importId               String? // The BankStatementImport that created this row; lets the import be undone as one batch
   transferPairId         String? // Links both legs of a double-entry TRANSFER for cascade delete
-  loanId                 String? // Linked loan for EMI/payment tracking
+  loanId                 String? // Linked loan: records an EMI/payment; never moves Loan.outstandingBalance (only a prepayment does — LoanPrepayment.transactionId)
   sipId                  String? // Linked SIP debit; excluded from expense reporting
   insurancePolicyId      String? // Linked insurance premium payment; remains an expense
   subscriptionId         String? // Linked subscription charge; remains an expense
@@ -803,6 +803,7 @@ model Transaction {
   statementImport BankStatementImport? @relation(fields: [importId], references: [id], onDelete: SetNull)
   rateChangeFee    LoanRateChange?  @relation("RateChangeFee")
   prepaymentCharge LoanPrepayment?  @relation("PrepaymentCharge")
+  prepaymentPayment LoanPrepayment? @relation("PrepaymentPayment")
 
   @@unique([importHash]) // Prisma enforces unique only when non-null; null values don't conflict
   @@index([userId])
@@ -1069,15 +1070,22 @@ model LoanPrepayment {
   notes         String?
   reducedEmi    Decimal? @db.Decimal(15, 2) // New EMI after prepayment (if reduce-EMI strategy)
   tenureReduced Int? // Months saved (if reduce-tenure strategy)
-  /// The bank's charge for this prepayment, posted as its own EXPENSE — NOT loan-linked,
-  /// since a loan-linked expense would cut the outstanding balance by the charge.
+  /// The bank's charge for this prepayment, posted as its own EXPENSE, not loan-linked:
+  /// it is a fee, not a repayment.
   chargeAmount        Decimal? @db.Decimal(15, 2)
   chargeTransactionId String?  @unique
+  /// The loan-linked EXPENSE that paid this prepayment: the one linked row whose amount
+  /// did move outstandingBalance (recordLoanPrepayment lowers it explicitly; any other
+  /// loan link only records). So it is locked: it can't be unlinked, retyped,
+  /// re-amounted, converted or deleted, and cash flow counts it as a prepayment, not an
+  /// EMI. Null for an older prepayment whose payment could not be paired.
+  transactionId       String?  @unique
   createdAt     DateTime @default(now())
 
   // Cascade: loans are hard-deleted; the delete audit snapshot carries these rows.
   loan              Loan         @relation(fields: [loanId], references: [id], onDelete: Cascade)
   chargeTransaction Transaction? @relation("PrepaymentCharge", fields: [chargeTransactionId], references: [id], onDelete: SetNull)
+  transaction       Transaction? @relation("PrepaymentPayment", fields: [transactionId], references: [id], onDelete: SetNull)
 
   @@index([loanId])
 }

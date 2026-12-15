@@ -2426,6 +2426,150 @@ describe('Transactions page — bulk Set account', () => {
   });
 });
 
+describe('Transactions page — loan links', () => {
+  const LOANS = [
+    { id: 'loan-1', userId: 'u-admin', lenderName: 'HDFC Bank', loanType: 'HOME', outstandingBalance: '3600000', principalAmount: '5000000', interestRate: '8.5', emiAmount: '42000', prepaymentChargesAmount: '0' },
+    { id: 'loan-2', userId: 'u-admin', lenderName: 'SBI', loanType: 'CAR', outstandingBalance: '0', principalAmount: '800000', interestRate: '9', emiAmount: '17000', prepaymentChargesAmount: '0', closedAt: '2026-01-10' },
+  ];
+  const EMI = { ...TX, id: 'tx-2', description: 'HDFC EMI', amount: '42000' };
+  const LINKED = { ...TX, description: 'HDFC EMI', loanId: 'loan-1', loan: { id: 'loan-1', lenderName: 'HDFC Bank', loanType: 'HOME' } };
+
+  function setup(transactions: unknown[], extra: any[] = []) {
+    const seen: { method: string; path: string; body: unknown }[] = [];
+    const record = (status = 200, data: unknown = {}) => async ({ request }: { request: Request }) => {
+      const text = await request.text();
+      seen.push({ method: request.method, path: new URL(request.url).pathname, body: text ? JSON.parse(text) : undefined });
+      return HttpResponse.json(status === 200 ? { data } : { message: 'Loan not found' }, { status });
+    };
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        ...extra,
+        http.get(url('/loans'), () => HttpResponse.json({ data: LOANS })),
+        http.put(url('/transactions/:id/loan-link'), record(200, { id: 'tx-1', loanId: 'loan-2' })),
+        http.delete(url('/transactions/:id/loan-link'), record(200, { id: 'tx-1', loanId: null })),
+        http.post(url('/transactions/bulk/loan-link'), record(200, {
+          linked: 1, skipped: { notFound: 0, alreadyLinked: 1, notEligible: 0, prepayment: 0, linkedElsewhere: 0, loanNotOwned: 0 },
+        })),
+        ...txHandlers({ transactions }),
+      ],
+    });
+    return seen;
+  }
+
+  async function openLoanDialog(user: ReturnType<typeof userEvent.setup>, card: RegExp, description = 'Grocery run') {
+    const pane = await openDetails(user, description);
+    await user.click(within(pane).getByRole('button', { name: card }));
+    return screen.findByRole('dialog', { name: /loan/i });
+  }
+
+  it('shows a linked expense as an EMI of its loan', async () => {
+    setup([LINKED]);
+    expect((await screen.findAllByText('EMI · HDFC Bank')).length).toBeGreaterThan(0);
+  });
+
+  it('links an expense from "Mark as": every loan offered, closed ones too, and the balance left alone', async () => {
+    const user = userEvent.setup();
+    const seen = setup([TX]);
+    const dialog = await openLoanDialog(user, /^Loan EMI/);
+    const picker = within(dialog).getByRole('combobox', { name: 'Loan' });
+    await within(picker).findByRole('option', { name: 'SBI (CAR) · closed' });
+    expect(within(dialog).getByText(/outstanding balance doesn.t change/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Save Link' })).toBeDisabled();
+
+    await user.selectOptions(picker, 'loan-2');
+    await user.click(within(dialog).getByRole('button', { name: 'Save Link' }));
+
+    expect(await screen.findByText('Transaction linked to loan')).toBeInTheDocument();
+    expect(seen).toEqual([{ method: 'PUT', path: '/transactions/tx-1/loan-link', body: { loanId: 'loan-2' } }]);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /loan/i })).toBeNull());
+  });
+
+  it('changes or removes an existing link', async () => {
+    const user = userEvent.setup();
+    const seen = setup([LINKED]);
+    const dialog = await openLoanDialog(user, /^Change loan link/, 'HDFC EMI');
+    expect(within(dialog).getByText('Current loan: HDFC Bank')).toBeInTheDocument();
+    // Re-saving the loan it is already on is not a change.
+    await within(within(dialog).getByRole('combobox', { name: 'Loan' })).findByRole('option', { name: 'HDFC Bank (HOME)' });
+    expect(within(dialog).getByRole('button', { name: 'Save Link' })).toBeDisabled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Remove Link' }));
+
+    expect(await screen.findByText('Loan link removed')).toBeInTheDocument();
+    expect(seen).toEqual([{ method: 'DELETE', path: '/transactions/tx-1/loan-link', body: undefined }]);
+  });
+
+  it('says why a link failed and keeps the dialog open', async () => {
+    const user = userEvent.setup();
+    setup([TX], [http.put(url('/transactions/:id/loan-link'), () => HttpResponse.json({ message: 'Loan not found' }, { status: 404 }))]);
+    const dialog = await openLoanDialog(user, /^Loan EMI/);
+    const picker = within(dialog).getByRole('combobox', { name: 'Loan' });
+    await within(picker).findByRole('option', { name: 'HDFC Bank (HOME)' });
+    await user.selectOptions(picker, 'loan-1');
+    await user.click(within(dialog).getByRole('button', { name: 'Save Link' }));
+    expect(await screen.findByText('Could not link loan')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /loan/i })).toBeInTheDocument();
+  });
+
+  it('says why removing a link failed', async () => {
+    const user = userEvent.setup();
+    setup([LINKED], [http.delete(url('/transactions/:id/loan-link'), () => HttpResponse.json({ message: 'Nope' }, { status: 400 }))]);
+    const dialog = await openLoanDialog(user, /^Change loan link/, 'HDFC EMI');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove Link' }));
+    expect(await screen.findByText('Could not remove loan link')).toBeInTheDocument();
+  });
+
+  it('a prepayment\'s own payment shows as one and offers no loan link change', async () => {
+    const user = userEvent.setup();
+    setup([{ ...LINKED, description: 'Loan prepayment', prepaymentPayment: { id: 'prepay-1' } }]);
+    expect((await screen.findAllByText('Prepayment · HDFC Bank')).length).toBeGreaterThan(0);
+    const pane = await openDetails(user, 'Loan prepayment');
+    expect(within(pane).queryByRole('button', { name: /loan link|Loan EMI/ })).toBeNull();
+  });
+
+  it('bulk: links the selected rows to one loan and says what it skipped', async () => {
+    const user = userEvent.setup();
+    const seen = setup([TX, EMI]);
+    await screen.findAllByText('Grocery run');
+    await pickRow(user, 0);
+    await pickRow(user, 1);
+    const picker = screen.getByRole('combobox', { name: 'Link to loan' });
+    await within(picker).findByRole('option', { name: 'HDFC Bank (HOME)' });
+    expect(screen.getByRole('button', { name: 'Link' })).toBeDisabled();
+
+    await user.selectOptions(picker, 'loan-1');
+    await user.click(screen.getByRole('button', { name: 'Link' }));
+
+    expect(await screen.findByText('Linked 1 transaction to HDFC Bank · skipped 1')).toBeInTheDocument();
+    expect(screen.getByText('Skipped: 1 is already linked to it.')).toBeInTheDocument();
+    expect(seen).toEqual([{ method: 'POST', path: '/transactions/bulk/loan-link', body: { ids: ['tx-1', 'tx-2'], loanId: 'loan-1' } }]);
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Link to loan' })).toBeNull());
+  });
+
+  it('bulk: keeps the selection when the server refuses', async () => {
+    const user = userEvent.setup();
+    setup([TX, EMI], [http.post(url('/transactions/bulk/loan-link'), () => HttpResponse.json({ message: 'Loan not found' }, { status: 404 }))]);
+    await screen.findAllByText('Grocery run');
+    await pickRow(user, 0);
+    const picker = screen.getByRole('combobox', { name: 'Link to loan' });
+    await within(picker).findByRole('option', { name: 'HDFC Bank (HOME)' });
+    await user.selectOptions(picker, 'loan-1');
+    await user.click(screen.getByRole('button', { name: 'Link' }));
+    expect(await screen.findByText('Loan not found')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Link to loan' })).toBeInTheDocument();
+  });
+
+  it('bulk: no loan picker when there are no loans', async () => {
+    const user = userEvent.setup();
+    renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers({ transactions: [TX] }) });
+    await screen.findAllByText('Grocery run');
+    await pickRow(user, 0);
+    expect(screen.getByRole('combobox', { name: 'Set account' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Link to loan' })).toBeNull();
+  });
+});
+
 /** Delete through the detail pane, confirming in the dialog (the pane has a Delete of its own). */
 async function deleteFromPane(user: ReturnType<typeof userEvent.setup>) {
   const pane = await openDetails(user);

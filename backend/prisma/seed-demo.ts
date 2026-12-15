@@ -494,9 +494,8 @@ async function buildRohan(tx: Prisma.TransactionClient, h: Household, userId: st
     },
     include: { asset: true },
   });
-  // outstandingBalance is the amortised balance today, as a statement would show it. The
-  // app's own ledger lowers it by each whole linked payment instead (transactionService),
-  // so the two would disagree if someone edited the demo's EMIs; it is read-only.
+  // outstandingBalance is the amortised balance today, as a statement would show it: the
+  // figure a user enters. Linked EMIs only record payments; they don't move it.
   const homeLoan = await tx.loan.create({
     data: {
       userId, bankAccountId: salaryId, lenderName: 'HDFC Bank', loanAccountNumber: 'HL••••7310', loanType: 'HOME',
@@ -633,6 +632,14 @@ async function buildRohan(tx: Prisma.TransactionClient, h: Household, userId: st
   push({ account: 'salary', categoryKey: null, amount: loan.prepayment.amount, type: 'EXPENSE', paymentMode: 'NETBANKING', description: 'Loan prepayment — HDFC Bank', date: at(loan.prepayment.date, 11), loanId: homeLoan.id });
 
   const balances = await writeLedger(tx, userId, accounts, sips, rows, cat);
+
+  // The prepayment names its payment, as recordLoanPrepayment does, so cash flow counts it
+  // as a prepayment and not an EMI, and the row is locked like a real one.
+  const prepaid = await tx.transaction.findFirstOrThrow({
+    where: { userId, loanId: homeLoan.id, description: 'Loan prepayment — HDFC Bank' },
+    select: { id: true },
+  });
+  await tx.loanPrepayment.updateMany({ where: { loanId: homeLoan.id }, data: { transactionId: prepaid.id } });
 
   const fy = fyOf(today);
   const lastFy = fyOf(addMonths(today, -12));

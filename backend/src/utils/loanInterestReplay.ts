@@ -2,9 +2,9 @@ import { computeEmi, MAX_SCHEDULE_MONTHS } from './loanMath';
 
 /**
  * Interest a loan has paid in a window, ESTIMATED by replaying it forward from the day it
- * was taken. The loan's stored outstandingBalance cannot be used for this: it falls by
- * whole EMIs as they are posted (or not at all), so it is not an amortised balance and a
- * back-solve from it would put the wrong share of each EMI down to interest.
+ * was taken. The loan's stored outstandingBalance cannot be used for this: it is the figure
+ * the user last entered (less any prepayments recorded since), not an amortised balance,
+ * so a back-solve from it would put the wrong share of each EMI down to interest.
  *
  * The replay is monthly-rest reducing balance, the same simulation as the schedule view:
  * - pre-EMI months (disbursement to first EMI) pay interest only on the principal;
@@ -53,6 +53,9 @@ export interface ReplayResult {
   interest: number;
   /** Full EMIs (not pre-EMI payments) that fell in the window. */
   emis: number;
+  /** The amortised balance at `to`: after every EMI due and prepayment made by then. 0 once
+   *  the loan was closed. What the schedule says is owed, to set beside the stored figure. */
+  balance: number;
 }
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
@@ -146,5 +149,11 @@ export function replayLoanInterest(loan: ReplayLoan, from: Date, to: Date): Repl
       emis += 1;
     }
   }
-  return { interest: Math.round(interest * 100) / 100, emis };
+  // Prepayments after the last EMI replayed, up to `to`, still came off.
+  while (pi < prepayments.length && prepayments[pi].date <= to) {
+    balance = Math.max(balance - prepayments[pi].amount, 0);
+    pi++;
+  }
+  if (loan.closedAt && loan.closedAt <= to) balance = 0;
+  return { interest: Math.round(interest * 100) / 100, emis, balance: Math.round(balance * 100) / 100 };
 }

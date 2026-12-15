@@ -21,6 +21,7 @@ vi.mock('../config/prisma', () => {
       findFirst: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
     bankAccount: {
       findFirst: vi.fn(),
@@ -31,6 +32,11 @@ vi.mock('../config/prisma', () => {
     loan: {
       findFirst: vi.fn(),
       update: vi.fn(),
+    },
+    // A prepayment's own payment row is locked (assertNotPrepaymentPayment).
+    loanPrepayment: {
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
     },
     insurancePolicy: {
       findFirst: vi.fn(),
@@ -94,6 +100,10 @@ import {
   updateTransactionSIPLink,
   removeTransactionSIPLink,
   updateTransactionInsurancePolicyLink,
+  updateTransactionLoanLink,
+  removeTransactionLoanLink,
+  linkTransactionsToLoan,
+  PREPAYMENT_PAYMENT_LOCKED,
   removeTransactionInsurancePolicyLink,
   updateTransactionRefundLink,
   removeTransactionRefundLink,
@@ -106,6 +116,7 @@ import {
 const txMock = (prisma as any).transaction;
 const acctMock = (prisma as any).bankAccount;
 const loanMock = (prisma as any).loan;
+const prepaymentMock = (prisma as any).loanPrepayment;
 const policyMock = (prisma as any).insurancePolicy;
 const sipMock = (prisma as any).sIP;
 const sipTxMock = (prisma as any).sIPTransaction;
@@ -134,6 +145,8 @@ const MOCK_POLICY = { id: 'pol-1', userId: 'u1', policyName: 'Health Plan' };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  prepaymentMock.findUnique.mockResolvedValue(null);
+  prepaymentMock.findMany.mockResolvedValue([]);
   txMock.count.mockResolvedValue(0);
   txMock.findMany.mockResolvedValue([]);
   txMock.findUnique.mockResolvedValue(MOCK_TX);
@@ -713,21 +726,24 @@ describe('createTransaction — INCOME/EXPENSE', () => {
     ).rejects.toThrow(/not found/i);
   });
 
-  it('throws BadRequest when payment exceeds outstanding loan balance', async () => {
-    loanMock.findFirst.mockResolvedValue({ id: 'loan-1', outstandingBalance: 3000, userId: 'u1' });
-    await expect(
-      createTransaction('u1', { ...BASE_DATA, amount: 5000, loanId: 'loan-1' }),
-    ).rejects.toThrow(/exceeds/i);
+  it('links an EXPENSE to a loan the user holds or co-owns, and leaves the loan balance alone', async () => {
+    loanMock.findFirst.mockResolvedValue({ id: 'loan-1' });
+    await createTransaction('u1', { ...BASE_DATA, amount: 2000, loanId: 'loan-1' });
+    expect(loanMock.findFirst).toHaveBeenCalledWith({
+      where: { id: 'loan-1', OR: [{ userId: 'u1' }, { owners: { some: { userId: 'u1' } } }] },
+      select: { id: true },
+    });
+    expect(txMock.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ loanId: 'loan-1' }),
+    }));
+    expect(loanMock.update).not.toHaveBeenCalled();
   });
 
-  it('decrements loan outstanding balance on linked EXPENSE', async () => {
-    loanMock.findFirst.mockResolvedValue({ id: 'loan-1', outstandingBalance: 10000, userId: 'u1' });
-    await createTransaction('u1', { ...BASE_DATA, amount: 2000, loanId: 'loan-1' });
-    expect(loanMock.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ outstandingBalance: { decrement: 2000 } }),
-      }),
-    );
+  it('links a payment larger than the stored balance (a closed loan\'s late EMI): the link only records', async () => {
+    loanMock.findFirst.mockResolvedValue({ id: 'loan-1' });
+    await createTransaction('u1', { ...BASE_DATA, amount: 50_000, loanId: 'loan-1' });
+    expect(txMock.create).toHaveBeenCalled();
+    expect(loanMock.update).not.toHaveBeenCalled();
   });
 
   it('does NOT link loan for INCOME type (loanId only valid for EXPENSE)', async () => {
@@ -801,8 +817,8 @@ describe('createTransaction — INCOME/EXPENSE', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('writeTransactionTx — inside a caller transaction', () => {
-  it('writes the row, the balance and the loan decrement through the given client, opening no transaction of its own', async () => {
-    loanMock.findFirst.mockResolvedValue({ id: 'loan-1', outstandingBalance: 100000 });
+  it('writes the row and the account balance through the given client, opening no transaction of its own', async () => {
+    loanMock.findFirst.mockResolvedValue({ id: 'loan-1' });
     txMock.create.mockResolvedValue({ id: 'tx-new' });
     const data = { bankAccountId: 'acct-1', amount: 5000, type: 'EXPENSE', description: 'EMI', date: '2026-12-01', loanId: 'loan-1' };
     const categoryId = await prepareTransaction('user-1', data);
@@ -812,7 +828,8 @@ describe('writeTransactionTx — inside a caller transaction', () => {
     expect((prisma as any).$transaction).not.toHaveBeenCalled();
     expect(result).toMatchObject({ id: 'tx-new' });
     expect(acctMock.update).toHaveBeenCalledWith({ where: { id: 'acct-1' }, data: { currentBalance: { increment: -5000 } } });
-    expect(loanMock.update).toHaveBeenCalledWith({ where: { id: 'loan-1' }, data: { outstandingBalance: { decrement: 5000 } } });
+    // The loan link only records; recordLoanPrepayment lowers the balance itself.
+    expect(loanMock.update).not.toHaveBeenCalled();
   });
 
   it('prepareTransaction refuses a transfer with no destination before any write', async () => {
@@ -2593,116 +2610,55 @@ describe('updateTransaction', () => {
     expect(txMock.update).toHaveBeenCalled();
   });
 
-  it('updates loan outstanding balance when loan-linked EXPENSE amount changes', async () => {
-    // original: EXPENSE 1000 on loanId 'loan-1' → oldLoanDecrement=1000
-    // new amount: 700 → newLoanDecrement=700, loanNetChange = 1000-700 = +300 (restore 300 to loan)
-    txMock.findUnique.mockResolvedValue({
-      ...MOCK_TX,
-      type: 'EXPENSE',
-      amount: 1000,
-      bankAccountId: null,
-      loanId: 'loan-1',
-    });
-    txMock.update.mockResolvedValue({ ...MOCK_TX, amount: 700 });
+  it('leaves the loan balance alone when a linked EMI\'s amount is edited: the link only records', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, type: 'EXPENSE', amount: 1000, bankAccountId: null, loanId: 'loan-1' });
+    txMock.update.mockResolvedValue({ ...MOCK_TX, amount: 700, loanId: 'loan-1' });
 
     await updateTransaction('tx-1', 'u1', 'MEMBER', { amount: 700 });
 
-    expect(loanMock.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'loan-1' },
-        data: { outstandingBalance: { increment: 300 } },
-      }),
-    );
-  });
-
-  it('leaves the loan untouched when a type change on a zero-amount loan row nets to nothing', async () => {
-    // EXPENSE ₹0 → INCOME: old loan decrement 0, new 0 — no write. Only a stored
-    // zero-amount row can get here; the API rejects non-positive amounts on input.
-    txMock.findUnique.mockResolvedValue({
-      ...MOCK_TX, type: 'EXPENSE', amount: 0, bankAccountId: null, loanId: 'loan-1',
-    });
-    txMock.update.mockResolvedValue({ ...MOCK_TX, type: 'INCOME', amount: 0 });
-
-    await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'INCOME' });
-
-    expect(txMock.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ type: 'INCOME' }) }),
-    );
+    expect(prepaymentMock.findUnique).toHaveBeenCalledWith({ where: { transactionId: 'tx-1' }, select: { id: true } });
     expect(loanMock.update).not.toHaveBeenCalled();
   });
 
-  it('updates date field when date is provided (line 300 truthy branch)', async () => {
-    txMock.update.mockResolvedValue({ ...MOCK_TX, date: new Date('2025-05-01') });
-    await updateTransaction('tx-1', 'u1', 'MEMBER', { date: '2025-05-01' });
-    expect(txMock.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ date: new Date('2025-05-01') }),
-      }),
-    );
-  });
-
-  it('uses original.amount when data.amount is undefined in loan recalculation (line 329 ?? branch)', async () => {
-    // type changes EXPENSE→INCOME on a loan-linked tx, amount is NOT provided
-    // newAmount = data.amount ?? Number(original.amount) → uses original.amount
-    txMock.findUnique.mockResolvedValue({
-      ...MOCK_TX,
-      type: 'EXPENSE',
-      amount: 1000,
-      bankAccountId: null,
-      loanId: 'loan-1',
-    });
+  it('drops the loan link when a linked row stops being an expense', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, type: 'EXPENSE', amount: 1000, bankAccountId: null, loanId: 'loan-1' });
     txMock.update.mockResolvedValue({ ...MOCK_TX, type: 'INCOME' });
 
     await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'INCOME' });
 
-    // wasLoanExpense=true, isLoanExpense=false → oldLoanDecrement=1000, newLoanDecrement=0
-    // loanNetChange = 1000 - 0 = 1000 (restore full amount)
-    expect(loanMock.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'loan-1' },
-        data: { outstandingBalance: { increment: 1000 } },
-      }),
-    );
-  });
-
-  it('INCOME→EXPENSE type change on loan-linked tx (line 335: !wasLoanExpense → 0)', async () => {
-    // original is INCOME (wasLoanExpense=false), new type is EXPENSE (isLoanExpense=true)
-    // oldLoanDecrement = wasLoanExpense ? amount : 0 → 0 (line 335 ': 0' branch)
-    // newLoanDecrement = isLoanExpense ? 800 : 0 → 800
-    // loanNetChange = 0 - 800 = -800 (loan outstanding increases)
-    txMock.findUnique.mockResolvedValue({
-      ...MOCK_TX,
-      type: 'INCOME',
-      amount: 500,
-      bankAccountId: null,
-      loanId: 'loan-1',
-    });
-    txMock.update.mockResolvedValue({ ...MOCK_TX, type: 'EXPENSE', amount: 800 });
-
-    await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'EXPENSE', amount: 800 });
-
-    expect(loanMock.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'loan-1' },
-        data: { outstandingBalance: { increment: -800 } },
-      }),
-    );
-  });
-
-  it('INCOME→INCOME loan-linked tx — skips loan update (line 333: false branch)', async () => {
-    // wasLoanExpense=false, isLoanExpense=false → condition false → loanMock.update NOT called
-    txMock.findUnique.mockResolvedValue({
-      ...MOCK_TX,
-      type: 'INCOME',
-      amount: 500,
-      bankAccountId: null,
-      loanId: 'loan-1',
-    });
-    txMock.update.mockResolvedValue({ ...MOCK_TX, type: 'INCOME', amount: 600 });
-
-    await updateTransaction('tx-1', 'u1', 'MEMBER', { amount: 600 });
-
+    expect(txMock.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ type: 'INCOME', loanId: null }),
+    }));
     expect(loanMock.update).not.toHaveBeenCalled();
+  });
+
+  it('keeps the loan link on an edit that leaves the row an expense', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, type: 'EXPENSE', amount: 1000, bankAccountId: null, loanId: 'loan-1' });
+    txMock.update.mockResolvedValue({ ...MOCK_TX, loanId: 'loan-1' });
+
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'EXPENSE', description: 'EMI' });
+
+    expect(txMock.update.mock.calls[0][0].data.loanId).toBeUndefined();
+  });
+
+  it('refuses to re-amount or retype a loan prepayment\'s own payment', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, type: 'EXPENSE', amount: 1000, loanId: 'loan-1' });
+    prepaymentMock.findUnique.mockResolvedValue({ id: 'prepay-1' });
+
+    await expect(updateTransaction('tx-1', 'u1', 'MEMBER', { amount: 700 })).rejects.toThrow(/loan prepayment/);
+    await expect(updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'INCOME' })).rejects.toThrow(/loan prepayment/);
+    expect(txMock.update).not.toHaveBeenCalled();
+  });
+
+  it('lets a prepayment\'s payment take a description-only edit', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, type: 'EXPENSE', amount: 1000, loanId: 'loan-1' });
+    prepaymentMock.findUnique.mockResolvedValue({ id: 'prepay-1' });
+    txMock.update.mockResolvedValue({ ...MOCK_TX, description: 'Prepaid' });
+
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { amount: 1000, description: 'Prepaid' });
+
+    expect(txMock.update).toHaveBeenCalled();
+    expect(prepaymentMock.findUnique).not.toHaveBeenCalled();
   });
 
   // ─── CASH auto-resolve on edit ───────────────────────────────────────────────
@@ -3586,5 +3542,214 @@ describe('learned values: marked when the app filled them, confirmed when the us
     await convertTransactionToTransfer('tx-l', 'u1', 'MEMBER', { transferToAccountId: 'acct-dest' });
     expect(updateData()).toMatchObject({ categoryId: null, categoryLearned: false });
     expect(createData()).toMatchObject({ tags: ['food'], learnedTags: ['food'] });
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Loan links on existing rows — record-only; a prepayment's own payment is locked
+// ─────────────────────────────────────────────────────────────────────────────
+
+const EMI_ROW = {
+  ...MOCK_TX, type: 'EXPENSE', amount: 42_000, transferPairId: null, sipId: null, sipTransactionId: null,
+  insurancePolicyId: null, refundForTransactionId: null, loanId: null,
+};
+
+describe('updateTransactionLoanLink', () => {
+  it('links an expense to a loan its owner holds or co-owns, leaving the balance alone', async () => {
+    txMock.findUnique.mockResolvedValue(EMI_ROW);
+    loanMock.findFirst.mockResolvedValue({ id: 'loan-1' });
+    txMock.update.mockResolvedValue({ ...EMI_ROW, loanId: 'loan-1' });
+
+    const result = await updateTransactionLoanLink('tx-1', 'u1', 'MEMBER', { loanId: 'loan-1' });
+
+    expect(loanMock.findFirst).toHaveBeenCalledWith({
+      where: { id: 'loan-1', OR: [{ userId: 'u1' }, { owners: { some: { userId: 'u1' } } }] },
+      select: { id: true },
+    });
+    expect(txMock.update).toHaveBeenCalledWith({
+      where: { id: 'tx-1' },
+      data: { loanId: 'loan-1', updatedAt: expect.any(Date) },
+    });
+    expect(loanMock.update).not.toHaveBeenCalled();
+    expect(result.loanId).toBe('loan-1');
+    // The row is locked before it is read, so a concurrent policy link can't slip in.
+    expect((prisma as any).$queryRaw).toHaveBeenCalled();
+  });
+
+  it('checks the loan against the ROW owner when an admin links a member\'s row', async () => {
+    txMock.findUnique.mockResolvedValue({ ...EMI_ROW, userId: 'member-1' });
+    loanMock.findFirst.mockResolvedValue(null);
+
+    await expect(updateTransactionLoanLink('tx-1', 'admin-1', 'ADMIN', { loanId: 'loan-admin' }))
+      .rejects.toThrow(/Loan not found/);
+    expect(loanMock.findFirst.mock.calls[0][0].where.OR).toEqual([
+      { userId: 'member-1' }, { owners: { some: { userId: 'member-1' } } },
+    ]);
+    expect(txMock.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a missing or deleted row, and another member\'s row', async () => {
+    txMock.findUnique.mockResolvedValueOnce(null);
+    await expect(updateTransactionLoanLink('tx-x', 'u1', 'MEMBER', { loanId: 'loan-1' })).rejects.toThrow(/Transaction not found/);
+    txMock.findUnique.mockResolvedValueOnce({ ...EMI_ROW, deletedAt: new Date() });
+    await expect(updateTransactionLoanLink('tx-1', 'u1', 'MEMBER', { loanId: 'loan-1' })).rejects.toThrow(/Transaction not found/);
+    txMock.findUnique.mockResolvedValueOnce({ ...EMI_ROW, userId: 'u2' });
+    await expect(updateTransactionLoanLink('tx-1', 'u1', 'MEMBER', { loanId: 'loan-1' })).rejects.toThrow(/forbidden|access denied/i);
+  });
+
+  it.each([
+    ['a transfer leg', { transferPairId: 'pair-1' }, /Transfer transactions/],
+    ['a SIP debit', { sipId: 'sip-1' }, /SIP transactions/],
+    ['a SIP allocation', { sipTransactionId: 'st-1' }, /SIP transactions/],
+    ['a premium', { insurancePolicyId: 'pol-1' }, /Policy-linked/],
+    ['a refund', { refundForTransactionId: 'tx-0', type: 'INCOME' }, /Refund transactions/],
+    ['income', { type: 'INCOME' }, /Only outgoing expense/],
+  ])('refuses %s', async (_label, patch, message) => {
+    txMock.findUnique.mockResolvedValue({ ...EMI_ROW, ...patch });
+    await expect(updateTransactionLoanLink('tx-1', 'u1', 'MEMBER', { loanId: 'loan-1' })).rejects.toThrow(message);
+    expect(txMock.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses an expense that has refunds against it', async () => {
+    txMock.findUnique.mockResolvedValue(EMI_ROW);
+    txMock.count.mockResolvedValue(1);
+    await expect(updateTransactionLoanLink('tx-1', 'u1', 'MEMBER', { loanId: 'loan-1' })).rejects.toThrow(/with refunds/);
+  });
+
+  it('refuses to move a prepayment\'s payment to another loan, but re-saving the same loan is a no-op', async () => {
+    txMock.findUnique.mockResolvedValue({ ...EMI_ROW, loanId: 'loan-1' });
+    prepaymentMock.findUnique.mockResolvedValue({ id: 'prepay-1' });
+    await expect(updateTransactionLoanLink('tx-1', 'u1', 'MEMBER', { loanId: 'loan-2' })).rejects.toThrow(PREPAYMENT_PAYMENT_LOCKED);
+
+    loanMock.findFirst.mockResolvedValue({ id: 'loan-1' });
+    await updateTransactionLoanLink('tx-1', 'u1', 'MEMBER', { loanId: 'loan-1' });
+    expect(txMock.update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('removeTransactionLoanLink', () => {
+  it('unlinks, leaving the balance alone', async () => {
+    txMock.findUnique.mockResolvedValue({ ...EMI_ROW, loanId: 'loan-1' });
+    await removeTransactionLoanLink('tx-1', 'u1', 'MEMBER');
+    expect(txMock.update).toHaveBeenCalledWith({ where: { id: 'tx-1' }, data: { loanId: null, updatedAt: expect.any(Date) } });
+    expect(loanMock.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a row with no loan link, a missing row and another member\'s row', async () => {
+    txMock.findUnique.mockResolvedValueOnce(EMI_ROW);
+    await expect(removeTransactionLoanLink('tx-1', 'u1', 'MEMBER')).rejects.toThrow(/not linked to a loan/);
+    txMock.findUnique.mockResolvedValueOnce(null);
+    await expect(removeTransactionLoanLink('tx-x', 'u1', 'MEMBER')).rejects.toThrow(/Transaction not found/);
+    txMock.findUnique.mockResolvedValueOnce({ ...EMI_ROW, deletedAt: new Date() });
+    await expect(removeTransactionLoanLink('tx-1', 'u1', 'MEMBER')).rejects.toThrow(/Transaction not found/);
+    txMock.findUnique.mockResolvedValueOnce({ ...EMI_ROW, loanId: 'loan-1', userId: 'u2' });
+    await expect(removeTransactionLoanLink('tx-1', 'u1', 'MEMBER')).rejects.toThrow(/forbidden|access denied/i);
+  });
+
+  it('refuses to unlink a prepayment\'s payment', async () => {
+    txMock.findUnique.mockResolvedValue({ ...EMI_ROW, loanId: 'loan-1' });
+    prepaymentMock.findUnique.mockResolvedValue({ id: 'prepay-1' });
+    await expect(removeTransactionLoanLink('tx-1', 'admin-1', 'ADMIN')).rejects.toThrow(PREPAYMENT_PAYMENT_LOCKED);
+    expect(txMock.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('linkTransactionsToLoan (bulk)', () => {
+  const LOAN = { id: 'loan-1', userId: 'u1', owners: [{ userId: 'u3' }] };
+  const row = (id: string, patch: Record<string, unknown> = {}) => ({ ...EMI_ROW, id, ...patch });
+
+  beforeEach(() => {
+    loanMock.findFirst.mockResolvedValue(LOAN);
+    (prisma as any).$queryRaw.mockResolvedValue([]);
+    txMock.updateMany.mockResolvedValue({ count: 0 });
+  });
+
+  it('links every eligible row in one write, deduped, and counts each skip by reason', async () => {
+    txMock.findMany
+      .mockResolvedValueOnce([
+        row('a'), row('b'),
+        row('on-loan', { loanId: 'loan-1' }),
+        row('income', { type: 'INCOME' }),
+        row('refunded'),
+        row('prepaid', { loanId: 'loan-2' }),
+        row('co-owner', { userId: 'u3' }),
+        row('elsewhere', { loanId: 'loan-3' }),
+      ])
+      .mockResolvedValueOnce([{ refundForTransactionId: 'refunded' }]);
+    prepaymentMock.findMany.mockResolvedValue([{ transactionId: 'prepaid' }]);
+
+    const result = await linkTransactionsToLoan(
+      ['a', 'a', 'b', 'on-loan', 'income', 'refunded', 'prepaid', 'co-owner', 'elsewhere', 'gone'], 'loan-1', 'admin-1', 'ADMIN',
+    );
+
+    expect(result).toEqual({
+      linked: 3,
+      // A row on another loan is never moved in bulk: that is a per-row choice.
+      skipped: { notFound: 1, alreadyLinked: 1, notEligible: 2, prepayment: 1, linkedElsewhere: 1, loanNotOwned: 0 },
+    });
+    expect((prisma as any).$queryRaw).toHaveBeenCalled();
+    expect(txMock.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['a', 'b', 'co-owner'] } },
+      data: { loanId: 'loan-1', updatedAt: expect.any(Date) },
+    });
+    expect(loanMock.update).not.toHaveBeenCalled();
+  });
+
+  it('skips rows whose owner neither holds nor co-owns the loan', async () => {
+    txMock.findMany.mockResolvedValueOnce([row('mine'), row('theirs', { userId: 'u2' })]).mockResolvedValueOnce([]);
+    const result = await linkTransactionsToLoan(['mine', 'theirs'], 'loan-1', 'admin-1', 'ADMIN');
+    expect(result.linked).toBe(1);
+    expect(result.skipped.loanNotOwned).toBe(1);
+  });
+
+  it('to a member, another member\'s rows read as missing', async () => {
+    txMock.findMany.mockResolvedValueOnce([row('mine'), row('theirs', { userId: 'u2' })]).mockResolvedValueOnce([]);
+    const result = await linkTransactionsToLoan(['mine', 'theirs'], 'loan-1', 'u1', 'MEMBER');
+    expect(result).toEqual({ linked: 1, skipped: { notFound: 1, alreadyLinked: 0, notEligible: 0, prepayment: 0, linkedElsewhere: 0, loanNotOwned: 0 } });
+  });
+
+  it('writes nothing when no row is eligible', async () => {
+    txMock.findMany.mockResolvedValueOnce([row('income', { type: 'INCOME' })]).mockResolvedValueOnce([]);
+    const result = await linkTransactionsToLoan(['income'], 'loan-1', 'u1', 'MEMBER');
+    expect(result.linked).toBe(0);
+    expect(txMock.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses a loan that does not exist, or that a member does not hold', async () => {
+    loanMock.findFirst.mockResolvedValueOnce(null);
+    await expect(linkTransactionsToLoan(['a'], 'loan-x', 'admin-1', 'ADMIN')).rejects.toThrow(/Loan not found/);
+    await expect(linkTransactionsToLoan(['a'], 'loan-1', 'u2', 'MEMBER')).rejects.toThrow(/Loan not found/);
+    expect(txMock.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('a loan prepayment\'s own payment is locked', () => {
+  beforeEach(() => {
+    txMock.findUnique.mockResolvedValue({ ...EMI_ROW, loanId: 'loan-1' });
+    prepaymentMock.findUnique.mockResolvedValue({ id: 'prepay-1' });
+  });
+
+  it('can\'t be deleted', async () => {
+    await expect(softDeleteTransaction('tx-1', 'u1', 'MEMBER')).rejects.toThrow(PREPAYMENT_PAYMENT_LOCKED);
+  });
+
+  it('can\'t be converted to a transfer', async () => {
+    await expect(convertTransactionToTransfer('tx-1', 'u1', 'MEMBER', { transferToAccountId: 'acct-2' }))
+      .rejects.toThrow(PREPAYMENT_PAYMENT_LOCKED);
+  });
+
+  it('can\'t be marked as a SIP', async () => {
+    await expect(convertTransactionToSIP('tx-1', 'u1', 'MEMBER', { sipId: 'sip-1' })).rejects.toThrow(PREPAYMENT_PAYMENT_LOCKED);
+  });
+
+  it('can\'t be moved to an insurance policy', async () => {
+    await expect(updateTransactionInsurancePolicyLink('tx-1', 'u1', 'MEMBER', { insurancePolicyId: 'pol-1' }))
+      .rejects.toThrow(PREPAYMENT_PAYMENT_LOCKED);
+    expect(txMock.update).not.toHaveBeenCalled();
+  });
+
+  it('an ordinary EMI on the same loan can still be deleted', async () => {
+    prepaymentMock.findUnique.mockResolvedValue(null);
+    await expect(softDeleteTransaction('tx-1', 'u1', 'MEMBER')).resolves.toBeDefined();
   });
 });

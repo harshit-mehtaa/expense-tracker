@@ -642,7 +642,7 @@ export function AddTransactionModal({
                   <option value="">— None —</option>
                   {loans.map((l: any) => (
                     <option key={l.id} value={l.id}>
-                      {l.lenderName} ({l.loanType}) — {formatINR(Number(l.outstandingBalance))} outstanding
+                      {l.lenderName} ({l.loanType}){l.closedAt ? ' · closed' : ''}
                     </option>
                   ))}
                 </select>

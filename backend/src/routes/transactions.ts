@@ -271,6 +271,15 @@ const policyLinkSchema = z.object({
   insurancePolicyId: z.string().cuid(),
 });
 
+const loanLinkSchema = z.object({
+  loanId: z.string().cuid(),
+});
+
+const bulkLoanLinkSchema = z.object({
+  ids: z.array(z.string().cuid()).min(1).max(500),
+  loanId: z.string().cuid(),
+});
+
 const refundLinkSchema = z.object({
   refundForTransactionId: z.string().cuid(),
 });
@@ -303,6 +312,25 @@ router.post(
       });
     }
     sendSuccess(res, result, 'Account set');
+  }),
+);
+
+router.post(
+  '/bulk/loan-link',
+  asyncHandler(async (req: Request, res: Response) => {
+    const { ids, loanId } = bulkLoanLinkSchema.parse(req.body);
+    const result = await transactionService.linkTransactionsToLoan(ids, loanId, req.user!.userId, req.user!.role);
+    // One entry per batch, under the loan: which rows were asked for and what happened.
+    if (result.linked > 0) {
+      await recordAuditLog({
+        performedByUserId: req.user!.userId,
+        action: 'LINK_TRANSACTIONS',
+        entityType: 'Loan',
+        entityId: loanId,
+        newValue: { transactionIds: ids, ...result },
+      });
+    }
+    sendSuccess(res, result, 'Linked to loan');
   }),
 );
 
@@ -512,6 +540,41 @@ router.delete(
       newValue: tx,
     });
     sendSuccess(res, tx, 'Policy link removed');
+  }),
+);
+
+router.put(
+  '/:id/loan-link',
+  asyncHandler(async (req: Request, res: Response) => {
+    const body = loanLinkSchema.parse(req.body);
+    const oldTx = await transactionService.getTransactionById(req.params.id, req.user!.userId, req.user!.role);
+    const tx = await transactionService.updateTransactionLoanLink(req.params.id, req.user!.userId, req.user!.role, body);
+    await recordAuditLog({
+      performedByUserId: req.user!.userId,
+      action: 'UPDATE',
+      entityType: 'Transaction',
+      entityId: tx.id,
+      oldValue: oldTx,
+      newValue: tx,
+    });
+    sendSuccess(res, tx, 'Loan link updated');
+  }),
+);
+
+router.delete(
+  '/:id/loan-link',
+  asyncHandler(async (req: Request, res: Response) => {
+    const oldTx = await transactionService.getTransactionById(req.params.id, req.user!.userId, req.user!.role);
+    const tx = await transactionService.removeTransactionLoanLink(req.params.id, req.user!.userId, req.user!.role);
+    await recordAuditLog({
+      performedByUserId: req.user!.userId,
+      action: 'UPDATE',
+      entityType: 'Transaction',
+      entityId: tx.id,
+      oldValue: oldTx,
+      newValue: tx,
+    });
+    sendSuccess(res, tx, 'Loan link removed');
   }),
 );
 

@@ -18,7 +18,13 @@ A production-grade, Docker-based, locally-hosted Family Finance Management Syste
 - **FD/RD Management** — Fixed and Recurring Deposits with maturity calculators
 - **SIP Tracker** — Mutual Fund SIPs with XIRR calculation
 - **Foreign Equity** — Track US/UK stocks with live INR conversion
-- **Loan Amortization** — Full schedule with prepayment simulator
+- **Loan Amortization** — Full schedule with prepayment simulator. Link any expense to a
+  loan as its EMI, one at a time ("Mark as for… → Loan EMI") or in bulk from the
+  Transactions selection bar, including imported rows and closed loans. A link only
+  records the payment: it never changes the loan's outstanding balance. The Loans page
+  shows what the repayment schedule expects is owed today and offers "Update to ₹X".
+  Only a recorded prepayment lowers the balance, and its payment row stays locked.
+  Bulk linking skips rows already on another loan; move those one at a time.
 - **Insurance Calendar** — Premium dues with 80C/80D eligibility badges
 - **Role-based access** — Admin sees all family data; Members see only their own
 - **Dark mode** — Toggle in the header
@@ -173,7 +179,8 @@ transactions cannot be created without it.
 4. **Add transactions** — manually, or via **Transactions → Import** for a CSV or PDF
    bank statement. Import auto-detects the bank and de-duplicates on re-import, so
    importing the same statement twice is safe.
-5. **Investments, Loans, Insurance** are independent — fill them in as needed.
+5. **Investments, Loans, Insurance** are independent — fill them in as needed. To tie
+   imported EMI debits to a loan, select them on Transactions and use **Link to loan…**.
 
 ### Day-to-day commands
 

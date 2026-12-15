@@ -10,6 +10,7 @@ import {
   upcomingEmiDates, type PrepaymentMode,
 } from '@/lib/loanMaths';
 import { cn } from '@/lib/utils';
+import { invalidateNetWorth } from '@/lib/queryInvalidation';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -297,6 +298,7 @@ function LoanDetailCard({ loan, interestToPay, now, canRecord, onEdit, onDelete,
           <button type="button" onClick={() => onCancelRateChange(c)} className="flex-none text-xs font-bold underline">Dismiss</button>
         </div>
       ))}
+      <ScheduledBalanceNote loan={loan} />
       {share != null && share < 100 && (
         <p className="mt-3 text-xs text-muted-foreground">
           This view counts {share}% of this loan: {rupees(loan.outstandingBalanceShare ?? 0)}
@@ -310,7 +312,7 @@ function LoanDetailCard({ loan, interestToPay, now, canRecord, onEdit, onDelete,
         </div>
         <RepaidBar loan={loan} className="mt-1.5 h-2.5" />
         <div className="mt-2 flex flex-wrap justify-between gap-x-4 text-[12.5px] text-muted-foreground">
-          {/* Counted from the EMI dates, not from recorded payments: no EMI payment is stored. */}
+          {/* Counted from the EMI dates, not from linked payments, which may be missing or partial. */}
           <span>{paid} of {loan.tenureMonths} EMIs {loan.closedAt ? 'paid' : 'due so far'}</span>
           {active && (
             <span>Interest still to pay <span className="font-semibold text-warning-ink">{interestToPay === undefined ? '—' : rupees(interestToPay)}</span></span>
@@ -320,6 +322,43 @@ function LoanDetailCard({ loan, interestToPay, now, canRecord, onEdit, onDelete,
 
       <RateHistory loan={loan} />
     </Card>
+  );
+}
+
+/**
+ * The stored balance is the figure the user entered: linking EMIs records them without
+ * moving it. When the repayment schedule (replayed from the loan's terms, rate changes
+ * and prepayments) puts today's balance a rupee or more away, say so and offer to update.
+ */
+function ScheduledBalanceNote({ loan }: { loan: Loan }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const scheduled = loan.scheduledBalance;
+  const update = useMutation({
+    mutationFn: (outstandingBalance: number) => loansApi.update(loan.id, { outstandingBalance }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['loans'] });
+      qc.invalidateQueries({ queryKey: ['loan-amort', loan.id] });
+      qc.invalidateQueries({ queryKey: ['assets'] });
+      invalidateNetWorth(qc);
+      toast({ title: 'Outstanding balance updated', variant: 'success' });
+    },
+    onError: (err: any) => toast({ title: err?.response?.data?.message ?? 'Could not update the balance', variant: 'error' }),
+  });
+  // The schedule is a monthly-rest estimate; a bank works interest daily and debits the EMI
+  // during the day, so a gap under a tenth of an EMI is noise, not a stale balance.
+  const tolerance = Math.max(1, loan.emiAmount * 0.1);
+  if (loan.closedAt || scheduled == null || Math.abs(scheduled - loan.outstandingBalance) < tolerance) return null;
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-muted/60 px-3.5 py-2.5 text-sm">
+      <span className="text-muted-foreground">
+        By its repayment schedule (an estimate), about <span className="font-semibold text-foreground">{rupees(scheduled)}</span> is owed today.
+        {' '}Linked EMIs don’t change the outstanding figure.
+      </span>
+      <SmallButton onClick={() => update.mutate(scheduled)} disabled={update.isPending}>
+        {update.isPending ? 'Updating…' : `Update to ${rupees(scheduled)}`}
+      </SmallButton>
+    </div>
   );
 }
 

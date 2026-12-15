@@ -90,6 +90,7 @@ const transactionsPageHandlers = () => [
   http.get(url('/budgets/vs-actuals'), () => HttpResponse.json({ data: [] })),
   http.get(url('/dashboard/cashflow'), () => HttpResponse.json({ data: [] })),
   http.get(url('/recurring'), () => HttpResponse.json({ data: [] })),
+  http.get(url('/loans'), () => HttpResponse.json({ data: [] })),
 ];
 
 /**

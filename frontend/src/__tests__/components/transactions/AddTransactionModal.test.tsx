@@ -282,11 +282,18 @@ describe('AddTransactionModal — the form', () => {
     const { seen } = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, { id: 't' }, {
       handlers: [
         ...formHandlers().slice(0, 2),
-        http.get(url('/loans'), () => HttpResponse.json({ data: [{ id: 'loan-1', lenderName: 'SBI', loanType: 'HOME', outstandingBalance: '100000' }] })),
+        http.get(url('/loans'), () => HttpResponse.json({ data: [
+          { id: 'loan-1', lenderName: 'SBI', loanType: 'HOME', outstandingBalance: '100000' },
+          { id: 'loan-2', lenderName: 'HDFC', loanType: 'CAR', outstandingBalance: '0', closedAt: '2026-01-10' },
+        ] })),
       ],
     });
     await fillMinimalForm(user);
-    await user.selectOptions(await screen.findByLabelText(/^Link to loan/), 'loan-1');
+    const picker = await screen.findByLabelText(/^Link to loan/);
+    // A link only records the payment, so a closed loan can take one too.
+    expect(within(picker).getByRole('option', { name: 'HDFC (CAR) · closed' })).toBeInTheDocument();
+    expect(within(picker).getByRole('option', { name: 'SBI (HOME)' })).toBeInTheDocument();
+    await user.selectOptions(picker, 'loan-1');
     await user.type(screen.getByLabelText('Tags'), 'emi, home');
     await user.selectOptions(screen.getByLabelText('Payment Mode'), 'NEFT');
     await user.click(save());
