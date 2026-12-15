@@ -6,7 +6,7 @@ services:
     # tsx runs the seed without type-checking it, so a type error can't block the stack
     # from starting (backend waits on migrate). The seed and scripts are type-checked in CI
     # instead (`npm run typecheck:scripts`).
-    command: ["sh", "-c", "npx prisma generate && npx prisma migrate deploy && npm run prisma:seed"]
+    command: ["sh", "-c", "npx prisma generate && npx prisma migrate deploy && npm run prisma:seed && npm run prisma:deploy:demo"]
     volumes:
       # Mount prisma/ and src/ so migrate sees migrations, seed.ts, and the helpers seed.ts
       # imports (e.g. src/utils/categoryStyle) as written since the image was built.

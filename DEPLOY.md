@@ -41,7 +41,7 @@ services:
     # The seed creates the first admin only while the database has no admin, and nothing
     # else afterwards: it never changes an account or family that exists, so it is safe on
     # every start.
-    command: ["sh", "-c", "npx prisma migrate deploy && npm run prisma:seed:prod"]
+    command: ["sh", "-c", "npx prisma migrate deploy && npm run prisma:seed:prod && npm run prisma:deploy:demo:prod"]
     restart: "no"
 
   # ── Backend ─────────────────────────────────────────────────────────────────
@@ -145,20 +145,32 @@ never uses it again, and every container started with `env_file: .env` can read 
 The first sign-in asks for a new password, and the server refuses everything else until
 it is changed. Later starts never touch the account again.
 
-### A demo account (optional)
+### A demo family (optional)
 
-To show the app without showing the family's money, create the read-only demo member
-(`demo@user.local`) with a year of made-up data:
+To show the app without showing the family's money, build the read-only demo family (an
+admin and two members, with a year of made-up data) in a database of its own, named after
+the family's with `_demo`:
 
 ```bash
 docker compose -f docker-compose.deploy.yml run --rm migrate npm run seed:demo:prod
 ```
 
-Deploying does not create the demo; until this command has run, signing in as
-`demo@user.local` fails and the sign-in page shows no demo box. Afterwards the sign-in
-page shows the demo's email and password. Its made-up money is counted in
-an admin's "Everyone" totals; see README → "A demo account" for what that means. Run the
-same command again to refresh its data, or with `-- --remove` to delete it.
+The first run creates that database, so the database user in `DATABASE_URL` needs
+permission to create databases (the compose `POSTGRES_USER` has it; a managed Postgres
+may not). Deploying does not create the demo; until this command has run, the sign-in page
+offers no demo. Afterwards it offers **Demo as admin** and **Demo as member**; see README →
+"A demo family" for who is in it and what it can do. Every start migrates the demo database
+along with the family's; if that step fails it logs an error and the app starts anyway.
+Run the same command again to rebuild the demo with data up to today, or with
+`-- --remove` to empty it. Backups (`pg_dump` of `DATABASE_URL`) cover the family's
+database only.
+
+If this install seeded the old one-member demo (`demo@user.local` inside the family's
+database), remove that account once, after a backup:
+
+```bash
+docker compose -f docker-compose.deploy.yml run --rm migrate npm run seed:demo:remove-legacy:prod
+```
 
 ---
 

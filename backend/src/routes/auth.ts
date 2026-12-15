@@ -6,7 +6,7 @@ import { sendSuccess } from '../utils/response';
 import { requireAuth } from '../middleware/auth';
 import * as authService from '../services/authService';
 import { env, isDev } from '../config/env';
-import { DEMO_EMAIL, DEMO_PASSWORD } from '../config/demo';
+import { getDemoLogins } from '../services/demoService';
 import prisma from '../config/prisma';
 
 const router = Router();
@@ -132,20 +132,13 @@ router.post(
 );
 
 // ── GET /api/auth/demo ────────────────────────────────────────────────────────
-// Public: the demo account's sign-in, for the sign-in page to show. Null until the demo
-// is seeded (`npm run seed:demo`) as an active MEMBER, and again once it is removed.
+// Public: the demo family's admin and member sign-ins, for the sign-in page to offer.
+// Null until the demo database is seeded (`npm run seed:demo`), and again once removed.
 
 router.get(
   '/demo',
   asyncHandler(async (_req: Request, res: Response) => {
-    const user = await prisma.user.findUnique({
-      where: { email: DEMO_EMAIL },
-      select: { role: true, isActive: true, deletedAt: true, mustChangePassword: true },
-    });
-    // After an admin reset the shown password no longer works (and the demo may not
-    // change it): hide it until `npm run seed:demo` sets it again.
-    const ready = user && user.role === 'MEMBER' && user.isActive && !user.deletedAt && !user.mustChangePassword;
-    sendSuccess(res, ready ? { email: DEMO_EMAIL, password: DEMO_PASSWORD } : null);
+    sendSuccess(res, await getDemoLogins());
   }),
 );
 

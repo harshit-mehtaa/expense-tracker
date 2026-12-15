@@ -34,6 +34,7 @@ vi.mock('../config/prisma', () => ({
 }));
 
 const { recordAuditLog, isNewSignInDevice } = await import('../services/auditService');
+const { runAsTenant } = await import('../config/tenant');
 
 const BASE_INPUT = {
   performedByUserId: 'u1',
@@ -180,6 +181,14 @@ describe('recordAuditLog — Activity log fields', () => {
     await recordAuditLog({ ...BASE_INPUT, action: 'SIGN_IN', entityType: 'User', entityId: 'u1' });
     expect(createMock.mock.calls[0][0].data.ipPrefix).toBeNull();
     expect(createMock.mock.calls[1][0].data.ipPrefix).toBe('49.36.12.•');
+  });
+
+  it('keeps strangers\' browsers and addresses out of the demo family\'s log', async () => {
+    hoisted.context = { userAgent: CHROME_WINDOWS, ip: '49.36.12.201' };
+    await runAsTenant('demo', () => recordAuditLog({ ...BASE_INPUT, action: 'SIGN_IN_FAILED', entityType: 'User', entityId: 'u1' }));
+    const { data } = createMock.mock.calls[0][0];
+    expect(data.deviceLabel).toBeNull();
+    expect(data.ipPrefix).toBeNull();
   });
 });
 

@@ -19,10 +19,11 @@ vi.mock('../config/prisma', () => {
 
 import { createApp } from '../app';
 import { signAccessToken } from '../middleware/auth';
-import { DEMO_EMAIL, demoMayRequest } from '../config/demo';
+import { DEMO_ADMIN_EMAIL, DEMO_MEMBER_EMAIL, demoMayRequest } from '../config/demo';
 
 const app = createApp();
-const demo = `Bearer ${signAccessToken({ userId: 'u-demo', email: DEMO_EMAIL, role: 'MEMBER' })}`;
+const demo = `Bearer ${signAccessToken({ userId: 'u-demo', email: DEMO_MEMBER_EMAIL, role: 'MEMBER' })}`;
+const demoAdmin = `Bearer ${signAccessToken({ userId: 'u-demo-admin', email: DEMO_ADMIN_EMAIL, role: 'ADMIN' })}`;
 
 /** Signing in, refreshing and signing out: public by design, before any token exists. */
 const PUBLIC_WRITES = new Set(['POST /api/auth/login', 'POST /api/auth/refresh', 'POST /api/auth/logout']);
@@ -74,10 +75,20 @@ describe('the demo account, against every write route of the real app', () => {
 
   const gated = routes.filter((r) => !PUBLIC_WRITES.has(`${r.method} ${r.path}`) && !demoMayRequest(r.method, r.path));
 
+  // The admin too: an admin's routes are where the damage would be.
   it.each(gated.map((r) => [r.method, r.path]))('%s %s is refused', async (method, path) => {
-    const res = await request(app)[method.toLowerCase() as 'post'](path).set('Authorization', demo).send({});
-    expect(res.status).toBe(403);
-    expect(res.body.code ?? res.body.error?.code).toBe('DEMO_READ_ONLY');
+    for (const token of [demo, demoAdmin]) {
+      const res = await request(app)[method.toLowerCase() as 'post'](path).set('Authorization', token).send({});
+      expect(res.status).toBe(403);
+      expect(res.body.code ?? res.body.error?.code).toBe('DEMO_READ_ONLY');
+    }
+  });
+
+  it('refuses the demo admin the family database backup, a read the routing cannot redirect', async () => {
+    for (const method of ['get', 'head'] as const) {
+      const res = await request(app)[method]('/api/admin/backup').set('Authorization', demoAdmin);
+      expect(res.status).toBe(403);
+    }
   });
 
   it('never lets another spelling of a path through', async () => {

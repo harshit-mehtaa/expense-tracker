@@ -7,6 +7,7 @@ import { spawn } from 'child_process';
 import {
   pgEnvFromUrl, backupFilename, createDatabaseBackup, MAX_BACKUP_BYTES,
 } from '../services/backupService';
+import { runAsTenant } from '../config/tenant';
 
 const spawnMock = spawn as unknown as ReturnType<typeof vi.fn>;
 const URL_OK = 'postgresql://family%40user:p%40ss@db:5433/familyfinance?schema=public';
@@ -176,5 +177,13 @@ describe('createDatabaseBackup', () => {
     child.emit('close', null);
     await expect(p).rejects.toMatchObject({ code: 'BACKUP_TOO_LARGE' });
     expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+  });
+});
+
+
+describe('createDatabaseBackup under the demo', () => {
+  it('refuses before running pg_dump: the dump is of the family database', async () => {
+    await expect(runAsTenant('demo', () => createDatabaseBackup(URL_OK))).rejects.toMatchObject({ statusCode: 403 });
+    expect(spawnMock).not.toHaveBeenCalled();
   });
 });

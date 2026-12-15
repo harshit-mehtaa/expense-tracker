@@ -30,7 +30,9 @@ services:
       db:
         condition: service_healthy
     # The seed runs under tsx, which does not type-check it; CI does (`npm run typecheck:scripts`).
-    command: ["sh", "-c", "npx prisma migrate deploy && npm run prisma:seed"]
+    # Last, the demo family's database, if `make seed-demo` created one, is brought to the
+    # same schema; that step logs an error but never fails, so a broken demo can't stop the app.
+    command: ["sh", "-c", "npx prisma migrate deploy && npm run prisma:seed && npm run prisma:deploy:demo"]
     restart: "no"
 
   # ── Backend (Node/Express/TypeScript) ─────────────────────────────────────

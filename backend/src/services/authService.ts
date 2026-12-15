@@ -9,9 +9,12 @@ import {
   signAccessToken,
   signRefreshToken,
   verifyRefreshToken,
+  refreshTokenEmail,
 } from '../middleware/auth';
 import { recordAuditLog, isNewSignInDevice } from './auditService';
 import { isDemoEmail } from '../config/demo';
+import { runAsTenant, tenantForEmail } from '../config/tenant';
+import { assertDemoAvailable, demoDatabaseExists } from './demoService';
 import { UNKNOWN_ACCOUNT_ID, type AuthAction } from './activityRules';
 
 const BCRYPT_ROUNDS = 12;
@@ -35,6 +38,13 @@ export interface TokenPair {
  * Throws 401 for invalid credentials (no distinction between wrong email/password).
  */
 export async function login(email: string, password: string): Promise<{ tokens: TokenPair; user: User }> {
+  // The address decides the database: a demo address signs in to the demo family's.
+  const tenant = tenantForEmail(email);
+  if (tenant === 'demo') await assertDemoAvailable();
+  return runAsTenant(tenant, () => signIn(email, password));
+}
+
+async function signIn(email: string, password: string): Promise<{ tokens: TokenPair; user: User }> {
   const user = await prisma.user.findUnique({
     where: { email: email.toLowerCase().trim() },
   });
@@ -85,6 +95,16 @@ export async function login(email: string, password: string): Promise<{ tokens: 
 export async function refreshTokens(oldRefreshToken: string): Promise<TokenPair> {
   // Verify the token is cryptographically valid first
   const payload = verifyRefreshToken(oldRefreshToken);
+  // The token is stored in the database of the address it was issued to.
+  const tenant = tenantForEmail(payload.email);
+  if (tenant === 'demo') await assertDemoAvailable();
+  return runAsTenant(tenant, () => rotate(oldRefreshToken, payload));
+}
+
+async function rotate(oldRefreshToken: string, payload: AuthPayload): Promise<TokenPair> {
+  // A demo account is shared by every visitor, so one visitor's stale tab must not sign
+  // all the others out: the replay safety net below is for the family's own accounts.
+  const shared = isDemoEmail(payload.email);
 
   // Then check it exists in the database (rotation invalidation)
   const stored = await prisma.refreshToken.findUnique({
@@ -96,7 +116,7 @@ export async function refreshTokens(oldRefreshToken: string): Promise<TokenPair>
     // Invalidate ALL tokens for this user as a safety measure. Nothing is written to the
     // activity log: a missing token is usually a password change or a second tab, and
     // without a record of rotated tokens a real replay cannot be told apart from those.
-    if (!stored) {
+    if (!stored && !shared) {
       await prisma.refreshToken.deleteMany({ where: { userId: payload.userId } });
     }
     throw AppError.unauthorized('Refresh token is invalid or expired');
@@ -113,7 +133,7 @@ export async function refreshTokens(oldRefreshToken: string): Promise<TokenPair>
   // Treat that as an invalid token — nuke all user tokens and reject.
   const deleted = await prisma.refreshToken.deleteMany({ where: { token: oldRefreshToken } });
   if (deleted.count === 0) {
-    await prisma.refreshToken.deleteMany({ where: { userId: payload.userId } });
+    if (!shared) await prisma.refreshToken.deleteMany({ where: { userId: payload.userId } });
     throw AppError.unauthorized('Refresh token is invalid or expired');
   }
 
@@ -124,6 +144,15 @@ export async function refreshTokens(oldRefreshToken: string): Promise<TokenPair>
  * Invalidates the refresh token (logout).
  */
 export async function logout(refreshToken: string): Promise<void> {
+  // Signature checked first, expiry not: the address picks the database the token is
+  // stored in. A token whose signature is not ours is looked for in the family's, as
+  // before (it may predate a change of secret).
+  const tenant = tenantForEmail(refreshTokenEmail(refreshToken));
+  if (tenant === 'demo' && !(await demoDatabaseExists())) return;
+  await runAsTenant(tenant, () => signOut(refreshToken));
+}
+
+async function signOut(refreshToken: string): Promise<void> {
   const deleted = await prisma.refreshToken.deleteMany({ where: { token: refreshToken } });
   // Only a sign-out that ended a live session is worth a line; a token that was already
   // revoked (a second click, a stale tab) ended nothing.

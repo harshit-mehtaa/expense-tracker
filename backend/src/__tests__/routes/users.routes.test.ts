@@ -54,9 +54,9 @@ describe('GET /api/users/members', () => {
     expect(select.lastLoginAt).toBeUndefined();
   });
 
-  it('excludes deactivated and deleted users, and the public demo account', async () => {
+  it('excludes deactivated and deleted users, and the demo addresses', async () => {
     await request(app).get('/api/users/members');
-    expect(findMany.mock.calls[0][0].where).toEqual({ isActive: true, deletedAt: null, email: { not: 'demo@user.local' } });
+    expect(findMany.mock.calls[0][0].where).toEqual({ isActive: true, deletedAt: null, email: { notIn: ['demo-admin@user.local', 'demo@user.local', 'demo-parent@user.local'] } });
   });
 
   it('sorts by name, so the picker is predictable', async () => {

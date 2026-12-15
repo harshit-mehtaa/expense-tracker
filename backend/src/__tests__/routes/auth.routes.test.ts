@@ -29,6 +29,9 @@ vi.mock('../../services/authService', () => ({
   changePassword: vi.fn(),
 }));
 
+// ── Mock the demo sign-ins (tested in demoService.test.ts) ────────────────────
+vi.mock('../../services/demoService', () => ({ getDemoLogins: vi.fn() }));
+
 // ── Mock prisma (auth.ts uses default import for /me endpoint) ────────────────
 vi.mock('../../config/prisma', () => {
   const prisma = { user: { findUnique: vi.fn() } };
@@ -38,6 +41,7 @@ vi.mock('../../config/prisma', () => {
 // ── Imports after mocks ───────────────────────────────────────────────────────
 import authRouter from '../../routes/auth';
 import * as authService from '../../services/authService';
+import { getDemoLogins } from '../../services/demoService';
 import prisma from '../../config/prisma';
 import { env } from '../../config/env';
 import { errorHandler } from '../../middleware/errorHandler';
@@ -304,29 +308,23 @@ describe('refresh cookie Domain attribute', () => {
 // ─── GET /api/auth/demo ───────────────────────────────────────────────────────
 
 describe('GET /api/auth/demo', () => {
+  const demoLoginsMock = getDemoLogins as ReturnType<typeof vi.fn>;
+
   it('is null until the demo is seeded', async () => {
-    findUniqueMock.mockResolvedValue(null);
+    demoLoginsMock.mockResolvedValue(null);
     const res = await request(makeApp()).get('/api/auth/demo');
     expect(res.status).toBe(200);
     expect(res.body.data).toBeNull();
   });
 
-  it('gives the sign-in once the demo is seeded as an active member', async () => {
-    findUniqueMock.mockResolvedValue({ role: 'MEMBER', isActive: true, deletedAt: null });
+  it('gives the demo family\'s admin and member sign-ins', async () => {
+    const logins = {
+      admin: { email: 'demo-admin@user.local', password: 'DemoFamily2026' },
+      member: { email: 'demo@user.local', password: 'DemoFamily2026' },
+    };
+    demoLoginsMock.mockResolvedValue(logins);
     const res = await request(makeApp()).get('/api/auth/demo');
-    expect(res.body.data).toEqual({ email: 'demo@user.local', password: 'DemoFamily2026' });
-    expect(findUniqueMock).toHaveBeenCalledWith({ where: { email: 'demo@user.local' }, select: { role: true, isActive: true, deletedAt: true, mustChangePassword: true } });
-  });
-
-  it('never shows an admin, an inactive or a deleted account, or a password an admin reset', async () => {
-    for (const user of [
-      { role: 'MEMBER', isActive: true, deletedAt: null, mustChangePassword: true },
-      { role: 'ADMIN', isActive: true, deletedAt: null },
-      { role: 'MEMBER', isActive: false, deletedAt: null },
-      { role: 'MEMBER', isActive: true, deletedAt: new Date() },
-    ]) {
-      findUniqueMock.mockResolvedValueOnce(user);
-      expect((await request(makeApp()).get('/api/auth/demo')).body.data).toBeNull();
-    }
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(logins);
   });
 });

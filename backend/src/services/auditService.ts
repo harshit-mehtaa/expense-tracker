@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { isTest } from '../config/env';
 import { getRequestContext } from '../utils/requestContext';
+import { currentTenant } from '../config/tenant';
 import { kindOf, subjectUserOf, deviceLabel, ipPrefix, type AuthAction } from './activityRules';
 
 export type AuditAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'RECONCILE' | 'SET_OPENING_BALANCE' | 'RESET_PASSWORD' | 'GENERATE' | 'EXPORT' | AuthAction;
@@ -29,7 +30,9 @@ export async function recordAuditLog(input: {
   if (isTest) return null;
   if (!prisma.auditLog?.create) return null;
   const kind = kindOf(input);
-  const context = getRequestContext();
+  // The demo's activity log is readable by anyone who signs in as its admin, and its
+  // requests come from strangers: keep their browsers and addresses out of it.
+  const context = currentTenant() === 'demo' ? undefined : getRequestContext();
   return prisma.auditLog.create({
     data: {
       performedByUserId: input.performedByUserId,

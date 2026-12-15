@@ -1,4 +1,4 @@
-.PHONY: start stop restart build reset-db seed seed-demo remove-demo generate logs shell-backend shell-db backup-db restore-db start-prod build-prod stop-prod logs-prod
+.PHONY: start stop restart build reset-db seed seed-demo remove-demo remove-legacy-demo generate logs shell-backend shell-db backup-db restore-db start-prod build-prod stop-prod logs-prod
 
 # The sidebar shows which commit the running app was started from.
 export APP_COMMIT ?= $(shell git rev-parse --short=7 HEAD 2>/dev/null)
@@ -35,12 +35,18 @@ reset-db:
 seed:
 	docker compose exec backend npm run prisma:seed
 
-# The read-only demo member, demo@user.local. Run again to refresh its data.
+# The read-only demo family, in a database of its own (<db>_demo). Run again to rebuild
+# it with data up to today.
 seed-demo:
 	docker compose run --rm migrate npm run seed:demo
 
+# Empties the demo database; the sign-in page stops offering the demo.
 remove-demo:
 	docker compose run --rm migrate npm run seed:demo -- --remove
+
+# Once, on an install that seeded the old one-member demo into the family's own database.
+remove-legacy-demo:
+	docker compose run --rm migrate npm run seed:demo:remove-legacy
 
 migrate:
 	docker compose exec backend npx prisma migrate dev

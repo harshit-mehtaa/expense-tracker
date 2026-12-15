@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import jwt from 'jsonwebtoken';
-import { requireAuth, requireAdmin, signAccessToken, signRefreshToken, verifyRefreshToken } from '../middleware/auth';
+import { requireAuth, requireAdmin, signAccessToken, signRefreshToken, verifyRefreshToken, refreshTokenEmail } from '../middleware/auth';
 import { AppError } from '../utils/AppError';
 import type { AuthPayload } from '../middleware/auth';
 
@@ -233,5 +233,19 @@ describe('verifyRefreshToken', () => {
   it('throws AppError 401 for an expired refresh token', () => {
     const expired = jwt.sign(TEST_PAYLOAD, JWT_REFRESH_SECRET, { expiresIn: -1 });
     expect(() => verifyRefreshToken(expired)).toThrow(AppError);
+  });
+});
+
+describe('refreshTokenEmail', () => {
+  it('reads the address from a token signed with our refresh secret, expired or not', () => {
+    expect(refreshTokenEmail(signRefreshToken(TEST_PAYLOAD))).toBe('test@example.com');
+    const expired = jwt.sign({ ...TEST_PAYLOAD, exp: Math.floor(Date.now() / 1000) - 60 }, JWT_REFRESH_SECRET);
+    expect(refreshTokenEmail(expired)).toBe('test@example.com');
+  });
+
+  it('is null for a token not signed by us, one with no address, or garbage', () => {
+    expect(refreshTokenEmail(jwt.sign(TEST_PAYLOAD, 'some-other-secret-of-sufficient-length'))).toBeNull();
+    expect(refreshTokenEmail(jwt.sign({ userId: 'u1' }, JWT_REFRESH_SECRET))).toBeNull();
+    expect(refreshTokenEmail('not-a-jwt')).toBeNull();
   });
 });

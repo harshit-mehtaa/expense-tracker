@@ -19,13 +19,20 @@ vi.mock('../services/loanService', () => ({
   applyDueRateChanges: vi.fn(async () => 0),
 }));
 
+vi.mock('../services/demoService', () => ({
+  demoDatabaseExists: vi.fn(async () => false),
+}));
+
 import { generateDueRecurringTransactionsForAllUsers } from '../services/recurringService';
+import { demoDatabaseExists } from '../services/demoService';
+import { currentTenant } from '../config/tenant';
 import { runRecurringCatchUp, startRecurringScheduler } from '../services/recurringScheduler';
 import { recordAuditLog } from '../services/auditService';
 import { applyDueRateChanges } from '../services/loanService';
 
 const generateMock = generateDueRecurringTransactionsForAllUsers as ReturnType<typeof vi.fn>;
 const auditMock = recordAuditLog as ReturnType<typeof vi.fn>;
+const demoExistsMock = demoDatabaseExists as ReturnType<typeof vi.fn>;
 
 let logSpy: ReturnType<typeof vi.spyOn>;
 let errorSpy: ReturnType<typeof vi.spyOn>;
@@ -36,6 +43,7 @@ beforeEach(() => {
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   generateMock.mockResolvedValue({ generated: 0, usersProcessed: 0, byUser: [] });
   auditMock.mockResolvedValue(null);
+  demoExistsMock.mockResolvedValue(false);
 });
 
 afterEach(() => {
@@ -184,5 +192,35 @@ describe('runRecurringCatchUp — loan rate changes', () => {
     generateMock.mockRejectedValueOnce(new Error('db down'));
     await runRecurringCatchUp();
     expect(applyDueRateChanges).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('runRecurringCatchUp — the demo family', () => {
+  it('runs a second catch-up in the demo database when it exists', async () => {
+    demoExistsMock.mockResolvedValue(true);
+    const tenants: string[] = [];
+    generateMock.mockImplementation(async () => {
+      tenants.push(currentTenant());
+      return { generated: 0, usersProcessed: 0, byUser: [] };
+    });
+    (applyDueRateChanges as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      tenants.push(`rates:${currentTenant()}`);
+      return 0;
+    });
+    await runRecurringCatchUp();
+    expect(tenants).toEqual(['real', 'rates:real', 'demo', 'rates:demo']);
+  });
+
+  it('skips the demo when it has no database', async () => {
+    await runRecurringCatchUp();
+    expect(generateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('never lets the demo fail the family\'s run or the next tick', async () => {
+    demoExistsMock.mockRejectedValueOnce(new Error('catalogue unreachable'));
+    await runRecurringCatchUp();
+    expect(errorSpy).toHaveBeenCalledWith('[recurring] demo catch-up failed', expect.any(Error));
+    await runRecurringCatchUp();
+    expect(generateMock).toHaveBeenCalledTimes(2);
   });
 });

@@ -181,32 +181,38 @@ describe('Login page — smoke', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
-  describe('the demo account', () => {
-    const demoSet = () => http.get(url('/auth/demo'), () =>
-      HttpResponse.json({ data: { email: 'demo@user.local', password: 'DemoFamily2026' } }));
+  describe('the demo family', () => {
+    const ADMIN = { email: 'demo-admin@user.local', password: 'DemoFamily2026' };
+    const MEMBER = { email: 'demo@user.local', password: 'DemoFamily2026' };
+    const demoSet = (data: unknown = { admin: ADMIN, member: MEMBER }) => http.get(url('/auth/demo'), () => HttpResponse.json({ data }));
 
     it('shows nothing about a demo while none is set up', async () => {
       mount();
       await screen.findByRole('heading', { level: 1, name: 'Sign in' });
       expect(screen.queryByText(/try the demo/i)).toBeNull();
-      expect(screen.queryByRole('button', { name: /fill in the demo/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /demo as/i })).toBeNull();
     });
 
-    it('shows the demo email and password, and fills both in on request', async () => {
-      const user = userEvent.setup();
+    it('offers the admin\'s and the member\'s view, read-only, without showing a password', async () => {
       mount([demoSet()]);
-
       expect(await screen.findByText(/try the demo/i)).toBeInTheDocument();
-      expect(screen.getByText('demo@user.local')).toBeInTheDocument();
-      expect(screen.getByText('DemoFamily2026')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Demo as admin' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Demo as member' })).toBeEnabled();
+      expect(screen.getByText(/switch between its members/i)).toBeInTheDocument();
       expect(screen.getByText(/read-only/i)).toBeInTheDocument();
-
-      await user.click(screen.getByRole('button', { name: /fill in the demo/i }));
-      expect(screen.getByLabelText(/email/i)).toHaveValue('demo@user.local');
-      expect(screen.getByLabelText(/^password/i)).toHaveValue('DemoFamily2026');
+      expect(screen.queryByText('DemoFamily2026')).toBeNull();
     });
 
-    it('signs in with the demo credentials once filled in', async () => {
+    it('offers only the view whose sign-in works', async () => {
+      mount([demoSet({ admin: null, member: MEMBER })]);
+      expect(await screen.findByRole('button', { name: 'Demo as member' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Demo as admin' })).toBeNull();
+    });
+
+    it.each([
+      ['Demo as admin', ADMIN],
+      ['Demo as member', MEMBER],
+    ])('%s signs in with one click, with that view\'s sign-in', async (name, credentials) => {
       const user = userEvent.setup();
       let sent: unknown = null;
       mount([
@@ -217,9 +223,20 @@ describe('Login page — smoke', () => {
         }),
       ]);
 
-      await user.click(await screen.findByRole('button', { name: /fill in the demo/i }));
-      await user.click(screen.getByRole('button', { name: /^sign in$/i }));
-      await waitFor(() => expect(sent).toEqual({ email: 'demo@user.local', password: 'DemoFamily2026' }));
+      await user.click(await screen.findByRole('button', { name }));
+      await waitFor(() => expect(sent).toEqual(credentials));
+    });
+
+    it('says so, and lets you try again, when the demo cannot be opened', async () => {
+      const user = userEvent.setup();
+      mount([
+        demoSet(),
+        http.post(url('/auth/login'), () => HttpResponse.json({ code: 'DEMO_UNAVAILABLE' }, { status: 503 })),
+      ]);
+
+      await user.click(await screen.findByRole('button', { name: 'Demo as admin' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/could not open the demo/i);
+      expect(screen.getByRole('button', { name: 'Demo as admin' })).toBeEnabled();
     });
 
     it('keeps the form usable when the demo check fails', async () => {
@@ -228,5 +245,6 @@ describe('Login page — smoke', () => {
       expect(screen.queryByText(/try the demo/i)).toBeNull();
       expect(screen.getByRole('button', { name: /^sign in$/i })).toBeEnabled();
     });
+
   });
 });

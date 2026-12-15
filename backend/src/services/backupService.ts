@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
 import { env } from '../config/env';
+import { currentTenant } from '../config/tenant';
 import { AppError } from '../utils/AppError';
 
 /**
@@ -74,6 +75,11 @@ export function createDatabaseBackup(
   databaseUrl: string = env.DATABASE_URL,
   { signal, timeoutMs = BACKUP_TIMEOUT_MS }: BackupOptions = {},
 ): Promise<Buffer> {
+  // The dump is of the family's database, taken outside Prisma, so the demo database
+  // routing cannot redirect it: the demo (whose admin is an admin) must never get it.
+  if (currentTenant() !== 'real') {
+    return Promise.reject(AppError.forbidden('The demo cannot download a backup'));
+  }
   const pgEnv = pgEnvFromUrl(databaseUrl);
   if (inFlight) {
     return Promise.reject(new AppError('A backup is already being prepared. Try again in a minute.', 409, 'BACKUP_IN_PROGRESS'));

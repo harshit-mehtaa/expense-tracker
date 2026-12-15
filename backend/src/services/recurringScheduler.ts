@@ -1,6 +1,8 @@
 import { generateDueRecurringTransactionsForAllUsers } from './recurringService';
 import { recordAuditLog } from './auditService';
 import { applyDueRateChanges } from './loanService';
+import { demoDatabaseExists } from './demoService';
+import { runAsTenant } from '../config/tenant';
 
 const CATCH_UP_DELAY_MS = 2_000;
 const CATCH_UP_INTERVAL_MS = 60 * 60 * 1000;
@@ -9,9 +11,27 @@ const CATCH_UP_INTERVAL_MS = 60 * 60 * 1000;
  *  closure so both the timeout and the interval share one flag. */
 let running = false;
 
+/**
+ * One catch-up for the family's database, then for the demo family's when it exists, so
+ * the demo's recurring rules and loan rate changes move on with the calendar too. The
+ * demo's run is on its own: nothing it does can stop or fail the family's.
+ */
 export async function runRecurringCatchUp(): Promise<void> {
   if (running) return;
   running = true;
+  try {
+    await catchUp();
+    try {
+      if (await demoDatabaseExists()) await runAsTenant('demo', catchUp);
+    } catch (err) {
+      console.error('[recurring] demo catch-up failed', err);
+    }
+  } finally {
+    running = false;
+  }
+}
+
+async function catchUp(): Promise<void> {
   try {
     const result = await generateDueRecurringTransactionsForAllUsers();
     if (result.generated > 0) {
@@ -37,7 +57,6 @@ export async function runRecurringCatchUp(): Promise<void> {
     // Loan rate changes saved for a later day take effect on the same hourly tick. On its
     // own: applyDueRateChanges never throws, and a recurring failure must not stop it.
     await applyDueRateChanges();
-    running = false;
   }
 }
 

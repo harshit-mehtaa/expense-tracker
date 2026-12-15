@@ -2162,11 +2162,11 @@ describe('createRealEstate — owner validation', () => {
     } as any)).rejects.toThrow(/share must be greater than 0 and at most 100/i);
   });
 
-  it('never counts the public demo account as an owner', async () => {
+  it('never counts a demo address as an owner', async () => {
     userMock.findMany.mockResolvedValue([]); // the demo is filtered out, so it is "not active"
     await expect(createRealEstate('u1', { ...BASE, owners: [{ userId: 'u-demo', sharePercent: 100 }] } as any))
       .rejects.toThrow(/must be active family members/i);
-    expect(userMock.findMany.mock.calls[0][0].where.email).toEqual({ not: 'demo@user.local' });
+    expect(userMock.findMany.mock.calls[0][0].where.email).toEqual({ notIn: ['demo-admin@user.local', 'demo@user.local', 'demo-parent@user.local'] });
   });
 
   it('rejects owners who are not active family members', async () => {

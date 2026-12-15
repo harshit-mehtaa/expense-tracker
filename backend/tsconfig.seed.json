@@ -1,8 +1,10 @@
 {
-  // Compiles the seeds to plain JS for the production image, which has no tsx (a dev
-  // dependency): `node dist-seed/prisma/seed.js` and `node dist-seed/prisma/seed-demo.js`.
-  // It emits them and what they import from src (utils/categoryStyle, utils/loanMath,
-  // config/demoAccount) under dist-seed/, keeping the relative paths.
+  // Compiles the seeds and the demo scripts to plain JS for the production image, which
+  // has no tsx (a dev dependency): `node dist-seed/prisma/<name>.js`. It emits them and
+  // what they import (prisma/demoDb, prisma/bootstrapCategories, and from src
+  // utils/categoryStyle, utils/loanMath, config/demoAccount, config/demoDatabase) under
+  // dist-seed/, keeping the relative paths. Every script the migrate step or the Makefile
+  // runs in production must be listed here.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "rootDir": ".",
@@ -11,5 +13,5 @@
     "declarationMap": false,
     "sourceMap": false
   },
-  "include": ["prisma/seed.ts", "prisma/seed-demo.ts"]
+  "include": ["prisma/seed.ts", "prisma/seed-demo.ts", "prisma/migrate-demo.ts", "prisma/remove-legacy-demo.ts"]
 }

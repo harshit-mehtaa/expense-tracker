@@ -39,8 +39,9 @@ services:
         condition: service_healthy
     # The seed creates the first admin only while the database has no admin, and nothing
     # else afterwards: it never changes an account or family that exists, so it is safe on
-    # every start.
-    command: ["sh", "-c", "npx prisma migrate deploy && npm run prisma:seed:prod"]
+    # every start. Then the demo family's database, if one was created, gets the same
+    # migrations; that step logs an error but never fails the start.
+    command: ["sh", "-c", "npx prisma migrate deploy && npm run prisma:seed:prod && npm run prisma:deploy:demo:prod"]
     restart: "no"
 
   # ── Backend ─────────────────────────────────────────────────────────────────

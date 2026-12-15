@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { useState } from 'react';
 import { BUILD_INFO, versionLabel } from '@/lib/appVersion';
 import api from '@/lib/api';
+import type { DemoLogin, DemoLogins } from '@shared/types';
 
 const loginSchema = z.object({
   email: z.string().email('Please enter a valid email'),
@@ -21,40 +22,51 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>;
 
-interface DemoCredentials { email: string; password: string }
-
 /**
- * The demo account's sign-in, while one is seeded (`make seed-demo`), else
- * null. Its password is public on purpose: the account holds only made-up data and the
- * server refuses its changes. A failed check just leaves the hint out.
+ * The demo family's admin and member sign-ins, while the demo is seeded (`make
+ * seed-demo`), else null. Their password is public on purpose: the demo family lives in a
+ * database of its own, holds only made-up data, and the server refuses its changes. A
+ * failed check just leaves the demo out.
  */
-function useDemoCredentials() {
+function useDemoLogins() {
   return useQuery({
     queryKey: ['auth', 'demo'],
-    queryFn: async () => (await api.get<{ data: DemoCredentials | null }>('/auth/demo')).data.data,
+    queryFn: async () => (await api.get<{ data: DemoLogins | null }>('/auth/demo')).data.data,
     staleTime: Infinity,
     retry: false,
   });
 }
+
+/** The demo's two ways in: what each shows, for its button. */
+const DEMO_VIEWS: Array<{ key: keyof DemoLogins; label: string; hint: string }> = [
+  { key: 'admin', label: 'Demo as admin', hint: 'The whole family; switch between its members' },
+  { key: 'member', label: 'Demo as member', hint: 'One member\'s own money' },
+];
 
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
-  const { data: demo } = useDemoCredentials();
+  const { data: demo } = useDemoLogins();
+  const [demoSigningIn, setDemoSigningIn] = useState(false);
 
   const {
     register,
     handleSubmit,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormData>({ resolver: zodResolver(loginSchema) });
 
-  const fillDemo = (credentials: DemoCredentials) => {
+  const signInToDemo = async (credentials: DemoLogin) => {
     setError(null);
-    setValue('email', credentials.email, { shouldValidate: true });
-    setValue('password', credentials.password, { shouldValidate: true });
+    setDemoSigningIn(true);
+    try {
+      await login(credentials.email, credentials.password);
+      navigate('/', { replace: true });
+    } catch {
+      setError('Could not open the demo. Please try again.');
+      setDemoSigningIn(false);
+    }
   };
 
   const onSubmit = async (data: LoginFormData) => {
@@ -136,17 +148,28 @@ export default function LoginPage() {
             <div className="mt-5 rounded-2xl border border-dashed border-border bg-muted/40 px-4 py-3.5 text-[13px]">
               <p className="font-medium text-foreground">Just looking? Try the demo.</p>
               <p className="mt-0.5 text-muted-foreground">
-                A made-up family member with a year of data. It is read-only: you can look around but not change anything.
+                A made-up family with a year of data, kept apart from this family&rsquo;s. It is read-only: you can look around but not change anything.
               </p>
-              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
-                <dt className="text-muted-foreground">Email</dt>
-                <dd className="font-mono text-foreground">{demo.email}</dd>
-                <dt className="text-muted-foreground">Password</dt>
-                <dd className="font-mono text-foreground">{demo.password}</dd>
-              </dl>
-              <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => fillDemo(demo)}>
-                Fill in the demo
-              </Button>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {DEMO_VIEWS.flatMap((view) => {
+                  const credentials = demo[view.key];
+                  return credentials ? [{ ...view, credentials }] : [];
+                }).map((view) => (
+                  <div key={view.key}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full"
+                      disabled={demoSigningIn || isSubmitting}
+                      onClick={() => signInToDemo(view.credentials)}
+                    >
+                      {view.label}
+                    </Button>
+                    <p className="mt-1 text-[12px] text-muted-foreground">{view.hint}</p>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 

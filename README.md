@@ -183,40 +183,59 @@ transactions cannot be created without it.
 | `make migrate` | Create a new migration after editing `schema.prisma` |
 | `make generate` | Regenerate the Prisma client after a schema edit while running |
 | `make seed` | Re-run the seed |
-| `make seed-demo` / `make remove-demo` | Create, refresh or remove the read-only demo account |
+| `make seed-demo` / `make remove-demo` | Build (or rebuild) or empty the read-only demo family, in its own database |
 | `make backup-db` | Dump the database to `backups/` (gitignored) |
 | `make reset-db` | **Destroys all data** and starts clean |
 | `make build` | Rebuild images from scratch (after dependency changes) |
 
-### A demo account
+### A demo family
 
-To let someone look around without seeing the family's money, add a demo member with a
-year of made-up data:
+To let someone look around without seeing the family's money, build a made-up demo family
+with a year of data:
 
 ```bash
 make seed-demo
 ```
 
-The account does not exist until you run this: deploying or rebuilding the app does not
-create it, and until then signing in as `demo@user.local` fails and the sign-in page shows
-no demo box. Once seeded, the sign-in page shows the demo's email (`demo@user.local`)
-and password, with a button that fills them in. The demo is a **member**, and the server
-refuses every change it tries to make, so it can browse but not edit anything, including
-the family's shared categories. Admins cannot change its email or role, give its address
-to anyone else, or make it a co-owner of a loan or property, and it is left out of member
-pickers. Its sign-ins are not written to the activity log. Two things to know before you
-turn it on:
+The demo family lives in **a database of its own** on the same Postgres server, named
+after the family's with `_demo` (`familyfinance_demo` by default). The first run creates
+it, which needs a database user allowed to create databases (the compose `POSTGRES_USER`
+is). The app serves anyone signed in with a demo address from that database and everyone
+else from the family's, so the demo never sees the family's data and the family's
+totals never include the demo.
 
-- **Its made-up money counts in the family's totals.** An admin's "Everyone" views add up
-  every member, the demo included. Look at one person at a time, or remove the demo when
-  you are done showing it.
-- **Anyone who can reach the sign-in page can use it.** It sees only its own made-up data,
-  but it does see the family members' names and the family's category names.
+| Who | Sign-in | What it shows |
+|-----|---------|---------------|
+| Rohan Sharma | `demo-admin@user.local` | The admin: the whole family, switching between its members |
+| Priya Sharma | `demo@user.local` | A member: only her own money |
+| Ramesh Sharma | `demo-parent@user.local` | Rohan's retired father: seen through the admin's switcher |
 
-`make seed-demo` again brings the demo's data up to today, replacing all of it. To take it
-away, run `make remove-demo`, which deletes the account and everything it owns; the sign-in
-page stops showing it at once. The seed refuses to touch an existing account at that
-address that is not the demo.
+All three share the password `DemoFamily2026`. Once seeded, the sign-in page offers
+**Demo as admin** and **Demo as member**, each signing in with one click. Until you run
+`make seed-demo`, there is no demo database and the sign-in page shows no demo.
+
+The demo is **read-only**: the server refuses every change it tries to make (the loan
+calculators still work). An admin of the family cannot give a demo address to anyone,
+since that would send their requests to the demo database. Demo visitors' browsers and
+addresses are not kept in the demo's activity log. Anyone who can reach the sign-in page
+can use the demo, but it shows only made-up data. Even the demo admin can't download a
+backup: the backup is of the family's database.
+
+`make seed-demo` again rebuilds the demo with data up to today. The background job that
+posts recurring transactions runs for the demo too, so it keeps moving between rebuilds.
+`make restart` keeps the demo database on the app's schema; if that step fails it logs
+an error and the app starts anyway, and `make seed-demo` repairs it. `make remove-demo`
+empties the demo database, and the sign-in page stops offering the demo. `make backup-db`
+backs up the family's database only.
+
+**Upgrading from the one-member demo.** Before this, the demo was a single member,
+`demo@user.local`, inside the family's own database. That account can no longer sign in
+there, but it still counts in the family's "Everyone" totals. Remove it once:
+
+```bash
+make backup-db
+make remove-legacy-demo
+```
 
 ### Moving data between machines
 

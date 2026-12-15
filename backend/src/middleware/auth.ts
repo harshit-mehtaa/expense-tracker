@@ -5,6 +5,7 @@ import { env } from '../config/env';
 import { AppError } from '../utils/AppError';
 import { Role } from '@prisma/client';
 import { demoMayRequest, isDemoEmail } from '../config/demo';
+import { runAsTenant, tenantForEmail } from '../config/tenant';
 
 export interface AuthPayload {
   userId: string;
@@ -39,8 +40,9 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
   }
 
   const token = authHeader.slice(7);
+  let payload: AuthPayload;
   try {
-    const payload = jwt.verify(token, env.JWT_SECRET) as AuthPayload;
+    payload = jwt.verify(token, env.JWT_SECRET) as AuthPayload;
     if (payload.mustChangePassword) {
       const path = req.originalUrl.split('?')[0];
       if (!ALLOWED_PENDING_PASSWORD_CHANGE.has(`${req.method} ${path}`)) {
@@ -52,13 +54,15 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
       return next(new AppError('The demo account is read-only', 403, 'DEMO_READ_ONLY'));
     }
     req.user = payload;
-    next();
   } catch (err) {
     if (err instanceof jwt.TokenExpiredError) {
       return next(AppError.unauthorized('Access token expired'));
     }
     return next(AppError.unauthorized('Invalid access token'));
   }
+  // Everything after this runs against the database the account lives in: the demo
+  // family's for a demo address, the family's own otherwise (config/tenant.ts).
+  runAsTenant(tenantForEmail(payload.email), next);
 }
 
 /**
@@ -95,5 +99,19 @@ export function verifyRefreshToken(token: string): AuthPayload {
     return jwt.verify(token, env.JWT_REFRESH_SECRET) as AuthPayload;
   } catch {
     throw AppError.unauthorized('Invalid or expired refresh token');
+  }
+}
+
+/**
+ * The address a refresh token was issued to, if its signature is ours, whether or not it
+ * has expired; null otherwise. Sign-out uses it to pick the database the token is stored
+ * in, and an expired token is still worth deleting there.
+ */
+export function refreshTokenEmail(token: string): string | null {
+  try {
+    const payload = jwt.verify(token, env.JWT_REFRESH_SECRET, { ignoreExpiration: true }) as Partial<AuthPayload>;
+    return typeof payload.email === 'string' ? payload.email : null;
+  } catch {
+    return null;
   }
 }

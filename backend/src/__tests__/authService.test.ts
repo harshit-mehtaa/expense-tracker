@@ -41,6 +41,13 @@ vi.mock('../middleware/auth', async (importOriginal) => ({
   signAccessToken: vi.fn().mockReturnValue('mock-access-token'),
   signRefreshToken: vi.fn().mockReturnValue('mock-refresh-token'),
   verifyRefreshToken: vi.fn().mockReturnValue({ userId: 'u1', email: 'test@x.com', role: 'MEMBER' }),
+  refreshTokenEmail: vi.fn().mockReturnValue('test@x.com'),
+}));
+
+// Whether the demo family's database exists; the routing itself (config/tenant) is real.
+vi.mock('../services/demoService', () => ({
+  demoDatabaseExists: vi.fn(async () => true),
+  assertDemoAvailable: vi.fn(async () => undefined),
 }));
 
 vi.mock('../services/auditService', () => ({
@@ -57,7 +64,9 @@ vi.mock('bcryptjs', () => ({
 
 import prisma from '../config/prisma';
 import bcrypt from 'bcryptjs';
-import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../middleware/auth';
+import { signAccessToken, signRefreshToken, verifyRefreshToken, refreshTokenEmail } from '../middleware/auth';
+import { assertDemoAvailable, demoDatabaseExists } from '../services/demoService';
+import { currentTenant } from '../config/tenant';
 import { recordAuditLog, isNewSignInDevice } from '../services/auditService';
 import {
   login,
@@ -77,6 +86,9 @@ const signRefresh = signRefreshToken as ReturnType<typeof vi.fn>;
 const verifyRefresh = verifyRefreshToken as ReturnType<typeof vi.fn>;
 const audit = recordAuditLog as ReturnType<typeof vi.fn>;
 const newDevice = isNewSignInDevice as ReturnType<typeof vi.fn>;
+const tokenEmail = refreshTokenEmail as ReturnType<typeof vi.fn>;
+const demoAvailable = assertDemoAvailable as ReturnType<typeof vi.fn>;
+const demoExists = demoDatabaseExists as ReturnType<typeof vi.fn>;
 
 const MOCK_USER = {
   id: 'u1',
@@ -110,6 +122,9 @@ beforeEach(() => {
   signAccess.mockReturnValue('mock-access-token');
   signRefresh.mockReturnValue('mock-refresh-token');
   verifyRefresh.mockReturnValue({ userId: 'u1', email: 'test@x.com', role: 'MEMBER' });
+  tokenEmail.mockReturnValue('test@x.com');
+  demoExists.mockResolvedValue(true);
+  demoAvailable.mockResolvedValue(undefined);
   audit.mockResolvedValue(null);
   newDevice.mockResolvedValue(false);
 });
@@ -327,6 +342,7 @@ describe('sign-in activity', () => {
     userMock.findUnique.mockResolvedValue({ ...MOCK_USER, email: 'demo@user.local' });
     await expect(login('demo@user.local', 'correct-pass')).resolves.toMatchObject({ tokens: expect.any(Object) });
     verifyRefresh.mockReturnValue({ userId: 'u1', email: 'demo@user.local', role: 'MEMBER' });
+    tokenEmail.mockReturnValue('demo@user.local');
     await logout('demo-refresh-token');
     expect(newDevice).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
@@ -383,6 +399,7 @@ describe('sign-in activity', () => {
 
   it('signs out quietly, recording nothing, when the refresh token does not decode', async () => {
     verifyRefresh.mockImplementation(() => { throw new Error('jwt expired'); });
+    tokenEmail.mockReturnValue(null);
     await logout('stale-token');
     expect(tokenMock.deleteMany).toHaveBeenCalledWith({ where: { token: 'stale-token' } });
     expect(audit).not.toHaveBeenCalled();
@@ -448,5 +465,77 @@ describe('mustChangePassword claim', () => {
     tokenMock.deleteMany.mockResolvedValue({ count: 1 });
     await refreshTokens('old-refresh-token');
     expect(signAccess).toHaveBeenCalledWith({ userId: 'u1', email: 'test@x.com', role: 'MEMBER' });
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The demo family's database: which database each step runs against
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('the demo family\'s sign-ins', () => {
+  const DEMO_ADMIN = { ...MOCK_USER, email: 'demo-admin@user.local', role: 'ADMIN' };
+  const seen: string[] = [];
+  beforeEach(() => {
+    seen.length = 0;
+    // Every query records the database the routing would send it to.
+    userMock.findUnique.mockImplementation(async () => { seen.push(currentTenant()); return DEMO_ADMIN; });
+    tokenMock.deleteMany.mockImplementation(async () => { seen.push(currentTenant()); return { count: 1 }; });
+    tokenMock.create.mockImplementation(async () => { seen.push(currentTenant()); return {}; });
+    tokenMock.findUnique.mockImplementation(async () => { seen.push(currentTenant()); return MOCK_STORED_TOKEN; });
+    verifyRefresh.mockReturnValue({ userId: 'u1', email: 'demo-admin@user.local', role: 'ADMIN' });
+    tokenEmail.mockReturnValue('demo-admin@user.local');
+  });
+
+  it('signs a demo address in against the demo database only', async () => {
+    await login(' Demo-Admin@User.local ', 'DemoFamily2026');
+    expect(demoAvailable).toHaveBeenCalled();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set(seen)).toEqual(new Set(['demo']));
+  });
+
+  it('signs the family in against their own database, never asking about the demo', async () => {
+    userMock.findUnique.mockImplementation(async () => { seen.push(currentTenant()); return MOCK_USER; });
+    await login('test@x.com', 'correct-pass');
+    expect(demoAvailable).not.toHaveBeenCalled();
+    expect(new Set(seen)).toEqual(new Set(['real']));
+  });
+
+  it('refuses a demo sign-in, touching no database, while the demo is unavailable', async () => {
+    demoAvailable.mockRejectedValueOnce(Object.assign(new Error('The demo is not available right now'), { statusCode: 503 }));
+    await expect(login('demo-admin@user.local', 'DemoFamily2026')).rejects.toThrow(/not available/);
+    expect(seen).toEqual([]);
+  });
+
+  it('refreshes a demo session in the demo database', async () => {
+    await refreshTokens('demo-refresh');
+    expect(demoAvailable).toHaveBeenCalled();
+    expect(new Set(seen)).toEqual(new Set(['demo']));
+  });
+
+  it('never signs every visitor out when one demo tab replays a used token', async () => {
+    tokenMock.findUnique.mockResolvedValueOnce(null);
+    await expect(refreshTokens('demo-refresh')).rejects.toThrow(/invalid or expired/i);
+    tokenMock.deleteMany.mockImplementation(async () => ({ count: 0 }));
+    await expect(refreshTokens('demo-refresh')).rejects.toThrow(/invalid or expired/i);
+    expect(tokenMock.deleteMany).not.toHaveBeenCalledWith({ where: { userId: 'u1' } });
+  });
+
+  it('signs a demo session out of the demo database', async () => {
+    await logout('demo-refresh');
+    expect(tokenMock.deleteMany).toHaveBeenCalledWith({ where: { token: 'demo-refresh' } });
+    expect(seen).toEqual(['demo']);
+  });
+
+  it('has nothing to delete when the demo database is gone', async () => {
+    demoExists.mockResolvedValueOnce(false);
+    await logout('demo-refresh');
+    expect(seen).toEqual([]);
+  });
+
+  it('looks for a token whose signature is not ours in the family\'s database, as before', async () => {
+    tokenEmail.mockReturnValue(null);
+    await logout('foreign-token');
+    expect(tokenMock.deleteMany).toHaveBeenCalledWith({ where: { token: 'foreign-token' } });
+    expect(seen).toEqual(['real']);
   });
 });

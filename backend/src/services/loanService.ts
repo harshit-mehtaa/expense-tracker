@@ -10,7 +10,7 @@ import { prepareTransaction, writeTransactionTx, type NewTransactionInput } from
 import { ensureCashAccount, lockAccountsForBalanceWrite } from './accountService';
 import { recordAuditLog } from './auditService';
 import type { Prisma, LoanType, Loan, RateChangeAdjust, RateChangeReason } from '@prisma/client';
-import { DEMO_EMAIL } from '../config/demo';
+import { hideDemoUsers } from '../config/tenant';
 
 export interface LoanOwnerInput {
   userId: string;
@@ -58,8 +58,8 @@ function normalizeLoanOwners(defaultUserId: string, owners?: LoanOwnerInput[]) {
 async function assertActiveLoanOwners(owners: LoanOwnerInput[]) {
   const ownerIds = owners.map((owner) => owner.userId);
   const activeUsers = await prisma.user.findMany({
-    // The demo never co-owns anything: its password is public.
-    where: { id: { in: ownerIds }, isActive: true, deletedAt: null, email: { not: DEMO_EMAIL } },
+    // Never a demo address in the family's database (see hideDemoUsers).
+    where: { id: { in: ownerIds }, isActive: true, deletedAt: null, ...hideDemoUsers() },
     select: { id: true },
   });
   const activeIds = new Set(activeUsers.map((user) => user.id));
