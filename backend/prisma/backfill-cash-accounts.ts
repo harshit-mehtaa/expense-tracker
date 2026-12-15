@@ -19,6 +19,7 @@
 // Reuses the shared singleton rather than `new PrismaClient()` — accountService already
 // imports it transitively, so a second client here would just be a dangling connection.
 import prisma from '../src/config/prisma';
+import { runAsTenant } from '../src/config/tenant';
 import { ensureCashAccount } from '../src/services/accountService';
 
 async function main() {
@@ -36,10 +37,12 @@ async function main() {
   console.log(`✓ Backfill complete. ${created} cash account(s) created, ${users.length - created} already existed.`);
 }
 
-main()
+// Everything, disconnect included, runs as the family's: the app's prisma refuses work
+// that names no database (src/config/tenant.ts).
+runAsTenant('real', () => main()
   .then(() => prisma.$disconnect())
   .catch(async (err) => {
     console.error('Backfill failed:', err);
     await prisma.$disconnect();
     process.exit(1);
-  });
+  }));

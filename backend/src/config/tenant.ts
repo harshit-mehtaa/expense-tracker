@@ -6,21 +6,34 @@ import { DEMO_EMAILS, isDemoEmail } from './demo';
  * Which database a piece of work reads and writes: the family's own, or the demo
  * family's (demoDatabase.ts). Set where a request's email first becomes known (sign-in,
  * refresh, sign-out, requireAuth) and carried in AsyncLocalStorage, so config/prisma.ts
- * can pick the client without any call site passing it. Work outside a request (the
- * scheduler, scripts, the health check) runs as 'real'.
+ * can pick the client without any call site passing it.
+ *
+ * There is no default. Work outside a request (the scheduler, scripts, the health check)
+ * says 'real' itself, and any work that set nothing fails instead of being served the
+ * family's data: a demo request that lost its async context must never read it.
  */
 export type Tenant = 'real' | 'demo';
 
 const store = new AsyncLocalStorage<Tenant>();
+
+/** Thrown when work that set no tenant reaches the database. */
+export class TenantUnsetError extends Error {
+  constructor() {
+    super('No tenant set: wrap this work in runAsTenant() so it reads the right database');
+    this.name = 'TenantUnsetError';
+  }
+}
 
 /** The tenant a signed-in address belongs to. */
 export function tenantForEmail(email: string | null | undefined): Tenant {
   return isDemoEmail(email) ? 'demo' : 'real';
 }
 
-/** The current work's tenant: 'real' unless something set it. */
+/** The current work's tenant. Throws TenantUnsetError when nothing set one. */
 export function currentTenant(): Tenant {
-  return store.getStore() ?? 'real';
+  const tenant = store.getStore();
+  if (!tenant) throw new TenantUnsetError();
+  return tenant;
 }
 
 /**

@@ -1,7 +1,8 @@
 /**
  * Tests for loanService — pure amortization math + DB-touching CRUD functions.
  */
-import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
+import { describe, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
+import { familyIt as it } from './helpers/family';
 import { computeEmi } from '../utils/loanMath';
 
 // Mock prisma (loanService uses named import { prisma })

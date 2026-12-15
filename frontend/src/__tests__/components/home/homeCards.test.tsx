@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { axisTicks, tickLabel } from '@/components/home/CashFlowCard';
 import { owedLines } from '@/components/home/NetWorthCard';
-import { monthlyEnvelopes, joinAnd } from '@/components/home/BudgetCard';
+import { monthlyEnvelopes, envelopeTotals, budgetedSpendBy, joinAnd } from '@/components/home/BudgetCard';
 import { signedAmount } from '@/lib/alertMeta';
 import { Amount } from '@/components/home/homeParts';
 import { TxnAmount } from '@/components/home/RecentCard';
@@ -74,6 +74,57 @@ describe('monthlyEnvelopes', () => {
       { key: 'food', name: 'Food', color: '#f00', spent: 500, budget: 1500 },
       { key: 'fuel', name: 'Fuel', color: null, spent: 350, budget: 300 },
     ]);
+  });
+
+  it('totals the envelopes for the ring: budgeted spending against the monthly budgets', () => {
+    expect(envelopeTotals([])).toEqual({ spent: 0, budget: 0 });
+    expect(envelopeTotals(monthlyEnvelopes([b({ id: '1' }), b({ id: '2', categoryId: 'fuel', amount: 300, actual: 350 }), b({ id: '3', period: 'FY', amount: 99999, actual: 5000 })])))
+      .toEqual({ spent: 750, budget: 1300 });
+  });
+});
+
+describe('budgetedSpendBy', () => {
+  const b = (over: Partial<BudgetActualItem>): BudgetActualItem => ({
+    id: 'b', userId: 'u', categoryId: 'food', amount: 1000, period: 'MONTHLY', fyYear: '2026-27',
+    category: { id: 'food', name: 'Food', color: '#f00', icon: null }, actual: 400, remaining: 600, pctUsed: 40, ...over,
+  });
+  const members = [
+    { id: 'a', name: 'Asha Rao', colorTag: '#c2410c' },
+    { id: 'r', name: 'Ravi', colorTag: null },
+    { id: 'z', name: 'Zed', colorTag: '#15803d' },
+  ];
+
+  it('sums each member\u2019s monthly budgets\u2019 spending, in member order, skipping members with none', () => {
+    expect(budgetedSpendBy([
+      b({ id: '1', userId: 'r', actual: 200 }),
+      b({ id: '2', userId: 'a', actual: '300' as unknown as number }),
+      b({ id: '3', userId: 'a', categoryId: 'fuel', actual: 50 }),
+      b({ id: '4', userId: 'a', period: 'YEARLY', actual: 9000 }),
+      b({ id: '5', userId: 'z', actual: 0 }),
+    ], members)).toEqual([
+      { id: 'a', name: 'Asha', color: '#c2410c', amount: 350 },
+      { id: 'r', name: 'Ravi', color: 'hsl(var(--muted-foreground))', amount: 200 },
+    ]);
+  });
+
+  it('puts budgets of people no longer in the family under Others, so the parts add up to the ring', () => {
+    expect(budgetedSpendBy([b({ id: '1', userId: 'gone', actual: 120 }), b({ id: '2', userId: 'gone2', actual: 30 }), b({ id: '3', userId: 'a', actual: 10 })], members))
+      .toEqual([
+        { id: 'a', name: 'Asha', color: '#c2410c', amount: 10 },
+        { id: 'others', name: 'Others', color: 'hsl(var(--muted-foreground))', amount: 150 },
+      ]);
+  });
+  it('counts a budget whose refunds outweigh its spending as nothing spent, in the ring and the parts alike', () => {
+    const items = [
+      b({ id: '1', userId: 'a', actual: -500 }),
+      b({ id: '2', userId: 'a', categoryId: 'fuel', actual: 300 }),
+      b({ id: '3', userId: 'r', actual: 100 }),
+    ];
+    const ring = envelopeTotals(monthlyEnvelopes(items));
+    const parts = budgetedSpendBy(items, members);
+    expect(ring.spent).toBe(400);
+    expect(parts.map((p) => p.amount)).toEqual([300, 100]);
+    expect(parts.reduce((t, p) => t + p.amount, 0)).toBe(ring.spent);
   });
 });
 

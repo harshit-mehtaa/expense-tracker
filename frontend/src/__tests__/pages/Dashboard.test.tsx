@@ -11,8 +11,7 @@
  * has no snapshot — omitting it trips onUnhandledRequest:'error'. GET
  * /reports/net-worth-statement backs the net-worth card's asset-class bar and the card
  * debt; GET /loans its "What you owe" lines; GET /dashboard/net-worth-trend its deltas
- * and line; GET /dashboard/family-overview the budget card's "Spent by" (family-wide
- * only). GET /reports/spending-by-category stays for the MEMBER's Home.
+ * and line. GET /reports/spending-by-category stays for the MEMBER's Home.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -121,7 +120,7 @@ const NO_SALARY = {
 function dashboardHandlers(over: Partial<{
   summary: unknown; cashflow: unknown; alerts: unknown;
   history: unknown; budgets: unknown; spending: unknown; statement: unknown; recent: unknown;
-  trend: unknown; loans: unknown; family: unknown;
+  trend: unknown; loans: unknown;
   /** Tax summary for the signed-in user; everyone else has no salary. */
   taxSummary: unknown; taxProfile: unknown; policies: unknown;
 }> = {}) {
@@ -142,8 +141,6 @@ function dashboardHandlers(over: Partial<{
       HttpResponse.json({ data: over.alerts ?? ALERTS })),
     http.get(url('/dashboard/net-worth-trend'), () =>
       HttpResponse.json({ data: over.trend ?? NO_TREND })),
-    http.get(url('/dashboard/family-overview'), () =>
-      HttpResponse.json({ data: over.family ?? { members: [], chartData: [] } })),
     http.get(url('/loans'), () =>
       HttpResponse.json({ data: over.loans ?? [] })),
     http.get(url('/snapshots/net-worth'), () =>
@@ -520,36 +517,45 @@ describe('Dashboard page — net worth card', () => {
 });
 
 describe('Dashboard page — budget card', () => {
-  it('paces the month against every budget, normalised to a month', async () => {
+  it('paces the month on spending in monthly budgets, leaving out FY budgets and other outflow', async () => {
     renderPage(<DashboardPage />, {
       route: '/',
       handlers: dashboardHandlers({
-        budgets: [MONTHLY({ id: 'm' }), { ...BUDGETS_VS_ACTUALS[0], id: 'y', period: 'FY', amount: 120000 }],
+        budgets: [
+          MONTHLY({ id: 'm' }),
+          { ...BUDGETS_VS_ACTUALS[0], id: 'y', period: 'FY', amount: 120000, actual: 110000 },
+        ],
+        // All outflow this month is far larger: the ring must not use it.
+        cashflow: [{ month: SHORT[CUR_MONTH - 1], monthIndex: CUR_MONTH, year: CUR_YEAR, income: 0, expense: 900000, net: -900000 }],
       }),
     });
     await settled();
 
     const budget = await card(`${LONG[CUR_MONTH - 1]} budget`);
     expect(within(budget).getByText('Family envelopes')).toBeInTheDocument();
-    expect(within(budget).getByText('Left to spend').nextElementSibling).toHaveTextContent('₹70,000');
+    // Food: ₹50,000 of ₹60,000. The FY budget and the cash-flow outflow are not counted.
+    expect(within(budget).getByText('Left to spend').nextElementSibling).toHaveTextContent('₹10,000');
     expect(within(budget).getByText(/a day for the remaining \d+ days?$/)).toBeInTheDocument();
-    expect(within(budget).getByRole('img', { name: new RegExp(`^0% of the ${LONG[CUR_MONTH - 1]} budget spent by day \\d+ of \\d+$`) })).toBeInTheDocument();
+    expect(within(budget).getByRole('img', { name: new RegExp(`^83% of the ${LONG[CUR_MONTH - 1]} budget spent by day \\d+ of \\d+$`) })).toBeInTheDocument();
     expect(within(budget).getByTestId('pace-tick')).toBeInTheDocument();
     expect(within(budget).getByText(/^The tick shows an even pace: day \d+ of \d+\.$/)).toBeInTheDocument();
-    expect(within(budget).getByText('On pace')).toBeInTheDocument();
-    // Only monthly budgets are envelopes: Food, ₹50,000 of ₹60,000.
     const envelopes = within(budget).getByRole('list', { name: 'Biggest envelopes this month' });
     expect(within(envelopes).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Food₹50,000 of ₹60,000']);
     expect(within(budget).getByRole('link', { name: 'Budgets' })).toHaveAttribute('href', '/budgets');
   });
 
-  it('turns red and says so when spending runs ahead of an even pace', async () => {
+  it('is on pace with nothing spent yet', async () => {
+    renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers({ budgets: [MONTHLY({ actual: 0 })] }) });
+    await settled();
+    const budget = await card(`${LONG[CUR_MONTH - 1]} budget`);
+    expect(within(budget).getByText('On pace')).toBeInTheDocument();
+    expect(within(budget).getByText('Left to spend').nextElementSibling).toHaveTextContent('₹60,000');
+  });
+
+  it('turns red and says so when budgeted spending runs ahead of an even pace', async () => {
     renderPage(<DashboardPage />, {
       route: '/',
-      handlers: dashboardHandlers({
-        budgets: [MONTHLY()],
-        cashflow: [{ month: SHORT[CUR_MONTH - 1], monthIndex: CUR_MONTH, year: CUR_YEAR, income: 0, expense: 90000, net: -90000 }],
-      }),
+      handlers: dashboardHandlers({ budgets: [MONTHLY({ actual: 90000 })] }),
     });
     await settled();
     const budget = await card(`${LONG[CUR_MONTH - 1]} budget`);
@@ -566,32 +572,58 @@ describe('Dashboard page — budget card', () => {
     expect(within(month).getByRole('link', { name: 'Set a budget' })).toHaveAttribute('href', '/budgets');
   });
 
-  const FAMILY = {
-    members: [
-      { id: 'u-admin', name: 'Asha Rao', colorTag: '#c2410c' },
-      { id: 'u-member', name: 'Ravi', colorTag: '#0369a1' },
-      { id: 'u-3', name: 'Zed', colorTag: '#15803d' },
-    ],
-    chartData: [{ month: SHORT[CUR_MONTH - 1], 'u-admin': 3000, 'u-member': 2000, 'u-3': 0 }],
-  };
+  it('points to Budgets when every budget is quarterly or yearly', async () => {
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: dashboardHandlers({ budgets: [{ ...BUDGETS_VS_ACTUALS[0], id: 'y', period: 'FY', amount: 120000 }] }),
+    });
+    await settled();
+    const month = await card(/ so far$/);
+    expect(within(month).getByText(/Your budgets are quarterly or yearly, so there is no monthly budget to pace\./)).toBeInTheDocument();
+    expect(within(month).getByRole('link', { name: 'See them in Budgets' })).toHaveAttribute('href', '/budgets');
+    expect(within(month).queryByRole('link', { name: 'Set a budget' })).toBeNull();
+  });
 
-  it('shows who spent this month family-wide, and not once one member is showing', async () => {
+  it('shows each member’s budgeted spending family-wide, and not once one member is showing', async () => {
     const user = userEvent.setup();
+    const food = (userId: string, actual: number, id: string) => MONTHLY({ id, userId, actual });
     renderPage(<DashboardPage />, {
       memberSwitch: true,
       route: '/',
-      handlers: dashboardHandlers({ budgets: [MONTHLY()], family: FAMILY }),
+      handlers: dashboardHandlers({
+        budgets: [
+          food('u-admin', 3000, 'a'), food('u-member', 2000, 'b'),
+          // Nothing spent: left out. Unknown member: under Others. FY: not monthly.
+          food('u-member', 0, 'c'), food('u-gone', 500, 'd'),
+          { ...BUDGETS_VS_ACTUALS[0], id: 'y', userId: 'u-admin', period: 'FY', amount: 120000, actual: 9000 },
+        ],
+      }),
     });
     await settled();
     const budget = await card(`${LONG[CUR_MONTH - 1]} budget`);
-    const by = (await within(budget).findByText('Spent by')).parentElement as HTMLElement;
-    expect(within(by).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Asha₹3,000', 'Ravi₹2,000']);
+    const by = (await within(budget).findByText('Budgeted spending by')).parentElement as HTMLElement;
+    expect(within(by).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Asha₹3,000', 'Ravi₹2,000', 'Others₹500']);
 
     await pickMember(user, 'Ravi');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/));
     const own = await card(`${LONG[CUR_MONTH - 1]} budget`);
     expect(within(own).getByText('Envelopes')).toBeInTheDocument();
-    expect(within(own).queryByText('Spent by')).toBeNull();
+    expect(within(own).queryByText('Budgeted spending by')).toBeNull();
+  });
+
+  it('shows no member split, rather than all of it under Others, when the member list failed', async () => {
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: [
+        http.get(url('/users/members'), () => HttpResponse.json({ message: 'boom' }, { status: 500 })),
+        ...dashboardHandlers({ budgets: [MONTHLY({ actual: 3000 })] }),
+      ],
+    });
+    await settled();
+    const budget = await card(`${LONG[CUR_MONTH - 1]} budget`);
+    expect(within(budget).getByText('Left to spend').nextElementSibling).toHaveTextContent('₹57,000');
+    expect(within(budget).queryByText('Budgeted spending by')).toBeNull();
+    expect(within(budget).queryByText('Others')).toBeNull();
   });
 
   it.skipIf(CUR_MONTH === 4)('names last month’s envelopes that went over, and by how much in all', async () => {
@@ -990,8 +1022,8 @@ describe('Dashboard — a MEMBER’s Home', () => {
   it('greets them as a Member and says, truthfully, what they see', async () => {
     memberHome();
     await settled();
-    // Not the admin's budget card: no family "Spent by".
-    expect(screen.queryByText('Spent by')).toBeNull();
+    // Not the admin's budget card: no family "Budgeted spending by".
+    expect(screen.queryByText('Budgeted spending by')).toBeNull();
     expect(screen.getByText(/signed in as a Member/)).toBeInTheDocument();
     expect(screen.getByRole('note')).toHaveTextContent(/your own money, plus loans and property you co-own/i);
     // Not the admin's dashboard.

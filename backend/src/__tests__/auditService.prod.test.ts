@@ -10,7 +10,8 @@
  * recordAuditLog are covered separately, at the route-test layer, by mocking this
  * module and asserting the call arguments.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, expect, vi, beforeEach } from 'vitest';
+import { familyIt as it } from './helpers/family';
 
 const hoisted = vi.hoisted(() => ({
   prisma: { auditLog: undefined as any },

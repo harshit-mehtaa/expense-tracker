@@ -9,10 +9,14 @@ import request from 'supertest';
 
 const MEMBER_USER = { userId: 'u2', email: 'm@b.com', role: 'MEMBER' as const };
 
-vi.mock('../../middleware/auth', () => ({
-  requireAuth: (req: any, _res: any, next: any) => { req.user = MEMBER_USER; next(); },
-  requireAdmin: (_req: any, res: any) => res.status(403).json({ success: false }),
-}));
+// As the real requireAuth does: the rest of the request runs as the family's.
+vi.mock('../../middleware/auth', async () => {
+  const { runAsTenant } = await vi.importActual<typeof import('../../config/tenant')>('../../config/tenant');
+  return {
+    requireAuth: (req: any, _res: any, next: any) => { req.user = MEMBER_USER; runAsTenant('real', next); },
+    requireAdmin: (_req: any, res: any) => res.status(403).json({ success: false }),
+  };
+});
 
 vi.mock('../../config/prisma', () => {
   const prisma = { user: { findMany: vi.fn() } };

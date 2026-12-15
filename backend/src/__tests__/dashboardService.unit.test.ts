@@ -62,7 +62,6 @@ import {
   computeNetWorthStatement,
   computeTotalLiabilities,
   upsertNetWorthSnapshot,
-  getFamilyOverview,
   getProfitAndLoss,
   getNetWorthHistory,
   getTrialBalance,
@@ -296,7 +295,6 @@ describe('monthly SQL buckets read the stored date as UTC, then convert to IST',
   it.each([
     ['getCashflow', () => getCashflow('u1', 'MEMBER', '2025-26')],
     ['getProfitAndLoss', () => getProfitAndLoss('u1', 'MEMBER', '2025-26')],
-    ['getFamilyOverview', () => getFamilyOverview('2025-26')],
   ])('%s', async (_name, run) => {
     queryRawMock.mockClear();
     await run();
@@ -863,44 +861,6 @@ describe('upsertNetWorthSnapshot', () => {
         update: expect.objectContaining({ loans: 3150000 }),
       }),
     );
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// getFamilyOverview
-// ─────────────────────────────────────────────────────────────────────────────
-
-describe('getFamilyOverview', () => {
-  it('returns 12-element chartData array', async () => {
-    const r = await getFamilyOverview('2025-26');
-    expect(r.chartData).toHaveLength(12);
-  });
-
-  it('includes members from user.findMany', async () => {
-    userMock.findMany.mockResolvedValue([{ id: 'u1', name: 'Alice', colorTag: '#ff0000' }]);
-    const r = await getFamilyOverview('2025-26');
-    expect(r.members).toHaveLength(1);
-    expect(r.members[0].name).toBe('Alice');
-  });
-
-  it('uses default colorTag #6366f1 when colorTag is null', async () => {
-    userMock.findMany.mockResolvedValue([{ id: 'u1', name: 'Bob', colorTag: null }]);
-    const r = await getFamilyOverview('2025-26');
-    expect(r.members[0].colorTag).toBe('#6366f1');
-  });
-
-  it('populates member expense data in chartData from $queryRaw results', async () => {
-    userMock.findMany.mockResolvedValue([{ id: 'u1', name: 'Alice', colorTag: '#f00' }]);
-    queryRawMock.mockResolvedValue([{ userId: 'u1', month: 4, year: 2025, expense: 25000 }]);
-    const r = await getFamilyOverview('2025-26');
-    const aprilRow = r.chartData.find((d: any) => d.month === 'Apr')!;
-    expect(aprilRow['u1']).toBe(25000);
-  });
-
-  it('empty members → members: [], chartData has 12 entries', async () => {
-    const r = await getFamilyOverview('2025-26');
-    expect(r.members).toHaveLength(0);
-    expect(r.chartData).toHaveLength(12);
   });
 });
 

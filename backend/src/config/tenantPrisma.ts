@@ -11,6 +11,10 @@ import { currentTenant } from './tenant';
  * Proxy over it would have to honour its invariants. Client methods ($transaction,
  * $queryRaw...) are bound to the client they came from; model delegates (prisma.user)
  * are returned as they are.
+ *
+ * `then` and symbol keys are never database work: they are what `await`, `util.inspect`
+ * and the like ask of any object. They answer undefined, as Prisma's client does, so that
+ * logging or awaiting the client outside a tenant does not throw from an unexpected place.
  */
 export function createTenantPrisma(real: PrismaClient, makeDemo: () => PrismaClient): PrismaClient {
   let demo: PrismaClient | undefined;
@@ -18,6 +22,7 @@ export function createTenantPrisma(real: PrismaClient, makeDemo: () => PrismaCli
 
   return new Proxy({} as PrismaClient, {
     get(_target, prop) {
+      if (typeof prop === 'symbol' || prop === 'then') return undefined;
       const client = pick();
       const value: unknown = Reflect.get(client, prop, client);
       if (typeof value === 'function' && typeof prop === 'string' && prop.startsWith('$')) {
@@ -26,6 +31,7 @@ export function createTenantPrisma(real: PrismaClient, makeDemo: () => PrismaCli
       return value;
     },
     has(_target, prop) {
+      if (typeof prop === 'symbol' || prop === 'then') return false;
       return prop in pick();
     },
   });

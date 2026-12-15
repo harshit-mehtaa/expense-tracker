@@ -19,7 +19,6 @@ vi.mock('../../services/dashboardService', () => ({
   getDashboardSummary: vi.fn(),
   getCashflow: vi.fn(),
   getUpcomingAlerts: vi.fn(),
-  getFamilyOverview: vi.fn(),
 }));
 
 vi.mock('../../services/moneyFlowService', () => ({
@@ -49,7 +48,6 @@ const app = makeApp(dashboardRouter, '/api/dashboard');
 const summarySvc = svc.getDashboardSummary as ReturnType<typeof vi.fn>;
 const cashflowSvc = svc.getCashflow as ReturnType<typeof vi.fn>;
 const alertsSvc = svc.getUpcomingAlerts as ReturnType<typeof vi.fn>;
-const familySvc = svc.getFamilyOverview as ReturnType<typeof vi.fn>;
 
 const dailySvc = flowSvc.getDailySpend as ReturnType<typeof vi.fn>;
 const breakdownSvc = flowSvc.getFlowBreakdown as ReturnType<typeof vi.fn>;
@@ -61,7 +59,6 @@ beforeEach(() => {
   summarySvc.mockResolvedValue({ income: 0, expense: 0 });
   cashflowSvc.mockResolvedValue([]);
   alertsSvc.mockResolvedValue([]);
-  familySvc.mockResolvedValue({ members: [] });
   userFindFirst.mockResolvedValue({ id: 'u2' }); // default: user found
 });
 
@@ -135,33 +132,14 @@ describe('GET /api/dashboard/upcoming-alerts', () => {
   });
 });
 
-// ─── GET /api/dashboard/family-overview ──────────────────────────────────────
-
-describe('GET /api/dashboard/family-overview', () => {
-  it('returns 200 with family overview', async () => {
-    familySvc.mockResolvedValue({ members: [{ name: 'Alice' }] });
-    const res = await request(app).get('/api/dashboard/family-overview');
-    expect(res.status).toBe(200);
-    expect(res.body.data.members).toHaveLength(1);
-  });
-
-  it('propagates service errors', async () => {
-    const { AppError } = await import('../../utils/AppError');
-    familySvc.mockRejectedValue(AppError.internal('DB error'));
-    const res = await request(app).get('/api/dashboard/family-overview');
-    expect(res.status).toBe(500);
-  });
-});
-
 describe('dashboard — fy validation', () => {
-  it.each(['/api/dashboard/summary', '/api/dashboard/cashflow', '/api/dashboard/family-overview'])(
+  it.each(['/api/dashboard/summary', '/api/dashboard/cashflow'])(
     '%s rejects an invalid fy with 422 instead of returning an empty year',
     async (path) => {
       const res = await request(app).get(`${path}?fy=garbage`);
       expect(res.status).toBe(422);
       expect(summarySvc).not.toHaveBeenCalled();
       expect(cashflowSvc).not.toHaveBeenCalled();
-      expect(familySvc).not.toHaveBeenCalled();
     },
   );
 

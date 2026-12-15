@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
 import { createTenantPrisma } from '../config/tenantPrisma';
-import { runAsTenant } from '../config/tenant';
+import { TenantUnsetError, runAsTenant } from '../config/tenant';
 
 /** A stand-in client that says which database answered. */
 function fakeClient(name: string) {
@@ -29,13 +29,35 @@ function setup() {
 }
 
 describe('createTenantPrisma', () => {
-  it('answers from the family\'s client, never making the demo\'s, outside demo work', async () => {
+  it('answers the family\'s work from the family\'s client, never making the demo\'s', async () => {
     const { prisma, makeDemo } = setup();
-    expect(await prisma.user.findMany()).toEqual(['real-user']);
-    expect(prisma.name).toBe('real');
-    expect('user' in prisma).toBe(true);
-    expect('nothing' in prisma).toBe(false);
+    await runAsTenant('real', async () => {
+      expect(await prisma.user.findMany()).toEqual(['real-user']);
+      expect(prisma.name).toBe('real');
+      expect('user' in prisma).toBe(true);
+      expect('nothing' in prisma).toBe(false);
+    });
     expect(makeDemo).not.toHaveBeenCalled();
+  });
+
+  it('refuses work that set no tenant instead of serving it the family\'s data', () => {
+    const { prisma, real, makeDemo } = setup();
+    expect(() => prisma.user).toThrow(TenantUnsetError);
+    expect(() => 'user' in prisma).toThrow(TenantUnsetError);
+    expect(real.user.findMany).not.toHaveBeenCalled();
+    expect(makeDemo).not.toHaveBeenCalled();
+  });
+
+  it('answers await and inspection without a tenant, since they are not database work', async () => {
+    const { real, prisma } = setup();
+    const p = prisma as unknown as Record<string | symbol, unknown>;
+    expect(p.then).toBeUndefined();
+    expect(p[Symbol.for('nodejs.util.inspect.custom')]).toBeUndefined();
+    expect('then' in prisma).toBe(false);
+    expect(Symbol.iterator in prisma).toBe(false);
+    // Awaiting the client resolves to the client itself rather than throwing.
+    await expect(Promise.resolve(prisma)).resolves.toBe(prisma);
+    expect(real.user.findMany).not.toHaveBeenCalled();
   });
 
   it('answers demo work from the demo client, made once on first use', async () => {
@@ -61,6 +83,6 @@ describe('createTenantPrisma', () => {
 
   it('leaves other functions unbound and non-functions as they are', () => {
     const { prisma } = setup();
-    expect(prisma.helper()).toBe('not bound');
+    expect(runAsTenant('real', () => prisma.helper())).toBe('not bound');
   });
 });

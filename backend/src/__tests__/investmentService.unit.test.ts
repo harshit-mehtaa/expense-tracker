@@ -7,7 +7,8 @@
  *
  * investmentService uses named import { prisma }.
  */
-import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
+import { describe, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
+import { familyIt as it } from './helpers/family';
 import { NOMINATION_FOR_AUDIT } from '../services/nominationAudit';
 
 vi.mock('../config/prisma', () => {

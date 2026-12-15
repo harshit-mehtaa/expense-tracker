@@ -20,7 +20,8 @@ export async function runRecurringCatchUp(): Promise<void> {
   if (running) return;
   running = true;
   try {
-    await catchUp();
+    // Nobody signs in here, so each run says which database it is for.
+    await runAsTenant('real', catchUp);
     try {
       if (await demoDatabaseExists()) await runAsTenant('demo', catchUp);
     } catch (err) {

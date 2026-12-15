@@ -13,7 +13,6 @@ import {
   fetchUpcomingAlerts,
   fetchNetWorthHistory,
   upsertNetWorthSnapshot,
-  fetchFamilyOverview,
   fetchProfitAndLoss,
   fetchTrialBalance,
   fetchDailySpend,
@@ -93,20 +92,6 @@ describe('fetchUpcomingAlerts', () => {
     ];
     capture('get', '/dashboard/upcoming-alerts', { data: alerts });
     expect(await fetchUpcomingAlerts()).toEqual(alerts);
-  });
-});
-
-describe('fetchFamilyOverview', () => {
-  it('sends fy when supplied', async () => {
-    const c = capture('get', '/dashboard/family-overview', { data: { members: [], chartData: [] } });
-    await fetchFamilyOverview(FY);
-    expect(c.seen?.params.get('fy')).toBe(FY);
-  });
-
-  it('sends no params when fy is omitted', async () => {
-    const c = capture('get', '/dashboard/family-overview', { data: { members: [], chartData: [] } });
-    await fetchFamilyOverview();
-    expect(c.seen?.params.has('fy')).toBe(false);
   });
 });
 

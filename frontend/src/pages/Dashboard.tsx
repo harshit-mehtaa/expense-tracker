@@ -4,13 +4,12 @@ import { toDateInputValue } from '@/lib/dateFormat';
 import { EyeOff } from 'lucide-react';
 import { useFY } from '@/contexts/FYContext';
 import { getCurrentFY } from '@/lib/financialYear';
-import { fetchDashboardSummary, fetchCashflow, fetchUpcomingAlerts, fetchNetWorthStatement, fetchNetWorthTrend, fetchFamilyOverview, type CashflowMonth, type UpcomingAlert } from '@/api/dashboard';
+import { fetchDashboardSummary, fetchCashflow, fetchUpcomingAlerts, fetchNetWorthStatement, fetchNetWorthTrend, type CashflowMonth, type UpcomingAlert } from '@/api/dashboard';
 import { loansApi } from '@/api/loans';
 import { useAuth } from '@/contexts/AuthContext';
 import { useHideAmounts } from '@/contexts/HideAmountsContext';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { fetchRecentTransactions } from '@/api/transactions';
-import { firstName as memberFirstName } from '@/lib/memberAvatar';
 import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { HomeLoading } from '@/components/home/HomeLoading';
 import { FYSelect } from '@/components/shared/FYSelect';
@@ -23,7 +22,6 @@ import {
   monthName,
   monthPaceNote,
   monthPacing,
-  monthlyBudgetTotal,
 } from '@/lib/homeMetrics';
 import { cn } from '@/lib/utils';
 import { useBudgetsVsActuals, type BudgetActualItem } from '@/hooks/useBudgetsVsActuals';
@@ -38,7 +36,7 @@ import { alertsQueryKey } from '@/lib/alertMeta';
 import { CardHead } from '@/components/ui/card';
 import { HomeCard, CardLink } from '@/components/home/homeParts';
 import { NetWorthCard, owedLines } from '@/components/home/NetWorthCard';
-import { BudgetCard, monthlyEnvelopes } from '@/components/home/BudgetCard';
+import { BudgetCard, budgetedSpendBy, envelopeTotals, monthlyEnvelopes } from '@/components/home/BudgetCard';
 import { CashFlowCard } from '@/components/home/CashFlowCard';
 import { Next30Card } from '@/components/home/Next30Card';
 import { RecentCard } from '@/components/home/RecentCard';
@@ -131,7 +129,7 @@ function AdminDashboard() {
 function AdminHome() {
   const { selectedFY } = useFY();
   const navigate = useNavigate();
-  const { isAdmin, viewUserId, isMembersLoading, isMembersError } = useMemberSelector();
+  const { isAdmin, viewUserId, members, isMembersLoading, isMembersError } = useMemberSelector();
   // Whose advance tax the FY card adds up; read here, not in the card (see FYCard).
   const { people: taxPeople } = useTaxPeople();
   const isViewingFamilyWide = isAdmin && !viewUserId;
@@ -190,13 +188,6 @@ function AdminHome() {
     enabled: !!lastMonthParam,
   });
 
-  // "Spent by": each member's spending this month. Admin-only route, family-wide only.
-  const { data: family } = useQuery({
-    queryKey: ['dashboard', 'family-overview', selectedFY],
-    queryFn: () => fetchFamilyOverview(selectedFY),
-    enabled: isViewingFamilyWide && !!thisMonth,
-  });
-
   const { data: recent, isError: recentError } = useQuery({
     queryKey: ['dashboard', 'recent', selectedFY, viewUserId],
     queryFn: () => fetchRecentTransactions(selectedFY, viewUserId, 8),
@@ -213,8 +204,13 @@ function AdminHome() {
   const cashByMonth = new Map((cashflow ?? []).map((c) => [`${c.year}-${c.monthIndex}`, c]));
   const currentMonth = months.find((m) => m.state === 'current');
   const monthSpent = currentMonth ? cashByMonth.get(`${currentMonth.year}-${currentMonth.monthIndex}`)?.expense ?? 0 : 0;
-  const monthBudget = monthlyBudgetTotal(budgetActuals ?? []);
-  const pacing = monthPacing(monthSpent, monthBudget, now);
+  // The ring paces only what the envelopes hold (see envelopeTotals); monthSpent, every
+  // rupee out, is for the card shown when there is no monthly budget.
+  const envelopes = monthlyEnvelopes(budgetActuals ?? []);
+  const ring = envelopeTotals(envelopes);
+  const pacing = monthPacing(ring.spent, ring.budget, now);
+  // No monthly budget at all (not merely ones of ₹0), but some quarterly or yearly ones.
+  const onlyLongerBudgets = envelopes.length === 0 && (budgetActuals ?? []).some((b) => b.period !== 'MONTHLY');
   const slices = assetClassSlices(statement?.assets);
   const prevMonth = currentMonth ? months[months.indexOf(currentMonth) - 1] : undefined;
   const prevMonthSpent = prevMonth ? cashByMonth.get(`${prevMonth.year}-${prevMonth.monthIndex}`)?.expense ?? 0 : 0;
@@ -225,17 +221,12 @@ function AdminHome() {
   });
   const isCurrentFY = monthOfFY !== null;
   const today = monthDay(now);
-  const envelopes = monthlyEnvelopes(budgetActuals ?? []);
   const overLastMonth = lastMonth ? monthlyEnvelopes(lastMonthBudgets ?? []).filter((e) => e.spent > e.budget) : [];
   const lastMonthOver = lastMonth && overLastMonth.length > 0
     ? { monthIndex: lastMonth.monthIndex, names: overLastMonth.map((e) => e.name), by: overLastMonth.reduce((t, e) => t + e.spent - e.budget, 0) }
     : null;
-  const familyRow = currentMonth ? family?.chartData.find((r) => r.month === currentMonth.label) : undefined;
-  const spentBy = isViewingFamilyWide && family && familyRow
-    ? family.members
-      .map((m) => ({ id: m.id, name: memberFirstName(m.name), color: m.colorTag, amount: Number(familyRow[m.id] ?? 0) }))
-      .filter((m) => m.amount > 0)
-    : null;
+  // Without the member list every part would land under Others: show none rather than that.
+  const spentBy = isViewingFamilyWide && !isMembersError ? budgetedSpendBy(budgetActuals ?? [], members) : null;
   const owed = owedLines(loans ?? [], {
     debt: Number(statement?.creditCardDebt ?? 0),
     count: Array.isArray(statement?.creditCardAccounts) ? statement.creditCardAccounts.length : 0,
@@ -270,11 +261,11 @@ function AdminHome() {
             owed={owed}
             trend={trend}
           />
-          {currentMonth && monthBudget > 0 ? (
+          {currentMonth && ring.budget > 0 ? (
             <BudgetCard
               monthIndex={currentMonth.monthIndex}
-              spent={monthSpent}
-              budget={monthBudget}
+              spent={ring.spent}
+              budget={ring.budget}
               left={pacing.left}
               perDay={pacing.perDay}
               daysLeft={pacing.daysLeft}
@@ -301,10 +292,17 @@ function AdminHome() {
                   <p className="figure mt-5 text-[2rem] leading-none"><INRDisplay amount={monthSpent} headline /></p>
                   <p className="mt-1.5 text-sm text-muted-foreground">spent this month</p>
                   {paceNote && <p className="mt-3 text-[13px] text-muted-foreground">{paceNote}</p>}
-                  <p className="mt-6 text-sm text-muted-foreground">
-                    <Link to="/budgets" className="font-semibold text-primary-text hover:underline">Set a budget</Link>{' '}
-                    to see what is left and a per-day pace.
-                  </p>
+                  {onlyLongerBudgets ? (
+                    <p className="mt-6 text-sm text-muted-foreground">
+                      Your budgets are quarterly or yearly, so there is no monthly budget to pace.{' '}
+                      <Link to="/budgets" className="font-semibold text-primary-text hover:underline">See them in Budgets</Link>.
+                    </p>
+                  ) : (
+                    <p className="mt-6 text-sm text-muted-foreground">
+                      <Link to="/budgets" className="font-semibold text-primary-text hover:underline">Set a budget</Link>{' '}
+                      to see what is left and a per-day pace.
+                    </p>
+                  )}
                 </>
               )}
             </HomeCard>

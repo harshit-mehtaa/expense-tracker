@@ -10,7 +10,28 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 
-const hoisted = vi.hoisted(() => ({ log: { real: [] as string[], demo: [] as string[] } }));
+const hoisted = vi.hoisted(() => ({
+  log: { real: [] as string[], demo: [] as string[] },
+  /** Queries that ran with no tenant set: each would fail in production. */
+  unset: [] as string[],
+}));
+
+// The real tenant module, recording every query that asks for a tenant when none is set.
+// A route that lost its tenant answers 500, which the walks below would otherwise not see.
+vi.mock('../config/tenant', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../config/tenant')>();
+  return {
+    ...actual,
+    currentTenant: () => {
+      try {
+        return actual.currentTenant();
+      } catch (err) {
+        hoisted.unset.push(String(err));
+        throw err;
+      }
+    },
+  };
+});
 
 vi.mock('child_process', async (importOriginal) => ({ ...(await importOriginal<typeof import('child_process')>()), spawn: vi.fn() }));
 
@@ -120,6 +141,7 @@ const demoRoutes = routes.filter((r) => !PUBLIC_READS.has(`${r.method} ${r.path}
   && (r.method === 'GET' || (!r.path.startsWith('/api/auth/') && demoMayRequest(r.method, r.path))));
 
 beforeEach(() => {
+  hoisted.unset.length = 0;
   hoisted.log.real.length = 0;
   hoisted.log.demo.length = 0;
 });
@@ -135,7 +157,17 @@ describe('the family\'s own requests', () => {
     }
     expect(hoisted.log.real.length).toBeGreaterThan(50);
     expect(hoisted.log.demo).toEqual([]);
+    expect(hoisted.unset).toEqual([]);
   }, WALK_TIMEOUT_MS);
+
+  it('the public reads, with no token, still say whose database they ask', async () => {
+    for (const line of PUBLIC_READS) {
+      const [method, path] = line.split(' ');
+      await request(app)[method.toLowerCase() as 'get'](path);
+    }
+    expect(hoisted.log.real.length).toBeGreaterThan(0);
+    expect(hoisted.unset).toEqual([]);
+  });
 });
 
 describe('the demo family, against every route it can reach', () => {
@@ -151,6 +183,7 @@ describe('the demo family, against every route it can reach', () => {
     it.each(demoRoutes.map((r) => [r.method, r.path]))(`${who}: %s %s never touches the family's database`, async (method, path) => {
       await send(method, path, token);
       expect(hoisted.log.real).toEqual([]);
+      expect(hoisted.unset).toEqual([]);
     });
   }
 

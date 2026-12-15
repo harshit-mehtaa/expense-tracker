@@ -72,7 +72,9 @@ describe('requireAuth for the demo account', () => {
   let tenantSeen: string | undefined;
   const call = (email: string, method: string, originalUrl: string) => {
     const token = signAccessToken({ userId: 'u-demo', email, role: 'MEMBER' as never });
-    const next = vi.fn(() => { tenantSeen = currentTenant(); });
+    // A refusal calls next(err) outside any tenant (nothing is served), so the probe
+    // records the tenant only when next() is called to go on.
+    const next = vi.fn((err?: unknown) => { if (!err) tenantSeen = currentTenant(); });
     const req = { method, originalUrl, headers: { authorization: `Bearer ${token}` } } as never;
     requireAuth(req, {} as never, next);
     return next.mock.calls[0][0];

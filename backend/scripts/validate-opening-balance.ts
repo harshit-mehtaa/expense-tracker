@@ -13,6 +13,7 @@
  */
 import { PrismaClient, Prisma } from '@prisma/client';
 import prisma from '../src/config/prisma';
+import { runAsTenant } from '../src/config/tenant';
 import { anchorCutoff } from '../src/utils/financialYear';
 import * as accountService from '../src/services/accountService';
 import * as transactionService from '../src/services/transactionService';
@@ -232,8 +233,10 @@ async function main() {
   process.exit(failures === 0 ? 0 : 1);
 }
 
-main().catch(async (err) => {
+// Everything, disconnect included, runs as the family's: the app's prisma refuses work
+// that names no database (src/config/tenant.ts).
+runAsTenant('real', () => main().catch(async (err) => {
   console.error('Validation script crashed:', err);
   await (prisma as unknown as PrismaClient).$disconnect();
   process.exit(1);
-});
+}));

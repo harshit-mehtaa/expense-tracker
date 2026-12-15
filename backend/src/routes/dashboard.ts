@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { asyncHandler } from '../utils/asyncHandler';
 import { sendSuccess } from '../utils/response';
-import { requireAuth, requireAdmin } from '../middleware/auth';
+import { requireAuth } from '../middleware/auth';
 import * as dashboardService from '../services/dashboardService';
 import * as moneyFlowService from '../services/moneyFlowService';
 import { getNetWorthTrend } from '../services/netWorthTrendService';
@@ -117,16 +117,6 @@ router.get(
     const fy = fyQuery.parse(req.query).fy ?? getCurrentFY();
     const targetUserId = await resolveTargetUserId(req);
     sendSuccess(res, await getNetWorthTrend(req.user!.userId, req.user!.role, fy, targetUserId));
-  }),
-);
-
-router.get(
-  '/family-overview',
-  requireAdmin,
-  asyncHandler(async (req: Request, res: Response) => {
-    const fy = fyQuery.parse(req.query).fy ?? getCurrentFY();
-    const result = await dashboardService.getFamilyOverview(fy);
-    sendSuccess(res, result);
   }),
 );
 

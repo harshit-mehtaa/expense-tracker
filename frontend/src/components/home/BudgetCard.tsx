@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Pill } from '@/components/shared/Pill';
 import type { BudgetActualItem } from '@/hooks/useBudgetsVsActuals';
 import { monthName } from '@/lib/homeMetrics';
+import { firstName } from '@/lib/memberAvatar';
 import { cn } from '@/lib/utils';
 import { Amount, CardLink, HomeCard } from './homeParts';
 
@@ -15,17 +16,59 @@ export interface Envelope {
   budget: number;
 }
 
+/**
+ * What one budget counts as spent: its actual, but never below nothing. A month whose
+ * refunds outweigh its spending in a category has spent nothing of that budget; letting it
+ * go negative would shrink the ring and stop the members' parts adding up to it.
+ */
+const spentOn = (b: BudgetActualItem): number => Math.max(0, Number(b.actual));
+
 /** Monthly budgets folded by category (a family view holds one per member). */
 export function monthlyEnvelopes(items: BudgetActualItem[]): Envelope[] {
   const by = new Map<string, Envelope>();
   for (const b of items) {
     if (b.period !== 'MONTHLY') continue;
     const e = by.get(b.categoryId) ?? { key: b.categoryId, name: b.category.name, color: b.category.color, spent: 0, budget: 0 };
-    e.spent += Number(b.actual);
+    e.spent += spentOn(b);
     e.budget += Number(b.amount);
     by.set(b.categoryId, e);
   }
   return [...by.values()];
+}
+
+/**
+ * What the ring paces: spending in the categories with a monthly budget, against those
+ * budgets. Only what the envelopes hold, so the ring and the list agree, and EMIs, SIPs
+ * or anything else without a budget never count against one. Quarterly and yearly
+ * budgets stay out: their spending is for their whole period, not this month's share.
+ */
+export function envelopeTotals(envelopes: Envelope[]): { spent: number; budget: number } {
+  return envelopes.reduce((t, e) => ({ spent: t.spent + e.spent, budget: t.budget + e.budget }), { spent: 0, budget: 0 });
+}
+
+const NEUTRAL = 'hsl(var(--muted-foreground))';
+
+/**
+ * Each member's part of the ring's spending: the spending against their own monthly
+ * budgets, in the family's member order, leaving out members with none. Budgets of
+ * people no longer in the family (deactivated) go under Others, so the parts still add
+ * up to the ring.
+ */
+export function budgetedSpendBy(
+  items: BudgetActualItem[],
+  members: Array<{ id: string; name: string; colorTag?: string | null }>,
+): Array<{ id: string; name: string; color: string; amount: number }> {
+  const byUser = new Map<string, number>();
+  for (const b of items) {
+    if (b.period !== 'MONTHLY') continue;
+    byUser.set(b.userId, (byUser.get(b.userId) ?? 0) + spentOn(b));
+  }
+  const known = new Set(members.map((m) => m.id));
+  const others = [...byUser].filter(([id]) => !known.has(id)).reduce((t, [, v]) => t + v, 0);
+  return [
+    ...members.map((m) => ({ id: m.id, name: firstName(m.name), color: m.colorTag ?? NEUTRAL, amount: byUser.get(m.id) ?? 0 })),
+    { id: 'others', name: 'Others', color: NEUTRAL, amount: others },
+  ].filter((p) => p.amount > 0);
 }
 
 /** Ring of the month's budget spent, with a tick where an even pace would be today. */
@@ -130,7 +173,7 @@ export function BudgetCard({
 
       {spentBy && spentByTotal > 0 && (
         <div className="mt-5">
-          <p className="text-[12.5px] text-muted-foreground">Spent by</p>
+          <p className="text-[12.5px] text-muted-foreground">Budgeted spending by</p>
           <div className="mt-2 flex h-2 w-full gap-[2px] overflow-hidden rounded-full" aria-hidden="true">
             {spentBy.map((p) => (
               <div key={p.id} className="h-full" style={{ width: `${(p.amount / spentByTotal) * 100}%`, backgroundColor: p.color }} />

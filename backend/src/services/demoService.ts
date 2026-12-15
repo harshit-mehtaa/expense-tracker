@@ -1,4 +1,4 @@
-import { prisma } from '../config/prisma';
+import { databaseExists, prisma } from '../config/prisma';
 import { env } from '../config/env';
 import { DEMO_ADMIN_EMAIL, DEMO_MEMBER_EMAIL, DEMO_PASSWORD } from '../config/demo';
 import { databaseNameOf, demoDatabaseUrl } from '../config/demoDatabase';
@@ -16,9 +16,7 @@ export interface DemoLogins { admin: DemoLogin | null; member: DemoLogin | null 
  * in the log on every sign-in page load).
  */
 export async function demoDatabaseExists(): Promise<boolean> {
-  const name = databaseNameOf(demoDatabaseUrl(env.DATABASE_URL));
-  const rows = await prisma.$queryRaw<Array<{ found: number }>>`SELECT 1 AS found FROM pg_database WHERE datname = ${name}`;
-  return rows.length > 0;
+  return databaseExists(databaseNameOf(demoDatabaseUrl(env.DATABASE_URL)));
 }
 
 /** Refuses a demo sign-in or refresh while there is no demo database. */

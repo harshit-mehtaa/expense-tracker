@@ -10,7 +10,9 @@ A production-grade, Docker-based, locally-hosted Family Finance Management Syste
 - **Indian Financial Year** — All reports and dashboards default to April 1 – March 31 FY
 - **Home** — Net worth, this month's budget, the financial year at a glance (advance tax by
   quarter, last year's ITR deadline, yearly insurance renewals), cash flow, the next 30 days
-  and recent transactions, for the whole family or one member
+  and recent transactions, for the whole family or one member. The budget ring paces
+  spending in categories with a monthly budget against those budgets; quarterly and yearly
+  budgets and unbudgeted spending stay on the Budgets page
 - **Tax Centre** — 80C/80D tracker, HRA calculator, advance tax calendar, Old vs New Regime comparison
 - **Bank Statement Import** — CSV import for HDFC, SBI, ICICI, Axis, Kotak with duplicate detection
 - **FD/RD Management** — Fixed and Recurring Deposits with maturity calculators
@@ -219,7 +221,9 @@ calculators still work). An admin of the family cannot give a demo address to an
 since that would send their requests to the demo database. Demo visitors' browsers and
 addresses are not kept in the demo's activity log. Anyone who can reach the sign-in page
 can use the demo, but it shows only made-up data. Even the demo admin can't download a
-backup: the backup is of the family's database.
+backup: the backup is of the family's database. Every database query names the family or the demo:
+one that doesn't (a new background job, say) fails rather than quietly reading the
+family's database.
 
 `make seed-demo` again rebuilds the demo with data up to today. The background job that
 posts recurring transactions runs for the demo too, so it keeps moving between rebuilds.

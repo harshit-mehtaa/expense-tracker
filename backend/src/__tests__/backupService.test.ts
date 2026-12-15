@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, expect, vi, beforeEach } from 'vitest';
+import { familyIt as it } from './helpers/family';
 import { EventEmitter } from 'events';
 
 vi.mock('child_process', () => ({ spawn: vi.fn() }));

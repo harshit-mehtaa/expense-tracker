@@ -13,6 +13,7 @@ vi.mock('../../config/prisma', () => {
 import healthRouter from '../../routes/health';
 import prisma from '../../config/prisma';
 import { makeApp } from '../helpers/makeApp';
+import { currentTenant } from '../../config/tenant';
 
 const queryRawMock = (prisma as any).$queryRaw as ReturnType<typeof vi.fn>;
 const app = makeApp(healthRouter, '/api/health');
@@ -23,6 +24,13 @@ beforeEach(() => {
 });
 
 describe('GET /api/health', () => {
+  it('probes the family\'s database, saying so itself (nobody signs in here)', async () => {
+    let tenant: string | undefined;
+    queryRawMock.mockImplementationOnce(async () => { tenant = currentTenant(); return [{ 1: 1 }]; });
+    await request(app).get('/api/health');
+    expect(tenant).toBe('real');
+  });
+
   it('returns 200 with status ok when DB is connected', async () => {
     const res = await request(app).get('/api/health');
     expect(res.status).toBe(200);
