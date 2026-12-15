@@ -1,9 +1,9 @@
 import { Router, Request, Response } from 'express';
-import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { asyncHandler } from '../utils/asyncHandler';
 import { sendSuccess } from '../utils/response';
 import { requireAuth } from '../middleware/auth';
+import { loginRateLimits, refreshRateLimit } from '../middleware/rateLimits';
 import * as authService from '../services/authService';
 import { env, isDev } from '../config/env';
 import { getDemoLogins } from '../services/demoService';
@@ -11,14 +11,10 @@ import prisma from '../config/prisma';
 
 const router = Router();
 
-// Strict rate limiting for auth routes (prevent brute force)
-const authRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 20,
-  message: { success: false, message: 'Too many attempts. Please try again later.' },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
+// Sign-in: per address, under an overall ceiling; renewal and sign-out: per person. Both are outside
+// the app's general limit (middleware/rateLimits.ts explains why).
+const loginLimits = loginRateLimits();
+const refreshLimit = refreshRateLimit();
 
 // Cookie configuration — SameSite differs by environment (plan-challenger fix #3)
 const COOKIE_OPTIONS_BASE = {
@@ -76,7 +72,7 @@ const changePasswordSchema = z.object({
 
 router.post(
   '/login',
-  authRateLimit,
+  ...loginLimits,
   asyncHandler(async (req: Request, res: Response) => {
     const body = loginSchema.parse(req.body);
     const { tokens, user } = await authService.login(body.email, body.password);
@@ -102,6 +98,7 @@ router.post(
 
 router.post(
   '/refresh',
+  refreshLimit,
   asyncHandler(async (req: Request, res: Response) => {
     const refreshToken = req.cookies?.refreshToken as string | undefined;
     if (!refreshToken) {
@@ -120,6 +117,7 @@ router.post(
 
 router.post(
   '/logout',
+  refreshLimit,
   asyncHandler(async (req: Request, res: Response) => {
     const refreshToken = req.cookies?.refreshToken as string | undefined;
     if (refreshToken) {

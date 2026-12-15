@@ -383,6 +383,13 @@ nginx:80
 - **FY-aware**: All date queries use IST-adjusted UTC boundaries via `financialYear.ts`
 - **Soft deletes**: Transactions and accounts are never hard-deleted (`deletedAt` column)
 - **Security**: bcrypt (cost 12), JWT HS256, HttpOnly cookies, Helmet, rate limiting, Zod validation
+- **Rate limits** (per 15 minutes): behind Docker every device reaches the app from one
+  address, so the limits count *who* is asking. Each signed-in person gets 3,000 requests,
+  and 200 session renewals and sign-outs, by their own token, so no family member uses up
+  another's (visitors to a demo account share that account's). Sign-in is
+  limited to 20 failed attempts per email address (200 for the public demo addresses), and
+  sign-ins to the family's addresses to 1,000 in all. Requests from no one signed in share 500. A refused request
+  gets a 429 and appears in the backend's access log.
 
 ---
 

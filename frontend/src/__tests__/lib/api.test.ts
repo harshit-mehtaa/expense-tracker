@@ -161,6 +161,22 @@ describe('401 refresh failure', () => {
   });
 });
 
+describe('refresh refused as too many requests (429)', () => {
+  beforeEach(() => {
+    setAccessToken('stale');
+    captureAuth('/protected', [401]);
+    server.use(
+      http.post(`${BASE}/auth/refresh`, () => HttpResponse.json({ success: false }, { status: 429 })),
+    );
+  });
+
+  it('rejects the original request but keeps the session: no sign-out', async () => {
+    await expect(api.get('/protected')).rejects.toMatchObject({ response: { status: 429 } });
+    expect(logoutListener).not.toHaveBeenCalled();
+    expect(getAccessToken()).toBe('stale');
+  });
+});
+
 // ─── Concurrent 401s — the queue ──────────────────────────────────────────────
 
 describe('concurrent 401s', () => {

@@ -111,6 +111,11 @@ api.interceptors.response.use(
         return api(originalRequest);
       } catch (refreshError) {
         processQueue(refreshError, null);
+        // Too many requests is the server saying "not now", not "you're signed out": the
+        // session is still good, and the next request will try the renewal again.
+        if (axios.isAxiosError(refreshError) && refreshError.response?.status === 429) {
+          return Promise.reject(refreshError);
+        }
         setAccessToken(null);
         // Redirect to login — handled by AuthContext
         window.dispatchEvent(new CustomEvent('auth:logout'));

@@ -3,11 +3,11 @@ import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import morgan from 'morgan';
-import rateLimit from 'express-rate-limit';
 
 import { env, isDev } from './config/env';
 import { errorHandler } from './middleware/errorHandler';
 import { rejectAmbiguousQuery, useSimpleQueryParser } from './middleware/queryContract';
+import { apiRateLimit } from './middleware/rateLimits';
 import { requestContext } from './utils/requestContext';
 
 import healthRouter from './routes/health';
@@ -44,7 +44,8 @@ export function createApp() {
   const app = express();
 
   // Must precede the rate limiter: express-rate-limit reads X-Forwarded-For, which is
-  // only trusted once this is set. Without it every client behind nginx shares a bucket.
+  // only trusted once this is set. (Behind Docker's port forwarding every client still
+  // arrives from one address, which is why the limits key on who is asking: rateLimits.ts.)
   app.set('trust proxy', 1);
 
   // Before any app.use(): Express fixes the query parser when its router is created.
@@ -59,21 +60,21 @@ export function createApp() {
     allowedHeaders: ['Content-Type', 'Authorization'],
   }));
 
-  // Generous global cap; auth routes apply their own tighter limits.
-  app.use(rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 500,
-    standardHeaders: true,
-    legacyHeaders: false,
-  }));
+  // ── Logging ─────────────────────────────────────────────────────────────────
+  // Before the rate limit, so the requests it refuses (429) are logged too.
+  app.use(morgan(isDev ? 'dev' : 'combined'));
+
+  // Per person when signed in, shared otherwise (middleware/rateLimits.ts). Before the
+  // body parsers, so a refused request costs no parsing. Sign-in, renewal and sign-out
+  // have limits of their own, on their routes, which run after parsing: so their bodies
+  // (an email and a password at most) get a small parser of their own, first.
+  app.use(apiRateLimit());
 
   // ── Body parsing ────────────────────────────────────────────────────────────
+  app.use('/api/auth', express.json({ limit: '4kb' }));
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
-
-  // ── Logging ─────────────────────────────────────────────────────────────────
-  app.use(morgan(isDev ? 'dev' : 'combined'));
 
   // ── Query contract ──────────────────────────────────────────────────────────
   // After morgan so rejected requests are still access-logged; before every route.

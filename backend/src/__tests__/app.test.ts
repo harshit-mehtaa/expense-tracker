@@ -108,6 +108,15 @@ describe('createApp', () => {
     expect(res.headers['ratelimit-limit']).toBe('500');
   });
 
+  it('caps sign-in bodies small, since their own limits run only after parsing', async () => {
+    const big = { email: 'a@b.c', password: 'x'.repeat(10_000) };
+    const res = await request(createApp()).post('/api/auth/login').send(big);
+    expect(res.status).toBe(413);
+    // Other routes keep the large parser.
+    const other = await request(createApp()).post('/api/does-not-exist').send(big);
+    expect(other.status).toBe(404);
+  });
+
   it('parses JSON bodies', async () => {
     // A 404 rather than a body-parser explosion proves express.json() is wired.
     const res = await request(createApp())
