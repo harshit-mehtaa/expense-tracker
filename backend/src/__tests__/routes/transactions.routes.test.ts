@@ -245,6 +245,14 @@ describe('GET /api/transactions', () => {
     await request(makeApp()).get('/api/transactions');
     expect(getTransactionsMock.mock.calls[1][2].uncategorized).toBeUndefined();
   });
+
+  it('passes the link filters of a Reports drill-down through, and refuses a malformed id', async () => {
+    const id = 'cmxomg13x001wd0ge66hrvjvl';
+    await request(makeApp()).get(`/api/transactions?loanId=${id}&sipId=${id}&insurancePolicyId=${id}&subscriptionId=${id}`);
+    expect(getTransactionsMock.mock.calls[0][2]).toMatchObject({ loanId: id, sipId: id, insurancePolicyId: id, subscriptionId: id });
+    const bad = await request(makeApp()).get('/api/transactions?loanId=abc');
+    expect(bad.status).toBe(422);
+  });
 });
 
 describe('GET /api/transactions — query validation (bad values are 422, never 500)', () => {

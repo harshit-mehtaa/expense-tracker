@@ -47,11 +47,35 @@ describe('getTransactionSummary', () => {
       count: 7,
       spent: 170.3,
       received: 5000,
+      paid: null,
       byDay: [
         { date: '2026-12-01', spent: 200.3 },
         { date: '2026-12-05', spent: -30 },
       ],
     });
+  });
+
+  it('under a link filter, also says what was paid to the item: gross expenses, no transfers', async () => {
+    tx.count.mockResolvedValue(2);
+    tx.findMany.mockResolvedValue([]);
+    tx.aggregate
+      .mockResolvedValueOnce({ _sum: { amount: null } }) // received
+      .mockResolvedValueOnce({ _sum: { amount: '20000.004' } }); // paid
+    const filters = { sipId: 'sip-1' };
+
+    const out = await getTransactionSummary('m1', 'MEMBER', filters);
+
+    const where = buildTransactionWhere('m1', 'MEMBER', filters);
+    expect(tx.aggregate.mock.calls[1][0].where).toEqual({ AND: [where, { type: 'EXPENSE', transferPairId: null }] });
+    // A SIP debit is investing, not spending: "spent" stays 0 while "paid" carries it.
+    expect(out).toMatchObject({ count: 2, spent: 0, paid: 20000 });
+  });
+
+  it.each([['loanId'], ['insurancePolicyId'], ['subscriptionId']])('computes paid under %s too', async (key) => {
+    tx.findMany.mockResolvedValue([]);
+    tx.aggregate.mockResolvedValue({ _sum: { amount: null } });
+    const out = await getTransactionSummary('m1', 'MEMBER', { [key]: 'id-1' });
+    expect(out.paid).toBe(0);
   });
 
   it('reads the list\'s own where-clause, intersected with the reporting rules', async () => {
@@ -85,9 +109,11 @@ describe('getTransactionSummary', () => {
     expect(refundWhere).not.toHaveProperty('userId'); // family-wide admin
   });
 
-  it('uncategorized: refunds of uncategorized expenses', async () => {
+  it('uncategorized: refunds of uncategorized expenses, not of linked EMIs, premiums or SIP debits (the list leaves those out)', async () => {
     await getTransactionSummary('admin', 'ADMIN', { uncategorized: true });
-    expect(tx.findMany.mock.calls[1][0].where.AND[0].refundFor).toEqual({ is: { categoryId: null } });
+    expect(tx.findMany.mock.calls[1][0].where.AND[0].refundFor).toEqual({
+      is: { categoryId: null, loanId: null, insurancePolicyId: null, sipId: null },
+    });
   });
 });
 

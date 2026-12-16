@@ -918,6 +918,17 @@ describe('getProfitAndLoss', () => {
     expect(r.expenseCategories[0].categoryName).toBe('Uncategorized');
   });
 
+  it('an uncategorized EMI or premium maps to its own heading', async () => {
+    txMock.groupBy
+      .mockResolvedValueOnce([
+        { userId: 'u1', categoryId: null, loanId: 'loan-1', insurancePolicyId: null, _sum: { amount: 3000 } },
+        { userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: 'pol-1', _sum: { amount: 900 } },
+      ])
+      .mockResolvedValueOnce([]);
+    const r = await getProfitAndLoss('u1', 'MEMBER', '2025-26');
+    expect(r.expenseCategories.map((c: any) => c.categoryName)).toEqual(['Insurance premiums', 'Loan payments']);
+  });
+
   it('ADMIN with targetUserId does not throw', async () => {
     await expect(getProfitAndLoss('admin-1', 'ADMIN', '2025-26', 'u2')).resolves.toBeDefined();
   });
@@ -1032,6 +1043,20 @@ describe('getTrialBalance', () => {
     const r = await getTrialBalance('u1', 'MEMBER', '2025-26');
     const debitSum = r.entries.filter((e) => e.type === 'DEBIT').reduce((s, e) => s + e.debit, 0);
     expect(r.totals.totalDebits).toBe(debitSum);
+  });
+
+  it('debits an uncategorized EMI or premium under its own account, not "Uncategorized"', async () => {
+    txMock.groupBy
+      .mockResolvedValueOnce([
+        { userId: 'u1', categoryId: null, loanId: 'loan-1', insurancePolicyId: null, _sum: { amount: 42000 } },
+        { userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: 'pol-1', _sum: { amount: 9000 } },
+        { userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: null, _sum: { amount: 100 } },
+      ])
+      .mockResolvedValueOnce([]);
+    const r = await getTrialBalance('u1', 'MEMBER', '2025-26');
+    expect(r.entries.filter((e) => e.type === 'DEBIT').map((e) => [e.accountName, e.debit])).toEqual(
+      expect.arrayContaining([['Loan payments', 42000], ['Insurance premiums', 9000], ['Uncategorized', 100]]),
+    );
   });
 
   it('merges per-user rows that share a category into one debit entry', async () => {

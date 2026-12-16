@@ -11,6 +11,8 @@ import { ownerShareMultiplier } from '../utils/ownerShares';
 import { fdValueOn } from '../utils/depositValue';
 import {
   getNetExpenseByUserCategory,
+  netExpenseByCategory,
+  SPENDING_LINK_NAMES,
   getNetExpenseTotal,
   reportingIncomeWhere,
 } from '../utils/refundReporting';
@@ -947,16 +949,7 @@ export async function getProfitAndLoss(
     ]);
 
   // Resolve category names for both sets
-  const expenseCategoryRows = [...expenseCategoryMap.entries()]
-    .map(([key, total]) => ({ categoryId: key.split(':')[1] || null, total }))
-    .reduce((acc, row) => {
-      const existing = acc.find((item) => item.categoryId === row.categoryId);
-      if (existing) existing.total += row.total;
-      else acc.push(row);
-      return acc;
-    }, [] as { categoryId: string | null; total: number }[])
-    .sort((a, b) => b.total - a.total)
-    .slice(0, 15);
+  const expenseCategoryRows = netExpenseByCategory(expenseCategoryMap).slice(0, 15);
 
   const allCategoryIds = [
     ...expenseCategoryRows.map((r) => r.categoryId),
@@ -970,7 +963,9 @@ export async function getProfitAndLoss(
     rows
       .map((r) => ({
         categoryId: r.categoryId,
-        categoryName: r.categoryId ? (catMap[r.categoryId]?.name ?? 'Uncategorized') : 'Uncategorized',
+        categoryName: r.link
+          ? SPENDING_LINK_NAMES[r.link]
+          : r.categoryId ? (catMap[r.categoryId]?.name ?? 'Uncategorized') : 'Uncategorized',
         total: r.total,
       }))
       .sort((a, b) => compareCategoryNames(a.categoryName, b.categoryName));
@@ -1037,15 +1032,7 @@ export async function getTrialBalance(
     }),
   ]);
 
-  const expenseRows = [...expenseMap.entries()]
-    .map(([key, total]) => ({ categoryId: key.split(':')[1] || null, total }))
-    .reduce((acc, row) => {
-      const existing = acc.find((item) => item.categoryId === row.categoryId);
-      if (existing) existing.total += row.total;
-      else acc.push(row);
-      return acc;
-    }, [] as { categoryId: string | null; total: number }[])
-    .sort((a, b) => b.total - a.total);
+  const expenseRows = netExpenseByCategory(expenseMap);
 
   // Resolve category names — deduplicate IDs to avoid duplicate DB rows in the IN query
   const allCategoryIds = [
@@ -1065,7 +1052,7 @@ export async function getTrialBalance(
   // Build entries: EXPENSE rows → debit side, INCOME rows → credit side
   const entries = [
     ...expenseRows.map((r) => ({
-      accountName: resolveName(r.categoryId),
+      accountName: r.link ? SPENDING_LINK_NAMES[r.link] : resolveName(r.categoryId),
       type: 'DEBIT' as const,
       debit: r.total,
       credit: 0,

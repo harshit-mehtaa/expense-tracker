@@ -24,6 +24,7 @@ vi.mock('../../services/dashboardService', () => ({
 vi.mock('../../services/moneyFlowService', () => ({
   getDailySpend: vi.fn(),
   getFlowBreakdown: vi.fn(),
+  getLinkedPayments: vi.fn(),
 }));
 
 vi.mock('../../services/netWorthTrendService', () => ({ getNetWorthTrend: vi.fn() }));
@@ -51,6 +52,7 @@ const alertsSvc = svc.getUpcomingAlerts as ReturnType<typeof vi.fn>;
 
 const dailySvc = flowSvc.getDailySpend as ReturnType<typeof vi.fn>;
 const breakdownSvc = flowSvc.getFlowBreakdown as ReturnType<typeof vi.fn>;
+const linkedSvc = flowSvc.getLinkedPayments as ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -198,6 +200,24 @@ describe('GET /api/dashboard/flow-breakdown', () => {
     const res = await request(app).get('/api/dashboard/flow-breakdown?fy=2026-27&month=2026-03');
     expect(res.status).toBe(422);
     expect(breakdownSvc).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/dashboard/linked-payments', () => {
+  it('defaults to the current FY, and passes a month inside it', async () => {
+    linkedSvc.mockResolvedValue({ fy: getCurrentFY(), month: null, items: [] });
+    const res = await request(app).get('/api/dashboard/linked-payments');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ fy: getCurrentFY(), month: null, items: [] });
+    expect(linkedSvc).toHaveBeenCalledWith('u1', 'ADMIN', getCurrentFY(), undefined, undefined);
+    await request(app).get('/api/dashboard/linked-payments?fy=2026-27&month=2027-01');
+    expect(linkedSvc).toHaveBeenLastCalledWith('u1', 'ADMIN', '2026-27', '2027-01', undefined);
+  });
+
+  it('rejects a month outside the FY with 422', async () => {
+    const res = await request(app).get('/api/dashboard/linked-payments?fy=2026-27&month=2026-03');
+    expect(res.status).toBe(422);
+    expect(linkedSvc).not.toHaveBeenCalled();
   });
 });
 

@@ -23,6 +23,7 @@ import { useNavigate } from 'react-router-dom';
 import { describe, it, expect, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { InitialEntry } from 'react-router-dom';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import TransactionsPage from '@/pages/Transactions';
 import { renderPage, failOnConsoleError, SearchParamsProbe, pickMember } from '../support/renderPage';
@@ -2567,6 +2568,79 @@ describe('Transactions page — loan links', () => {
     await pickRow(user, 0);
     expect(screen.getByRole('combobox', { name: 'Set account' })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Link to loan' })).toBeNull();
+  });
+  it('an uncategorized loan payment reads as its EMI, not "Needs a category"', async () => {
+    setup([{ ...LINKED, categoryId: null, category: null, categoryName: null }]);
+    // The row's own subline. (The "Needs a category" filter chip still counts the row: the mock ignores the param.)
+    expect((await screen.findAllByText(/Loan EMI · HDFC Bank/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Needs a category', { ignore: 'button, button *' })).toBeNull();
+    // Its detail pane offers the category as optional.
+    const pane = await openDetails(userEvent.setup(), 'HDFC EMI');
+    const select = within(pane).getByRole('combobox', { name: 'Category' });
+    expect(within(select).getByRole('option', { name: 'No category (optional)' })).toBeInTheDocument();
+    expect(within(select).queryByRole('option', { name: 'Needs a category' })).toBeNull();
+  });
+});
+
+describe('Transactions page — Reports drill-down to linked payments', () => {
+  function setup(route: InitialEntry, paid: number | null = 84000) {
+    const lists: URLSearchParams[] = [];
+    const summaries: URLSearchParams[] = [];
+    renderPage(<TransactionsPage />, {
+      route,
+      handlers: [
+        http.get(url('/transactions/summary'), ({ request }) => {
+          summaries.push(new URL(request.url).searchParams);
+          return HttpResponse.json({ data: { count: 2, spent: 84000, received: 0, paid, byDay: [] } });
+        }),
+        http.get(url('/transactions'), ({ request }) => {
+          lists.push(new URL(request.url).searchParams);
+          return HttpResponse.json({ data: [TX], pagination: { ...PAGINATION, total: 1 } });
+        }),
+        ...txHandlers({ transactions: [TX] }),
+      ],
+    });
+    return { lists, summaries };
+  }
+
+  it('opens on the whole FY of one loan\'s payments, named from the Reports row, with what was paid', async () => {
+    const { lists, summaries } = setup({ pathname: '/transactions', search: '?loanId=loan-1', state: { linkLabel: 'Loan · HDFC Bank' } });
+    expect(await screen.findByRole('button', { name: 'Showing payments to Loan · HDFC Bank only. Show all transactions' })).toBeInTheDocument();
+    await waitFor(() => expect(lists.some((p) => p.get('loanId') === 'loan-1')).toBe(true));
+    const req = lists.find((p) => p.get('loanId') === 'loan-1')!;
+    expect(req.get('fy')).toBeTruthy();
+    expect(req.get('startDate')).toBeNull();
+    expect(req.get('endDate')).toBeNull();
+    await waitFor(() => expect(summaries.some((p) => p.get('loanId') === 'loan-1')).toBe(true));
+    expect(await screen.findByText(/ paid$/)).toBeInTheDocument();
+  });
+
+  it('falls back to the kind of link when it arrives without a name, and clearing it shows everything', async () => {
+    const user = userEvent.setup();
+    const { lists } = setup('/transactions?sipId=sip-9');
+    const chip = await screen.findByRole('button', { name: 'Showing payments to SIP only. Show all transactions' });
+    await waitFor(() => expect(lists.some((p) => p.get('sipId') === 'sip-9')).toBe(true));
+    await user.click(chip);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Showing payments to/ })).toBeNull());
+    await waitFor(() => expect(lists.at(-1)!.get('sipId')).toBeNull());
+    expect(await screen.findByText(/ in$/)).toBeInTheDocument();
+  });
+
+  it('a type filter on top of the link shows that type\'s spent and in, not what was paid', async () => {
+    const user = userEvent.setup();
+    setup('/transactions?loanId=loan-1');
+    await screen.findByRole('button', { name: 'Showing payments to Loan only. Show all transactions' });
+    expect(await screen.findByText(/ paid$/)).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Type' }), 'INCOME');
+    expect(await screen.findByText(/ in$/)).toBeInTheDocument();
+    expect(screen.queryByText(/ paid$/)).toBeNull();
+  });
+
+  it('shows spent and in when the summary has no paid figure', async () => {
+    setup('/transactions?insurancePolicyId=pol-1', null);
+    await screen.findByRole('button', { name: 'Showing payments to Policy only. Show all transactions' });
+    expect(await screen.findByText(/ in$/)).toBeInTheDocument();
+    expect(screen.queryByText(/ paid$/)).toBeNull();
   });
 });
 

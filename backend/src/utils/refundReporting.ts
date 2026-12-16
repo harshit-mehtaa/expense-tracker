@@ -64,6 +64,42 @@ export async function getNetExpenseTotal(
   return Number(expenses._sum.amount ?? 0) - Number(refunds._sum.amount ?? 0);
 }
 
+export type SpendingLink = 'LOAN' | 'INSURANCE';
+
+function spendingLink(row: { categoryId: string | null; loanId: string | null; insurancePolicyId: string | null }): SpendingLink | undefined {
+  if (row.categoryId) return undefined;
+  if (row.loanId) return 'LOAN';
+  return row.insurancePolicyId ? 'INSURANCE' : undefined;
+}
+
+/** The heading an uncategorized loan EMI or premium is reported under: it needs no category. */
+export const SPENDING_LINK_NAMES: Record<SpendingLink, string> = {
+  LOAN: 'Loan payments',
+  INSURANCE: 'Insurance premiums',
+};
+
+/** Reads a getNetExpenseByUserCategory key back: `userId:categoryId`, plus `:link` for a linked uncategorized row. */
+export function parseNetExpenseKey(key: string): { userId: string; categoryId: string | null; link?: SpendingLink } {
+  const [userId, categoryId, link] = key.split(':');
+  return { userId, categoryId: categoryId || null, ...(link ? { link: link as SpendingLink } : {}) };
+}
+
+/**
+ * getNetExpenseByUserCategory's totals summed across members: one row per category (and
+ * per link heading for uncategorized EMIs and premiums), largest first.
+ */
+export function netExpenseByCategory(totals: Map<string, number>): { categoryId: string | null; link?: SpendingLink; total: number }[] {
+  const merged = new Map<string, { categoryId: string | null; link?: SpendingLink; total: number }>();
+  totals.forEach((total, key) => {
+    const { categoryId, link } = parseNetExpenseKey(key);
+    const id = `${categoryId ?? ''}:${link ?? ''}`;
+    const row = merged.get(id);
+    if (row) row.total += total;
+    else merged.set(id, { categoryId, ...(link ? { link } : {}), total });
+  });
+  return [...merged.values()].sort((a, b) => b.total - a.total);
+}
+
 export async function getNetExpenseByUserCategory(
   userFilter: Prisma.TransactionWhereInput,
   date: Prisma.DateTimeFilter,
@@ -72,7 +108,7 @@ export async function getNetExpenseByUserCategory(
   const categoryFilter = categoryIds?.length ? { categoryId: { in: categoryIds } } : {};
   const [expenses, refunds] = await Promise.all([
     prisma.transaction.groupBy({
-      by: ['userId', 'categoryId'],
+      by: ['userId', 'categoryId', 'loanId', 'insurancePolicyId'],
       where: {
         ...reportingExpenseWhere(userFilter, date),
         ...categoryFilter,
@@ -89,22 +125,26 @@ export async function getNetExpenseByUserCategory(
       select: {
         amount: true,
         userId: true,
-        refundFor: { select: { userId: true, categoryId: true } },
+        refundFor: { select: { userId: true, categoryId: true, loanId: true, insurancePolicyId: true } },
       },
     }),
   ]);
 
+  // An uncategorized EMI or premium gets its own key (`userId::LOAN`), so it is not
+  // reported as "Uncategorized"; every categorized key stays `userId:categoryId`.
   const totals = new Map<string, number>();
-  const keyFor = (userId: string, categoryId: string | null) => `${userId}:${categoryId ?? ''}`;
+  const keyFor = (userId: string, categoryId: string | null, link?: SpendingLink) =>
+    `${userId}:${categoryId ?? ''}${link ? `:${link}` : ''}`;
 
   for (const row of expenses) {
-    const key = keyFor(row.userId, row.categoryId);
+    const key = keyFor(row.userId, row.categoryId, spendingLink(row));
     totals.set(key, (totals.get(key) ?? 0) + Number(row._sum.amount ?? 0));
   }
 
   for (const refund of refunds) {
     const ownerId = refund.refundFor?.userId ?? refund.userId;
-    const key = keyFor(ownerId, refund.refundFor?.categoryId ?? null);
+    const original = refund.refundFor;
+    const key = keyFor(ownerId, original?.categoryId ?? null, original ? spendingLink(original) : undefined);
     totals.set(key, (totals.get(key) ?? 0) - Number(refund.amount));
   }
 
@@ -130,7 +170,12 @@ export function istDayIndex(date: Date): number {
   return new Date(date.getTime() + IST_OFFSET_MS).getUTCDate() - 1;
 }
 
-type NetExpenseRow = { userId: string; categoryId: string | null; buckets: number[] };
+/**
+ * What an uncategorized row pays: a loan EMI or an insurance premium needs no category, so
+ * reports file it under its own heading instead of "Uncategorised". Set only when
+ * categoryId is null; a row the user did categorize stays in that category.
+ */
+type NetExpenseRow = { userId: string; categoryId: string | null; link?: SpendingLink; buckets: number[] };
 
 /**
  * Net spending per member and category, split into `size` buckets by `indexOf`. A
@@ -149,7 +194,7 @@ async function getNetExpenseBuckets(
   const [expenses, refunds] = await Promise.all([
     prisma.transaction.findMany({
       where: reportingExpenseWhere(userFilter, date),
-      select: { amount: true, userId: true, categoryId: true, date: true },
+      select: { amount: true, userId: true, categoryId: true, loanId: true, insurancePolicyId: true, date: true },
     }),
     prisma.transaction.findMany({
       where: reportingRefundWhere(userFilter, date),
@@ -157,25 +202,33 @@ async function getNetExpenseBuckets(
         amount: true,
         userId: true,
         date: true,
-        refundFor: { select: { userId: true, categoryId: true } },
+        refundFor: { select: { userId: true, categoryId: true, loanId: true, insurancePolicyId: true } },
       },
     }),
   ]);
 
   const rows = new Map<string, NetExpenseRow>();
-  const add = (userId: string, categoryId: string | null, when: Date, amount: number) => {
-    const key = `${userId}:${categoryId ?? ''}`;
+  const add = (userId: string, categoryId: string | null, link: SpendingLink | undefined, when: Date, amount: number) => {
+    const key = `${userId}:${categoryId ?? ''}:${link ?? ''}`;
     let row = rows.get(key);
     if (!row) {
-      row = { userId, categoryId, buckets: new Array<number>(size).fill(0) };
+      row = { userId, categoryId, ...(link ? { link } : {}), buckets: new Array<number>(size).fill(0) };
       rows.set(key, row);
     }
     row.buckets[indexOf(when)] += amount;
   };
 
-  for (const e of expenses) add(e.userId, e.categoryId, e.date, Number(e.amount));
+  for (const e of expenses) add(e.userId, e.categoryId, spendingLink(e), e.date, Number(e.amount));
   for (const r of refunds) {
-    add(r.refundFor?.userId ?? r.userId, r.refundFor?.categoryId ?? null, r.date, -Number(r.amount));
+    // A refund lands where the expense it refunds sits, link heading included.
+    const original = r.refundFor;
+    add(
+      original?.userId ?? r.userId,
+      original?.categoryId ?? null,
+      original ? spendingLink(original) : undefined,
+      r.date,
+      -Number(r.amount),
+    );
   }
 
   // Cents are summed as floats; round each cell back to paise so 0.1 + 0.2 never shows.
@@ -193,7 +246,7 @@ export function roundPaise(v: number): number {
 export async function getNetExpenseByUserCategoryMonth(
   userFilter: Prisma.TransactionWhereInput,
   date: Prisma.DateTimeFilter,
-): Promise<Array<{ userId: string; categoryId: string | null; months: number[] }>> {
+): Promise<Array<{ userId: string; categoryId: string | null; link?: SpendingLink; months: number[] }>> {
   const rows = await getNetExpenseBuckets(userFilter, date, 12, fyMonthIndex);
   return rows.map(({ buckets, ...row }) => ({ ...row, months: buckets }));
 }
@@ -205,7 +258,7 @@ export async function getNetExpenseByUserCategoryMonth(
 export async function getNetExpenseByUserCategoryDay(
   userFilter: Prisma.TransactionWhereInput,
   date: Prisma.DateTimeFilter,
-): Promise<Array<{ userId: string; categoryId: string | null; days: number[] }>> {
+): Promise<Array<{ userId: string; categoryId: string | null; link?: SpendingLink; days: number[] }>> {
   const rows = await getNetExpenseBuckets(userFilter, date, 31, istDayIndex);
   return rows.map(({ buckets, ...row }) => ({ ...row, days: buckets }));
 }

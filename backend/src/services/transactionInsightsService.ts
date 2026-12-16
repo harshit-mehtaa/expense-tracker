@@ -31,11 +31,21 @@ export async function getTransactionSummary(
   const { categoryId, type: _type, ...rest } = where;
   const base: Prisma.TransactionWhereInput = typeFilter === null ? where : rest;
   const { categoryId: _c, ...baseWithoutCategory } = base;
+  // "Needs a category" leaves out linked EMIs, premiums and SIP debits (they need none),
+  // so their refunds stay out too: the list's own rows are the ones netted.
+  const refundOf: Prisma.TransactionWhereInput = filters.uncategorized
+    ? { categoryId, loanId: null, insurancePolicyId: null, sipId: null }
+    : { categoryId };
   const refundScope: Prisma.TransactionWhereInput = categoryId === undefined
     ? base
-    : { ...baseWithoutCategory, refundFor: { is: { categoryId } } };
+    : { ...baseWithoutCategory, refundFor: { is: refundOf } };
 
-  const [count, expenses, refunds, income] = await Promise.all([
+  // A Reports drill-down (one loan, SIP, policy or subscription): what was paid to it,
+  // gross. "Spent" leaves SIP debits out (they are investing, not spending), so it would
+  // read ₹0 for a SIP; this is the figure the Reports row shows.
+  const linked = Boolean(filters.loanId || filters.sipId || filters.insurancePolicyId || filters.subscriptionId);
+
+  const [count, expenses, refunds, income, paid] = await Promise.all([
     prisma.transaction.count({ where }),
     prisma.transaction.findMany({
       where: { AND: [where, reportingExpenseWhere()] },
@@ -51,6 +61,12 @@ export async function getTransactionSummary(
       where: { AND: [where, reportingIncomeWhere()] },
       _sum: { amount: true },
     }),
+    linked
+      ? prisma.transaction.aggregate({
+        where: { AND: [where, { type: 'EXPENSE', transferPairId: null }] },
+        _sum: { amount: true },
+      }).then((r) => roundPaise(Number(r._sum.amount ?? 0)))
+      : Promise.resolve(null),
   ]);
 
   const days = new Map<string, number>();
@@ -70,6 +86,8 @@ export async function getTransactionSummary(
     count,
     spent: roundPaise(byDay.reduce((sum, d) => sum + d.spent, 0)),
     received: roundPaise(Number(income._sum.amount ?? 0)),
+    /** Gross paid to the linked item; null without a link filter. */
+    paid,
     byDay,
   };
 }

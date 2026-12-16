@@ -66,7 +66,9 @@ const txSchema = z.object({
     if (!v.transferToAccountId) ctx.addIssue({ code: 'custom', path: ['transferToAccountId'], message: 'Pick the account it went to' });
     return;
   }
-  if (!v.categoryId) ctx.addIssue({ code: 'custom', path: ['categoryId'], message: 'Pick a category' });
+  // A loan EMI is labelled by its loan, so it needs no category (one can still be picked).
+  const loanPayment = v.type === 'EXPENSE' && !!v.loanId;
+  if (!v.categoryId && !loanPayment) ctx.addIssue({ code: 'custom', path: ['categoryId'], message: 'Pick a category' });
   if (!v.bankAccountId) ctx.addIssue({ code: 'custom', path: ['bankAccountId'], message: 'Pick an account, or Cash in hand' });
 });
 
@@ -425,7 +427,8 @@ export function AddTransactionModal({
 
   const accountLabel = (a: any) => formatAccountShort(a) || a.bankName;
   const paidLabel = selectedType === 'INCOME' ? 'Received in' : 'Paid from';
-  const categoryNote = filledNote('categoryId');
+  const categoryOptional = selectedType === 'EXPENSE' && !!loanId;
+  const categoryNote = filledNote('categoryId') ?? (categoryOptional ? 'Optional for a loan payment' : undefined);
 
   // The live preview's inputs: the account as chosen (Cash in hand is the member's cash
   // account, when they have one yet) and the owner's budgets.
@@ -488,7 +491,7 @@ export function AddTransactionModal({
           <Field id="tx-payee" label="Payee">
             <input id="tx-payee" {...register('description')} placeholder="e.g. Swiggy order" autoComplete="off" className={FIELD} />
           </Field>
-          <Field id="tx-category" label="Category" required error={errors.categoryId?.message} hint={categoryNote}>
+          <Field id="tx-category" label="Category" required={!categoryOptional} error={errors.categoryId?.message} hint={categoryNote}>
             <select
               id="tx-category"
               name="categoryId"

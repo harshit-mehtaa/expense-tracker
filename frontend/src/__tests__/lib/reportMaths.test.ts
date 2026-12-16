@@ -66,6 +66,21 @@ describe('categorySeries', () => {
     expect(s[2].color).toBe('hsl(var(--chart-2))');
   });
 
+  it('files uncategorized loan payments and premiums under their own headings, not Uncategorised', () => {
+    const s = categorySeries([
+      { userId: 'u1', categoryId: null, link: 'LOAN', months: m(30000) },
+      { userId: 'u2', categoryId: null, link: 'LOAN', months: m(10000) },
+      { userId: 'u1', categoryId: null, link: 'INSURANCE', months: m(0, 12000) },
+      { userId: 'u1', categoryId: null, months: m(500) },
+      // A categorized EMI stays in its category: the link only names rows with none.
+      { userId: 'u1', categoryId: 'rent', link: 'LOAN', months: m(900) },
+    ], CATS);
+    expect(s.map((x) => [x.name, x.total])).toEqual([
+      ['Loan payments', 40000], ['Insurance premiums', 12000], ['Housing', 900], ['Uncategorised', 500],
+    ]);
+    expect(s.find((x) => x.name === 'Uncategorised')!.color).toBe('hsl(var(--chart-2))');
+  });
+
   it('drops categories whose every month is zero', () => {
     expect(categorySeries([{ userId: 'u', categoryId: 'food', months: m() }], CATS)).toEqual([]);
   });

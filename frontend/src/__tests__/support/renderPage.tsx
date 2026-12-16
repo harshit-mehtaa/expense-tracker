@@ -2,6 +2,7 @@ import React from 'react';
 import { render, type RenderResult } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useSearchParams } from 'react-router-dom';
+import type { InitialEntry } from 'react-router-dom';
 import type { RequestHandler } from 'msw';
 import { server } from '../mswServer';
 import { ToastProvider } from '@/contexts/ToastContext';
@@ -36,7 +37,8 @@ import type { TestUser } from './fixtures';
 export function renderPage(
   ui: React.ReactElement,
   opts: {
-    route?: string;
+    /** A path, or a location with router state (e.g. a link that navigates with `state`). */
+    route?: InitialEntry;
     handlers?: RequestHandler[];
     user?: TestUser;
     gcTime?: number;

@@ -79,6 +79,7 @@ function reportHandlers(opts: { budgets?: unknown[]; rows?: unknown[] } = {}) {
     http.get(url('/budgets'), () => HttpResponse.json({ data: opts.budgets ?? [] })),
     http.get(url('/snapshots/net-worth'), () => HttpResponse.json({ data: [] })),
     http.get(url('/dashboard/flow-breakdown'), () => HttpResponse.json({ data: FLOW })),
+    http.get(url('/dashboard/linked-payments'), () => HttpResponse.json({ data: { fy: '2026-27', month: null, items: [] } })),
   ];
 }
 

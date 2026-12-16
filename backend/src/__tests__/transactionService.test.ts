@@ -376,12 +376,20 @@ describe('getTransactions — amount filter (max only)', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('getTransactions — uncategorized filter', () => {
-  it('matches only rows a category can be set on: not transfers, not SIP debits', async () => {
+  it('matches only rows that need a category: not transfers, SIP debits, loan EMIs or premiums', async () => {
     const where = await getWhere('user-1', 'MEMBER', { uncategorized: true });
     expect(where.categoryId).toBeNull();
     expect(where.transferPairId).toBeNull();
     expect(where.sipId).toBeNull();
+    expect(where.loanId).toBeNull();
+    expect(where.insurancePolicyId).toBeNull();
     expect(where.type).toEqual({ not: 'TRANSFER' });
+  });
+
+  it('combined with a link filter, both must hold (so it matches nothing), not one replacing the other', async () => {
+    const where = await getWhere('user-1', 'MEMBER', { uncategorized: true, loanId: 'loan-1' });
+    expect(where.loanId).toBeNull();
+    expect(where.AND).toEqual([{ loanId: 'loan-1' }, { transferPairId: null }]);
   });
 
   it('wins over a categoryIds filter rather than producing an impossible AND', async () => {
@@ -392,6 +400,27 @@ describe('getTransactions — uncategorized filter', () => {
   it('adds nothing when absent', async () => {
     const where = await getWhere('user-1', 'MEMBER', {});
     expect(where).not.toHaveProperty('transferPairId');
+  });
+});
+
+describe('getTransactions — link filters (Reports drill-down)', () => {
+  it.each([
+    ['loanId', 'loan-1'], ['sipId', 'sip-1'], ['insurancePolicyId', 'pol-1'], ['subscriptionId', 'sub-1'],
+  ])('%s keeps the rows paying that item, never transfers', async (key, id) => {
+    const where = await getWhere('user-1', 'MEMBER', { [key]: id });
+    expect(where.AND).toEqual([{ [key]: id }, { transferPairId: null }]);
+    expect(where.userId).toBe('user-1');
+  });
+
+  it('sits alongside a search (AND next to its OR)', async () => {
+    const where = await getWhere('user-1', 'MEMBER', { sipId: 'sip-1', search: 'nav' });
+    expect(where.OR).toHaveLength(2);
+    expect(where.AND).toEqual([{ sipId: 'sip-1' }, { transferPairId: null }]);
+  });
+
+  it('adds nothing when absent', async () => {
+    const where = await getWhere('user-1', 'MEMBER', {});
+    expect(where).not.toHaveProperty('AND');
   });
 });
 
@@ -2627,7 +2656,7 @@ describe('updateTransaction', () => {
     await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'INCOME' });
 
     expect(txMock.update).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ type: 'INCOME', loanId: null }),
+      data: expect.objectContaining({ type: 'INCOME', loanId: null, subscriptionId: null }),
     }));
     expect(loanMock.update).not.toHaveBeenCalled();
   });

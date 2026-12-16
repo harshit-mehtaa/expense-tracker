@@ -69,6 +69,8 @@ export interface TransactionSummary {
   received: number;
   /** Net spending per IST day ("YYYY-MM-DD"), days with none left out, oldest first. */
   byDay: Array<{ date: string; spent: number }>;
+  /** Under a loan / SIP / policy / subscription filter, what was paid to it (gross); else null. */
+  paid?: number | null;
 }
 
 /** The list's own query params minus paging (cursor, limit, sort are ignored if sent). */

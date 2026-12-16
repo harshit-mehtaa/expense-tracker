@@ -196,6 +196,26 @@ describe('GET /api/reports/spending-by-category', () => {
     expect(res.body.data.map((d: any) => d.categoryId)).toEqual(['cat-a', null]);
   });
 
+  it('names uncategorized EMIs and premiums by what they pay, not "Uncategorized"', async () => {
+    txGroupByMock.mockResolvedValue([
+      { userId: 'u1', categoryId: null, loanId: 'loan-1', insurancePolicyId: null, _sum: { amount: 30000 } },
+      { userId: 'u2', categoryId: null, loanId: 'loan-2', insurancePolicyId: null, _sum: { amount: 10000 } },
+      { userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: 'pol-1', _sum: { amount: 12000 } },
+      { userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: null, _sum: { amount: 500 } },
+      { userId: 'u1', categoryId: 'cat-a', loanId: null, insurancePolicyId: null, _sum: { amount: 30 } },
+    ]);
+    categoryFindManyMock.mockResolvedValue([{ id: 'cat-a', name: 'Apples' }]);
+    const res = await request(makeAdminApp()).get('/api/reports/spending-by-category?fy=2025-26');
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((d: any) => [d.categoryName ?? d.category?.name ?? null, d.total])).toEqual([
+      ['Apples', 30],
+      ['Insurance premiums', 12000],
+      ['Loan payments', 40000],
+      [null, 500],
+    ]);
+    expect(res.body.data[2]).toMatchObject({ categoryId: null, category: null, link: 'LOAN' });
+  });
+
   it('falls back to "Uncategorized" when the joined category row has no name', async () => {
     txGroupByMock.mockResolvedValue([
       { userId: 'u1', categoryId: 'cat-a', _sum: { amount: 30 } },

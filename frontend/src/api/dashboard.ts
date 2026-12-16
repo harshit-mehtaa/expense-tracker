@@ -113,6 +113,34 @@ export async function fetchFlowBreakdown(
   return res.data.data;
 }
 
+export type LinkedPaymentKind = 'LOAN' | 'SIP' | 'INSURANCE' | 'SUBSCRIPTION';
+
+/** Mirrors moneyFlowService.getLinkedPayments' item: one linked thing and what it was paid. */
+export interface LinkedPaymentItem {
+  kind: LinkedPaymentKind;
+  id: string;
+  name: string;
+  /** A loan's type, a policy's insurer; null otherwise. */
+  detail: string | null;
+  count: number;
+  /** Every linked expense in the range: what the Transactions drill-down lists. */
+  total: number;
+  /** Loans only: the prepayments among (or beside) those payments. */
+  prepaid: number | null;
+}
+
+/** GET /dashboard/linked-payments: per loan, SIP, policy and subscription, the FY's payments. */
+export async function fetchLinkedPayments(opts: { fy: string; targetUserId?: string }): Promise<LinkedPaymentItem[]> {
+  const params: Record<string, string> = { fy: opts.fy };
+  if (opts.targetUserId) params.targetUserId = opts.targetUserId;
+  const res = await api.get<{ data: { items: LinkedPaymentItem[] } }>('/dashboard/linked-payments', { params });
+  return res.data.data.items.map((item) => ({
+    ...item,
+    total: Number(item.total),
+    prepaid: item.prepaid == null ? null : Number(item.prepaid),
+  }));
+}
+
 /** A figure assembled from monthly snapshots; `complete` is false when a member's value
  *  was carried forward from an earlier month (or is missing): show it as partial. */
 export interface TrendValue {
@@ -223,6 +251,9 @@ export async function fetchTrialBalance(fy?: string, targetUserId?: string): Pro
 export interface SpendingByCategoryRow {
   categoryId: string | null;
   category: { id: string; name: string } | null;
+  /** An uncategorized loan EMI or premium: named by what it pays ("Loan payments"), not "Uncategorized". */
+  link?: 'LOAN' | 'INSURANCE';
+  categoryName?: string;
   total: number;
 }
 

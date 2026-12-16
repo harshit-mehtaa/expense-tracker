@@ -299,6 +299,26 @@ describe('AddTransactionModal — the form', () => {
     await user.click(save());
     await waitFor(() => expect(seen.body).toMatchObject({ loanId: 'loan-1', tags: ['emi', 'home'], paymentMode: 'NEFT' }));
   });
+
+  it('needs no category for a loan payment: the loan names it', async () => {
+    const user = userEvent.setup();
+    const { seen } = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, { id: 't' }, {
+      handlers: [
+        ...formHandlers().slice(0, 2),
+        http.get(url('/loans'), () => HttpResponse.json({ data: [{ id: 'loan-1', lenderName: 'SBI', loanType: 'HOME', outstandingBalance: '100000' }] })),
+      ],
+    });
+    await screen.findByRole('option', { name: /HDFC Bank/ });
+    await user.type(payee(), 'EMI');
+    await user.type(amount(), '30000');
+    await user.selectOptions(paidFrom(), 'acc-1');
+    await user.selectOptions(await screen.findByLabelText(/^Link to loan/), 'loan-1');
+    expect(screen.getByText('Optional for a loan payment')).toBeInTheDocument();
+    await user.click(save());
+    await waitFor(() => expect(seen.body).toMatchObject({ loanId: 'loan-1', amount: 30000 }));
+    expect(seen.body.categoryId).toBeUndefined();
+    expect(screen.queryByText('Pick a category')).toBeNull();
+  });
 });
 
 describe('AddTransactionModal — transfers', () => {

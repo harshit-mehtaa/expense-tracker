@@ -5,16 +5,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../config/prisma', () => {
   const mock = {
-    transaction: { aggregate: vi.fn(), findMany: vi.fn() },
+    transaction: { aggregate: vi.fn(), findMany: vi.fn(), groupBy: vi.fn() },
     budget: { findMany: vi.fn() },
-    loanPrepayment: { aggregate: vi.fn() },
+    loanPrepayment: { aggregate: vi.fn(), groupBy: vi.fn() },
+    loan: { findMany: vi.fn() },
+    sIP: { findMany: vi.fn() },
+    insurancePolicy: { findMany: vi.fn() },
+    subscription: { findMany: vi.fn() },
     taxProfile: { aggregate: vi.fn() },
   };
   return { default: mock, prisma: mock };
 });
 
 import prisma from '../config/prisma';
-import { getDailySpend, getFlowBreakdown } from '../services/moneyFlowService';
+import { getDailySpend, getFlowBreakdown, getLinkedPayments } from '../services/moneyFlowService';
 import { getFYRange } from '../utils/financialYear';
 
 const db = prisma as any;
@@ -155,5 +159,125 @@ describe('getFlowBreakdown', () => {
     expect(out.prepayments).toBe(5000);
     expect(out.advanceTax).toBe(0);
     expect(db.transaction.aggregate.mock.calls[0][0].where.userId).toBe('u2');
+  });
+});
+
+describe('getLinkedPayments', () => {
+  const g = (key: string, id: string, amount: number | null, count = 1) => ({ [key]: id, _sum: { amount }, _count: { _all: count } });
+  /** groupBy answered by which link it groups on (and, for loans, whether it is the paired-prepayment query). */
+  function setup(rows: { loans?: any[]; paired?: any[]; unpaired?: any[]; sips?: any[]; policies?: any[]; subs?: any[] }) {
+    db.transaction.groupBy.mockImplementation((args: any) => {
+      const [by] = args.by;
+      if (by === 'loanId') return Promise.resolve(args.where.prepaymentPayment ? rows.paired ?? [] : rows.loans ?? []);
+      if (by === 'sipId') return Promise.resolve(rows.sips ?? []);
+      if (by === 'insurancePolicyId') return Promise.resolve(rows.policies ?? []);
+      return Promise.resolve(rows.subs ?? []);
+    });
+    db.loanPrepayment.groupBy.mockResolvedValue(rows.unpaired ?? []);
+    db.loan.findMany.mockResolvedValue([
+      { id: 'loan-1', lenderName: 'HDFC Bank', loanType: 'HOME' },
+      { id: 'loan-2', lenderName: 'SBI', loanType: 'CAR' },
+    ]);
+    db.sIP.findMany.mockResolvedValue([{ id: 'sip-1', fundName: 'Parag Parikh Flexi Cap' }, { id: 'sip-2', fundName: 'Nifty 50' }]);
+    db.insurancePolicy.findMany.mockResolvedValue([{ id: 'pol-1', policyName: 'Term plan', providerName: 'LIC' }]);
+    db.subscription.findMany.mockResolvedValue([{ id: 'sub-1', name: 'Netflix' }]);
+  }
+
+  it('lists each linked item with its count and total, loans first, largest first within a kind', async () => {
+    setup({
+      loans: [g('loanId', 'loan-2', 30000, 3), g('loanId', 'loan-1', 160000, 3)],
+      paired: [g('loanId', 'loan-1', 100000)],
+      sips: [g('sipId', 'sip-2', 5000, 1), g('sipId', 'sip-1', 60000, 12)],
+      policies: [g('insurancePolicyId', 'pol-1', 25000.004)],
+      subs: [g('subscriptionId', 'sub-1', 7788, 12)],
+    });
+
+    const out = await getLinkedPayments('m1', 'MEMBER', '2026-27', undefined);
+
+    expect(out.fy).toBe('2026-27');
+    expect(out.month).toBeNull();
+    expect(out.items).toEqual([
+      { kind: 'LOAN', id: 'loan-1', name: 'HDFC Bank', detail: 'HOME', count: 3, total: 160000, prepaid: 100000 },
+      { kind: 'LOAN', id: 'loan-2', name: 'SBI', detail: 'CAR', count: 3, total: 30000, prepaid: 0 },
+      { kind: 'SIP', id: 'sip-1', name: 'Parag Parikh Flexi Cap', detail: null, count: 12, total: 60000, prepaid: null },
+      { kind: 'SIP', id: 'sip-2', name: 'Nifty 50', detail: null, count: 1, total: 5000, prepaid: null },
+      { kind: 'INSURANCE', id: 'pol-1', name: 'Term plan', detail: 'LIC', count: 1, total: 25000, prepaid: null },
+      { kind: 'SUBSCRIPTION', id: 'sub-1', name: 'Netflix', detail: null, count: 12, total: 7788, prepaid: null },
+    ]);
+  });
+
+  it('scopes and dates every query like getFlowBreakdown: a member\'s own expenses, no transfers', async () => {
+    setup({});
+    await getLinkedPayments('m1', 'MEMBER', '2026-27', undefined, 'someone-else');
+    const { start, end } = getFYRange('2026-27');
+    const date = { gte: start, lte: end };
+    expect(db.transaction.groupBy.mock.calls[0][0].where).toEqual({
+      userId: 'm1', deletedAt: null, type: 'EXPENSE', date, transferPairId: null, loanId: { not: null },
+    });
+    expect(db.transaction.groupBy.mock.calls[1][0].where).toMatchObject({ loanId: { not: null }, prepaymentPayment: { isNot: null } });
+    expect(db.loanPrepayment.groupBy.mock.calls[0][0].where).toEqual({ date, transactionId: null, loan: { userId: 'm1' } });
+  });
+
+  it('for an admin\'s family view and a month, reads every member\'s rows in that month', async () => {
+    setup({});
+    const out = await getLinkedPayments('admin', 'ADMIN', '2026-27', '2026-12');
+    expect(out.month).toBe('2026-12');
+    expect(db.transaction.groupBy.mock.calls[0][0].where).not.toHaveProperty('userId');
+    expect(db.loanPrepayment.groupBy.mock.calls[0][0].where).not.toHaveProperty('loan');
+    expect(db.transaction.groupBy.mock.calls[0][0].where.date).toHaveProperty('lt');
+  });
+
+  it('counts an unpaired prepayment as prepaid, listing its loan even with no payments of its own', async () => {
+    setup({
+      loans: [g('loanId', 'loan-1', 40000, 2)],
+      unpaired: [{ loanId: 'loan-1', _sum: { amount: 10000 } }, { loanId: 'loan-2', _sum: { amount: 50000 } }],
+    });
+    const out = await getLinkedPayments('m1', 'MEMBER', '2026-27', undefined);
+    expect(out.items).toEqual([
+      { kind: 'LOAN', id: 'loan-1', name: 'HDFC Bank', detail: 'HOME', count: 2, total: 40000, prepaid: 10000 },
+      { kind: 'LOAN', id: 'loan-2', name: 'SBI', detail: 'CAR', count: 0, total: 0, prepaid: 50000 },
+    ]);
+  });
+
+  it('reconciles with the flow tiles: max(Σ loans (total − prepaid), 0) = emi; Σ SIPs = sipInvested; Σ policies = premiums', async () => {
+    // loan-1: 2 EMIs of 30000 + a paired 100000 prepayment; plus a 20000 prepayment never paired.
+    setup({
+      loans: [g('loanId', 'loan-1', 160000, 3)],
+      paired: [g('loanId', 'loan-1', 100000)],
+      unpaired: [{ loanId: 'loan-1', _sum: { amount: 20000 } }],
+      sips: [g('sipId', 'sip-1', 60000, 12)],
+      policies: [g('insurancePolicyId', 'pol-1', 25000)],
+    });
+    const linked = await getLinkedPayments('m1', 'MEMBER', '2026-27', undefined);
+    // The same data as getFlowBreakdown sees it: linked rows that are not a prepayment's payment = 60000.
+    db.transaction.aggregate.mockImplementation((args: any) => {
+      const w = args.where;
+      if (w.loanId) return Promise.resolve({ _sum: { amount: 60000 } });
+      if (w.insurancePolicyId) return Promise.resolve({ _sum: { amount: 25000 } });
+      if (w.sipId) return Promise.resolve({ _sum: { amount: 60000 } });
+      return Promise.resolve({ _sum: { amount: null } });
+    });
+    db.loanPrepayment.aggregate.mockImplementation((args: any) =>
+      Promise.resolve({ _sum: { amount: args.where.transactionId === null ? 20000 : 120000 } }));
+    const flow = await getFlowBreakdown('m1', 'MEMBER', '2026-27', undefined);
+
+    const of = (kind: string) => linked.items.filter((i) => i.kind === kind);
+    const loanNet = of('LOAN').reduce((s, i) => s + i.total - (i.prepaid ?? 0), 0);
+    expect(Math.max(loanNet, 0)).toBe(flow.emi);
+    expect(of('SIP').reduce((s, i) => s + i.total, 0)).toBe(flow.sipInvested);
+    expect(of('INSURANCE').reduce((s, i) => s + i.total, 0)).toBe(flow.premiums);
+  });
+
+  it('names an item whose parent vanished mid-request rather than failing', async () => {
+    setup({
+      loans: [g('loanId', 'gone-loan', 100, 1)],
+      sips: [g('sipId', 'gone-sip', null, 1)],
+      policies: [g('insurancePolicyId', 'gone-pol', 1)],
+      subs: [g('subscriptionId', 'gone-sub', 1)],
+    });
+    const out = await getLinkedPayments('m1', 'MEMBER', '2026-27', undefined);
+    expect(out.items.map((i) => [i.name, i.detail, i.total])).toEqual([
+      ['Deleted loan', null, 100], ['Deleted SIP', null, 0], ['Deleted policy', null, 1], ['Deleted subscription', null, 1],
+    ]);
   });
 });

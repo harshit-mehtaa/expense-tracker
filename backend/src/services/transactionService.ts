@@ -30,7 +30,15 @@ export interface TransactionFilters {
   sort?: string;
   /** Rows still waiting for a category. Transfers are excluded: they never take one. */
   uncategorized?: boolean;
+  /** Rows linked to this loan / SIP / policy / subscription (a Reports drill-down). */
+  loanId?: string;
+  sipId?: string;
+  insurancePolicyId?: string;
+  subscriptionId?: string;
 }
+
+/** The link filters, one per linkable item; transfers never count as a payment to one. */
+const LINK_FILTERS = ['loanId', 'sipId', 'insurancePolicyId', 'subscriptionId'] as const;
 
 type TransferAccountSummary = {
   bankName: string;
@@ -226,10 +234,13 @@ export function buildTransactionWhere(
   if (filters.uncategorized) {
     // Takes precedence over a category filter: "no category AND in [...]" could never match.
     // Only rows a category can actually be set on: transfers never take one, and a SIP
-    // debit's category is cleared on purpose (it shows its SIP instead).
+    // debit's category is cleared on purpose (it shows its SIP instead). A loan EMI or an
+    // insurance premium is labelled by what it pays, so it doesn't need one either.
     where.categoryId = null;
     where.transferPairId = null;
     where.sipId = null;
+    where.loanId = null;
+    where.insurancePolicyId = null;
     where.type = { not: 'TRANSFER' };
   } else if (filters.categoryIds?.length) {
     where.categoryId = { in: filters.categoryIds };
@@ -262,6 +273,11 @@ export function buildTransactionWhere(
     if (filters.minAmount !== undefined) where.amount.gte = filters.minAmount;
     if (filters.maxAmount !== undefined) where.amount.lte = filters.maxAmount;
   }
+
+  // In AND, not as top-level keys: with "Needs a category" (loanId: null) the two must
+  // both hold, so the list is empty rather than one filter silently replacing the other.
+  const links = LINK_FILTERS.flatMap((key) => (filters[key] ? [{ [key]: filters[key] }] : []));
+  if (links.length > 0) where.AND = [...links, { transferPairId: null }];
 
   return where;
 }
@@ -916,6 +932,7 @@ export async function updateTransaction(
         insurancePolicyId: data.type && data.type !== 'EXPENSE' ? null : undefined,
         // A loan link is for outgoing payments only, like the policy link.
         loanId: data.type && data.type !== 'EXPENSE' ? null : undefined,
+        subscriptionId: data.type && data.type !== 'EXPENSE' ? null : undefined,
         refundForTransactionId: data.type && data.type !== 'INCOME' ? null : undefined,
         bankAccountId: cashAccountNewlyLinked ? cashResolvedBankAccountId : (cashAccountUnlinking ? null : undefined),
         balanceSupersededByAnchor: cashAccountUnlinking ? false : undefined,

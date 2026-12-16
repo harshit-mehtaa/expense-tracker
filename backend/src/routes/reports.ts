@@ -7,7 +7,12 @@ import { prisma } from '../config/prisma';
 import { getFYRange, getISTMonthRange, isMonthInFY, validateFY } from '../utils/financialYear';
 import { AppError } from '../utils/AppError';
 import { resolveTargetUserId } from '../utils/resolveTargetUserId';
-import { getNetExpenseByUserCategory, getNetExpenseByUserCategoryMonth } from '../utils/refundReporting';
+import {
+  SPENDING_LINK_NAMES,
+  getNetExpenseByUserCategory,
+  getNetExpenseByUserCategoryMonth,
+  netExpenseByCategory,
+} from '../utils/refundReporting';
 
 const router = Router();
 router.use(requireAuth);
@@ -36,29 +41,24 @@ router.get(
     const effectiveUserId = role === 'ADMIN' ? targetUserId : userId;
     const userFilter = effectiveUserId ? { userId: effectiveUserId } : {};
 
-    const expenseMap = await getNetExpenseByUserCategory(userFilter, range);
-    const data = [...expenseMap.entries()]
-      .map(([key, total]) => ({ categoryId: key.split(':')[1] || null, total }))
-      .reduce((acc, row) => {
-        const existing = acc.find((item) => item.categoryId === row.categoryId);
-        if (existing) existing.total += row.total;
-        else acc.push(row);
-        return acc;
-      }, [] as { categoryId: string | null; total: number }[])
-      .sort((a, b) => b.total - a.total);
+    const data = netExpenseByCategory(await getNetExpenseByUserCategory(userFilter, range));
 
     const categories = await prisma.category.findMany({
       where: { id: { in: data.map((d) => d.categoryId!).filter(Boolean) } },
     });
     const catMap = Object.fromEntries(categories.map((c) => [c.id, c]));
 
+    // An uncategorized EMI or premium is named by what it pays ("Loan payments"), with no category.
+    const nameOf = (d: (typeof data)[number]) =>
+      d.link ? SPENDING_LINK_NAMES[d.link] : (d.categoryId ? catMap[d.categoryId]?.name : undefined) ?? 'Uncategorized';
     const result = data
       .map((d) => ({
         categoryId: d.categoryId,
         category: d.categoryId ? catMap[d.categoryId] : null,
+        ...(d.link ? { link: d.link, categoryName: SPENDING_LINK_NAMES[d.link] } : {}),
         total: d.total,
       }))
-      .sort((a, b) => compareCategoryNames(a.category?.name ?? 'Uncategorized', b.category?.name ?? 'Uncategorized'));
+      .sort((a, b) => compareCategoryNames(nameOf(a), nameOf(b)));
 
     sendSuccess(res, result);
   }),

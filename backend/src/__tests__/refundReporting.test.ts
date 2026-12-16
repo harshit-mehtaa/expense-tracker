@@ -30,6 +30,9 @@ import {
   reportingRefundWhere,
   getNetExpenseTotal,
   getNetExpenseByUserCategory,
+  netExpenseByCategory,
+  parseNetExpenseKey,
+  SPENDING_LINK_NAMES,
   getNetExpenseByUserCategoryMonth,
   getNetExpenseByUserCategoryDay,
   fyMonthIndex,
@@ -273,9 +276,60 @@ describe('getNetExpenseByUserCategory', () => {
     expect(txMock.findMany.mock.calls[0][0].where).not.toHaveProperty('refundFor');
   });
 
-  it('groups expenses by userId and categoryId', async () => {
+  it('groups expenses by userId and categoryId, and by the loan or policy an uncategorized row pays', async () => {
     await getNetExpenseByUserCategory(USER_FILTER, DATE_FILTER);
-    expect(txMock.groupBy.mock.calls[0][0].by).toEqual(['userId', 'categoryId']);
+    expect(txMock.groupBy.mock.calls[0][0].by).toEqual(['userId', 'categoryId', 'loanId', 'insurancePolicyId']);
+  });
+
+  it('keys an uncategorized EMI or premium (and its refund) by its link; a categorized one keeps its category', async () => {
+    txMock.groupBy.mockResolvedValueOnce([
+      { userId: 'u1', categoryId: null, loanId: 'loan-1', insurancePolicyId: null, _sum: { amount: 30000 } },
+      { userId: 'u1', categoryId: null, loanId: 'loan-2', insurancePolicyId: null, _sum: { amount: 10000 } },
+      { userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: 'pol-1', _sum: { amount: 12000 } },
+      { userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: null, _sum: { amount: 500 } },
+      { userId: 'u1', categoryId: 'housing', loanId: 'loan-1', insurancePolicyId: null, _sum: { amount: 900 } },
+    ]);
+    txMock.findMany.mockResolvedValueOnce([
+      { amount: 1000, userId: 'u1', refundFor: { userId: 'u1', categoryId: null, loanId: 'loan-1', insurancePolicyId: null } },
+    ]);
+
+    const totals = await getNetExpenseByUserCategory(USER_FILTER, DATE_FILTER);
+
+    expect(Object.fromEntries(totals)).toEqual({
+      'u1::LOAN': 39000,
+      'u1::INSURANCE': 12000,
+      'u1:': 500,
+      'u1:housing': 900,
+    });
+    expect(txMock.findMany.mock.calls[0][0].select.refundFor).toEqual({
+      select: { userId: true, categoryId: true, loanId: true, insurancePolicyId: true },
+    });
+  });
+});
+
+describe('parseNetExpenseKey / netExpenseByCategory', () => {
+  it('reads a key back', () => {
+    expect(parseNetExpenseKey('u1:food')).toEqual({ userId: 'u1', categoryId: 'food' });
+    expect(parseNetExpenseKey('u1:')).toEqual({ userId: 'u1', categoryId: null });
+    expect(parseNetExpenseKey('u1::LOAN')).toEqual({ userId: 'u1', categoryId: null, link: 'LOAN' });
+  });
+
+  it('sums members into one row per category and link heading, largest first', () => {
+    const rows = netExpenseByCategory(new Map([
+      ['u1:food', 100],
+      ['u2:food', 50],
+      ['u1:', 20],
+      ['u1::LOAN', 300],
+      ['u2::LOAN', 200],
+      ['u2::INSURANCE', 70],
+    ]));
+    expect(rows).toEqual([
+      { categoryId: null, link: 'LOAN', total: 500 },
+      { categoryId: 'food', total: 150 },
+      { categoryId: null, link: 'INSURANCE', total: 70 },
+      { categoryId: null, total: 20 },
+    ]);
+    expect(SPENDING_LINK_NAMES).toEqual({ LOAN: 'Loan payments', INSURANCE: 'Insurance premiums' });
   });
 });
 
@@ -317,6 +371,31 @@ describe('getNetExpenseByUserCategoryMonth', () => {
     const none = rows.find((r) => r.userId === 'u2' && r.categoryId === null)!;
     expect(none.months[8]).toBe(250);
     expect(rows).toHaveLength(2);
+  });
+
+  it('files uncategorized loan EMIs and premiums (and their refunds) under their own heading', async () => {
+    const d = new Date('2026-06-10T06:00:00Z');
+    txMock.findMany
+      .mockResolvedValueOnce([
+        { amount: 30000, userId: 'u1', categoryId: null, loanId: 'loan-1', insurancePolicyId: null, date: d },
+        { amount: 12000, userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: 'pol-1', date: d },
+        { amount: 500, userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: null, date: d },
+        // Categorized by the user: stays in that category.
+        { amount: 900, userId: 'u1', categoryId: 'housing', loanId: 'loan-1', insurancePolicyId: null, date: d },
+      ])
+      .mockResolvedValueOnce([
+        { amount: 2000, userId: 'u1', date: d, refundFor: { userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: 'pol-1' } },
+      ]);
+
+    const rows = await getNetExpenseByUserCategoryMonth(USER_FILTER, DATE_FILTER);
+
+    const month = (pred: (r: any) => boolean) => rows.find(pred)!.months[2];
+    expect(month((r) => r.link === 'LOAN')).toBe(30000);
+    expect(month((r) => r.link === 'INSURANCE')).toBe(10000);
+    expect(month((r) => r.categoryId === null && !r.link)).toBe(500);
+    expect(month((r) => r.categoryId === 'housing')).toBe(900);
+    expect(rows.find((r) => r.categoryId === 'housing')).not.toHaveProperty('link');
+    expect(rows).toHaveLength(4);
   });
 
   it('filters both queries with the reporting where-clauses', async () => {

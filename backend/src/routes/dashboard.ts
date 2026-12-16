@@ -109,6 +109,23 @@ router.get(
   }),
 );
 
+// Reports' "Linked payments": per loan, SIP, policy and subscription, what its rows paid.
+router.get(
+  '/linked-payments',
+  asyncHandler(async (req: Request, res: Response) => {
+    const q = flowBreakdownQuery.parse(req.query);
+    const targetUserId = await resolveTargetUserId(req);
+    const result = await moneyFlowService.getLinkedPayments(
+      req.user!.userId,
+      req.user!.role,
+      q.fy ?? getCurrentFY(),
+      q.month,
+      targetUserId,
+    );
+    sendSuccess(res, result);
+  }),
+);
+
 // Net worth by month across an FY, with today's figure and its change since the month
 // and the FY began. Family-wide figures sum members, carrying a missing month forward.
 router.get(

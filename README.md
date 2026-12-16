@@ -25,6 +25,11 @@ A production-grade, Docker-based, locally-hosted Family Finance Management Syste
   shows what the repayment schedule expects is owed today and offers "Update to ₹X".
   Only a recorded prepayment lowers the balance, and its payment row stays locked.
   Bulk linking skips rows already on another loan; move those one at a time.
+- **Linked payments** — Reports lists, per loan, SIP, insurance policy and subscription,
+  how many payments are linked to it in the FY and their total (a loan also shows what was
+  prepaid). Click a row to see exactly those payments in Transactions. A payment linked to a
+  SIP, loan or policy needs no category; uncategorized EMIs and premiums are reported under
+  "Loan payments" and "Insurance premiums", not "Uncategorised". Subscriptions still need one.
 - **Insurance Calendar** — Premium dues with 80C/80D eligibility badges
 - **Role-based access** — Admin sees all family data; Members see only their own
 - **Dark mode** — Toggle in the header

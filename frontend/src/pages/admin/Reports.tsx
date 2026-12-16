@@ -16,6 +16,7 @@ import {
 } from '@/components/reports/ReportCharts';
 import { SpendingHeatmap, ShadeLegend } from '@/components/reports/SpendingHeatmap';
 import { TrialBalancePanel, BalanceSheetPanel, IncomeSourcesPanel } from '@/components/reports/StatementPanels';
+import { LinkedPayments } from '@/components/reports/LinkedPayments';
 import { useFY } from '@/contexts/FYContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
@@ -481,6 +482,8 @@ export default function ReportsPage() {
           </Card>
         )}
       </div>
+
+      <LinkedPayments fy={selectedFY} fyLabel={fyShortLabel(selectedFY)} targetUserId={targetUserId} viewUserId={viewUserId} />
 
       <Card role="region" aria-labelledby="report-ready" className="p-5 sm:p-6">
         <CardHead id="report-ready" title="Ready-made reports" sub="Download or open a statement" />

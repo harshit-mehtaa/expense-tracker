@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useFY } from '@/contexts/FYContext';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
@@ -40,6 +40,7 @@ import { invalidateFinancialReports, invalidateTransactionMutationCaches } from 
 import { useCategories, useAccounts, useLoans } from '@/hooks/useTransactionFormOptions';
 import { AddTransactionModal } from '@/components/transactions/AddTransactionModal';
 import { TransactionStats, dailySpendQuery, useUncategorizedCount } from '@/components/transactions/TransactionStats';
+import { LINK_KINDS, type LinkParam } from '@/components/reports/LinkedPayments';
 import { DailySpendStrip } from '@/components/transactions/DailySpendStrip';
 import { Amount } from '@/components/home/homeParts';
 import { ChipGroup } from '@/components/shared/Controls';
@@ -164,6 +165,24 @@ interface TxFilters {
   bankAccountId: string;
   /** Only rows still waiting for a category (set from the "Needs a category" tile). */
   uncategorized: boolean;
+  /** Only rows paying one loan, SIP, policy or subscription: a Reports drill-down. */
+  link: LinkFilter | null;
+}
+
+interface LinkFilter { param: LinkParam; id: string; label: string }
+
+const LINK_PARAMS = Object.values(LINK_KINDS).map((k) => k.param);
+
+/**
+ * A Reports "Linked payments" row opens /transactions?loanId=… (or sipId, …), with the
+ * item's name in router state. Read once, when the filters are first set up: the URL is
+ * cleaned straight after (which drops the state too), so later reads would find nothing.
+ */
+function linkFromUrl(params: URLSearchParams, state: unknown): LinkFilter | null {
+  const kind = Object.values(LINK_KINDS).find((k) => params.get(k.param));
+  if (!kind) return null;
+  const label = (state as { linkLabel?: unknown } | null)?.linkLabel;
+  return { param: kind.param, id: params.get(kind.param)!, label: typeof label === 'string' ? label : kind.label };
 }
 
 function formatTransactionAccount(account?: { bankName: string; accountNumberLast4?: string | null } | null): string | undefined {
@@ -201,6 +220,7 @@ function finiteNumber(value: unknown): number | null {
 
 const EMPTY_FILTERS: TxFilters = {
   search: '', types: [], categoryIds: [], paymentModes: [], startDate: '', endDate: '', bankAccountId: '', uncategorized: false,
+  link: null,
 };
 
 /** The first and last day of a "YYYY-MM" month, as the date filters hold them. */
@@ -240,6 +260,7 @@ function listParams(fy: string, filters: TxFilters, targetUserId?: string) {
     endDate: filters.endDate || undefined,
     bankAccountId: filters.bankAccountId || undefined,
     uncategorized: filters.uncategorized ? 'true' : undefined,
+    ...(filters.link ? { [filters.link.param]: filters.link.id } : {}),
     targetUserId: targetUserId || undefined,
   };
 }
@@ -1746,6 +1767,17 @@ function sipLines(tx: Transaction): string[] {
   return [allocation && `Allocation: ${allocation}`, mandate && `Mandate: ${mandate}`].filter(Boolean) as string[];
 }
 
+/**
+ * What a row pays, for one that needs no category: a SIP debit, a loan EMI or prepayment,
+ * an insurance premium. Shown where a row without a category would say "Needs a category".
+ */
+function linkedLabel(tx: Transaction): string | null {
+  if (tx.sipId || tx.sipTransactionId) return tx.sipName ? `SIP · ${tx.sipName}` : 'SIP';
+  if (tx.insurancePolicyId) return tx.insurancePolicyName ? `Insurance premium · ${tx.insurancePolicyName}` : 'Insurance premium';
+  if (tx.loanId) return `${tx.isPrepaymentPayment ? 'Prepayment' : 'Loan EMI'}${tx.loanName ? ` · ${tx.loanName}` : ''}`;
+  return null;
+}
+
 /** Lines under the amount in the detail pane: what the row is linked to. */
 function linkedLines(tx: Transaction): string[] {
   if (tx.transferPairId) return [transferRoute(tx)].filter(Boolean) as string[];
@@ -1820,7 +1852,11 @@ export default function TransactionsPage() {
   const [showFilters, setShowFilters] = useState(false);
   // Opens on this month, as the tiles above it do; a deep link's dates, or another
   // financial year, open on exactly that instead.
+  const location = useLocation();
   const [filters, setFilters] = useState<TxFilters>(() => {
+    // A Reports drill-down shows the item's payments over the whole financial year.
+    const link = linkFromUrl(searchParams, location.state);
+    if (link) return { ...EMPTY_FILTERS, link };
     const startDate = searchParams.get('startDate') ?? '';
     const endDate = searchParams.get('endDate') ?? '';
     if (startDate || endDate || selectedFY !== getCurrentFY()) return { ...EMPTY_FILTERS, startDate, endDate };
@@ -1847,7 +1883,8 @@ export default function TransactionsPage() {
     filters.paymentModes.length +
     ((filters.startDate || filters.endDate) && !isWholeMonth(filters) ? 1 : 0) +
     (filters.bankAccountId ? 1 : 0) +
-    (filters.uncategorized ? 1 : 0);
+    (filters.uncategorized ? 1 : 0) +
+    (filters.link ? 1 : 0);
 
   // Clear selection whenever the visible dataset changes
   useEffect(() => {
@@ -1872,7 +1909,8 @@ export default function TransactionsPage() {
     if (searchParams.get('startDate') || searchParams.get('endDate')) {
       setShowFilters(true);
     }
-    if (searchParams.get('add') || searchParams.get('import') || searchParams.get('startDate') || searchParams.get('endDate')) {
+    const hasLink = LINK_PARAMS.some((param) => searchParams.get(param));
+    if (searchParams.get('add') || searchParams.get('import') || searchParams.get('startDate') || searchParams.get('endDate') || hasLink) {
       setSearchParams((prev) => {
         const next = new URLSearchParams();
         // ?import=1 is the old "Import statement" deep link: it now means the Import tab.
@@ -2483,6 +2521,16 @@ export default function TransactionsPage() {
                 {dayKeyLabel(selectedDay)} <X className="h-[15px] w-[15px]" aria-hidden="true" />
               </button>
             )}
+            {filters.link && (
+              <button
+                type="button"
+                onClick={() => setFilters((f) => ({ ...f, link: null }))}
+                aria-label={`Showing payments to ${filters.link.label} only. Show all transactions`}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-violet/[0.12] pl-3.5 pr-2.5 text-[13.5px] font-semibold text-violet-ink sm:h-9"
+              >
+                {filters.link.label} <X className="h-[15px] w-[15px]" aria-hidden="true" />
+              </button>
+            )}
             {(uncategorizedCount !== undefined && (uncategorizedCount > 0 || filters.uncategorized)) && (
               <button
                 type="button"
@@ -2521,8 +2569,15 @@ export default function TransactionsPage() {
             {summary && !isLoading && (
               <p className="w-full text-[13px] text-muted-foreground lg:ml-auto lg:w-auto" aria-live="polite">
                 {summary.count.toLocaleString('en-IN')} transaction{summary.count === 1 ? '' : 's'},{' '}
-                <Amount v={summary.spent} className="font-semibold text-foreground" /> spent,{' '}
-                <Amount v={summary.received} className="font-semibold text-foreground" /> in
+                {filters.link && filters.types.length === 0 && summary.paid != null ? (
+                  // What the Reports row showed: a SIP's debits are investing, so "spent" would read ₹0.
+                  <><Amount v={summary.paid} className="font-semibold text-foreground" /> paid</>
+                ) : (
+                  <>
+                    <Amount v={summary.spent} className="font-semibold text-foreground" /> spent,{' '}
+                    <Amount v={summary.received} className="font-semibold text-foreground" /> in
+                  </>
+                )}
               </p>
             )}
           </div>
@@ -2725,7 +2780,7 @@ export default function TransactionsPage() {
                                 {tx.description}
                               </button>
                               <span className="block truncate text-[12.5px] text-muted-foreground md:hidden">
-                                {[transfer ? transferLabel(tx) : tx.categoryName ?? 'Needs a category', showMemberIndicator && tx.memberName ? memberFirstName(tx.memberName) : null].filter(Boolean).join(', ')}
+                                {[transfer ? transferLabel(tx) : tx.categoryName ?? linkedLabel(tx) ?? 'Needs a category', showMemberIndicator && tx.memberName ? memberFirstName(tx.memberName) : null].filter(Boolean).join(', ')}
                               </span>
                             </span>
                             <span className="hidden min-w-0 md:block">{categoryPill(tx)}</span>
@@ -2795,7 +2850,7 @@ export default function TransactionsPage() {
           markAs={markAsFor(detailTx)}
           linked={linkedLines(detailTx)}
           chips={<>
-            {(detailTx.transferPairId || detailTx.refundForTransactionId || detailTx.sipId || detailTx.sipTransactionId || detailTx.insurancePolicyId) && categoryPill(detailTx)}
+            {(detailTx.transferPairId || detailTx.refundForTransactionId || detailTx.sipId || detailTx.sipTransactionId || detailTx.insurancePolicyId || detailTx.loanId) && categoryPill(detailTx)}
             {(detailTx.refundedAmount ?? 0) > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full bg-caution/[0.08] px-2.5 py-1 text-xs font-semibold text-caution-ink">
                 Refunded <INRDisplay amount={detailTx.refundedAmount} />
@@ -2803,7 +2858,7 @@ export default function TransactionsPage() {
             )}
           </>}
           sub={[
-            detailTx.transferPairId ? transferLabel(detailTx) : detailTx.categoryName ?? 'Needs a category',
+            detailTx.transferPairId ? transferLabel(detailTx) : detailTx.categoryName ?? linkedLabel(detailTx) ?? 'Needs a category',
             formatDate(detailTx.date),
           ].join(', ')}
           subline={[

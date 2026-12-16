@@ -72,6 +72,11 @@ const listTransactionsQuery = transactionFilterQuery.extend({
   sort: optionalQuery(z.string().regex(/^(date|amount):(asc|desc)$/, 'Expected date|amount:asc|desc')),
   // "Needs a category": only `true` means anything, so any other value is a typo worth a 422.
   uncategorized: optionalQuery(z.literal('true')).transform((v) => (v ? true : undefined)),
+  // A Reports "Linked payments" drill-down: the rows paying one loan, SIP, policy or subscription.
+  loanId: optionalQueryCuid(),
+  sipId: optionalQueryCuid(),
+  insurancePolicyId: optionalQueryCuid(),
+  subscriptionId: optionalQueryCuid(),
 });
 
 /**
@@ -102,6 +107,10 @@ function listFilters(q: z.infer<typeof listTransactionsQuery>): transactionServi
     minAmount: q.minAmount,
     maxAmount: q.maxAmount,
     uncategorized: q.uncategorized,
+    loanId: q.loanId,
+    sipId: q.sipId,
+    insurancePolicyId: q.insurancePolicyId,
+    subscriptionId: q.subscriptionId,
   };
 }
 

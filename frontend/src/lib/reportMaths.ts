@@ -11,6 +11,8 @@ import { amountsHidden, HIDDEN_AMOUNT } from '@/lib/indianFormat';
 export interface MonthlySpendRow {
   userId: string;
   categoryId: string | null;
+  /** An uncategorized loan EMI or insurance premium: filed under its own heading. */
+  link?: 'LOAN' | 'INSURANCE';
   months: number[];
 }
 
@@ -37,6 +39,21 @@ export const FY_MONTHS_LONG = [
 
 /** Key for spending with no category, so it gets a row of its own rather than vanishing. */
 export const UNCATEGORISED = '__uncategorised__';
+/** Uncategorized loan EMIs and premiums: they need no category, so they aren't "Uncategorised". */
+export const LOAN_PAYMENTS = '__loan_payments__';
+export const INSURANCE_PREMIUMS = '__insurance_premiums__';
+const LINK_HEADINGS: Record<string, string> = {
+  [UNCATEGORISED]: 'Uncategorised',
+  [LOAN_PAYMENTS]: 'Loan payments',
+  [INSURANCE_PREMIUMS]: 'Insurance premiums',
+};
+
+/** The report row a spending row is filed under: its top-level category, or a heading. */
+function rowKey(row: MonthlySpendRow, byId: Map<string, ReportCategory>): string {
+  if (!row.categoryId && row.link === 'LOAN') return LOAN_PAYMENTS;
+  if (!row.categoryId && row.link === 'INSURANCE') return INSURANCE_PREMIUMS;
+  return topLevelId(row.categoryId, byId);
+}
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
 
@@ -85,7 +102,7 @@ export function categorySeries(rows: MonthlySpendRow[], categories: ReportCatego
   const byId = new Map(categories.map((c) => [c.id, c]));
   const sums = new Map<string, number[]>();
   for (const row of rows) {
-    const key = topLevelId(row.categoryId, byId);
+    const key = rowKey(row, byId);
     const months = sums.get(key) ?? new Array<number>(12).fill(0);
     row.months.forEach((v, i) => { months[i] += Number(v) || 0; });
     sums.set(key, months);
@@ -93,7 +110,7 @@ export function categorySeries(rows: MonthlySpendRow[], categories: ReportCatego
   return [...sums.entries()]
     .map(([id, months]) => ({
       id,
-      name: id === UNCATEGORISED ? 'Uncategorised' : byId.get(id)?.name ?? 'Deleted category',
+      name: LINK_HEADINGS[id] ?? byId.get(id)?.name ?? 'Deleted category',
       months: months.map(round2),
       total: round2(months.reduce((a, b) => a + b, 0)),
     }))
