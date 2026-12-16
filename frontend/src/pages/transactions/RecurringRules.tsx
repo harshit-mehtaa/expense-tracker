@@ -152,10 +152,9 @@ const SELECT = 'h-full cursor-pointer bg-transparent pr-1 font-semibold focus:ou
 // standalone route (App.tsx redirects /recurring -> /transactions?tab=recurring) and no
 // standalone test file, so nothing needs `<RecurringRulesPage />` to compile with zero
 // props — and letting it compile that way would silently produce a page an admin could
-// never re-scope. No isViewingFamilyWide-style create-gate either: unlike Gold/RealEstate,
-// this page's "no selection" state always resolves to a well-defined owner (the admin's
-// own data, per recurring.ts's `targetUserId ?? userId` fallback) rather than an ambiguous
-// family-wide case with no natural owner to attribute a new rule to.
+// never re-scope. No isViewingFamilyWide-style create-gate either: with no member chosen
+// the list shows the whole family (each row with its owner, `showWho`), and a new rule
+// still has a well-defined owner, since resolveWriteUserId assigns it to the admin.
 /**
  * The Recurring tab. Its "New recurring rule" button sits in the Transactions page
  * header, so whether the create form is open is held there: `creating` /

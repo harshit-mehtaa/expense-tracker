@@ -3,7 +3,7 @@ import { AppError } from '../utils/AppError';
 import { normalizeOwnerShares, assertPrimaryOwnerRetained } from '../utils/ownerShares';
 import { getFYRange, shiftMonthKey } from '../utils/financialYear';
 import { istDateKey, roundPaise } from '../utils/refundReporting';
-import { ownerScopedWhere } from '../utils/resolveTargetUserId';
+import { ownerListWhere, ownerScopedWhere } from '../utils/resolveTargetUserId';
 import { findActiveLoanSecuring, type RecordSaleInput } from './assetService';
 import type { Prisma, InvestmentType, FDStatus, RDStatus, SIPStatus } from '@prisma/client';
 import { NOMINATION_FOR_AUDIT } from './nominationAudit';
@@ -333,7 +333,7 @@ export async function getInvestments(
   requesterRole = 'MEMBER',
 ) {
   const where = {
-    ...(requesterRole === 'ADMIN' && !userId ? { user: { isActive: true, deletedAt: null } } : { userId: userId! }),
+    ...ownerListWhere(userId, requesterRole),
     ...(type ? { type } : {}),
   } as Prisma.InvestmentWhereInput;
   const skip = (page - 1) * pageSize;
@@ -567,7 +567,7 @@ export async function getRDForAudit(requesterId: string, id: string, requesterRo
 export async function getSIPs(userId: string | undefined, status?: SIPStatus, requesterRole = 'MEMBER') {
   const sips = await prisma.sIP.findMany({
     where: {
-      ...(requesterRole === 'ADMIN' && !userId ? { user: { isActive: true, deletedAt: null } } : { userId: userId! }),
+      ...ownerListWhere(userId, requesterRole),
       ...(status ? { status } : {}),
     },
     include: { investment: true, bankAccount: true, user: { select: { name: true } } },

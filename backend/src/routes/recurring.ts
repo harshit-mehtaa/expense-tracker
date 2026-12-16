@@ -37,8 +37,9 @@ router.get(
   asyncHandler(async (req: Request, res: Response) => {
     const { userId, role } = req.user!;
     const targetUserId = await resolveTargetUserId(req);
-    const effectiveUserId = role === 'ADMIN' ? (targetUserId ?? userId) : userId;
-    const rules = await recurringService.listRecurringRules(effectiveUserId);
+    // An admin with no member chosen ("Everyone") gets the whole family.
+    const effectiveUserId = role === 'ADMIN' ? targetUserId : userId;
+    const rules = await recurringService.listRecurringRules(effectiveUserId, role);
     sendSuccess(res, rules);
   }),
 );
@@ -94,6 +95,22 @@ router.delete(
 router.post(
   '/generate',
   asyncHandler(async (req: Request, res: Response) => {
+    // An admin with no member chosen ("Everyone") sees the whole family's rules, so runs
+    // them all, with one activity row per member as the hourly scheduler writes.
+    if (req.user!.role === 'ADMIN' && !req.query.targetUserId && !req.query.userId) {
+      const { generated, byUser } = await recurringService.generateDueRecurringTransactionsForAllUsers();
+      for (const run of byUser) {
+        await recordAuditLog({
+          performedByUserId: req.user!.userId,
+          action: 'GENERATE',
+          entityType: 'RecurringRule',
+          entityId: run.userId,
+          newValue: run,
+        });
+      }
+      sendSuccess(res, { generated }, `Generated ${generated} transaction(s)`);
+      return;
+    }
     const ownerUserId = await resolveWriteUserId(req);
     const result = await recurringService.generateDueRecurringTransactions(ownerUserId);
     if (result.generated > 0) {

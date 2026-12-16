@@ -198,7 +198,8 @@ const sipSchema = z.object({
 router.get('/sip', asyncHandler(async (req, res) => {
   const { status } = sipListQuery.parse(req.query);
   const targetUserId = await resolveTargetUserId(req, { paramName: 'userId' });
-  const effectiveUserId = req.user!.role === 'ADMIN' ? (targetUserId ?? req.user!.userId) : req.user!.userId;
+  // An admin with no member chosen ("Everyone") gets the whole family.
+  const effectiveUserId = req.user!.role === 'ADMIN' ? targetUserId : req.user!.userId;
   const sips = await svc.getSIPs(effectiveUserId, status, req.user!.role);
   sendSuccess(res, sips);
 }));
@@ -274,7 +275,8 @@ const investmentSchema = z.object({
 router.get('/', asyncHandler(async (req, res) => {
   const { type } = investmentListQuery.parse(req.query);
   const targetUserId = await resolveTargetUserId(req, { paramName: 'userId' });
-  const effectiveUserId = req.user!.role === 'ADMIN' ? (targetUserId ?? req.user!.userId) : req.user!.userId;
+  // An admin with no member chosen ("Everyone") gets the whole family.
+  const effectiveUserId = req.user!.role === 'ADMIN' ? targetUserId : req.user!.userId;
   const rawPage = Number(req.query.page);
   const rawSize = Number(req.query.pageSize);
   const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;

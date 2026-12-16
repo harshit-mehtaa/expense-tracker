@@ -1995,6 +1995,12 @@ describe('getInvestments — scoping and joined user name', () => {
     }));
   });
 
+  it('refuses a non-admin with no member instead of listing everyone', async () => {
+    invMock.findMany.mockClear();
+    await expect(getInvestments(undefined, undefined, 1, 25, 'MEMBER')).rejects.toMatchObject({ statusCode: 403 });
+    expect(invMock.findMany).not.toHaveBeenCalled();
+  });
+
   it('flattens the joined user name onto each row', async () => {
     invMock.findMany.mockResolvedValue([{ ...MOCK_INV, user: { name: 'Harshit' } }]);
     invMock.count.mockResolvedValue(1);
@@ -2021,6 +2027,12 @@ describe('getSIPs — scoping', () => {
   it('ADMIN with an explicit target user scopes to that member', async () => {
     await getSIPs('u2', undefined, 'ADMIN');
     expect(sipMock.findMany.mock.calls[0][0].where).toMatchObject({ userId: 'u2' });
+  });
+
+  it('refuses a non-admin with no member instead of listing everyone', async () => {
+    sipMock.findMany.mockClear();
+    await expect(getSIPs(undefined, undefined, 'MEMBER')).rejects.toMatchObject({ statusCode: 403 });
+    expect(sipMock.findMany).not.toHaveBeenCalled();
   });
 });
 

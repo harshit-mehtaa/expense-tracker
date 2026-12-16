@@ -1716,15 +1716,14 @@ const TAB_LABELS: Record<TxTab, string> = {
   subscriptions: 'Subscriptions',
   import: 'Import',
 };
-// Tabs where the sidebar's "Everyone" cannot mean the whole family. Recurring can't
-// express family-wide scope (recurring.ts's `targetUserId ?? userId` fallback means "no
-// selection" = the admin's own rules only), and an import lands in one person's accounts
-// (`viewUserId ?? user.id` below). These say so under the title instead of letting
+// Tabs where the sidebar's "Everyone" cannot mean the whole family: an import lands in
+// one person's accounts (`viewUserId ?? user.id` below). Recurring is family-wide under
+// "Everyone" (each rule shows its owner), so it needs no note. These say so under the title instead of letting
 // "Showing: Everyone" misrepresent them. A Record, so a new tab can't compile without
 // deciding.
 const OWN_DATA_WHEN_EVERYONE: Record<TxTab, boolean> = {
   transactions: false,
-  recurring: true,
+  recurring: false,
   subscriptions: false,
   import: true,
 };
@@ -2336,9 +2335,7 @@ export default function TransactionsPage() {
         )}
       >
         {isAdmin && !viewUserId && OWN_DATA_WHEN_EVERYONE[activeTab] && (
-          <OwnDataNote
-            reason={activeTab === 'import' ? 'a statement goes into one person’s accounts.' : 'recurring rules belong to one person.'}
-          />
+          <OwnDataNote reason="a statement goes into one person’s accounts." />
         )}
       </PageHeader>
 

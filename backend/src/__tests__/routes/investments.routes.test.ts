@@ -478,9 +478,9 @@ describe('GET /api/investments/sip', () => {
     expect(m(svc.getSIPs)).toHaveBeenCalledWith(VALID_TARGET_ID, undefined, 'ADMIN');
   });
 
-  it('ADMIN without a userId param falls back to their own id', async () => {
+  it('ADMIN without a userId param ("Everyone") lists the whole family', async () => {
     await request(app).get('/api/investments/sip');
-    expect(m(svc.getSIPs)).toHaveBeenCalledWith('u1', undefined, 'ADMIN');
+    expect(m(svc.getSIPs)).toHaveBeenCalledWith(undefined, undefined, 'ADMIN');
   });
 
   it('MEMBER is always scoped to themselves, even with a userId param', async () => {
@@ -640,6 +640,11 @@ describe('GET /api/investments', () => {
     );
   });
 
+  it('ADMIN without a userId param ("Everyone") lists the whole family', async () => {
+    await request(app).get('/api/investments');
+    expect(m(svc.getInvestments)).toHaveBeenCalledWith(undefined, undefined, 1, 25, 'ADMIN');
+  });
+
   it('MEMBER is always scoped to themselves, even with a userId param', async () => {
     await request(makeMemberApp()).get(`/api/investments?userId=${VALID_TARGET_ID}`);
     expect(m(svc.getInvestments)).toHaveBeenCalledWith(
@@ -649,23 +654,23 @@ describe('GET /api/investments', () => {
 
   it('passes valid page number through (truthy branch, line 213)', async () => {
     await request(app).get('/api/investments?page=2');
-    expect(m(svc.getInvestments)).toHaveBeenCalledWith('u1', undefined, 2, expect.any(Number), 'ADMIN');
+    expect(m(svc.getInvestments)).toHaveBeenCalledWith(undefined, undefined, 2, expect.any(Number), 'ADMIN');
   });
 
   it('clamps page=0 to page=1', async () => {
     await request(app).get('/api/investments?page=0');
-    expect(m(svc.getInvestments)).toHaveBeenCalledWith('u1', undefined, 1, expect.any(Number), 'ADMIN');
+    expect(m(svc.getInvestments)).toHaveBeenCalledWith(undefined, undefined, 1, expect.any(Number), 'ADMIN');
   });
 
   it('falls back to page=1 when page is not a finite number', async () => {
     await request(app).get('/api/investments?page=invalid');
     // Number('invalid') is NaN → Number.isFinite(NaN) is false → defaults to 1
-    expect(m(svc.getInvestments)).toHaveBeenCalledWith('u1', undefined, 1, expect.any(Number), 'ADMIN');
+    expect(m(svc.getInvestments)).toHaveBeenCalledWith(undefined, undefined, 1, expect.any(Number), 'ADMIN');
   });
 
   it('caps pageSize=200 to 100', async () => {
     await request(app).get('/api/investments?pageSize=200');
-    expect(m(svc.getInvestments)).toHaveBeenCalledWith('u1', undefined, expect.any(Number), 100, 'ADMIN');
+    expect(m(svc.getInvestments)).toHaveBeenCalledWith(undefined, undefined, expect.any(Number), 100, 'ADMIN');
   });
 });
 

@@ -5,7 +5,7 @@ import { AppError } from '../utils/AppError';
 import { ensureCashAccount, lockAccountsForBalanceWrite, reapplyStatementBalances } from './accountService';
 import { resolveCategoryForTransaction } from './categoryRuleService';
 import { assertCategoryMatchesTransactionType } from './categoryService';
-import { ownerScopedWhere } from '../utils/resolveTargetUserId';
+import { ownerListWhere, ownerScopedWhere } from '../utils/resolveTargetUserId';
 import { priceAsOf } from '../utils/subscriptionPricing';
 import { anchorCutoff } from '../utils/financialYear';
 
@@ -71,9 +71,10 @@ export async function createRecurringRule(userId: string, data: CreateRecurringR
   });
 }
 
-export async function listRecurringRules(userId: string) {
+/** `userId` undefined lists the whole family, and only for an admin (see ownerListWhere). */
+export async function listRecurringRules(userId: string | undefined, requesterRole: string) {
   return prisma.recurringRule.findMany({
-    where: { userId },
+    where: ownerListWhere(userId, requesterRole),
     include: ruleInclude,
     orderBy: { nextRunDate: 'asc' },
   });

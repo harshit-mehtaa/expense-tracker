@@ -20,7 +20,7 @@ vi.mock('../config/prisma', () => {
 });
 
 import { prisma } from '../config/prisma';
-import { resolveTargetUserId, resolveWriteUserId, ownerScopedWhere } from '../utils/resolveTargetUserId';
+import { resolveTargetUserId, resolveWriteUserId, ownerScopedWhere, ownerListWhere } from '../utils/resolveTargetUserId';
 import { AppError } from '../utils/AppError';
 import type { Request } from 'express';
 
@@ -164,5 +164,23 @@ describe('ownerScopedWhere', () => {
     expect(ownerScopedWhere('row-1', MEMBER_ID, 'admin')).toEqual({ id: 'row-1', userId: MEMBER_ID });
     expect(ownerScopedWhere('row-1', MEMBER_ID, '')).toEqual({ id: 'row-1', userId: MEMBER_ID });
     expect(ownerScopedWhere('row-1', MEMBER_ID, 'SUPERUSER')).toEqual({ id: 'row-1', userId: MEMBER_ID });
+  });
+});
+
+describe('ownerListWhere', () => {
+  it('scopes to the chosen member for an admin', () => {
+    expect(ownerListWhere('u2', 'ADMIN')).toEqual({ userId: 'u2' });
+  });
+
+  it('scopes a member to themselves', () => {
+    expect(ownerListWhere('m1', 'MEMBER')).toEqual({ userId: 'm1' });
+  });
+
+  it('lists every active family member for an admin with no member chosen', () => {
+    expect(ownerListWhere(undefined, 'ADMIN')).toEqual({ user: { isActive: true, deletedAt: null } });
+  });
+
+  it('refuses a non-admin with no member rather than returning no filter', () => {
+    expect(() => ownerListWhere(undefined, 'MEMBER')).toThrow(AppError);
   });
 });

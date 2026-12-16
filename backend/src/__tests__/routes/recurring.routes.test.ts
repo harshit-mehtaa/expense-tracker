@@ -28,6 +28,7 @@ vi.mock('../../services/recurringService', () => ({
   updateRecurringRule: vi.fn(),
   deleteRecurringRule: vi.fn(),
   generateDueRecurringTransactions: vi.fn(),
+  generateDueRecurringTransactionsForAllUsers: vi.fn(),
 }));
 
 vi.mock('../../services/auditService', () => ({ recordAuditLog: vi.fn() }));
@@ -57,6 +58,7 @@ const createMock = svc.createRecurringRule as ReturnType<typeof vi.fn>;
 const updateMock = svc.updateRecurringRule as ReturnType<typeof vi.fn>;
 const deleteMock = svc.deleteRecurringRule as ReturnType<typeof vi.fn>;
 const generateMock = svc.generateDueRecurringTransactions as ReturnType<typeof vi.fn>;
+const generateAllMock = svc.generateDueRecurringTransactionsForAllUsers as ReturnType<typeof vi.fn>;
 const findFirstMock = prisma.user.findFirst as ReturnType<typeof vi.fn>;
 
 const MOCK_RULE = {
@@ -82,6 +84,10 @@ beforeEach(() => {
   updateMock.mockResolvedValue(MOCK_RULE);
   deleteMock.mockResolvedValue(undefined);
   generateMock.mockResolvedValue({ generated: 2 });
+  generateAllMock.mockResolvedValue({
+    generated: 3, usersProcessed: 2,
+    byUser: [{ userId: 'admin-id', generated: 1 }, { userId: VALID_TARGET_ID, generated: 2 }],
+  });
   findFirstMock.mockResolvedValue({ id: VALID_TARGET_ID });
 });
 
@@ -91,19 +97,19 @@ describe('GET /api/recurring — member scoping', () => {
   it('MEMBER: calls listRecurringRules with own userId, ignores ?targetUserId', async () => {
     const res = await request(app).get(`/api/recurring?targetUserId=${VALID_TARGET_ID}`);
     expect(res.status).toBe(200);
-    expect(listMock).toHaveBeenCalledWith('u1');
+    expect(listMock).toHaveBeenCalledWith('u1', 'MEMBER');
   });
 
-  it('ADMIN: no ?targetUserId — calls with admin own userId', async () => {
+  it('ADMIN: no ?targetUserId ("Everyone") — lists the whole family', async () => {
     const res = await request(adminApp).get('/api/recurring');
     expect(res.status).toBe(200);
-    expect(listMock).toHaveBeenCalledWith('admin-id');
+    expect(listMock).toHaveBeenCalledWith(undefined, 'ADMIN');
   });
 
   it('ADMIN: valid ?targetUserId, user exists — calls with targetUserId', async () => {
     const res = await request(adminApp).get(`/api/recurring?targetUserId=${VALID_TARGET_ID}`);
     expect(res.status).toBe(200);
-    expect(listMock).toHaveBeenCalledWith(VALID_TARGET_ID);
+    expect(listMock).toHaveBeenCalledWith(VALID_TARGET_ID, 'ADMIN');
   });
 
   it('ADMIN: invalid CUID format — returns 400', async () => {
@@ -132,7 +138,7 @@ describe('GET /api/recurring', () => {
 
   it('calls service with userId', async () => {
     await request(app).get('/api/recurring');
-    expect(listMock).toHaveBeenCalledWith('u1');
+    expect(listMock).toHaveBeenCalledWith('u1', 'MEMBER');
   });
 });
 
@@ -224,5 +230,32 @@ describe('POST /api/recurring/generate', () => {
       action: 'GENERATE',
       newValue: expect.objectContaining({ userId: VALID_TARGET_ID, generated: 2 }),
     }));
+  });
+
+  it('ADMIN with no member ("Everyone") runs every family member\'s due rules, one audit row each', async () => {
+    const res = await request(adminApp).post('/api/recurring/generate');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ generated: 3 });
+    expect(generateMock).not.toHaveBeenCalled();
+    expect(recordAuditLog).toHaveBeenCalledTimes(2);
+    expect(recordAuditLog).toHaveBeenCalledWith(expect.objectContaining({
+      performedByUserId: 'admin-id',
+      action: 'GENERATE',
+      entityId: VALID_TARGET_ID,
+      newValue: { userId: VALID_TARGET_ID, generated: 2 },
+    }));
+  });
+
+  it('ADMIN with no member writes no audit row when nothing was due', async () => {
+    generateAllMock.mockResolvedValue({ generated: 0, usersProcessed: 2, byUser: [] });
+    const res = await request(adminApp).post('/api/recurring/generate');
+    expect(res.body.data).toEqual({ generated: 0 });
+    expect(recordAuditLog).not.toHaveBeenCalled();
+  });
+
+  it('ADMIN with ?userId= (the alias) runs that member only', async () => {
+    await request(adminApp).post(`/api/recurring/generate?userId=${VALID_TARGET_ID}`);
+    expect(generateMock).toHaveBeenCalledWith(VALID_TARGET_ID);
+    expect(generateAllMock).not.toHaveBeenCalled();
   });
 });

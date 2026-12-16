@@ -50,3 +50,19 @@ export function ownerScopedWhere(
 ): { id: string; userId?: string } {
   return requesterRole === 'ADMIN' ? { id } : { id, userId: requesterId };
 }
+
+/**
+ * The owner filter for a list. An admin with no member chosen ("Everyone") sees every
+ * active family member's rows; with a member chosen, that member's; anyone else, their own.
+ *
+ * It throws rather than return an empty filter: Prisma drops `userId: undefined`, so a
+ * caller that lost the member would otherwise list every row in the database.
+ */
+export function ownerListWhere(
+  userId: string | undefined,
+  requesterRole: string,
+): { userId: string } | { user: { isActive: true; deletedAt: null } } {
+  if (userId) return { userId };
+  if (requesterRole === 'ADMIN') return { user: { isActive: true, deletedAt: null } };
+  throw AppError.forbidden('A member can only list their own records');
+}

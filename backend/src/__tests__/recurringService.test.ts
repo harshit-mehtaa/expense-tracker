@@ -120,7 +120,7 @@ const MOCK_RULE = {
 describe('listRecurringRules', () => {
   it('queries by userId with include and orderBy nextRunDate', async () => {
     ruleMock.findMany.mockResolvedValue([MOCK_RULE]);
-    const result = await listRecurringRules('u1');
+    const result = await listRecurringRules('u1', 'MEMBER');
     expect(ruleMock.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { userId: 'u1' },
@@ -128,6 +128,20 @@ describe('listRecurringRules', () => {
       }),
     );
     expect(result).toHaveLength(1);
+  });
+
+  it('lists every active family member\'s rules for an admin with no member chosen', async () => {
+    ruleMock.findMany.mockResolvedValue([MOCK_RULE]);
+    await listRecurringRules(undefined, 'ADMIN');
+    expect(ruleMock.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { user: { isActive: true, deletedAt: null } } }),
+    );
+  });
+
+  it('refuses a non-admin with no member instead of listing everyone', async () => {
+    ruleMock.findMany.mockClear();
+    await expect(listRecurringRules(undefined, 'MEMBER')).rejects.toBeInstanceOf(AppError);
+    expect(ruleMock.findMany).not.toHaveBeenCalled();
   });
 });
 

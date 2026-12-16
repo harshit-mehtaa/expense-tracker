@@ -1362,7 +1362,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     expect(screen.queryByText(/Showing your own data/)).toBeNull();
   });
 
-  it('with nobody chosen, Recurring and Import say they show the admin\'s own data; Transactions does not; picking a member clears it', async () => {
+  it('with nobody chosen, only Import says it shows the admin\'s own data; Transactions and Recurring are family-wide; picking a member clears it', async () => {
     const user = userEvent.setup();
     renderPage(<TransactionsPage />, { route: '/transactions', handlers: txHandlers(), memberSwitch: true });
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
@@ -1373,9 +1373,8 @@ describe('Transactions page — member filter persists across tabs', () => {
 
     await user.click(screen.getByRole('tab', { name: /^recurring\b/i }));
     await screen.findByRole('heading', { level: 2, name: 'Recurring' });
-    // Recurring can't express true family-wide scope (backend falls back to the
-    // admin's own data when unselected) — the page must say so, not lie.
-    expect(screen.getByText(/Showing your own data: recurring rules belong to one person\./)).toBeInTheDocument();
+    // Recurring lists the whole family under "Everyone", so no own-data note.
+    expect(screen.queryByText(/Showing your own data/)).toBeNull();
 
     await user.click(screen.getByRole('tab', { name: /^import$/i }));
     expect(await screen.findByText(/Showing your own data: a statement goes into one person’s accounts\./)).toBeInTheDocument();
