@@ -411,3 +411,31 @@ describe('Gold page — recording a sale', () => {
     expect(within(table()).getByRole('button', { name: 'Delete Wedding bangles' })).toBeInTheDocument();
   });
 });
+
+describe('Gold page — deleting a holding', () => {
+  it('goes straight away when no payment is linked to it, and warns first when some are', async () => {
+    const user = userEvent.setup();
+    const deleted: string[] = [];
+    let count = 0;
+    renderPage(<GoldPage />, {
+      route: '/gold',
+      user: MEMBER_USER,
+      handlers: [
+        http.get(url('/transactions/asset-link-count'), () => HttpResponse.json({ data: { count } })),
+        http.delete(url('/investments/gold/g-1'), () => { deleted.push('g-1'); return HttpResponse.json({ data: null }); }),
+        ...goldHandlers(),
+      ],
+    });
+    await screen.findByRole('table');
+    await user.click(within(table()).getByRole('button', { name: 'Delete Wedding bangles' }));
+    await waitFor(() => expect(deleted).toEqual(['g-1']));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    count = 4;
+    await user.click(within(table()).getByRole('button', { name: 'Delete Wedding bangles' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete Wedding bangles?' });
+    expect(dialog).toHaveTextContent('4 linked payments will count as spending again');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(deleted).toEqual(['g-1', 'g-1']));
+  });
+});

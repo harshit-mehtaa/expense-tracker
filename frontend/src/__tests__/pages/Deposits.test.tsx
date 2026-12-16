@@ -113,6 +113,7 @@ describe('Deposits panel — your deposits', () => {
     renderPage(panel(), {
       handlers: [
         ...depositHandlers(),
+        http.get(url('/transactions/asset-link-count'), () => HttpResponse.json({ data: { count: 0 } })),
         http.delete(url('/investments/rd/rd-1'), () => { deleted = 'rd-1'; return HttpResponse.json({ data: null }); }),
       ],
     });
@@ -120,7 +121,35 @@ describe('Deposits panel — your deposits', () => {
     const [trigger] = await screen.findAllByRole('button', { name: 'Actions for ICICI Bank RD' });
     await user.click(trigger);
     await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Delete' }));
+    // No payments are linked to it: nothing to warn about, so it goes straight away.
     await waitFor(() => expect(deleted).toBe('rd-1'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('warns that linked payments count as spending again before deleting a deposit they pay into', async () => {
+    const user = userEvent.setup();
+    let deleted = '';
+    let asked = '';
+    renderPage(panel(), {
+      handlers: [
+        ...depositHandlers(),
+        http.get(url('/transactions/asset-link-count'), ({ request }) => {
+          asked = new URL(request.url).search;
+          return HttpResponse.json({ data: { count: 3 } });
+        }),
+        http.delete(url('/investments/fd/fd-1'), () => { deleted = 'fd-1'; return HttpResponse.json({ data: null }); }),
+      ],
+    });
+    const [trigger] = await screen.findAllByRole('button', { name: 'Actions for HDFC Bank FD' });
+    await user.click(trigger);
+    await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete HDFC Bank FD?' });
+    expect(asked).toBe('?kind=FIXED_DEPOSIT&id=fd-1');
+    expect(dialog).toHaveTextContent('3 linked payments will count as spending again');
+    expect(deleted).toBe('');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(deleted).toBe('fd-1'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });
 

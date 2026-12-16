@@ -36,6 +36,10 @@ vi.mock('../../services/transactionService', () => ({
   updateTransactionLoanLink: vi.fn(),
   removeTransactionLoanLink: vi.fn(),
   linkTransactionsToLoan: vi.fn(),
+  updateTransactionAssetLink: vi.fn(),
+  removeTransactionAssetLink: vi.fn(),
+  getAssetLinkOptions: vi.fn(),
+  countAssetLinkedPayments: vi.fn(),
   updateTransactionRefundLink: vi.fn(),
   removeTransactionRefundLink: vi.fn(),
   softDeleteTransaction: vi.fn(),
@@ -90,6 +94,10 @@ const counterpartCandidatesMock = txSvc.getTransferCounterpartCandidates as Retu
 const assignMock = txSvc.assignAccountToTransactions as ReturnType<typeof vi.fn>;
 const updateLoanLinkMock = txSvc.updateTransactionLoanLink as ReturnType<typeof vi.fn>;
 const removeLoanLinkMock = txSvc.removeTransactionLoanLink as ReturnType<typeof vi.fn>;
+const updateAssetLinkMock = txSvc.updateTransactionAssetLink as ReturnType<typeof vi.fn>;
+const removeAssetLinkMock = txSvc.removeTransactionAssetLink as ReturnType<typeof vi.fn>;
+const assetOptionsMock = txSvc.getAssetLinkOptions as ReturnType<typeof vi.fn>;
+const assetCountMock = txSvc.countAssetLinkedPayments as ReturnType<typeof vi.fn>;
 const bulkLoanLinkMock = txSvc.linkTransactionsToLoan as ReturnType<typeof vi.fn>;
 const auditMock = recordAuditLog as ReturnType<typeof vi.fn>;
 const userFindFirstMock = (prisma as any).user.findFirst as ReturnType<typeof vi.fn>;
@@ -136,6 +144,8 @@ beforeEach(() => {
   removePolicyLinkMock.mockResolvedValue({ ...MOCK_TX, insurancePolicyId: null });
   updateLoanLinkMock.mockResolvedValue({ ...MOCK_TX, loanId: 'clm1234567890abcdefghij' });
   removeLoanLinkMock.mockResolvedValue({ ...MOCK_TX, loanId: null });
+  updateAssetLinkMock.mockResolvedValue({ ...MOCK_TX, fixedDepositId: 'clm1234567890abcdefghij', categoryId: null });
+  removeAssetLinkMock.mockResolvedValue({ ...MOCK_TX, fixedDepositId: null });
   updateRefundLinkMock.mockResolvedValue({ ...MOCK_TX, refundForTransactionId: 'clm1234567890abcdefghij' });
   removeRefundLinkMock.mockResolvedValue({ ...MOCK_TX, refundForTransactionId: null });
   softDeleteMock.mockResolvedValue(undefined);
@@ -250,6 +260,9 @@ describe('GET /api/transactions', () => {
     const id = 'cmxomg13x001wd0ge66hrvjvl';
     await request(makeApp()).get(`/api/transactions?loanId=${id}&sipId=${id}&insurancePolicyId=${id}&subscriptionId=${id}`);
     expect(getTransactionsMock.mock.calls[0][2]).toMatchObject({ loanId: id, sipId: id, insurancePolicyId: id, subscriptionId: id });
+    const holdings = { investmentId: id, fixedDepositId: id, recurringDepositId: id, goldHoldingId: id, realEstateId: id };
+    await request(makeApp()).get(`/api/transactions?${new URLSearchParams(holdings)}`);
+    expect(getTransactionsMock.mock.calls[1][2]).toMatchObject(holdings);
     const bad = await request(makeApp()).get('/api/transactions?loanId=abc');
     expect(bad.status).toBe(422);
   });
@@ -707,6 +720,52 @@ describe('PUT /api/transactions/:id/loan-link', () => {
     const res = await request(makeApp()).put('/api/transactions/tx-1/loan-link').send({ loanId: 'bad' });
     expect(res.status).toBe(422);
     expect(updateLoanLinkMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('holding links: /:id/asset-link, /:id/asset-link-options, /asset-link-count', () => {
+  const HOLDING = 'clm1234567890abcdefghij';
+
+  it('PUT links the row as the requester and records the change', async () => {
+    const body = { kind: 'FIXED_DEPOSIT', id: HOLDING };
+    const res = await request(makeApp()).put('/api/transactions/tx-1/asset-link').send(body);
+    expect(res.status).toBe(200);
+    expect(updateAssetLinkMock).toHaveBeenCalledWith('tx-1', 'admin-id', 'ADMIN', body);
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'UPDATE', entityType: 'Transaction', oldValue: MOCK_TX,
+      newValue: expect.objectContaining({ fixedDepositId: HOLDING }),
+    }));
+  });
+
+  it('PUT refuses an unknown kind or a malformed id with 422', async () => {
+    expect((await request(makeApp()).put('/api/transactions/tx-1/asset-link').send({ kind: 'CAR', id: HOLDING })).status).toBe(422);
+    expect((await request(makeApp()).put('/api/transactions/tx-1/asset-link').send({ kind: 'GOLD', id: 'bad' })).status).toBe(422);
+    expect(updateAssetLinkMock).not.toHaveBeenCalled();
+  });
+
+  it('DELETE unlinks the row and records the change', async () => {
+    const res = await request(makeMemberApp()).delete('/api/transactions/tx-1/asset-link');
+    expect(res.status).toBe(200);
+    expect(removeAssetLinkMock).toHaveBeenCalledWith('tx-1', 'member-id', 'MEMBER');
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({ newValue: expect.objectContaining({ fixedDepositId: null }) }));
+  });
+
+  it('GET options returns what the row can be linked to', async () => {
+    assetOptionsMock.mockResolvedValue({ GOLD: [] });
+    const res = await request(makeMemberApp()).get('/api/transactions/tx-1/asset-link-options');
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ GOLD: [] });
+    expect(assetOptionsMock).toHaveBeenCalledWith('tx-1', 'member-id', 'MEMBER');
+  });
+
+  it('GET count answers for one holding (not taken by GET /:id) and validates the query', async () => {
+    assetCountMock.mockResolvedValue(4);
+    const res = await request(makeMemberApp()).get(`/api/transactions/asset-link-count?kind=GOLD&id=${HOLDING}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ count: 4 });
+    expect(assetCountMock).toHaveBeenCalledWith('GOLD', HOLDING, 'member-id', 'MEMBER');
+    expect(getByIdMock).not.toHaveBeenCalled();
+    expect((await request(makeMemberApp()).get('/api/transactions/asset-link-count?kind=GOLD')).status).toBe(422);
   });
 });
 

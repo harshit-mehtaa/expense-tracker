@@ -56,11 +56,16 @@ beforeEach(() => {
 // ─── where-builders ───────────────────────────────────────────────────────────
 
 describe('reportingTransactionWhere', () => {
-  it('always excludes soft-deleted rows, transfer legs, and SIP-generated rows', () => {
+  it('always excludes soft-deleted rows, transfer legs, and invested rows (SIP debits, payments into a holding)', () => {
     expect(reportingTransactionWhere()).toEqual({
       deletedAt: null,
       transferPairId: null,
       sipId: null,
+      investmentId: null,
+      fixedDepositId: null,
+      recurringDepositId: null,
+      goldHoldingId: null,
+      realEstateId: null,
     });
   });
 
@@ -84,6 +89,11 @@ describe('reportingIncomeWhere', () => {
       deletedAt: null,
       transferPairId: null,
       sipId: null,
+      investmentId: null,
+      fixedDepositId: null,
+      recurringDepositId: null,
+      goldHoldingId: null,
+      realEstateId: null,
       date: DATE_FILTER,
       type: 'INCOME',
       refundForTransactionId: null,
@@ -104,15 +114,32 @@ describe('reportingExpenseWhere', () => {
 });
 
 describe('reportingRefundWhere', () => {
-  it('selects only INCOME rows that DO point at an original transaction', () => {
+  it('selects only INCOME rows that DO point at an original transaction, and not one that was invested', () => {
     expect(reportingRefundWhere(USER_FILTER, DATE_FILTER)).toEqual({
       userId: 'u1',
       deletedAt: null,
       transferPairId: null,
       sipId: null,
+      investmentId: null,
+      fixedDepositId: null,
+      recurringDepositId: null,
+      goldHoldingId: null,
+      realEstateId: null,
       date: DATE_FILTER,
       type: 'INCOME',
       refundForTransactionId: { not: null },
+      AND: [{
+        refundFor: {
+          is: {
+            sipId: null,
+            investmentId: null,
+            fixedDepositId: null,
+            recurringDepositId: null,
+            goldHoldingId: null,
+            realEstateId: null,
+          },
+        },
+      }],
     });
   });
 

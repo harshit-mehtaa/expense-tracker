@@ -78,7 +78,7 @@ const txExtras = () => [
   })),
   http.get(url('/dashboard/daily-spend'), () => HttpResponse.json({ data: { month: '2026-12', days: new Array(31).fill(0), total: 0 } })),
   http.get(url('/dashboard/flow-breakdown'), () => HttpResponse.json({
-    data: { fy: '2026-27', month: null, emi: 0, prepayments: 0, premiums: 0, advanceTax: null, transfersOut: 0, sipInvested: 0 },
+    data: { fy: '2026-27', month: null, emi: 0, prepayments: 0, premiums: 0, advanceTax: null, transfersOut: 0, sipInvested: 0, assetInvested: 0 },
   })),
   http.get(url('/subscriptions'), () => HttpResponse.json({ data: [] })),
 ];
@@ -2581,6 +2581,174 @@ describe('Transactions page — loan links', () => {
   });
 });
 
+describe('Transactions page — holding links', () => {
+  const INVESTED = {
+    ...TX, id: 'tx-3', description: 'FD top-up', categoryId: null, category: null,
+    fixedDepositId: 'fd-1', fixedDeposit: { id: 'fd-1', bankName: 'HDFC Bank', principalAmount: '100000' },
+  };
+  const OPTIONS = {
+    INVESTMENT: [{ id: 'inv-1', name: 'Nifty ETF', detail: 'ETF', closed: false }],
+    FIXED_DEPOSIT: [
+      { id: 'fd-1', name: 'HDFC Bank', detail: '₹1,00,000 deposit', closed: false },
+      { id: 'fd-2', name: 'SBI', detail: '₹50,000 deposit', closed: true },
+    ],
+    RECURRING_DEPOSIT: [],
+    GOLD: [{ id: 'gold-1', name: 'Sovereign gold bond', detail: null, closed: true }],
+    REAL_ESTATE: [],
+  };
+
+  function setup(transactions: unknown[], extra: any[] = []) {
+    const seen: { method: string; path: string; body: unknown }[] = [];
+    const record = (data: unknown) => async ({ request }: { request: Request }) => {
+      const text = await request.text();
+      seen.push({ method: request.method, path: new URL(request.url).pathname, body: text ? JSON.parse(text) : undefined });
+      return HttpResponse.json({ data });
+    };
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        ...extra,
+        http.get(url('/transactions/:id/asset-link-options'), () => HttpResponse.json({ data: OPTIONS })),
+        http.put(url('/transactions/:id/asset-link'), record({ id: 'tx-1' })),
+        http.delete(url('/transactions/:id/asset-link'), record({ id: 'tx-3' })),
+        ...txHandlers({ transactions }),
+      ],
+    });
+    return seen;
+  }
+
+  async function openAssetDialog(user: ReturnType<typeof userEvent.setup>, card: RegExp, description = 'Grocery run') {
+    const pane = await openDetails(user, description);
+    await user.click(within(pane).getByRole('button', { name: card }));
+    return screen.findByRole('dialog', { name: /investment/i });
+  }
+
+  it('shows a payment into a holding as invested: no category needed, and no other link offered', async () => {
+    const user = userEvent.setup();
+    setup([INVESTED]);
+    expect((await screen.findAllByText(/Fixed deposit · HDFC Bank/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Needs a category', { ignore: 'button, button *' })).toBeNull();
+    const pane = await openDetails(user, 'FD top-up');
+    expect(within(pane).getByText('Invested: Fixed deposit · HDFC Bank')).toBeInTheDocument();
+    expect(within(pane).getByText('Invested · no category')).toBeInTheDocument();
+    expect(within(pane).getByRole('button', { name: /^Change investment link/ })).toBeInTheDocument();
+    for (const other of [/^Transfer between/, /^SIP investment/, /^Loan EMI/, /^Insurance premium/, /refund/i]) {
+      expect(within(pane).queryByRole('button', { name: other })).toBeNull();
+    }
+  });
+
+  it('links an expense from "Mark as": any kind, matured and sold holdings too', async () => {
+    const user = userEvent.setup();
+    const seen = setup([TX]);
+    const dialog = await openAssetDialog(user, /^Investment or deposit/);
+    expect(within(dialog).getByText(/Counts as invested, not spending/)).toBeInTheDocument();
+    const holding = within(dialog).getByRole('combobox', { name: 'Holding' });
+    await within(holding).findByRole('option', { name: 'Nifty ETF · ETF' });
+    expect(within(dialog).getByRole('button', { name: 'Save Link' })).toBeDisabled();
+
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Kind' }), 'GOLD');
+    expect(within(holding).getByRole('option', { name: 'Sovereign gold bond (sold)' })).toBeInTheDocument();
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Kind' }), 'FIXED_DEPOSIT');
+    expect(within(holding).getByRole('option', { name: 'SBI · ₹50,000 deposit (matured)' })).toBeInTheDocument();
+    await user.selectOptions(holding, 'fd-2');
+    await user.click(within(dialog).getByRole('button', { name: 'Save Link' }));
+
+    expect(await screen.findByText('Linked as invested')).toBeInTheDocument();
+    expect(seen).toEqual([{ method: 'PUT', path: '/transactions/tx-1/asset-link', body: { kind: 'FIXED_DEPOSIT', id: 'fd-2' } }]);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /investment/i })).toBeNull());
+  });
+
+  it('says when the member has nothing of that kind', async () => {
+    const user = userEvent.setup();
+    setup([TX]);
+    const dialog = await openAssetDialog(user, /^Investment or deposit/);
+    await within(within(dialog).getByRole('combobox', { name: 'Holding' })).findByRole('option', { name: 'Nifty ETF · ETF' });
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Kind' }), 'REAL_ESTATE');
+    expect(within(dialog).getByText('No property on record for this member yet.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('combobox', { name: 'Holding' })).toBeDisabled();
+  });
+
+  it('changes or removes an existing link', async () => {
+    const user = userEvent.setup();
+    const seen = setup([INVESTED]);
+    const dialog = await openAssetDialog(user, /^Change investment link/, 'FD top-up');
+    expect(within(dialog).getByText('Currently: Fixed deposit · HDFC Bank')).toBeInTheDocument();
+    // Re-saving the holding it is already on is not a change.
+    await within(within(dialog).getByRole('combobox', { name: 'Holding' })).findByRole('option', { name: 'HDFC Bank · ₹1,00,000 deposit' });
+    expect(within(dialog).getByRole('combobox', { name: 'Holding' })).toHaveValue('fd-1');
+    expect(within(dialog).getByRole('button', { name: 'Save Link' })).toBeDisabled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Remove Link' }));
+    expect(await screen.findByText('Investment link removed')).toBeInTheDocument();
+    expect(seen).toEqual([{ method: 'DELETE', path: '/transactions/tx-3/asset-link', body: undefined }]);
+  });
+
+  it('says why a link or an unlink failed and keeps the dialog open', async () => {
+    const user = userEvent.setup();
+    setup([TX, INVESTED], [
+      http.put(url('/transactions/:id/asset-link'), () => HttpResponse.json({ message: 'Fixed deposit not found' }, { status: 404 })),
+      http.delete(url('/transactions/:id/asset-link'), () => HttpResponse.json({ message: 'Nope' }, { status: 400 })),
+    ]);
+    let dialog = await openAssetDialog(user, /^Investment or deposit/);
+    const holding = within(dialog).getByRole('combobox', { name: 'Holding' });
+    await within(holding).findByRole('option', { name: 'Nifty ETF · ETF' });
+    await user.selectOptions(holding, 'inv-1');
+    await user.click(within(dialog).getByRole('button', { name: 'Save Link' }));
+    expect(await screen.findByText('Could not link the payment')).toBeInTheDocument();
+    expect(screen.getAllByText('Fixed deposit not found').length).toBeGreaterThan(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    dialog = await openAssetDialog(user, /^Change investment link/, 'FD top-up');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove Link' }));
+    expect(await screen.findByText('Could not remove the link')).toBeInTheDocument();
+  });
+
+  it('its Edit dialog takes no category while it stays an expense, and saves without one', async () => {
+    const user = userEvent.setup();
+    let body: any;
+    setup([INVESTED], [http.put(url('/transactions/tx-3'), async ({ request }) => {
+      body = await request.json();
+      return HttpResponse.json({ data: INVESTED });
+    })]);
+    const pane = await openDetails(user, 'FD top-up');
+    await user.click(within(pane).getByRole('button', { name: 'Edit transaction' }));
+    const dialog = (await screen.findByRole('heading', { name: 'Edit Transaction' })).closest('[role="dialog"]') as HTMLElement;
+    expect(within(dialog).getByText('Invested · no category')).toBeInTheDocument();
+    // Turned into income it loses the link, so a category is offered again.
+    const type = within(dialog).getByDisplayValue('Expense');
+    await user.selectOptions(type, 'INCOME');
+    expect(within(dialog).queryByText('Invested · no category')).toBeNull();
+    await user.selectOptions(type, 'EXPENSE');
+    await user.click(within(dialog).getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(body).toBeDefined());
+    expect(body.categoryId ?? null).toBeNull();
+  });
+
+  it('bulk: a payment into a holding cannot be picked', async () => {
+    const user = userEvent.setup();
+    setup([TX, INVESTED]);
+    await screen.findAllByText('FD top-up');
+    await user.click(screen.getByRole('button', { name: 'Select' }));
+    expect(screen.queryByRole('checkbox', { name: 'Select FD top-up' })).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: 'Select all on this page' }));
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+  });
+
+  it('a refund cannot be tied to a SIP payment or a payment into a holding', async () => {
+    const user = userEvent.setup();
+    const CREDIT = { ...TX, id: 'tx-9', description: 'Cashback credit', type: 'INCOME', amount: '500', categoryId: null, category: null };
+    const SIP_DEBIT = { ...TX, id: 'tx-4', description: 'SIP debit', sipId: 'sip-1', sip: { fundName: 'Flexi Cap' } };
+    setup([CREDIT, TX, INVESTED, SIP_DEBIT]);
+    const pane = await openDetails(user, 'Cashback credit');
+    await user.click(within(pane).getByRole('button', { name: /^Mark as refund/ }));
+    // The refund dialog's one picker: the original expense.
+    const picker = (await screen.findByRole('option', { name: /Select original expense|Loading expenses/ })).closest('select')!;
+    await within(picker).findByRole('option', { name: /Grocery run/ });
+    expect(within(picker).queryByRole('option', { name: /FD top-up/ })).toBeNull();
+    expect(within(picker).queryByRole('option', { name: /SIP debit/ })).toBeNull();
+  });
+});
+
 describe('Transactions page — Reports drill-down to linked payments', () => {
   function setup(route: InitialEntry, paid: number | null = 84000) {
     const lists: URLSearchParams[] = [];
@@ -3322,7 +3490,7 @@ describe('Transactions page — stat tiles', () => {
           http.get(url('/dashboard/flow-breakdown'), ({ request }) => {
             asked.push(`flow:${new URL(request.url).searchParams.get('month')}`);
             return HttpResponse.json({
-              data: { fy: '2026-27', month: '2026-12', emi: 61810, prepayments: 0, premiums: 0, advanceTax: null, transfersOut: 100000, sipInvested: 55000 },
+              data: { fy: '2026-27', month: '2026-12', emi: 61810, prepayments: 0, premiums: 0, advanceTax: null, transfersOut: 100000, sipInvested: 40000, assetInvested: 15000 },
             });
           }),
           ...statHandlers([]),

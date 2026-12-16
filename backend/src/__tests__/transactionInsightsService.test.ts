@@ -112,7 +112,10 @@ describe('getTransactionSummary', () => {
   it('uncategorized: refunds of uncategorized expenses, not of linked EMIs, premiums or SIP debits (the list leaves those out)', async () => {
     await getTransactionSummary('admin', 'ADMIN', { uncategorized: true });
     expect(tx.findMany.mock.calls[1][0].where.AND[0].refundFor).toEqual({
-      is: { categoryId: null, loanId: null, insurancePolicyId: null, sipId: null },
+      is: {
+        categoryId: null, loanId: null, insurancePolicyId: null, sipId: null,
+        investmentId: null, fixedDepositId: null, recurringDepositId: null, goldHoldingId: null, realEstateId: null,
+      },
     });
   });
 });

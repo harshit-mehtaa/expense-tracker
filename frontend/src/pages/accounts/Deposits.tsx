@@ -25,7 +25,8 @@ import { cn } from '@/lib/utils';
 import { DepositCalculator } from './DepositCalculator';
 import { AddDepositDialog } from '@/components/accounts/AddDepositDialog';
 import { MASKED, dateOf, rupees, tenureLabel } from './display';
-import { invalidateNetWorth } from '@/lib/queryInvalidation';
+import { invalidateNetWorth, invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
+import { useHoldingDelete } from '@/components/shared/DeleteHoldingDialog';
 import { ModalScope } from '@/hooks/useModal';
 
 // Fixed and recurring deposits: the last section of Accounts & deposits. They used to be FD and RD tabs on Investments; the reskin files them with
@@ -123,14 +124,18 @@ export function DepositsPanel({ viewUserId, isViewingFamilyWide, adding, onAddin
   // Deposits count toward net worth, and a tax-saver FD toward the 80C tracker
   // (investmentService / taxService), so those refresh too.
   const refreshNetWorth = () => invalidateNetWorth(qc);
+  const refreshLinked = () => invalidateTransactionMutationCaches(qc, { includeAccountsAndLoans: false });
   const deleteFD = useMutation({
     mutationFn: investmentsApi.deleteFD,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['fds'] }); qc.invalidateQueries({ queryKey: ['tax-80c'] }); refreshNetWorth(); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['fds'] }); qc.invalidateQueries({ queryKey: ['tax-80c'] }); refreshNetWorth(); refreshLinked(); },
   });
   const deleteRD = useMutation({
     mutationFn: (id: string) => investmentsApi.deleteRD(id),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['rds'] }); refreshNetWorth(); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['rds'] }); refreshNetWorth(); refreshLinked(); },
   });
+  // Payments linked to a deleted deposit count as spending again: warn first, refresh after.
+  const fdDelete = useHoldingDelete('FIXED_DEPOSIT', (id) => deleteFD.mutate(id));
+  const rdDelete = useHoldingDelete('RECURRING_DEPOSIT', (id) => deleteRD.mutate(id));
 
   const memberById = new Map(members.map((m) => [m.id, m]));
   const colors = buildMemberColorMap(members);
@@ -191,7 +196,7 @@ export function DepositsPanel({ viewUserId, isViewingFamilyWide, adding, onAddin
       maturity: dateOf(d.maturityDate),
       ended: active ? undefined : STATUS_WORD[d.status] ?? d.status,
       edit: () => setEditing(kind === 'FD' ? { kind, deposit: fd } : { kind, deposit: rd }),
-      remove: () => (kind === 'FD' ? deleteFD.mutate(d.id) : deleteRD.mutate(d.id)),
+      remove: () => void (kind === 'FD' ? fdDelete : rdDelete).request(d.id, `${d.bankName} ${kind}`),
     };
   };
   // Running deposits first, soonest to mature first.
@@ -211,6 +216,8 @@ export function DepositsPanel({ viewUserId, isViewingFamilyWide, adding, onAddin
 
   return (
     <section id="deposits" aria-labelledby="deposits-title" className="scroll-mt-6 space-y-5">
+      {fdDelete.dialog}
+      {rdDelete.dialog}
       <SectionHead
         id="deposits-title"
         title="Fixed and recurring deposits"

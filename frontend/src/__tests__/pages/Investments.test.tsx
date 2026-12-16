@@ -435,3 +435,64 @@ describe('Investments page — SIPs card', () => {
     expect(within(card).getByText('No SIP is running')).toBeInTheDocument();
   });
 });
+
+describe('Investments page — deleting a holding payments are linked to', () => {
+  function setup(count: () => Response) {
+    let deleted = '';
+    renderPage(<InvestmentsPage />, {
+      route: '/investments',
+      handlers: [
+        http.get(url('/transactions/asset-link-count'), count),
+        http.delete(url('/investments/inv-1'), () => { deleted = 'inv-1'; return HttpResponse.json({ data: null }); }),
+        ...investmentHandlers(),
+      ],
+    });
+    return () => deleted;
+  }
+
+  it('warns that the one linked payment counts as spending again; Cancel keeps the holding', async () => {
+    const user = userEvent.setup();
+    const deleted = setup(() => HttpResponse.json({ data: { count: 1 } }));
+    await user.click((await screen.findAllByRole('button', { name: 'Delete Axis Bluechip Fund' }))[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Delete Axis Bluechip Fund?' });
+    expect(dialog).toHaveTextContent('1 linked payment will count as spending again');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(deleted()).toBe('');
+  });
+
+  it('a second click while it is still checking does nothing', async () => {
+    const user = userEvent.setup();
+    let asked = 0;
+    let answer: () => void = () => {};
+    const deleted = setup(() => {
+      asked += 1;
+      return new Promise<Response>((resolve) => { answer = () => resolve(HttpResponse.json({ data: { count: 0 } })); }) as any;
+    });
+    const [button] = await screen.findAllByRole('button', { name: 'Delete Axis Bluechip Fund' });
+    await user.click(button);
+    await user.click(button);
+    await waitFor(() => expect(asked).toBe(1));
+    answer();
+    await waitFor(() => expect(deleted()).toBe('inv-1'));
+    expect(asked).toBe(1);
+  });
+
+  it('deletes once confirmed', async () => {
+    const user = userEvent.setup();
+    const deleted = setup(() => HttpResponse.json({ data: { count: 2 } }));
+    await user.click((await screen.findAllByRole('button', { name: 'Delete Axis Bluechip Fund' }))[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Delete Axis Bluechip Fund?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(deleted()).toBe('inv-1'));
+  });
+
+  it('deletes nothing when it cannot check for linked payments, and says so', async () => {
+    const user = userEvent.setup();
+    const deleted = setup(() => HttpResponse.json({ message: 'Investment not found' }, { status: 404 }));
+    await user.click((await screen.findAllByRole('button', { name: 'Delete Axis Bluechip Fund' }))[0]);
+    expect(await screen.findByText('Could not check linked payments')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(deleted()).toBe('');
+  });
+});

@@ -1,5 +1,5 @@
 /**
- * Reports' "Linked payments": per loan, SIP, policy and subscription, the FY's payments,
+ * Reports' "Linked payments": per loan, SIP, holding, policy and subscription, the FY's payments,
  * each row a way into Transactions filtered to exactly those rows.
  */
 import { describe, it, expect } from 'vitest';
@@ -17,6 +17,8 @@ const ITEMS = [
   { kind: 'LOAN', id: 'loan-1', name: 'HDFC Bank', detail: 'HOME', count: 4, total: '160000', prepaid: '100000' },
   { kind: 'LOAN', id: 'loan-2', name: 'SBI', detail: 'CAR', count: 1, total: 30000, prepaid: 0 },
   { kind: 'SIP', id: 'sip-1', name: 'Parag Parikh Flexi Cap', detail: null, count: 12, total: 60000, prepaid: null },
+  { kind: 'FIXED_DEPOSIT', id: 'fd-1', name: 'HDFC Bank', detail: '₹1,00,000 deposit', count: 1, total: 100000, prepaid: null },
+  { kind: 'GOLD', id: 'gold-1', name: 'Sovereign gold bond', detail: null, count: 2, total: 12000, prepaid: null },
   { kind: 'INSURANCE', id: 'pol-1', name: 'Term plan', detail: 'LIC', count: 1, total: 25000, prepaid: null },
   { kind: 'SUBSCRIPTION', id: 'sub-1', name: 'Netflix', detail: null, count: 12, total: 7788, prepaid: null },
 ];
@@ -54,6 +56,12 @@ describe('LinkedPayments', () => {
     expect(within(screen.getByRole('region', { name: 'SIPs' })).getByText('Parag Parikh Flexi Cap')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Insurance' })).getByText('LIC · 1 payment')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Subscriptions' })).getByText('Netflix')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Fixed deposits' })).getByText('₹1,00,000 deposit · 1 payment')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Gold' })).getByText('2 payments')).toBeInTheDocument();
+    // Paid off, then invested (SIPs before holdings), then paid for.
+    const card = screen.getByRole('region', { name: 'Linked payments' });
+    expect(within(card).getAllByRole('region').map((r) => r.getAttribute('aria-label')))
+      .toEqual(['Loans', 'SIPs', 'Fixed deposits', 'Gold', 'Insurance', 'Subscriptions']);
     expect(seen[0].get('fy')).toBe('2026-27');
     expect(seen[0].get('targetUserId')).toBe('m-2');
   });
@@ -77,6 +85,8 @@ describe('LinkedPayments', () => {
     ['loan-1', 'loanId', 'Loan · HDFC Bank', /^HDFC Bank: 4 payments/],
     ['pol-1', 'insurancePolicyId', 'Policy · Term plan', /^Term plan/],
     ['sub-1', 'subscriptionId', 'Subscription · Netflix', /^Netflix/],
+    ['fd-1', 'fixedDepositId', 'Fixed deposit · HDFC Bank', /^HDFC Bank: 1 payment/],
+    ['gold-1', 'goldHoldingId', 'Gold · Sovereign gold bond', /^Sovereign gold bond/],
   ])('links %s by %s', async (id, param, label, name) => {
     setup(() => HttpResponse.json({ data: { fy: '2026-27', month: null, items: ITEMS } }));
     await userEvent.click(await screen.findByRole('button', { name }));
@@ -85,7 +95,7 @@ describe('LinkedPayments', () => {
 
   it('says so when nothing was linked in the year', async () => {
     setup(() => HttpResponse.json({ data: { fy: '2026-27', month: null, items: [] } }));
-    expect(await screen.findByText('No payments linked to a loan, SIP, policy or subscription in FY 26-27')).toBeInTheDocument();
+    expect(await screen.findByText('No payments linked to a loan, SIP, investment, policy or subscription in FY 26-27')).toBeInTheDocument();
   });
 
   it('says it could not load, rather than claiming there is nothing', async () => {

@@ -9,6 +9,13 @@ import { assertCategoryMatchesTransactionType } from './categoryService';
 import { anchorCutoff, formatISTDate, getFYRange, getISTDateBoundary } from '../utils/financialYear';
 import { makeImportHash } from './importService';
 import { buildPaginationArgs, processPaginationResult } from '../utils/pagination';
+import {
+  ASSET_LINKS, ASSET_LINK_SELECT, LINK_FILTER_KEYS, assetLinkOf, clearedAssetLinks, noCategoryLinkNulls,
+  type AssetLinkFields, type AssetLinkKind,
+} from '../utils/transactionLinks';
+import {
+  fixedDepositName, goldName, investmentName, realEstateName, recurringDepositName,
+} from '../utils/holdingNames';
 
 export interface TransactionFilters {
   userId?: string;
@@ -30,15 +37,18 @@ export interface TransactionFilters {
   sort?: string;
   /** Rows still waiting for a category. Transfers are excluded: they never take one. */
   uncategorized?: boolean;
-  /** Rows linked to this loan / SIP / policy / subscription (a Reports drill-down). */
+  /** Rows linked to this loan / SIP / policy / subscription / holding (a Reports drill-down). */
   loanId?: string;
   sipId?: string;
   insurancePolicyId?: string;
   subscriptionId?: string;
+  investmentId?: string;
+  fixedDepositId?: string;
+  recurringDepositId?: string;
+  goldHoldingId?: string;
+  realEstateId?: string;
 }
 
-/** The link filters, one per linkable item; transfers never count as a payment to one. */
-const LINK_FILTERS = ['loanId', 'sipId', 'insurancePolicyId', 'subscriptionId'] as const;
 
 type TransferAccountSummary = {
   bankName: string;
@@ -150,6 +160,7 @@ async function findTransferCounterpartCandidates(
       insurancePolicyId: null,
       refundForTransactionId: null,
       loanId: null,
+      ...clearedAssetLinks(),
     },
     select: {
       id: true,
@@ -234,13 +245,12 @@ export function buildTransactionWhere(
   if (filters.uncategorized) {
     // Takes precedence over a category filter: "no category AND in [...]" could never match.
     // Only rows a category can actually be set on: transfers never take one, and a SIP
-    // debit's category is cleared on purpose (it shows its SIP instead). A loan EMI or an
-    // insurance premium is labelled by what it pays, so it doesn't need one either.
+    // debit's category is cleared on purpose (it shows its SIP instead). A loan EMI, an
+    // insurance premium or a payment into a holding is labelled by what it pays, so it
+    // doesn't need one either.
+    Object.assign(where, noCategoryLinkNulls());
     where.categoryId = null;
     where.transferPairId = null;
-    where.sipId = null;
-    where.loanId = null;
-    where.insurancePolicyId = null;
     where.type = { not: 'TRANSFER' };
   } else if (filters.categoryIds?.length) {
     where.categoryId = { in: filters.categoryIds };
@@ -276,11 +286,63 @@ export function buildTransactionWhere(
 
   // In AND, not as top-level keys: with "Needs a category" (loanId: null) the two must
   // both hold, so the list is empty rather than one filter silently replacing the other.
-  const links = LINK_FILTERS.flatMap((key) => (filters[key] ? [{ [key]: filters[key] }] : []));
+  const links = LINK_FILTER_KEYS.flatMap((key) => (filters[key] ? [{ [key]: filters[key] }] : []));
   if (links.length > 0) where.AND = [...links, { transferPairId: null }];
 
   return where;
 }
+
+/** What a listed or fetched row carries (the audit log's before/after reads this too). */
+const TRANSACTION_INCLUDE = {
+  category: {
+    select: {
+      id: true,
+      name: true,
+      color: true,
+      icon: true,
+      type: true,
+      parentId: true,
+      parent: { select: { id: true, name: true, icon: true, type: true, parentId: true } },
+    },
+  },
+  bankAccount: { select: { bankName: true, accountNumberLast4: true, accountType: true } },
+  sip: { select: { fundName: true, folioNumber: true, monthlyAmount: true, sipDate: true } },
+  sipTransaction: {
+    select: {
+      units: true,
+      nav: true,
+      amount: true,
+      type: true,
+      investment: { select: { name: true } },
+    },
+  },
+  insurancePolicy: { select: { id: true, policyName: true, providerName: true, policyNumber: true, policyType: true, premiumAmount: true } },
+  loan: { select: { id: true, lenderName: true, loanType: true, closedAt: true } },
+  // A prepayment's own payment is locked; the row's menu needs to know.
+  prepaymentPayment: { select: { id: true } },
+  refundFor: {
+    select: {
+      id: true,
+      description: true,
+      amount: true,
+      date: true,
+      categoryId: true,
+      category: { select: { id: true, name: true, icon: true, type: true, parentId: true, parent: { select: { id: true, name: true, icon: true, type: true, parentId: true } } } },
+    },
+  },
+  refunds: {
+    where: { deletedAt: null },
+    orderBy: { date: 'desc' },
+    select: { id: true, amount: true, date: true, description: true },
+  },
+  user: { select: { name: true, colorTag: true } },
+  // A payment into a holding: enough to name it on the row.
+  investment: { select: { id: true, name: true } },
+  fixedDeposit: { select: { id: true, bankName: true } },
+  recurringDeposit: { select: { id: true, bankName: true } },
+  goldHolding: { select: { id: true, type: true, description: true } },
+  realEstate: { select: { id: true, propertyName: true } },
+} satisfies Prisma.TransactionInclude;
 
 export async function getTransactions(
   requesterId: string,
@@ -299,50 +361,7 @@ export async function getTransactions(
   const items = await prisma.transaction.findMany({
     where,
     ...paginationArgs,
-    include: {
-      category: {
-        select: {
-          id: true,
-          name: true,
-          color: true,
-          icon: true,
-          type: true,
-          parentId: true,
-          parent: { select: { id: true, name: true, icon: true, type: true, parentId: true } },
-        },
-      },
-      bankAccount: { select: { bankName: true, accountNumberLast4: true, accountType: true } },
-      sip: { select: { fundName: true, folioNumber: true, monthlyAmount: true, sipDate: true } },
-      sipTransaction: {
-        select: {
-          units: true,
-          nav: true,
-          amount: true,
-          type: true,
-          investment: { select: { name: true } },
-        },
-      },
-      insurancePolicy: { select: { id: true, policyName: true, providerName: true, policyNumber: true, policyType: true, premiumAmount: true } },
-      loan: { select: { id: true, lenderName: true, loanType: true, closedAt: true } },
-      // A prepayment's own payment is locked; the row's menu needs to know.
-      prepaymentPayment: { select: { id: true } },
-      refundFor: {
-        select: {
-          id: true,
-          description: true,
-          amount: true,
-          date: true,
-          categoryId: true,
-          category: { select: { id: true, name: true, icon: true, type: true, parentId: true, parent: { select: { id: true, name: true, icon: true, type: true, parentId: true } } } },
-        },
-      },
-      refunds: {
-        where: { deletedAt: null },
-        orderBy: { date: 'desc' },
-        select: { id: true, amount: true, date: true, description: true },
-      },
-      user: { select: { name: true, colorTag: true } },
-    },
+    include: TRANSACTION_INCLUDE,
   });
 
   const limit = paginationArgs.take - 1;
@@ -357,50 +376,7 @@ export async function getTransactionById(
 ) {
   const tx = await prisma.transaction.findUnique({
     where: { id: transactionId },
-    include: {
-      category: {
-        select: {
-          id: true,
-          name: true,
-          color: true,
-          icon: true,
-          type: true,
-          parentId: true,
-          parent: { select: { id: true, name: true, icon: true, type: true, parentId: true } },
-        },
-      },
-      bankAccount: { select: { bankName: true, accountNumberLast4: true, accountType: true } },
-      sip: { select: { fundName: true, folioNumber: true, monthlyAmount: true, sipDate: true } },
-      sipTransaction: {
-        select: {
-          units: true,
-          nav: true,
-          amount: true,
-          type: true,
-          investment: { select: { name: true } },
-        },
-      },
-      insurancePolicy: { select: { id: true, policyName: true, providerName: true, policyNumber: true, policyType: true, premiumAmount: true } },
-      loan: { select: { id: true, lenderName: true, loanType: true, closedAt: true } },
-      // A prepayment's own payment is locked; the row's menu needs to know.
-      prepaymentPayment: { select: { id: true } },
-      refundFor: {
-        select: {
-          id: true,
-          description: true,
-          amount: true,
-          date: true,
-          categoryId: true,
-          category: { select: { id: true, name: true, icon: true, type: true, parentId: true, parent: { select: { id: true, name: true, icon: true, type: true, parentId: true } } } },
-        },
-      },
-      refunds: {
-        where: { deletedAt: null },
-        orderBy: { date: 'desc' },
-        select: { id: true, amount: true, date: true, description: true },
-      },
-      user: { select: { name: true, colorTag: true } },
-    },
+    include: TRANSACTION_INCLUDE,
   });
   if (!tx || tx.deletedAt) throw AppError.notFound('Transaction');
   if (requesterRole !== 'ADMIN' && tx.userId !== requesterId) throw AppError.forbidden();
@@ -489,9 +465,11 @@ export async function prepareTransaction(userId: string, data: NewTransactionInp
   // A category the user chose always wins; otherwise the owner's auto-categorization
   // rules may supply one (always type-matched — matchRules filters on it). Resolved
   // OUTSIDE the $transaction: regex rules can take up to SINGLE_TRANSACTION_BUDGET_MS,
-  // which must not be spent holding account row locks.
+  // which must not be spent holding account row locks. Not for a loan EMI or premium:
+  // it is labelled by what it pays and needs no category, so a rule must not add one.
+  const needsNoCategory = data.type === 'EXPENSE' && Boolean(data.loanId || data.insurancePolicyId);
   const categoryId = data.categoryId
-    ?? (data.type === 'TRANSFER' ? undefined : await resolveCategoryForTransaction(userId, {
+    ?? (data.type === 'TRANSFER' || needsNoCategory ? undefined : await resolveCategoryForTransaction(userId, {
       type: data.type,
       description: data.description,
     }));
@@ -652,12 +630,16 @@ export async function writeTransactionTx(
     if (!subscription) throw AppError.notFound('Subscription');
   }
   if (effectiveRefundForTransactionId) {
+    // Locked like every link path locks its row, so the original can't be linked to a
+    // holding (or turned into a transfer) between this check and the insert.
+    await tx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${effectiveRefundForTransactionId} FOR UPDATE`;
     const originalExpense = await tx.transaction.findFirst({
       where: { id: effectiveRefundForTransactionId, userId, deletedAt: null, type: 'EXPENSE' },
-      select: { id: true, transferPairId: true },
+      select: { id: true, transferPairId: true, sipId: true, sipTransactionId: true, ...ASSET_LINK_SELECT },
     });
     if (!originalExpense) throw AppError.notFound('Original expense transaction');
     if (originalExpense.transferPairId) throw AppError.badRequest('Transfer transactions cannot be refunded');
+    assertNotInvestedOriginal(originalExpense);
   }
 
   await lockAccountsForBalanceWrite(tx, [cashResolvedBankAccountId]);
@@ -850,6 +832,11 @@ export async function updateTransaction(
       // A paired leg is stored as EXPENSE/INCOME but is half of a transfer, which is
       // never categorized (createTransaction and convertTransactionToTransfer agree).
       if (original.transferPairId) throw AppError.badRequest('Transfers cannot be categorized');
+      // Invested, not spent: it never reaches a budget, and the link cleared its category.
+      // (Leaving EXPENSE drops the link, below, so the new type may take one.)
+      if (!typeChanged && assetLinkOf(original)) {
+        throw AppError.badRequest('A payment into an investment takes no category. Remove the link first.');
+      }
       await assertCategoryMatchesTransactionType(effectiveCategoryId, effectiveType, ptx);
     }
     let cashResolvedBankAccountId: string | null = original.bankAccountId;
@@ -933,6 +920,8 @@ export async function updateTransaction(
         // A loan link is for outgoing payments only, like the policy link.
         loanId: data.type && data.type !== 'EXPENSE' ? null : undefined,
         subscriptionId: data.type && data.type !== 'EXPENSE' ? null : undefined,
+        // A payment into a holding is outgoing too: income can't be one.
+        ...(data.type && data.type !== 'EXPENSE' ? clearedAssetLinks() : {}),
         refundForTransactionId: data.type && data.type !== 'INCOME' ? null : undefined,
         bankAccountId: cashAccountNewlyLinked ? cashResolvedBankAccountId : (cashAccountUnlinking ? null : undefined),
         balanceSupersededByAnchor: cashAccountUnlinking ? false : undefined,
@@ -1161,12 +1150,15 @@ export async function convertTransactionToTransfer(
   },
 ) {
   return prisma.$transaction(async (ptx) => {
+    // Locked before the link checks, like the SIP, policy, loan and holding links.
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${transactionId} FOR UPDATE`;
     const original = await ptx.transaction.findUnique({ where: { id: transactionId } });
     if (!original || original.deletedAt) throw AppError.notFound('Transaction');
     if (requesterRole !== 'ADMIN' && original.userId !== requesterId) throw AppError.forbidden();
     if (original.transferPairId) throw AppError.badRequest('Transaction is already marked as a transfer');
     await assertNotPrepaymentPayment(ptx, original);
     if (original.sipId) throw AppError.badRequest('SIP transactions cannot be converted to transfers');
+    if (assetLinkOf(original)) throw AppError.badRequest('Investment-linked transactions cannot be converted to transfers');
     if (original.insurancePolicyId) throw AppError.badRequest('Policy-linked transactions cannot be converted to transfers');
     if (original.refundForTransactionId) throw AppError.badRequest('Refund transactions cannot be converted to transfers');
     if (original.type !== 'EXPENSE' && original.type !== 'INCOME') {
@@ -1362,6 +1354,8 @@ export async function convertTransactionToSIP(
   },
 ) {
   return prisma.$transaction(async (ptx) => {
+    // Row locked so a concurrent link of another kind can't land between check and write.
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${transactionId} FOR UPDATE`;
     const original = await ptx.transaction.findUnique({ where: { id: transactionId } });
     if (!original || original.deletedAt) throw AppError.notFound('Transaction');
     if (requesterRole !== 'ADMIN' && original.userId !== requesterId) throw AppError.forbidden();
@@ -1369,6 +1363,7 @@ export async function convertTransactionToSIP(
     await assertNotPrepaymentPayment(ptx, original);
     if (original.sipId || original.sipTransactionId) throw AppError.badRequest('Transaction is already marked as SIP');
     if (original.insurancePolicyId) throw AppError.badRequest('Policy-linked transactions cannot be marked as SIP');
+    if (assetLinkOf(original)) throw AppError.badRequest('Investment-linked transactions cannot be marked as SIP');
     if (original.refundForTransactionId) throw AppError.badRequest('Refund transactions cannot be marked as SIP');
     if (original.type !== 'EXPENSE') throw AppError.badRequest('Only outgoing expense transactions can be marked as SIP');
     const refundCount = await ptx.transaction.count({ where: { refundForTransactionId: original.id, deletedAt: null } });
@@ -1508,12 +1503,15 @@ export async function updateTransactionInsurancePolicyLink(
   data: { insurancePolicyId: string },
 ) {
   return prisma.$transaction(async (ptx) => {
+    // Row locked so a concurrent link of another kind can't land between check and write.
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${transactionId} FOR UPDATE`;
     const original = await ptx.transaction.findUnique({ where: { id: transactionId } });
     if (!original || original.deletedAt) throw AppError.notFound('Transaction');
     if (requesterRole !== 'ADMIN' && original.userId !== requesterId) throw AppError.forbidden();
     if (original.transferPairId) throw AppError.badRequest('Transfer transactions cannot be linked to an insurance policy');
     await assertNotPrepaymentPayment(ptx, original);
     if (original.sipId || original.sipTransactionId) throw AppError.badRequest('SIP transactions cannot be linked to an insurance policy');
+    if (assetLinkOf(original)) throw AppError.badRequest('Investment-linked transactions cannot be linked to an insurance policy');
     if (original.refundForTransactionId) throw AppError.badRequest('Refund transactions cannot be linked to an insurance policy');
     if (original.type !== 'EXPENSE') throw AppError.badRequest('Only outgoing expense transactions can be linked to an insurance policy');
     const refundCount = await ptx.transaction.count({ where: { refundForTransactionId: original.id, deletedAt: null } });
@@ -1565,9 +1563,10 @@ export async function removeTransactionInsurancePolicyLink(
 function loanLinkBlocker(row: {
   type: string; transferPairId: string | null; sipId: string | null; sipTransactionId: string | null;
   insurancePolicyId: string | null; refundForTransactionId: string | null;
-}, refundCount: number): string | null {
+} & AssetLinkFields, refundCount: number): string | null {
   if (row.transferPairId) return 'Transfer transactions cannot be linked to a loan';
   if (row.sipId || row.sipTransactionId) return 'SIP transactions cannot be linked to a loan';
+  if (assetLinkOf(row)) return 'Investment-linked transactions cannot be linked to a loan';
   if (row.insurancePolicyId) return 'Policy-linked transactions cannot be linked to a loan';
   if (row.refundForTransactionId) return 'Refund transactions cannot be linked to a loan';
   if (row.type !== 'EXPENSE') return 'Only outgoing expense transactions can be linked to a loan';
@@ -1629,6 +1628,180 @@ export async function removeTransactionLoanLink(
   });
 }
 
+/**
+ * A refund nets spending; an invested payment (SIP debit, payment into a holding) was never
+ * counted as spent, so a refund of one would under-count spending.
+ */
+function assertNotInvestedOriginal(original: { sipId: string | null; sipTransactionId: string | null } & AssetLinkFields) {
+  if (original.sipId || original.sipTransactionId || assetLinkOf(original)) {
+    throw AppError.badRequest('SIP and investment payments cannot be refunded');
+  }
+}
+
+/**
+ * Why a row can't be linked to a holding, or null when it can: a plain outgoing expense
+ * that isn't a transfer leg, a refund or refunded, and pays nothing else (a SIP, loan,
+ * policy or subscription). A row already on a holding may move to another.
+ */
+function assetLinkBlocker(row: {
+  type: string; transferPairId: string | null; sipId: string | null; sipTransactionId: string | null;
+  loanId: string | null; insurancePolicyId: string | null; subscriptionId: string | null;
+  refundForTransactionId: string | null;
+}, refundCount: number): string | null {
+  if (row.transferPairId) return 'Transfer transactions cannot be linked to an investment';
+  if (row.sipId || row.sipTransactionId) return 'SIP transactions cannot be linked to an investment';
+  if (row.loanId) return 'Loan-linked transactions cannot be linked to an investment';
+  if (row.insurancePolicyId) return 'Policy-linked transactions cannot be linked to an investment';
+  if (row.subscriptionId) return 'Subscription charges cannot be linked to an investment';
+  if (row.refundForTransactionId) return 'Refund transactions cannot be linked to an investment';
+  if (row.type !== 'EXPENSE') return 'Only outgoing expense transactions can be linked to an investment';
+  if (refundCount > 0) return 'Transactions with refunds cannot be linked to an investment';
+  return null;
+}
+
+/** The holding of `kind` with this id that `ownerId` owns (a property: or co-owns), or null. */
+async function findOwnedHolding(
+  ptx: Prisma.TransactionClient | typeof prisma,
+  kind: AssetLinkKind,
+  id: string,
+  ownerId: string,
+): Promise<{ id: string } | null> {
+  const select = { id: true } as const;
+  switch (kind) {
+    case 'INVESTMENT': return ptx.investment.findFirst({ where: { id, userId: ownerId }, select });
+    case 'FIXED_DEPOSIT': return ptx.fixedDeposit.findFirst({ where: { id, userId: ownerId }, select });
+    case 'RECURRING_DEPOSIT': return ptx.recurringDeposit.findFirst({ where: { id, userId: ownerId }, select });
+    case 'GOLD': return ptx.goldHolding.findFirst({ where: { id, userId: ownerId }, select });
+    case 'REAL_ESTATE': return ptx.realEstate.findFirst({
+      where: { id, OR: [{ userId: ownerId }, { owners: { some: { userId: ownerId } } }] },
+      select,
+    });
+  }
+}
+
+/**
+ * Links an existing expense to an investment, deposit, gold holding or property: money
+ * moved into something the owner holds, so it counts as invested (left out of spending,
+ * like a SIP debit) and its category is cleared. Record-only: the holding's own figures
+ * (principal, instalments paid, units, grams, price) stay as entered. The holding must be
+ * the ROW owner's, as with a SIP or loan, so an admin can't file a member's payment
+ * against someone else's holding; a matured, closed or sold one is fine.
+ */
+export async function updateTransactionAssetLink(
+  transactionId: string,
+  requesterId: string,
+  requesterRole: string,
+  data: { kind: AssetLinkKind; id: string },
+) {
+  return prisma.$transaction(async (ptx) => {
+    // Row locked so a concurrent link of another kind or a type change can't land between check and write.
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${transactionId} FOR UPDATE`;
+    const original = await ptx.transaction.findUnique({ where: { id: transactionId } });
+    if (!original || original.deletedAt) throw AppError.notFound('Transaction');
+    if (requesterRole !== 'ADMIN' && original.userId !== requesterId) throw AppError.forbidden();
+    const refundCount = await ptx.transaction.count({ where: { refundForTransactionId: original.id, deletedAt: null } });
+    const blocker = assetLinkBlocker(original, refundCount);
+    if (blocker) throw AppError.badRequest(blocker);
+
+    const holding = await findOwnedHolding(ptx, data.kind, data.id, original.userId);
+    if (!holding) throw AppError.notFound(ASSET_LINKS[data.kind].label);
+
+    return ptx.transaction.update({
+      where: { id: original.id },
+      data: {
+        ...clearedAssetLinks(),
+        [ASSET_LINKS[data.kind].column]: holding.id,
+        categoryId: null,
+        categoryLearned: false,
+        updatedAt: new Date(),
+      },
+    });
+  });
+}
+
+/** Unlinks a payment from its holding: it is spending again, and needs a category. */
+export async function removeTransactionAssetLink(
+  transactionId: string,
+  requesterId: string,
+  requesterRole: string,
+) {
+  return prisma.$transaction(async (ptx) => {
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${transactionId} FOR UPDATE`;
+    const original = await ptx.transaction.findUnique({ where: { id: transactionId } });
+    if (!original || original.deletedAt) throw AppError.notFound('Transaction');
+    if (requesterRole !== 'ADMIN' && original.userId !== requesterId) throw AppError.forbidden();
+    if (!assetLinkOf(original)) throw AppError.badRequest('Transaction is not linked to an investment');
+
+    return ptx.transaction.update({
+      where: { id: original.id },
+      data: { ...clearedAssetLinks(), updatedAt: new Date() },
+    });
+  });
+}
+
+/**
+ * How many live payments are linked to this holding: what its delete confirmation warns
+ * will count as spending again. A member asks only about a holding they own (a property:
+ * or co-own); an admin about any.
+ */
+export async function countAssetLinkedPayments(
+  kind: AssetLinkKind,
+  id: string,
+  requesterId: string,
+  requesterRole: string,
+): Promise<number> {
+  if (requesterRole !== 'ADMIN' && !(await findOwnedHolding(prisma, kind, id, requesterId))) {
+    throw AppError.notFound(ASSET_LINKS[kind].label);
+  }
+  return prisma.transaction.count({ where: { [ASSET_LINKS[kind].column]: id, deletedAt: null } });
+}
+
+/** One holding the link picker offers. `closed`: matured, closed or sold (still linkable). */
+export interface AssetLinkOption { id: string; name: string; detail: string | null; closed: boolean }
+
+/**
+ * The holdings a row can be linked to, by kind: the row owner's (a property: also one
+ * they co-own), open ones first. Exactly what updateTransactionAssetLink accepts.
+ */
+export async function getAssetLinkOptions(
+  transactionId: string,
+  requesterId: string,
+  requesterRole: string,
+): Promise<Record<AssetLinkKind, AssetLinkOption[]>> {
+  const tx = await prisma.transaction.findUnique({ where: { id: transactionId }, select: { userId: true, deletedAt: true } });
+  if (!tx || tx.deletedAt) throw AppError.notFound('Transaction');
+  if (requesterRole !== 'ADMIN' && tx.userId !== requesterId) throw AppError.forbidden();
+  const userId = tx.userId;
+
+  const [investments, fds, rds, gold, properties] = await Promise.all([
+    prisma.investment.findMany({ where: { userId }, select: { id: true, name: true, type: true }, orderBy: { name: 'asc' } }),
+    prisma.fixedDeposit.findMany({
+      where: { userId }, select: { id: true, bankName: true, principalAmount: true, status: true }, orderBy: { startDate: 'desc' },
+    }),
+    prisma.recurringDeposit.findMany({
+      where: { userId }, select: { id: true, bankName: true, monthlyInstallment: true, status: true }, orderBy: { startDate: 'desc' },
+    }),
+    prisma.goldHolding.findMany({
+      where: { userId }, select: { id: true, type: true, description: true, soldAt: true }, orderBy: { purchaseDate: 'desc' },
+    }),
+    prisma.realEstate.findMany({
+      where: { OR: [{ userId }, { owners: { some: { userId } } }] },
+      select: { id: true, propertyName: true, location: true, soldAt: true },
+      orderBy: { purchaseDate: 'desc' },
+    }),
+  ]);
+
+  // Stable: open first, then closed, each in the order fetched.
+  const openFirst = (options: AssetLinkOption[]) => [...options.filter((o) => !o.closed), ...options.filter((o) => o.closed)];
+  return {
+    INVESTMENT: investments.map((r) => ({ id: r.id, ...investmentName(r), closed: false })),
+    FIXED_DEPOSIT: openFirst(fds.map((r) => ({ id: r.id, ...fixedDepositName(r), closed: r.status !== 'ACTIVE' }))),
+    RECURRING_DEPOSIT: openFirst(rds.map((r) => ({ id: r.id, ...recurringDepositName(r), closed: r.status !== 'ACTIVE' }))),
+    GOLD: openFirst(gold.map((r) => ({ id: r.id, ...goldName(r), closed: r.soldAt !== null }))),
+    REAL_ESTATE: openFirst(properties.map((r) => ({ id: r.id, ...realEstateName(r), closed: r.soldAt !== null }))),
+  };
+}
+
 /** What bulk "Link to loan" did, row by row. */
 export interface LinkLoanResult {
   linked: number;
@@ -1676,7 +1849,7 @@ export async function linkTransactionsToLoan(
       where: { id: { in: ids }, deletedAt: null },
       select: {
         id: true, userId: true, type: true, loanId: true, transferPairId: true, sipId: true, sipTransactionId: true,
-        insurancePolicyId: true, refundForTransactionId: true,
+        insurancePolicyId: true, refundForTransactionId: true, ...ASSET_LINK_SELECT,
       },
     });
     const refunded = new Set((await ptx.transaction.findMany({
@@ -1727,12 +1900,15 @@ export async function updateTransactionRefundLink(
     if (refund.type !== 'INCOME') throw AppError.badRequest('Only incoming transactions can be linked as refunds');
     if (refund.id === data.refundForTransactionId) throw AppError.badRequest('A transaction cannot refund itself');
 
+    // The original is locked like every link path locks its row (see the create path).
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${data.refundForTransactionId} FOR UPDATE`;
     const originalExpense = await ptx.transaction.findFirst({
       where: { id: data.refundForTransactionId, userId: refund.userId, deletedAt: null, type: 'EXPENSE' },
-      select: { id: true, transferPairId: true },
+      select: { id: true, transferPairId: true, sipId: true, sipTransactionId: true, ...ASSET_LINK_SELECT },
     });
     if (!originalExpense) throw AppError.notFound('Original expense transaction');
     if (originalExpense.transferPairId) throw AppError.badRequest('Transfer transactions cannot be refunded');
+    assertNotInvestedOriginal(originalExpense);
 
     return ptx.transaction.update({
       where: { id: refund.id },

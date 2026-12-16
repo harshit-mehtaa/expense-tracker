@@ -149,6 +149,7 @@ export function AddTransactionModal({
   const loanId = watch('loanId') ?? '';
   const repeat = watch('repeat');
   const isTransfer = selectedType === 'TRANSFER';
+  const loanPayment = selectedType === 'EXPENSE' && !!loanId;
 
   const [attach, setAttach] = useState(false);
   const [receipt, setReceipt] = useState<File | null>(null);
@@ -232,7 +233,9 @@ export function AddTransactionModal({
     if (!suggestion) return;
     const categoryOk = categories.some((c: any) => c.id === suggestion.categoryId && c.type === selectedType);
     const next: Record<FillableField, string> = {
-      categoryId: categoryOk ? suggestion.categoryId! : '',
+      // A loan payment is labelled by its loan and needs no category: none is filled, and
+      // one filled before the loan was picked is taken back (the server skips rules too).
+      categoryId: categoryOk && !loanPayment ? suggestion.categoryId! : '',
       paymentMode: suggestion.paymentMode ?? '',
       tags: suggestion.tags.join(', '),
     };
@@ -247,7 +250,7 @@ export function AddTransactionModal({
     }
     setFilled(out);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [suggestion, suggestible, selectedType, categories, setValue]);
+  }, [suggestion, suggestible, selectedType, categories, loanPayment, setValue]);
 
   // Whether the suggestion for the description as typed has arrived and been filled in.
   // Set after the fill effect above, in the same commit, so true means the values are in.
@@ -427,7 +430,7 @@ export function AddTransactionModal({
 
   const accountLabel = (a: any) => formatAccountShort(a) || a.bankName;
   const paidLabel = selectedType === 'INCOME' ? 'Received in' : 'Paid from';
-  const categoryOptional = selectedType === 'EXPENSE' && !!loanId;
+  const categoryOptional = loanPayment;
   const categoryNote = filledNote('categoryId') ?? (categoryOptional ? 'Optional for a loan payment' : undefined);
 
   // The live preview's inputs: the account as chosen (Cash in hand is the member's cash

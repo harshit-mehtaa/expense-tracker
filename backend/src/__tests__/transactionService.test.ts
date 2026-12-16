@@ -812,7 +812,10 @@ describe('createTransaction — INCOME/EXPENSE', () => {
 
     expect(txMock.findFirst).toHaveBeenCalledWith({
       where: { id: 'expense-1', userId: 'u1', deletedAt: null, type: 'EXPENSE' },
-      select: { id: true, transferPairId: true },
+      select: {
+        id: true, transferPairId: true, sipId: true, sipTransactionId: true, investmentId: true, fixedDepositId: true,
+        recurringDepositId: true, goldHoldingId: true, realEstateId: true,
+      },
     });
     expect(txMock.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ refundForTransactionId: 'expense-1' }),
@@ -2209,7 +2212,10 @@ describe('updateTransactionRefundLink', () => {
 
     expect(txMock.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ id: 'expense-1', userId: 'u1', deletedAt: null, type: 'EXPENSE' }),
-      select: { id: true, transferPairId: true },
+      select: {
+        id: true, transferPairId: true, sipId: true, sipTransactionId: true, investmentId: true, fixedDepositId: true,
+        recurringDepositId: true, goldHoldingId: true, realEstateId: true,
+      },
     }));
     expect(txMock.update).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'refund-1' },
@@ -2656,7 +2662,11 @@ describe('updateTransaction', () => {
     await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'INCOME' });
 
     expect(txMock.update).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ type: 'INCOME', loanId: null, subscriptionId: null }),
+      data: expect.objectContaining({
+        type: 'INCOME', loanId: null, subscriptionId: null,
+        // A payment into a holding is outgoing too: all five holding links are dropped.
+        investmentId: null, fixedDepositId: null, recurringDepositId: null, goldHoldingId: null, realEstateId: null,
+      }),
     }));
     expect(loanMock.update).not.toHaveBeenCalled();
   });
@@ -2668,6 +2678,30 @@ describe('updateTransaction', () => {
     await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'EXPENSE', description: 'EMI' });
 
     expect(txMock.update.mock.calls[0][0].data.loanId).toBeUndefined();
+    expect(txMock.update.mock.calls[0][0].data.investmentId).toBeUndefined();
+  });
+
+  it('refuses a category on a payment into a holding, but takes other edits', async () => {
+    const INVESTED = { ...MOCK_TX, type: 'EXPENSE', amount: 1000, bankAccountId: null, categoryId: null, fixedDepositId: 'fd-1' };
+    txMock.findUnique.mockResolvedValue(INVESTED);
+    await expect(updateTransaction('tx-1', 'u1', 'MEMBER', { categoryId: 'cat-1' })).rejects.toThrow(/takes no category/);
+    expect(txMock.update).not.toHaveBeenCalled();
+
+    // The edit form resends the (empty) category with every save: not a change.
+    txMock.update.mockResolvedValue(INVESTED);
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { categoryId: null, description: 'FD top-up' });
+    expect(txMock.update).toHaveBeenCalled();
+  });
+
+  it('a holding payment that stops being an expense loses the link and may take a category', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, type: 'EXPENSE', amount: 1000, bankAccountId: null, categoryId: null, goldHoldingId: 'g-1' });
+    txMock.update.mockResolvedValue({ ...MOCK_TX, type: 'INCOME' });
+
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'INCOME', categoryId: 'cat-income' });
+
+    expect(txMock.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ type: 'INCOME', categoryId: 'cat-income', goldHoldingId: null }),
+    }));
   });
 
   it('refuses to re-amount or retype a loan prepayment\'s own payment', async () => {

@@ -646,6 +646,66 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
     return seen.body;
   }
 
+  describe('a loan payment gets no suggested category', () => {
+    const LOAN = http.get(url('/loans'), () => HttpResponse.json({ data: [{ id: 'loan-1', lenderName: 'SBI', loanType: 'HOME', outstandingBalance: '100000' }] }));
+    const RULED: Sug = { ...SWIGGY, categorySource: 'rule' };
+
+    it('picking the loan after the payee takes back the category it filled, and leaving the loan puts it back', async () => {
+      const user = userEvent.setup();
+      const { seen } = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, { id: 't1' }, {
+        handlers: [LOAN, ...formHandlers(), suggest({ Swiggy: RULED })],
+      });
+      await screen.findByRole('option', { name: /HDFC Bank/ });
+      await user.type(payee(), 'Swiggy');
+      const f = fields(document.body);
+      await waitFor(() => expect(f.category).toHaveValue('cat-food'));
+      const loan = await screen.findByLabelText(/^Link to loan/);
+      await user.selectOptions(loan, 'loan-1');
+      await waitFor(() => expect(f.category).toHaveValue(''));
+      // Only the category: the other fills stay.
+      expect(f.mode).toHaveValue('UPI');
+      await user.selectOptions(loan, '');
+      await waitFor(() => expect(f.category).toHaveValue('cat-food'));
+      await user.selectOptions(loan, 'loan-1');
+      await waitFor(() => expect(f.category).toHaveValue(''));
+
+      await user.type(amount(), '30000');
+      await user.selectOptions(paidFrom(), 'acc-1');
+      await user.click(save());
+      await waitFor(() => expect(seen.body).toBeDefined());
+      expect(seen.body).toMatchObject({ loanId: 'loan-1', categoryLearned: false });
+      expect(seen.body.categoryId).toBeUndefined();
+    });
+
+    it('with the loan picked first, the payee fills no category', async () => {
+      const user = userEvent.setup();
+      renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, { id: 't1' }, {
+        handlers: [LOAN, ...formHandlers(), suggest({ Swiggy: RULED })],
+      });
+      await screen.findByRole('option', { name: /HDFC Bank/ });
+      await user.selectOptions(await screen.findByLabelText(/^Link to loan/), 'loan-1');
+      await user.type(payee(), 'Swiggy');
+      const f = fields(document.body);
+      await waitFor(() => expect(f.mode).toHaveValue('UPI'));
+      expect(f.category).toHaveValue('');
+      expect(screen.queryByText('Set by your category rule')).toBeNull();
+    });
+
+    it('a category the user picked stays on a loan payment', async () => {
+      const user = userEvent.setup();
+      renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, { id: 't1' }, {
+        handlers: [LOAN, ...formHandlers(), suggest({ Swiggy: RULED })],
+      });
+      await screen.findByRole('option', { name: /HDFC Bank/ });
+      await user.type(payee(), 'Swiggy');
+      const f = fields(document.body);
+      await waitFor(() => expect(f.category).toHaveValue('cat-food'));
+      await user.selectOptions(f.category, 'cat-rent');
+      await user.selectOptions(await screen.findByLabelText(/^Link to loan/), 'loan-1');
+      expect(f.category).toHaveValue('cat-rent');
+    });
+  });
+
   it('values the user changed are theirs, not learned', async () => {
     const posted = await submitSwiggy(SWIGGY, async (f, user) => {
       await user.type(f.tags, ', weekly');

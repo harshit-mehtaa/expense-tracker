@@ -100,6 +100,7 @@ export interface FlowBreakdown {
   advanceTax: number | null;       // per FY only; null for a month
   transfersOut: number;
   sipInvested: number;
+  assetInvested: number;           // paid into an investment, deposit, gold or property
 }
 
 /** GET /dashboard/net-worth-trend: members' snapshots summed per month; a month with a

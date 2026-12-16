@@ -1,3 +1,4 @@
+import type { AssetLinkKind } from '@/lib/assetLinks';
 import api from '@/lib/api';
 
 export interface DashboardSummary {
@@ -100,6 +101,8 @@ export interface FlowBreakdown {
   advanceTax: number | null;
   transfersOut: number;
   sipInvested: number;
+  /** Paid into an investment, deposit, gold or property: invested, not spent. */
+  assetInvested: number;
 }
 
 export async function fetchFlowBreakdown(
@@ -113,7 +116,7 @@ export async function fetchFlowBreakdown(
   return res.data.data;
 }
 
-export type LinkedPaymentKind = 'LOAN' | 'SIP' | 'INSURANCE' | 'SUBSCRIPTION';
+export type LinkedPaymentKind = 'LOAN' | 'SIP' | 'INSURANCE' | 'SUBSCRIPTION' | AssetLinkKind;
 
 /** Mirrors moneyFlowService.getLinkedPayments' item: one linked thing and what it was paid. */
 export interface LinkedPaymentItem {

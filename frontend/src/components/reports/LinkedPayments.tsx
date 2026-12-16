@@ -5,16 +5,24 @@ import { Card, CardHead } from '@/components/ui/card';
 import { Rupees } from '@/components/investments/parts';
 import { fetchLinkedPayments, type LinkedPaymentItem, type LinkedPaymentKind } from '@/api/dashboard';
 import { formatINRWhole } from '@/lib/indianFormat';
+import { ASSET_LINKS } from '@/lib/assetLinks';
 
 /** Each kind's heading, its label on a Transactions filter chip, and the list's query param. */
+// In display order: what is paid off, then what is invested, then what is paid for.
 export const LINK_KINDS: Record<LinkedPaymentKind, { heading: string; label: string; param: LinkParam }> = {
   LOAN: { heading: 'Loans', label: 'Loan', param: 'loanId' },
   SIP: { heading: 'SIPs', label: 'SIP', param: 'sipId' },
+  INVESTMENT: { heading: ASSET_LINKS.INVESTMENT.heading, label: ASSET_LINKS.INVESTMENT.label, param: 'investmentId' },
+  FIXED_DEPOSIT: { heading: ASSET_LINKS.FIXED_DEPOSIT.heading, label: ASSET_LINKS.FIXED_DEPOSIT.label, param: 'fixedDepositId' },
+  RECURRING_DEPOSIT: { heading: ASSET_LINKS.RECURRING_DEPOSIT.heading, label: ASSET_LINKS.RECURRING_DEPOSIT.label, param: 'recurringDepositId' },
+  GOLD: { heading: ASSET_LINKS.GOLD.heading, label: ASSET_LINKS.GOLD.label, param: 'goldHoldingId' },
+  REAL_ESTATE: { heading: ASSET_LINKS.REAL_ESTATE.heading, label: ASSET_LINKS.REAL_ESTATE.label, param: 'realEstateId' },
   INSURANCE: { heading: 'Insurance', label: 'Policy', param: 'insurancePolicyId' },
   SUBSCRIPTION: { heading: 'Subscriptions', label: 'Subscription', param: 'subscriptionId' },
 };
 
-export type LinkParam = 'loanId' | 'sipId' | 'insurancePolicyId' | 'subscriptionId';
+export type LinkParam = 'loanId' | 'sipId' | 'insurancePolicyId' | 'subscriptionId'
+  | 'investmentId' | 'fixedDepositId' | 'recurringDepositId' | 'goldHoldingId' | 'realEstateId';
 
 function plural(n: number, word: string) {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -22,7 +30,7 @@ function plural(n: number, word: string) {
 
 /**
  * Reports' "Linked payments": for the FY (and member) in view, what the transactions linked
- * to each loan, SIP, insurance policy and subscription paid. A row opens Transactions on
+ * to each loan, SIP, holding, insurance policy and subscription paid. A row opens Transactions on
  * exactly those rows, for the whole year.
  */
 export function LinkedPayments({ fy, fyLabel, targetUserId, viewUserId }: {
@@ -54,7 +62,7 @@ export function LinkedPayments({ fy, fyLabel, targetUserId, viewUserId }: {
       <CardHead
         id="report-linked"
         title="Linked payments"
-        sub={`What went to each loan, SIP, policy and subscription in ${fyLabel}`}
+        sub={`What went to each loan, SIP, investment, policy and subscription in ${fyLabel}`}
       />
       {isError ? (
         <p className="mt-5 text-sm text-danger-ink">Couldn’t load linked payments.</p>
@@ -62,7 +70,7 @@ export function LinkedPayments({ fy, fyLabel, targetUserId, viewUserId }: {
         <p className="mt-5 text-sm text-muted-foreground">Loading…</p>
       ) : groups.length === 0 ? (
         <p className="mt-5 py-6 text-center text-sm text-muted-foreground">
-          No payments linked to a loan, SIP, policy or subscription in {fyLabel}
+          No payments linked to a loan, SIP, investment, policy or subscription in {fyLabel}
         </p>
       ) : (
         <div className="mt-4 space-y-5">

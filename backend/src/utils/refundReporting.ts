@@ -1,5 +1,6 @@
 import { TransactionType, type Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
+import { notInvested } from './transactionLinks';
 
 export function reportingTransactionWhere(
   userFilter: Prisma.TransactionWhereInput = {},
@@ -9,7 +10,8 @@ export function reportingTransactionWhere(
     ...userFilter,
     deletedAt: null,
     transferPairId: null,
-    sipId: null,
+    // Invested, not spent: a SIP debit or a payment into a holding.
+    ...notInvested(),
     ...(date ? { date } : {}),
   };
 }
@@ -43,6 +45,9 @@ export function reportingRefundWhere(
     ...reportingTransactionWhere(userFilter, date),
     type: TransactionType.INCOME,
     refundForTransactionId: { not: null },
+    // A refund of an invested payment gives back money that was never counted as spent.
+    // In AND so a caller's own refundFor filter (by category) can't replace it.
+    AND: [{ refundFor: { is: notInvested() } }],
   };
 }
 

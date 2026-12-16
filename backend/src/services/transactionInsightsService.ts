@@ -5,6 +5,7 @@ import { getFYFromDate, getFYRange, getISTMonthRange, shiftMonthKey } from '../u
 import {
   istDateKey, reportingExpenseWhere, reportingIncomeWhere, reportingRefundWhere, roundPaise,
 } from '../utils/refundReporting';
+import { LINK_FILTER_KEYS, noCategoryLinkNulls } from '../utils/transactionLinks';
 import { merchantKey } from './merchantMemoryService';
 import { buildTransactionWhere, type TransactionFilters } from './transactionService';
 
@@ -34,16 +35,16 @@ export async function getTransactionSummary(
   // "Needs a category" leaves out linked EMIs, premiums and SIP debits (they need none),
   // so their refunds stay out too: the list's own rows are the ones netted.
   const refundOf: Prisma.TransactionWhereInput = filters.uncategorized
-    ? { categoryId, loanId: null, insurancePolicyId: null, sipId: null }
+    ? { categoryId, ...noCategoryLinkNulls() }
     : { categoryId };
   const refundScope: Prisma.TransactionWhereInput = categoryId === undefined
     ? base
     : { ...baseWithoutCategory, refundFor: { is: refundOf } };
 
-  // A Reports drill-down (one loan, SIP, policy or subscription): what was paid to it,
-  // gross. "Spent" leaves SIP debits out (they are investing, not spending), so it would
-  // read ₹0 for a SIP; this is the figure the Reports row shows.
-  const linked = Boolean(filters.loanId || filters.sipId || filters.insurancePolicyId || filters.subscriptionId);
+  // A Reports drill-down (one loan, SIP, policy, subscription or holding): what was paid
+  // to it, gross. "Spent" leaves invested rows out (SIP debits, payments into a holding),
+  // so it would read ₹0 for them; this is the figure the Reports row shows.
+  const linked = LINK_FILTER_KEYS.some((key) => Boolean(filters[key]));
 
   const [count, expenses, refunds, income, paid] = await Promise.all([
     prisma.transaction.count({ where }),

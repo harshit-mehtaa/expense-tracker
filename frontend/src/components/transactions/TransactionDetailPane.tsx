@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { formatTagInput, parseTagInput } from '@/lib/tags';
 import { getCategoryTreeOptionLabel, toCategoryTreeOptions } from '@/lib/categoryUtils';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
+import { assetLinkOf, type AssetLinkFields } from '@/lib/assetLinks';
 import { keptBalanceToast } from '@/api/imports';
 import { useToast } from '@/contexts/ToastContext';
 import { Button } from '@/components/ui/button';
@@ -19,7 +20,7 @@ import { MerchantTile } from './MerchantTile';
 import { TxAmount } from './TxAmount';
 
 /** The parts of a listed transaction the pane shows. */
-export interface DetailTransaction {
+export interface DetailTransaction extends AssetLinkFields {
   id: string;
   description: string;
   remark?: string | null;
@@ -226,6 +227,9 @@ export function TransactionDetailPane({
           <span className="text-[13px] font-semibold">Category</span>
           {tx.type === 'TRANSFER' ? (
             <span className={cn(FIELD, 'mt-1.5 text-muted-foreground')}>Transfer · no category</span>
+          ) : assetLinkOf(tx) && !tx.categoryId ? (
+            // Invested, not spent: it never reaches a budget, so a category would do nothing.
+            <span className={cn(FIELD, 'mt-1.5 text-muted-foreground')}>Invested · no category</span>
           ) : (
             <select
               value={categoryId}

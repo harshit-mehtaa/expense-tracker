@@ -11,6 +11,7 @@ import { prisma } from '../config/prisma';
 import { recordAuditLog } from '../services/auditService';
 import { resolveTargetUserId, resolveWriteUserId } from '../utils/resolveTargetUserId';
 import { PAYMENT_MODE } from '../constants/paymentModes';
+import { ASSET_LINK_KINDS } from '../utils/transactionLinks';
 import { TAGS } from '../constants/tags';
 import { suggestForNewTransaction, suggestLinksForTransaction } from '../services/merchantHabitsService';
 import {
@@ -72,11 +73,17 @@ const listTransactionsQuery = transactionFilterQuery.extend({
   sort: optionalQuery(z.string().regex(/^(date|amount):(asc|desc)$/, 'Expected date|amount:asc|desc')),
   // "Needs a category": only `true` means anything, so any other value is a typo worth a 422.
   uncategorized: optionalQuery(z.literal('true')).transform((v) => (v ? true : undefined)),
-  // A Reports "Linked payments" drill-down: the rows paying one loan, SIP, policy or subscription.
+  // A Reports "Linked payments" drill-down: the rows paying one loan, SIP, policy,
+  // subscription or holding (investment, deposit, gold, property).
   loanId: optionalQueryCuid(),
   sipId: optionalQueryCuid(),
   insurancePolicyId: optionalQueryCuid(),
   subscriptionId: optionalQueryCuid(),
+  investmentId: optionalQueryCuid(),
+  fixedDepositId: optionalQueryCuid(),
+  recurringDepositId: optionalQueryCuid(),
+  goldHoldingId: optionalQueryCuid(),
+  realEstateId: optionalQueryCuid(),
 });
 
 /**
@@ -111,6 +118,11 @@ function listFilters(q: z.infer<typeof listTransactionsQuery>): transactionServi
     sipId: q.sipId,
     insurancePolicyId: q.insurancePolicyId,
     subscriptionId: q.subscriptionId,
+    investmentId: q.investmentId,
+    fixedDepositId: q.fixedDepositId,
+    recurringDepositId: q.recurringDepositId,
+    goldHoldingId: q.goldHoldingId,
+    realEstateId: q.realEstateId,
   };
 }
 
@@ -216,6 +228,17 @@ router.get(
   }),
 );
 
+// How many payments are linked to one holding: its delete confirmation warns they will
+// count as spending again. Registered before GET '/:id', which would otherwise take it.
+router.get(
+  '/asset-link-count',
+  asyncHandler(async (req: Request, res: Response) => {
+    const { kind, id } = assetLinkSchema.parse(req.query);
+    const count = await transactionService.countAssetLinkedPayments(kind, id, req.user!.userId, req.user!.role);
+    sendSuccess(res, { count });
+  }),
+);
+
 router.get(
   '/:id',
   asyncHandler(async (req: Request, res: Response) => {
@@ -282,6 +305,11 @@ const policyLinkSchema = z.object({
 
 const loanLinkSchema = z.object({
   loanId: z.string().cuid(),
+});
+
+const assetLinkSchema = z.object({
+  kind: z.enum(ASSET_LINK_KINDS),
+  id: z.string().cuid(),
 });
 
 const bulkLoanLinkSchema = z.object({
@@ -584,6 +612,49 @@ router.delete(
       newValue: tx,
     });
     sendSuccess(res, tx, 'Loan link removed');
+  }),
+);
+
+// The holdings this row can be linked to (its owner's), by kind. Same access rule as reading the row.
+router.get(
+  '/:id/asset-link-options',
+  asyncHandler(async (req: Request, res: Response) => {
+    sendSuccess(res, await transactionService.getAssetLinkOptions(req.params.id, req.user!.userId, req.user!.role));
+  }),
+);
+
+router.put(
+  '/:id/asset-link',
+  asyncHandler(async (req: Request, res: Response) => {
+    const body = assetLinkSchema.parse(req.body);
+    const oldTx = await transactionService.getTransactionById(req.params.id, req.user!.userId, req.user!.role);
+    const tx = await transactionService.updateTransactionAssetLink(req.params.id, req.user!.userId, req.user!.role, body);
+    await recordAuditLog({
+      performedByUserId: req.user!.userId,
+      action: 'UPDATE',
+      entityType: 'Transaction',
+      entityId: tx.id,
+      oldValue: oldTx,
+      newValue: tx,
+    });
+    sendSuccess(res, tx, 'Investment link updated');
+  }),
+);
+
+router.delete(
+  '/:id/asset-link',
+  asyncHandler(async (req: Request, res: Response) => {
+    const oldTx = await transactionService.getTransactionById(req.params.id, req.user!.userId, req.user!.role);
+    const tx = await transactionService.removeTransactionAssetLink(req.params.id, req.user!.userId, req.user!.role);
+    await recordAuditLog({
+      performedByUserId: req.user!.userId,
+      action: 'UPDATE',
+      entityType: 'Transaction',
+      entityId: tx.id,
+      oldValue: oldTx,
+      newValue: tx,
+    });
+    sendSuccess(res, tx, 'Investment link removed');
   }),
 );
 

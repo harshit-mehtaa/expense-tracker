@@ -31,6 +31,8 @@ import { MixDonut, type MixSegment } from '@/components/investments/MixDonut';
 import { InvestTrend } from '@/components/investments/InvestTrend';
 import { AddInvestmentDialog } from '@/components/investments/AddInvestmentDialog';
 import { ModalScope } from '@/hooks/useModal';
+import { useHoldingDelete } from '@/components/shared/DeleteHoldingDialog';
+import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 
 /** Form labels (the add/edit dialog's Type select). */
 const INV_TYPES: Record<string, string> = {
@@ -247,8 +249,10 @@ export default function InvestmentsPage() {
 
   const deleteInvMutation = useMutation({
     mutationFn: investmentsApi.delete,
-    onSuccess: () => invalidateInvestments(),
+    // Payments linked to it count as spending again.
+    onSuccess: () => { invalidateInvestments(); invalidateTransactionMutationCaches(qc, { includeAccountsAndLoans: false }); },
   });
+  const investmentDelete = useHoldingDelete('INVESTMENT', (id) => deleteInvMutation.mutate(id));
 
   const updateInvPriceMutation = useMutation({
     mutationFn: ({ id, price }: { id: string; price: number }) =>
@@ -463,7 +467,7 @@ export default function InvestmentsPage() {
         >
           <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
         </Button>
-        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Delete ${inv.name}`} title="Delete investment" onClick={() => deleteInvMutation.mutate(inv.id)}>
+        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Delete ${inv.name}`} title="Delete investment" onClick={() => void investmentDelete.request(inv.id, inv.name)}>
           <Trash2 className="h-3.5 w-3.5 text-destructive" aria-hidden="true" />
         </Button>
       </span>
@@ -498,6 +502,7 @@ export default function InvestmentsPage() {
 
   return (
     <div className="space-y-5">
+      {investmentDelete.dialog}
       <PageHeader
         subtitle={allInvestments.length > 0
           ? <>{kinds} kind{kinds === 1 ? '' : 's'} of investment{lastUpdated && <> · prices updated {dayMonth(lastUpdated)}</>}</>

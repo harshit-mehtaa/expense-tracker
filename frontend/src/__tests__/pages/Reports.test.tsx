@@ -67,7 +67,7 @@ const TRIAL_BALANCE = {
 };
 
 const FLOW = {
-  fy: FY, month: null, emi: 300000, prepayments: 0, premiums: 45000, advanceTax: 15000, transfersOut: 0, sipInvested: 120000,
+  fy: FY, month: null, emi: 300000, prepayments: 0, premiums: 45000, advanceTax: 15000, transfersOut: 0, sipInvested: 100000, assetInvested: 20000,
 };
 
 function reportHandlers(opts: { budgets?: unknown[]; rows?: unknown[] } = {}) {
@@ -102,7 +102,7 @@ describe('Reports page — smoke', () => {
     expect(within(glance).getByText('₹9.0L')).toBeInTheDocument();
     expect(within(glance).getByText('₹4.0L')).toBeInTheDocument();
     expect(within(glance).getByText('Salary is 80% of it')).toBeInTheDocument();
-    // EMIs, premiums plus advance tax, and SIPs come from the money-flow breakdown.
+    // EMIs, premiums plus advance tax, and SIPs plus linked holdings come from the money-flow breakdown.
     expect(await within(glance).findByText('₹3.0L')).toBeInTheDocument();
     expect(within(glance).getByText('₹60,000')).toBeInTheDocument();
     expect(within(glance).getByText('₹1.2L')).toBeInTheDocument();

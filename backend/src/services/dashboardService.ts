@@ -17,6 +17,7 @@ import {
   reportingIncomeWhere,
 } from '../utils/refundReporting';
 import { holdingPosition, sumDebits, unitlessSipDebits } from '../utils/investmentValue';
+import { NOT_INVESTED_SQL, REFUND_OF_SPENT_SQL } from '../utils/transactionLinks';
 
 export async function getDashboardSummary(userId: string, requesterRole: string, fy?: string, targetUserId?: string) {
   // Lazy trigger: generate any due recurring transactions before computing the summary.
@@ -113,7 +114,7 @@ export async function getCashflow(userId: string, requesterRole: string, fy?: st
       SUM(CASE WHEN type = 'INCOME' AND "refundForTransactionId" IS NULL THEN amount ELSE 0 END)::float AS income,
       SUM(CASE
         WHEN type = 'EXPENSE' THEN amount
-        WHEN type = 'INCOME' AND "refundForTransactionId" IS NOT NULL THEN -amount
+        WHEN type = 'INCOME' AND ${REFUND_OF_SPENT_SQL} THEN -amount
         ELSE 0
       END)::float AS expense
     FROM "Transaction"
@@ -122,7 +123,7 @@ export async function getCashflow(userId: string, requesterRole: string, fy?: st
       AND date <= ${end}
       AND "deletedAt" IS NULL
       AND "transferPairId" IS NULL
-      AND "sipId" IS NULL
+      ${NOT_INVESTED_SQL}
       ${effectiveUserId ? Prisma.sql`AND "userId" = ${effectiveUserId}` : Prisma.empty}
     GROUP BY month, year
     ORDER BY year, month
@@ -922,7 +923,7 @@ export async function getProfitAndLoss(
           SUM(CASE WHEN type = 'INCOME' AND "refundForTransactionId" IS NULL THEN amount ELSE 0 END)::float AS income,
           SUM(CASE
             WHEN type = 'EXPENSE' THEN amount
-            WHEN type = 'INCOME' AND "refundForTransactionId" IS NOT NULL THEN -amount
+            WHEN type = 'INCOME' AND ${REFUND_OF_SPENT_SQL} THEN -amount
             ELSE 0
           END)::float AS expense
         FROM "Transaction"
@@ -931,7 +932,7 @@ export async function getProfitAndLoss(
           AND date <= ${end}
           AND "deletedAt" IS NULL
           AND "transferPairId" IS NULL
-          AND "sipId" IS NULL
+          ${NOT_INVESTED_SQL}
           ${effectiveUserId ? Prisma.sql`AND "userId" = ${effectiveUserId}` : Prisma.empty}
         GROUP BY month, year
         ORDER BY year, month

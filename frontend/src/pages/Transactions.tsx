@@ -8,7 +8,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
-import { Search, Receipt, Landmark, X, Download, Trash2, SlidersHorizontal, ChevronDown, Repeat, TrendingUp, Shield, Undo2, CreditCard } from 'lucide-react';
+import { Search, Receipt, Landmark, X, Download, Trash2, SlidersHorizontal, ChevronDown, Repeat, TrendingUp, Shield, Undo2, CreditCard, PiggyBank } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -64,8 +64,10 @@ import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { fyMonths, monthlyBudgetTotal } from '@/lib/homeMetrics';
 import { softAvatarStyle, firstName as memberFirstName } from '@/lib/memberAvatar';
 import { ModalScope } from '@/hooks/useModal';
+import { LinkAssetModal } from '@/components/transactions/LinkAssetModal';
+import { assetLinkLabel, assetLinkOf, holdingName, type AssetLinkFields, type RawHoldingLinks } from '@/lib/assetLinks';
 
-interface Transaction {
+interface Transaction extends AssetLinkFields {
   id: string;
   description: string;
   remark?: string | null;
@@ -95,6 +97,9 @@ interface Transaction {
   insuranceProviderName?: string;
   loanId?: string | null;
   loanName?: string;
+  subscriptionId?: string | null;
+  /** The holding an investment-linked row pays into (see lib/assetLinks). */
+  holdingName?: string;
   /** This row paid a loan prepayment: it lowered the balance, so it is locked. */
   isPrepaymentPayment?: boolean;
   refundForTransactionId?: string | null;
@@ -115,7 +120,7 @@ interface Transaction {
   importHash?: string | null;
 }
 
-interface RawTransaction extends Omit<Transaction, 'categoryName' | 'bankAccountName' | 'amount'> {
+interface RawTransaction extends Omit<Transaction, 'categoryName' | 'bankAccountName' | 'amount'>, RawHoldingLinks {
   /** A Decimal: the API sends it as a string. */
   amount: string | number;
   category?: (CategoryLike & { color?: string | null }) | null;
@@ -332,6 +337,7 @@ function mapRawTransaction(tx: RawTransaction): Transaction {
     insurancePolicyName: tx.insurancePolicy?.policyName,
     insuranceProviderName: tx.insurancePolicy?.providerName,
     loanName: tx.loan?.lenderName,
+    holdingName: holdingName(tx),
     isPrepaymentPayment: !!tx.prepaymentPayment,
     refundForTransactionId: tx.refundForTransactionId ?? tx.refundFor?.id,
     refundForDescription: tx.refundFor?.description,
@@ -359,7 +365,10 @@ function useRefundCandidates(targetUserId?: string, enabled = true) {
           ...(targetUserId ? { targetUserId } : {}),
         },
       });
-      return (res.data.data ?? []).map(mapRawTransaction);
+      // A SIP or holding payment is invested, not spent: the server refuses refunds of it.
+      return (res.data.data ?? [])
+        .map(mapRawTransaction)
+        .filter((candidate) => !candidate.sipId && !candidate.sipTransactionId && !assetLinkOf(candidate));
     },
     enabled,
   });
@@ -413,6 +422,9 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
   const selectedType = watch('type');
   const selectedCategoryId = watch('categoryId') ?? '';
   const previousType = useRef(selectedType);
+  // A payment into a holding takes no category while it stays an expense (the server
+  // refuses one); turned into income it loses the link and may take one.
+  const invested = !!assetLinkOf(tx) && selectedType === 'EXPENSE' && !tx.categoryId;
 
   // Reset categoryId only when the user actually changes type — a category only fits one
   // type. Switching back to the row's own type restores its category, so an accidental
@@ -517,6 +529,9 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
               </div>
               <div className="col-span-2 space-y-1">
                 <Label htmlFor="tx-edit-categoryId">Category (optional)</Label>
+                {invested ? (
+                  <p id="tx-edit-categoryId" className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">Invested · no category</p>
+                ) : (
                 <select id="tx-edit-categoryId" {...register('categoryId')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
                   <option value="">— Uncategorized —</option>
                   {showCurrentCategoryFallback && (
@@ -528,6 +543,7 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
                     <option key={c.id} value={c.id}>{getCategoryTreeOptionLabel(c, depth)}</option>
                   ))}
                 </select>
+                )}
               </div>
             </div>
             <div className="flex justify-end gap-3 pt-2">
@@ -1768,13 +1784,13 @@ function sipLines(tx: Transaction): string[] {
 
 /**
  * What a row pays, for one that needs no category: a SIP debit, a loan EMI or prepayment,
- * an insurance premium. Shown where a row without a category would say "Needs a category".
+ * an insurance premium, a payment into a holding. Shown where a row without a category would say "Needs a category".
  */
 function linkedLabel(tx: Transaction): string | null {
   if (tx.sipId || tx.sipTransactionId) return tx.sipName ? `SIP · ${tx.sipName}` : 'SIP';
   if (tx.insurancePolicyId) return tx.insurancePolicyName ? `Insurance premium · ${tx.insurancePolicyName}` : 'Insurance premium';
   if (tx.loanId) return `${tx.isPrepaymentPayment ? 'Prepayment' : 'Loan EMI'}${tx.loanName ? ` · ${tx.loanName}` : ''}`;
-  return null;
+  return assetLinkLabel(tx);
 }
 
 /** Lines under the amount in the detail pane: what the row is linked to. */
@@ -1784,7 +1800,8 @@ function linkedLines(tx: Transaction): string[] {
   if (tx.insurancePolicyId) return [[tx.insurancePolicyName, tx.insuranceProviderName].filter(Boolean).join(' · ') || 'Insurance policy'];
   if (tx.loanId) return [`${tx.isPrepaymentPayment ? 'Prepayment' : 'EMI'}: ${tx.loanName ?? 'Loan'}`];
   if (tx.refundForTransactionId) return [`Refund for: ${tx.refundForDescription ?? 'Original expense'}`];
-  return [];
+  const holding = assetLinkLabel(tx);
+  return holding ? [`Invested: ${holding}`] : [];
 }
 
 export default function TransactionsPage() {
@@ -1808,6 +1825,7 @@ export default function TransactionsPage() {
   const [convertingSIPTx, setConvertingSIPTx] = useState<Transaction | null>(null);
   const [linkingPolicyTx, setLinkingPolicyTx] = useState<Transaction | null>(null);
   const [linkingLoanTx, setLinkingLoanTx] = useState<Transaction | null>(null);
+  const [linkingAssetTx, setLinkingAssetTx] = useState<Transaction | null>(null);
   const [linkingRefundTx, setLinkingRefundTx] = useState<Transaction | null>(null);
   const [documentsTx, setDocumentsTx] = useState<Transaction | null>(null);
   // The row opened in the detail pane, and a row being copied into a new one.
@@ -1942,16 +1960,18 @@ export default function TransactionsPage() {
     && !tx.sipTransactionId
     && !tx.insurancePolicyId
     && !tx.refundForTransactionId
+    && !assetLinkOf(tx)
     && (tx.refundedAmount ?? 0) === 0
     // No account is not a reason to hide it: the dialog explains and lets one be set.
     && (tx.type === 'EXPENSE' || tx.type === 'INCOME');
   const canConvertToSIP = (tx: Transaction) =>
     canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !tx.insurancePolicyId
-    && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
+    && !assetLinkOf(tx) && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
   const canManageSIPLink = (tx: Transaction) =>
     canEdit(tx) && !tx.transferPairId && !!(tx.sipId || tx.sipTransactionId) && tx.type === 'EXPENSE';
   const canManagePolicyLink = (tx: Transaction) =>
-    canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
+    canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !assetLinkOf(tx)
+    && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
   const canManageLoanLink = (tx: Transaction) =>
     canManagePolicyLink(tx) && !tx.insurancePolicyId && !tx.refundForTransactionId;
   const canManageRefundLink = (tx: Transaction) =>
@@ -1960,7 +1980,13 @@ export default function TransactionsPage() {
     && !tx.sipId
     && !tx.sipTransactionId
     && !tx.insurancePolicyId
+    && !assetLinkOf(tx)
     && (tx.type === 'INCOME' || tx.type === 'EXPENSE');
+  // A payment into a holding: an expense with no other link and no refunds against it.
+  const canManageAssetLink = (tx: Transaction) =>
+    canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId
+    && !tx.insurancePolicyId && !tx.loanId && !tx.subscriptionId && !tx.refundForTransactionId
+    && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
 
   function toggleSelect(id: string) {
     setSelectedIds((prev) => {
@@ -2215,6 +2241,8 @@ export default function TransactionsPage() {
     if (tx.sipId || tx.sipTransactionId) return <span className={cn(pill, 'bg-success/[0.12] text-success-ink')} title={tx.sipName}><TrendingUp className="h-3 w-3" aria-hidden="true" />SIP{tx.sipName ? ` · ${tx.sipName}` : ''}</span>;
     if (tx.insurancePolicyId) return <span className={cn(pill, 'bg-cyan/[0.12] text-cyan-ink')} title={tx.insurancePolicyName}><Shield className="h-3 w-3" aria-hidden="true" />Policy{tx.insurancePolicyName ? ` · ${tx.insurancePolicyName}` : ''}</span>;
     if (tx.loanId && tx.type === 'EXPENSE') return <span className={cn(pill, 'bg-violet/[0.12] text-violet-ink')} title={tx.loanName}><Landmark className="h-3 w-3" aria-hidden="true" />{tx.isPrepaymentPayment ? 'Prepayment' : 'EMI'}{tx.loanName ? ` · ${tx.loanName}` : ''}</span>;
+    const holding = assetLinkLabel(tx);
+    if (holding) return <span className={cn(pill, 'bg-success/[0.12] text-success-ink')} title={holding}><PiggyBank className="h-3 w-3" aria-hidden="true" /><span className="truncate">{holding}</span></span>;
     if (!tx.categoryName) return <span className="text-sm text-faint">—</span>;
     const soft = softAvatarStyle(tx.categoryId ? categoryColorById.get(tx.categoryId) : null);
     return (
@@ -2238,6 +2266,7 @@ export default function TransactionsPage() {
     if (canConvertToSIP(tx)) out.push({ key: 'sip', title: 'SIP investment', hint: 'Links to a fund; updates units', icon: <TrendingUp className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setConvertingSIPTx(tx) });
     if (canManageSIPLink(tx)) out.push({ key: 'sip', title: 'Change SIP link', hint: 'Move it to another SIP', icon: <TrendingUp className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setConvertingSIPTx(tx) });
     if (canManageLoanLink(tx)) out.push({ key: 'loan', title: tx.loanId ? 'Change loan link' : 'Loan EMI', hint: 'Records it against a loan', icon: <Landmark className="h-4 w-4" />, tone: 'bg-violet/[0.12] text-violet-ink', onSelect: () => setLinkingLoanTx(tx) });
+    if (canManageAssetLink(tx)) out.push({ key: 'asset', title: assetLinkOf(tx) ? 'Change investment link' : 'Investment or deposit', hint: 'Counts as invested, not spent', icon: <PiggyBank className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setLinkingAssetTx(tx) });
     if (canManagePolicyLink(tx)) out.push({ key: 'policy', title: tx.insurancePolicyId ? 'Change policy link' : 'Insurance premium', hint: 'Links to a policy and 80C/80D', icon: <Shield className="h-4 w-4" />, tone: 'bg-danger/[0.10] text-danger-ink', onSelect: () => setLinkingPolicyTx(tx) });
     if (canManageRefundLink(tx)) {
       out.push(tx.type === 'EXPENSE'
@@ -2248,7 +2277,7 @@ export default function TransactionsPage() {
   }
 
   const allSelectableIds = pageRows
-    .filter((tx) => !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && canEdit(tx))
+    .filter((tx) => !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !assetLinkOf(tx) && canEdit(tx))
     .map((tx) => tx.id);
   const toggleUncategorized = () => {
     // The category dropdown is paused while this is on: close it rather than leave it
@@ -2741,7 +2770,7 @@ export default function TransactionsPage() {
                     </div>
                     <ul>
                       {day.rows.map((tx) => {
-                        const pickable = !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && canEdit(tx);
+                        const pickable = !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !assetLinkOf(tx) && canEdit(tx);
                         const transfer = !!tx.transferPairId || tx.type === 'TRANSFER';
                         return (
                           <li
@@ -2847,7 +2876,7 @@ export default function TransactionsPage() {
           markAs={markAsFor(detailTx)}
           linked={linkedLines(detailTx)}
           chips={<>
-            {(detailTx.transferPairId || detailTx.refundForTransactionId || detailTx.sipId || detailTx.sipTransactionId || detailTx.insurancePolicyId || detailTx.loanId) && categoryPill(detailTx)}
+            {(detailTx.transferPairId || detailTx.refundForTransactionId || detailTx.sipId || detailTx.sipTransactionId || detailTx.insurancePolicyId || detailTx.loanId || assetLinkOf(detailTx)) && categoryPill(detailTx)}
             {(detailTx.refundedAmount ?? 0) > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full bg-caution/[0.08] px-2.5 py-1 text-xs font-semibold text-caution-ink">
                 Refunded <INRDisplay amount={detailTx.refundedAmount} />
@@ -2904,6 +2933,7 @@ export default function TransactionsPage() {
       {convertingSIPTx && <ConvertToSIPModal tx={convertingSIPTx} onClose={() => setConvertingSIPTx(null)} />}
       {linkingPolicyTx && <LinkPolicyModal tx={linkingPolicyTx} onClose={() => setLinkingPolicyTx(null)} />}
       {linkingLoanTx && <LinkLoanModal tx={linkingLoanTx} onClose={() => setLinkingLoanTx(null)} />}
+      {linkingAssetTx && <LinkAssetModal tx={linkingAssetTx} onClose={() => setLinkingAssetTx(null)} />}
       {linkingRefundTx && <LinkRefundModal tx={linkingRefundTx} onClose={() => setLinkingRefundTx(null)} />}
       {editingTx && <EditTransactionModal tx={editingTx} onClose={() => setEditingTx(null)} />}
       {deletingTx && <DeleteConfirmModal tx={deletingTx} onClose={() => setDeletingTx(null)} />}

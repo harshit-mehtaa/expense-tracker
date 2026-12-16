@@ -1,6 +1,7 @@
 import api from '@/lib/api';
 import { saveBlob } from '@/lib/download';
 import { describeKeptBalances, type StatementBalanceKept } from '@/api/imports';
+import type { AssetLinkKind } from '@/lib/assetLinks';
 
 /**
  * The slim row the Home page's "Recent" card needs. Transactions.tsx keeps its own,
@@ -222,6 +223,38 @@ export const LINK_LOAN_LIMIT = 500;
 export async function linkLoan(transactionId: string, loanId: string) {
   const res = await api.put(`/transactions/${transactionId}/loan-link`, { loanId });
   return res.data.data;
+}
+
+/** One holding the link picker offers; mirrors the server's AssetLinkOption. */
+export interface AssetLinkOption {
+  id: string;
+  name: string;
+  detail: string | null;
+  /** Matured, closed or sold: still linkable, listed last. */
+  closed: boolean;
+}
+
+/** The holdings a row can be linked to (its owner's), by kind. */
+export async function fetchAssetLinkOptions(transactionId: string): Promise<Record<AssetLinkKind, AssetLinkOption[]>> {
+  const res = await api.get<{ data: Record<AssetLinkKind, AssetLinkOption[]> }>(`/transactions/${transactionId}/asset-link-options`);
+  return res.data.data;
+}
+
+/** Link a payment to a holding: it counts as invested, and its category is cleared. */
+export async function linkAsset(transactionId: string, kind: AssetLinkKind, id: string) {
+  const res = await api.put(`/transactions/${transactionId}/asset-link`, { kind, id });
+  return res.data.data;
+}
+
+export async function unlinkAsset(transactionId: string) {
+  const res = await api.delete(`/transactions/${transactionId}/asset-link`);
+  return res.data.data;
+}
+
+/** How many payments are linked to one holding (its delete confirmation warns about them). */
+export async function fetchAssetLinkCount(kind: AssetLinkKind, id: string): Promise<number> {
+  const res = await api.get<{ data: { count: number } }>('/transactions/asset-link-count', { params: { kind, id } });
+  return res.data.data.count;
 }
 
 export async function unlinkLoan(transactionId: string) {

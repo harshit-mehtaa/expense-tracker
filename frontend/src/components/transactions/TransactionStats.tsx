@@ -62,8 +62,8 @@ export function TransactionStats({ fy, viewUserId, month }: {
       <StatTile label={`Spent, ${name}`} value={value(daily?.total, 'out')} />
       <StatTile label={`EMIs, ${name}`} value={value(flow?.emi)} />
       <StatTile
-        label="Transfers and SIPs"
-        value={value(flow ? flow.transfersOut + flow.sipInvested : undefined)}
+        label="Transfers and investments"
+        value={value(flow ? flow.transfersOut + flow.sipInvested + flow.assetInvested : undefined)}
         note="Not counted as spending"
       />
     </div>

@@ -5,6 +5,7 @@ import { HISTORY_LIMIT, MIN_SHARE, learnMerchantCategories, merchantKey } from '
 import { resolveCategoryForTransaction } from './categoryRuleService';
 import { MAX_TAG_LENGTH, MAX_TAGS } from '../constants/tags';
 import { anchorCutoff } from '../utils/financialYear';
+import { assetLinkOf } from '../utils/transactionLinks';
 
 /**
  * Merchant habits: besides its category (merchantMemoryService), what the user usually
@@ -260,6 +261,12 @@ export interface LinkableTransaction {
   loanId: string | null;
   subscriptionId: string | null;
   refundForTransactionId: string | null;
+  /** The holding columns (investmentId, fixedDepositId, …): a payment into one is linked. */
+  investmentId?: string | null;
+  fixedDepositId?: string | null;
+  recurringDepositId?: string | null;
+  goldHoldingId?: string | null;
+  realEstateId?: string | null;
   refunds: unknown[];
 }
 
@@ -366,7 +373,7 @@ export async function suggestLinksForTransaction(tx: LinkableTransaction): Promi
   if (tx.type !== 'INCOME' && tx.type !== 'EXPENSE') return NO_LINKS;
   if (tx.refundForTransactionId || tx.refunds.length > 0) return NO_LINKS;
   const unlinked = !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !tx.insurancePolicyId
-    && !tx.loanId && !tx.subscriptionId;
+    && !tx.loanId && !tx.subscriptionId && !assetLinkOf(tx);
   if (!unlinked) return NO_LINKS;
 
   const habits = await learnMerchantHabits(tx.userId, tx.type, tx.description, tx.id);

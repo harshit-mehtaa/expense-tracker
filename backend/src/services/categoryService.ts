@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { AppError } from '../utils/AppError';
 import { getDefaultCategoryStyle } from '../utils/categoryStyle';
+import { reportingExpenseWhere } from '../utils/refundReporting';
 
 /**
  * Categories — family-shared and global (`userId` is always null).
@@ -89,7 +90,8 @@ export async function getCategoryUsage(): Promise<Map<string, CategoryUsage>> {
   // everything filed under the category.
   const expenseTotals = await prisma.transaction.groupBy({
     by: ['categoryId'],
-    where: { deletedAt: null, categoryId: { not: null }, type: 'EXPENSE' },
+    // Spending only: a transfer leg or an invested row with a hand-set category isn't.
+    where: { ...reportingExpenseWhere(), categoryId: { not: null } },
     _sum: { amount: true },
   });
   const expenseByCategory = new Map(

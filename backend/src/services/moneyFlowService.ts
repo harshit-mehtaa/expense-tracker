@@ -2,6 +2,10 @@ import { Prisma, TransactionType } from '@prisma/client';
 import prisma from '../config/prisma';
 import { getFYRange, getISTMonthRange } from '../utils/financialYear';
 import { getNetExpenseByUserCategoryDay, roundPaise } from '../utils/refundReporting';
+import { ASSET_LINK_COLUMNS, ASSET_LINK_KINDS, ASSET_LINKS, type AssetLinkKind } from '../utils/transactionLinks';
+import {
+  fixedDepositName, goldName, investmentName, realEstateName, recurringDepositName, type HoldingName,
+} from '../utils/holdingNames';
 
 /**
  * Read-only aggregates of where money went, for Home's daily-spend strip and its
@@ -97,13 +101,15 @@ export async function getFlowBreakdown(
     _sum: { amount: true },
   }).then((r) => Number(r._sum.amount ?? 0));
 
-  const [loanLinked, prepayments, unpairedPrepayments, premiums, transfersOut, sipInvested, advanceTax] = await Promise.all([
+  const [loanLinked, prepayments, unpairedPrepayments, premiums, transfersOut, sipInvested, assetInvested, advanceTax] = await Promise.all([
     sum(expenseWhere({ loanId: { not: null }, transferPairId: null, prepaymentPayment: null })),
     prepaymentSum({}),
     prepaymentSum({ transactionId: null }),
     sum(expenseWhere({ insurancePolicyId: { not: null }, transferPairId: null })),
     sum(expenseWhere({ transferPairId: { not: null } })),
     sum(expenseWhere({ sipId: { not: null }, transferPairId: null })),
+    // Paid into an investment, deposit, gold or property: invested, not spent.
+    sum(expenseWhere({ OR: ASSET_LINK_COLUMNS.map((column) => ({ [column]: { not: null } })), transferPairId: null })),
     // Advance tax is recorded per financial year, not per payment, so a month has none.
     monthRange
       ? Promise.resolve(null)
@@ -123,17 +129,18 @@ export async function getFlowBreakdown(
     advanceTax: advanceTax === null ? null : roundPaise(advanceTax),
     transfersOut: roundPaise(transfersOut),
     sipInvested: roundPaise(sipInvested),
+    assetInvested: roundPaise(assetInvested),
   };
 }
 
-export type LinkedPaymentKind = 'LOAN' | 'SIP' | 'INSURANCE' | 'SUBSCRIPTION';
+export type LinkedPaymentKind = 'LOAN' | 'SIP' | 'INSURANCE' | 'SUBSCRIPTION' | AssetLinkKind;
 
-/** One loan, SIP, policy or subscription, and what the rows linked to it paid. */
+/** One loan, SIP, policy, subscription or holding, and what the rows linked to it paid. */
 export interface LinkedPaymentItem {
   kind: LinkedPaymentKind;
   id: string;
   name: string;
-  /** Loan type, a policy's insurer; null for the others. */
+  /** Loan type, a policy's insurer, a holding's type, size or place; null for the others. */
   detail: string | null;
   /** Linked expense rows in range. 0 for a loan listed only for a prepayment whose payment row is gone. */
   count: number;
@@ -143,13 +150,37 @@ export interface LinkedPaymentItem {
   prepaid: number | null;
 }
 
-const KIND_ORDER: LinkedPaymentKind[] = ['LOAN', 'SIP', 'INSURANCE', 'SUBSCRIPTION'];
+const KIND_ORDER: LinkedPaymentKind[] = ['LOAN', 'SIP', ...ASSET_LINK_KINDS, 'INSURANCE', 'SUBSCRIPTION'];
+
+/** Each holding kind's name lookup, by id (no owner filter: ids come only from rows in scope). */
+const HOLDING_NAMES: Record<AssetLinkKind, (ids: string[]) => Promise<Array<{ id: string } & HoldingName>>> = {
+  INVESTMENT: (ids) => prisma.investment.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, type: true } })
+    .then((rows) => rows.map((r) => ({ id: r.id, ...investmentName(r) }))),
+  FIXED_DEPOSIT: (ids) => prisma.fixedDeposit.findMany({ where: { id: { in: ids } }, select: { id: true, bankName: true, principalAmount: true } })
+    .then((rows) => rows.map((r) => ({ id: r.id, ...fixedDepositName(r) }))),
+  RECURRING_DEPOSIT: (ids) => prisma.recurringDeposit.findMany({ where: { id: { in: ids } }, select: { id: true, bankName: true, monthlyInstallment: true } })
+    .then((rows) => rows.map((r) => ({ id: r.id, ...recurringDepositName(r) }))),
+  GOLD: (ids) => prisma.goldHolding.findMany({ where: { id: { in: ids } }, select: { id: true, type: true, description: true } })
+    .then((rows) => rows.map((r) => ({ id: r.id, ...goldName(r) }))),
+  REAL_ESTATE: (ids) => prisma.realEstate.findMany({ where: { id: { in: ids } }, select: { id: true, propertyName: true, location: true } })
+    .then((rows) => rows.map((r) => ({ id: r.id, ...realEstateName(r) }))),
+};
+
+/** What a holding deleted since is called (its payments' link is cleared, so only in a race). */
+const DELETED_HOLDING: Record<AssetLinkKind, string> = {
+  INVESTMENT: 'Deleted investment',
+  FIXED_DEPOSIT: 'Deleted fixed deposit',
+  RECURRING_DEPOSIT: 'Deleted recurring deposit',
+  GOLD: 'Deleted gold holding',
+  REAL_ESTATE: 'Deleted property',
+};
 
 /**
- * What the rows linked to each loan, SIP, insurance policy and subscription paid over a
- * financial year (or one month of it), for Reports' "Linked payments". Scoped and dated
- * exactly like getFlowBreakdown, so the figures reconcile with its tiles:
- *   Σ SIP totals = sipInvested;  Σ policy totals = premiums;
+ * What the rows linked to each loan, SIP, insurance policy, subscription and holding
+ * (investment, deposit, gold, property) paid over a financial year (or one month of it),
+ * for Reports' "Linked payments". Scoped and dated exactly like getFlowBreakdown, so the
+ * figures reconcile with its tiles:
+ *   Σ SIP totals = sipInvested;  Σ holding totals = assetInvested;  Σ policy totals = premiums;
  *   max(Σ loans (total − prepaid), 0) = emi.
  * A loan's `prepaid` is its prepayments in range: those paired with their payment row (a
  * row already in `total`) and any never paired (recorded before payments were tied to
@@ -175,7 +206,32 @@ export async function getLinkedPayments(
   };
   const totals = { _sum: { amount: true }, _count: { _all: true } } as const;
 
-  const [loans, paired, unpaired, sips, policies, subscriptions] = await Promise.all([
+  // Per holding kind: its linked payments grouped by holding, then named.
+  const holdingItems = () => Promise.all(ASSET_LINK_KINDS.map(async (kind): Promise<LinkedPaymentItem[]> => {
+    const column = ASSET_LINKS[kind].column;
+    const rows = await prisma.transaction.groupBy({
+      by: [column] as Prisma.TransactionScalarFieldEnum[],
+      where: { ...where, [column]: { not: null } },
+      ...totals,
+    }) as unknown as Array<{ _sum: { amount: Prisma.Decimal | null }; _count: { _all: number } } & Record<string, unknown>>;
+    if (rows.length === 0) return [];
+    const names = new Map((await HOLDING_NAMES[kind](rows.map((row) => row[column] as string))).map((n) => [n.id, n]));
+    return rows.map((row) => {
+      const id = row[column] as string;
+      const named = names.get(id);
+      return {
+        kind,
+        id,
+        name: named?.name ?? DELETED_HOLDING[kind],
+        detail: named?.detail ?? null,
+        count: row._count._all,
+        total: roundPaise(Number(row._sum.amount ?? 0)),
+        prepaid: null,
+      };
+    });
+  })).then((lists) => lists.flat());
+
+  const [loans, paired, unpaired, sips, policies, subscriptions, holdings] = await Promise.all([
     prisma.transaction.groupBy({ by: ['loanId'], where: { ...where, loanId: { not: null } }, ...totals }),
     prisma.transaction.groupBy({
       by: ['loanId'],
@@ -190,6 +246,7 @@ export async function getLinkedPayments(
     prisma.transaction.groupBy({ by: ['sipId'], where: { ...where, sipId: { not: null } }, ...totals }),
     prisma.transaction.groupBy({ by: ['insurancePolicyId'], where: { ...where, insurancePolicyId: { not: null } }, ...totals }),
     prisma.transaction.groupBy({ by: ['subscriptionId'], where: { ...where, subscriptionId: { not: null } }, ...totals }),
+    holdingItems(),
   ]);
 
   const amount = (sum: { amount: Prisma.Decimal | null } | undefined) => Number(sum?.amount ?? 0);
@@ -249,6 +306,7 @@ export async function getLinkedPayments(
     ...grouped('SUBSCRIPTION', subscriptions, 'subscriptionId', (id) => ({
       name: subscriptionById.get(id) ?? 'Deleted subscription', detail: null,
     })),
+    ...holdings,
   ];
   items.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || b.total - a.total);
   return { fy, month: month ?? null, items };

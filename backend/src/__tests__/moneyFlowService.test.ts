@@ -12,6 +12,11 @@ vi.mock('../config/prisma', () => {
     sIP: { findMany: vi.fn() },
     insurancePolicy: { findMany: vi.fn() },
     subscription: { findMany: vi.fn() },
+    investment: { findMany: vi.fn() },
+    fixedDeposit: { findMany: vi.fn() },
+    recurringDeposit: { findMany: vi.fn() },
+    goldHolding: { findMany: vi.fn() },
+    realEstate: { findMany: vi.fn() },
     taxProfile: { aggregate: vi.fn() },
   };
   return { default: mock, prisma: mock };
@@ -106,6 +111,7 @@ describe('getFlowBreakdown', () => {
       else if (w.insurancePolicyId) amount = 12000.5;
       else if (w.transferPairId?.not === null) amount = 8000;
       else if (w.sipId) amount = 5000;
+      else if (w.OR) amount = 7000;
       return Promise.resolve({ _sum: { amount } });
     });
     // ₹10,000 of prepayments, ₹4,000 of it recorded before payments were paired.
@@ -125,14 +131,20 @@ describe('getFlowBreakdown', () => {
       advanceTax: 45000,
       transfersOut: 8000,
       sipInvested: 5000,
+      assetInvested: 7000,
     });
     const { start, end } = getFYRange('2026-27');
     for (const [args] of db.transaction.aggregate.mock.calls) {
       expect(args.where).toMatchObject({ userId: 'm1', deletedAt: null, type: 'EXPENSE', date: { gte: start, lte: end } });
     }
-    // Loan-linked, premium and SIP sums leave transfer legs out; the transfer sum is only them.
+    // Loan-linked, premium, SIP and holding sums leave transfer legs out; the transfer sum is only them.
     const wheres = db.transaction.aggregate.mock.calls.map(([a]: any[]) => a.where);
-    expect(wheres.filter((w: any) => w.transferPairId === null)).toHaveLength(3);
+    expect(wheres.filter((w: any) => w.transferPairId === null)).toHaveLength(4);
+    // Invested in a holding: any one of the five holding links.
+    expect(wheres.find((w: any) => w.OR)?.OR).toEqual([
+      { investmentId: { not: null } }, { fixedDepositId: { not: null } }, { recurringDepositId: { not: null } },
+      { goldHoldingId: { not: null } }, { realEstateId: { not: null } },
+    ]);
     expect(wheres.find((w: any) => w.loanId)).toMatchObject({ loanId: { not: null }, prepaymentPayment: null });
     expect(db.loanPrepayment.aggregate.mock.calls[0][0].where).toEqual({ date: { gte: start, lte: end }, loan: { userId: 'm1' } });
     expect(db.loanPrepayment.aggregate.mock.calls[1][0].where).toEqual({ date: { gte: start, lte: end }, loan: { userId: 'm1' }, transactionId: null });
@@ -165,14 +177,26 @@ describe('getFlowBreakdown', () => {
 describe('getLinkedPayments', () => {
   const g = (key: string, id: string, amount: number | null, count = 1) => ({ [key]: id, _sum: { amount }, _count: { _all: count } });
   /** groupBy answered by which link it groups on (and, for loans, whether it is the paired-prepayment query). */
-  function setup(rows: { loans?: any[]; paired?: any[]; unpaired?: any[]; sips?: any[]; policies?: any[]; subs?: any[] }) {
+  function setup(rows: {
+    loans?: any[]; paired?: any[]; unpaired?: any[]; sips?: any[]; policies?: any[]; subs?: any[]; holdings?: Record<string, any[]>;
+  }) {
     db.transaction.groupBy.mockImplementation((args: any) => {
       const [by] = args.by;
       if (by === 'loanId') return Promise.resolve(args.where.prepaymentPayment ? rows.paired ?? [] : rows.loans ?? []);
       if (by === 'sipId') return Promise.resolve(rows.sips ?? []);
       if (by === 'insurancePolicyId') return Promise.resolve(rows.policies ?? []);
-      return Promise.resolve(rows.subs ?? []);
+      if (by === 'subscriptionId') return Promise.resolve(rows.subs ?? []);
+      return Promise.resolve(rows.holdings?.[by] ?? []);
     });
+    db.investment.findMany.mockResolvedValue([{ id: 'inv-1', name: 'PPF account', type: 'PPF' }, { id: 'inv-2', name: 'Odd', type: 'NEW_TYPE' }]);
+    db.fixedDeposit.findMany.mockResolvedValue([{ id: 'fd-1', bankName: 'HDFC Bank', principalAmount: '500000' }]);
+    db.recurringDeposit.findMany.mockResolvedValue([{ id: 'rd-1', bankName: 'SBI', monthlyInstallment: '5000' }]);
+    db.goldHolding.findMany.mockResolvedValue([
+      { id: 'gold-1', type: 'PHYSICAL', description: 'Wedding necklace' }, { id: 'gold-2', type: 'DIGITAL', description: null },
+    ]);
+    db.realEstate.findMany.mockResolvedValue([
+      { id: 're-1', propertyName: 'Pune flat', location: 'Baner' }, { id: 're-2', propertyName: 'Plot', location: '' },
+    ]);
     db.loanPrepayment.groupBy.mockResolvedValue(rows.unpaired ?? []);
     db.loan.findMany.mockResolvedValue([
       { id: 'loan-1', lenderName: 'HDFC Bank', loanType: 'HOME' },
@@ -279,5 +303,54 @@ describe('getLinkedPayments', () => {
     expect(out.items.map((i) => [i.name, i.detail, i.total])).toEqual([
       ['Deleted loan', null, 100], ['Deleted SIP', null, 0], ['Deleted policy', null, 1], ['Deleted subscription', null, 1],
     ]);
+  });
+
+  it('lists payments into each holding by kind, named and ordered after SIPs, and Σ them = assetInvested', async () => {
+    setup({
+      sips: [g('sipId', 'sip-1', 1000, 1)],
+      policies: [g('insurancePolicyId', 'pol-1', 2000)],
+      holdings: {
+        investmentId: [g('investmentId', 'inv-1', 150000, 1), g('investmentId', 'inv-2', 10, 1)],
+        fixedDepositId: [g('fixedDepositId', 'fd-1', 500000, 1)],
+        recurringDepositId: [g('recurringDepositId', 'rd-1', 60000, 12)],
+        goldHoldingId: [g('goldHoldingId', 'gold-1', 90000, 1), g('goldHoldingId', 'gold-2', 5000, 2)],
+        realEstateId: [g('realEstateId', 're-1', 2500000, 2), g('realEstateId', 're-2', 100, 1), g('realEstateId', 'gone', null, 1)],
+      },
+    });
+
+    const out = await getLinkedPayments('m1', 'MEMBER', '2026-27', undefined);
+
+    expect(out.items.map((i) => [i.kind, i.name, i.detail, i.count, i.total, i.prepaid])).toEqual([
+      ['SIP', 'Parag Parikh Flexi Cap', null, 1, 1000, null],
+      ['INVESTMENT', 'PPF account', 'PPF', 1, 150000, null],
+      ['INVESTMENT', 'Odd', 'NEW_TYPE', 1, 10, null],
+      ['FIXED_DEPOSIT', 'HDFC Bank', '₹5,00,000.00 deposit', 1, 500000, null],
+      ['RECURRING_DEPOSIT', 'SBI', '₹5,000.00 a month', 12, 60000, null],
+      ['GOLD', 'Wedding necklace', 'Physical gold', 1, 90000, null],
+      ['GOLD', 'Digital gold', null, 2, 5000, null],
+      ['REAL_ESTATE', 'Pune flat', 'Baner', 2, 2500000, null],
+      ['REAL_ESTATE', 'Plot', null, 1, 100, null],
+      ['REAL_ESTATE', 'Deleted property', null, 1, 0, null],
+      ['INSURANCE', 'Term plan', 'LIC', 1, 2000, null],
+    ]);
+    // Each holding kind is grouped on its own column, scoped like the rest, and named by id.
+    const holdingCall = db.transaction.groupBy.mock.calls.find(([a]: any[]) => a.by[0] === 'fixedDepositId')[0];
+    expect(holdingCall.where).toMatchObject({ userId: 'm1', type: 'EXPENSE', transferPairId: null, fixedDepositId: { not: null } });
+    expect(db.fixedDeposit.findMany.mock.calls[0][0].where).toEqual({ id: { in: ['fd-1'] } });
+
+    db.transaction.aggregate.mockImplementation((args: any) =>
+      Promise.resolve({ _sum: { amount: args.where.OR ? 3305110 : null } }));
+    const flow = await getFlowBreakdown('m1', 'MEMBER', '2026-27', undefined);
+    const holdingTotal = out.items.filter((i) => !['LOAN', 'SIP', 'INSURANCE', 'SUBSCRIPTION'].includes(i.kind))
+      .reduce((s, i) => s + i.total, 0);
+    expect(holdingTotal).toBe(flow.assetInvested);
+  });
+
+  it('skips the name lookup for a holding kind with no payments', async () => {
+    setup({ holdings: { goldHoldingId: [g('goldHoldingId', 'gold-1', 1, 1)] } });
+    await getLinkedPayments('m1', 'MEMBER', '2026-27', undefined);
+    expect(db.goldHolding.findMany).toHaveBeenCalledTimes(1);
+    expect(db.fixedDeposit.findMany).not.toHaveBeenCalled();
+    expect(db.realEstate.findMany).not.toHaveBeenCalled();
   });
 });

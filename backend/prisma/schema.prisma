@@ -476,6 +476,7 @@ model FixedDeposit {
   user        User         @relation(fields: [userId], references: [id])
   bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
   nomination Nomination?
+  transactions Transaction[]
 
   @@index([userId])
   @@index([maturityDate])
@@ -505,6 +506,7 @@ model RecurringDeposit {
   user        User         @relation(fields: [userId], references: [id])
   bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
   nomination Nomination?
+  transactions Transaction[]
 
   @@index([userId])
   @@index([maturityDate])
@@ -548,6 +550,7 @@ model Investment {
   sip             SIP?
   capitalGains    CapitalGainEntry[]
   nomination Nomination?
+  transactions Transaction[]
 
   @@index([userId])
   @@index([type])
@@ -634,6 +637,7 @@ model GoldHolding {
 
   asset Asset?
   nomination Nomination?
+  transactions Transaction[]
   @@index([userId])
 }
 
@@ -665,6 +669,7 @@ model RealEstate {
   houseProperties HousePropertyDetail[]
   owners          RealEstateOwner[]
   nomination Nomination?
+  transactions Transaction[]
 
   @@index([userId])
 }
@@ -784,6 +789,14 @@ model Transaction {
   sipId                  String? // Linked SIP debit; excluded from expense reporting
   insurancePolicyId      String? // Linked insurance premium payment; remains an expense
   subscriptionId         String? // Linked subscription charge; remains an expense
+  // A payment into a holding: invested, not spent (excluded from income/expense like
+  // sipId), needs no category, and never changes the holding's own figures. At most one
+  // of loanId/insurancePolicyId/sipId and these is set (CHECK transaction_one_link).
+  investmentId           String?
+  fixedDepositId         String?
+  recurringDepositId     String?
+  goldHoldingId          String?
+  realEstateId           String?
   refundForTransactionId String? // INCOME refund linked back to the original EXPENSE
   sipTransactionId       String?         @unique // Optional generated SIP unit-allocation transaction
   createdAt              DateTime        @default(now())
@@ -797,6 +810,11 @@ model Transaction {
   sip             SIP?             @relation(fields: [sipId], references: [id], onDelete: SetNull)
   insurancePolicy InsurancePolicy? @relation(fields: [insurancePolicyId], references: [id], onDelete: SetNull)
   subscription    Subscription?    @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  investment       Investment?       @relation(fields: [investmentId], references: [id], onDelete: SetNull)
+  fixedDeposit     FixedDeposit?     @relation(fields: [fixedDepositId], references: [id], onDelete: SetNull)
+  recurringDeposit RecurringDeposit? @relation(fields: [recurringDepositId], references: [id], onDelete: SetNull)
+  goldHolding      GoldHolding?      @relation(fields: [goldHoldingId], references: [id], onDelete: SetNull)
+  realEstate       RealEstate?       @relation(fields: [realEstateId], references: [id], onDelete: SetNull)
   refundFor       Transaction?     @relation("TransactionRefunds", fields: [refundForTransactionId], references: [id], onDelete: SetNull)
   refunds         Transaction[]    @relation("TransactionRefunds")
   sipTransaction  SIPTransaction?  @relation(fields: [sipTransactionId], references: [id], onDelete: SetNull)
@@ -820,6 +838,11 @@ model Transaction {
   @@index([sipId])
   @@index([insurancePolicyId])
   @@index([subscriptionId])
+  @@index([investmentId])
+  @@index([fixedDepositId])
+  @@index([recurringDepositId])
+  @@index([goldHoldingId])
+  @@index([realEstateId])
   @@index([refundForTransactionId])
   @@index([sipTransactionId])
 }

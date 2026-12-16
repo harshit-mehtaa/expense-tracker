@@ -24,7 +24,8 @@ import { cn } from '@/lib/utils';
 import { RecordSaleDialog, goldSaleOption, goldQuantityLabel as quantityLabel, type SaleOption } from '@/components/investments/RecordSaleDialog';
 import { AddAssetDialog } from '@/components/investments/AddAssetDialog';
 import { Rupees, TypePill, firstName, gainTone, monthYear, signedPct } from '@/components/investments/parts';
-import { invalidateNetWorth } from '@/lib/queryInvalidation';
+import { invalidateNetWorth, invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
+import { useHoldingDelete } from '@/components/shared/DeleteHoldingDialog';
 import { ModalScope } from '@/hooks/useModal';
 
 /** Full names, for the add/edit form and the sale dialog. */
@@ -98,8 +99,10 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
 
   const deleteGoldMutation = useMutation({
     mutationFn: investmentsApi.deleteGold,
-    onSuccess: () => invalidateGold(),
+    // Payments linked to it count as spending again.
+    onSuccess: () => { invalidateGold(); invalidateTransactionMutationCaches(qc, { includeAccountsAndLoans: false }); },
   });
+  const goldDelete = useHoldingDelete('GOLD', (id) => deleteGoldMutation.mutate(id));
 
   // Kept alongside delete, deliberately — they mean different things. Delete is "this
   // holding shouldn't exist" (a mistake); Sell is "I actually owned this and got rid of
@@ -205,7 +208,7 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
             Sell
           </Button>
         )}
-        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => deleteGoldMutation.mutate(h.id)} title="Delete (this shouldn't exist)" aria-label={`Delete ${name}`}>
+        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => void goldDelete.request(h.id, name)} title="Delete (this shouldn't exist)" aria-label={`Delete ${name}`}>
           <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
         </Button>
       </div>
@@ -231,6 +234,7 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
 
   return (
     <div className="space-y-5">
+      {goldDelete.dialog}
       <PageHeader
         subtitle={held.length > 0 ? `Gold, ${quantityTotal(held)} held` : 'Gold, all four kinds in one place'}
         title="Assets"
