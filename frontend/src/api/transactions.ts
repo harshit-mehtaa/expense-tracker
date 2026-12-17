@@ -1,7 +1,15 @@
 import api from '@/lib/api';
 import { saveBlob } from '@/lib/download';
 import { describeKeptBalances, type StatementBalanceKept } from '@/api/imports';
-import type { AssetLinkKind } from '@/lib/assetLinks';
+import {
+  assetLinkLabel, holdingName, type AssetLinkFields, type AssetLinkKind, type RawHoldingLinks,
+} from '@/lib/assetLinks';
+
+/** A non-category label on a recent transaction (transfer, SIP, EMI, holding, advance tax, refund, policy). */
+export interface RecentBadge {
+  label: string;
+  tone: 'muted' | 'success' | 'caution' | 'cyan' | 'violet';
+}
 
 /**
  * The slim row the Home page's "Recent" card needs. Transactions.tsx keeps its own,
@@ -17,6 +25,8 @@ export interface RecentTransaction {
   categoryName?: string;
   /** The category's own colour (hex), for its chip. */
   categoryColor?: string | null;
+  /** Shown in place of a category when the row is a transfer, refund, SIP, policy, EMI, advance tax, or holding payment. */
+  badge?: RecentBadge;
   accountLabel?: string;
   memberName?: string;
   memberColor?: string | null;
@@ -26,39 +36,89 @@ export interface RecentTransaction {
   isTransfer?: boolean;
 }
 
-interface RawRecent {
+interface RawRecent extends AssetLinkFields, RawHoldingLinks {
   id: string;
   description: string;
   amount: number | string;
   type: RecentTransaction['type'];
   date: string;
   category?: { name: string; color?: string | null } | null;
-  bankAccount?: { bankName: string; accountNumberLast4?: string | null } | null;
+  bankAccount?: { bankName: string; accountNumberLast4?: string | null; accountType?: string | null } | null;
+  transferCounterpartyAccount?: { accountType?: string | null } | null;
+  isCreditCardBillPayment?: boolean;
   user?: { name: string; colorTag?: string | null } | null;
   paymentMode?: string | null;
   transferPairId?: string | null;
+  refundForTransactionId?: string | null;
+  sipId?: string | null;
+  sipTransactionId?: string | null;
+  sip?: { fundName?: string | null } | null;
+  insurancePolicyId?: string | null;
+  insurancePolicy?: { policyName?: string | null } | null;
+  loanId?: string | null;
+  loan?: { lenderName?: string | null } | null;
+  isPrepaymentPayment?: boolean;
+  advanceTaxFy?: string | null;
+}
+
+/** Matches Transactions.tsx's categoryPill precedence so Home's Recent table never shows "—" for linked/transfer rows. */
+function recentBadge(tx: RawRecent): RecentBadge | undefined {
+  if (tx.transferPairId || tx.type === 'TRANSFER') {
+    const debit = tx.type === 'EXPENSE';
+    if (tx.isCreditCardBillPayment) {
+      return { label: `CC Bill Payment ${debit ? 'Debit' : 'Credit'}`, tone: 'muted' };
+    }
+    const ownIsCash = tx.bankAccount?.accountType === 'CASH';
+    const counterpartyIsCash = tx.transferCounterpartyAccount?.accountType === 'CASH';
+    if (ownIsCash || counterpartyIsCash) {
+      const withdrawal = debit ? counterpartyIsCash : ownIsCash;
+      return { label: withdrawal ? 'Cash Withdrawal' : 'Cash Deposit', tone: 'success' };
+    }
+    return { label: tx.type === 'TRANSFER' ? 'Transfer' : `Transfer ${debit ? 'Debit' : 'Credit'}`, tone: 'muted' };
+  }
+  if (tx.refundForTransactionId) return { label: 'Refund', tone: 'caution' };
+  if (tx.sipId || tx.sipTransactionId) {
+    return { label: `SIP${tx.sip?.fundName ? ` · ${tx.sip.fundName}` : ''}`, tone: 'success' };
+  }
+  if (tx.insurancePolicyId) {
+    return { label: `Policy${tx.insurancePolicy?.policyName ? ` · ${tx.insurancePolicy.policyName}` : ''}`, tone: 'cyan' };
+  }
+  if (tx.loanId && tx.type === 'EXPENSE') {
+    const kind = tx.isPrepaymentPayment ? 'Prepayment' : 'EMI';
+    return { label: `${kind}${tx.loan?.lenderName ? ` · ${tx.loan.lenderName}` : ''}`, tone: 'violet' };
+  }
+  if (tx.advanceTaxFy) {
+    return { label: `Advance tax · FY ${tx.advanceTaxFy}`, tone: 'violet' };
+  }
+  const holding = assetLinkLabel({ ...tx, holdingName: holdingName(tx) });
+  if (holding) return { label: holding, tone: 'success' };
+  return undefined;
 }
 
 export async function fetchRecentTransactions(fy: string, targetUserId?: string, limit = 6): Promise<RecentTransaction[]> {
   const res = await api.get<{ data: RawRecent[] }>('/transactions', {
     params: { fy, limit, ...(targetUserId ? { targetUserId } : {}) },
   });
-  return (res.data.data ?? []).map((tx) => ({
-    id: tx.id,
-    description: tx.description,
-    amount: Number(tx.amount),
-    type: tx.type,
-    date: tx.date,
-    categoryName: tx.category?.name,
-    categoryColor: tx.category?.color ?? null,
-    accountLabel: tx.bankAccount
-      ? [tx.bankAccount.bankName, tx.bankAccount.accountNumberLast4 && `··${tx.bankAccount.accountNumberLast4}`].filter(Boolean).join(' ')
-      : undefined,
-    memberName: tx.user?.name,
-    memberColor: tx.user?.colorTag ?? null,
-    paymentMode: tx.paymentMode ?? null,
-    isTransfer: tx.type === 'TRANSFER' || !!tx.transferPairId,
-  }));
+  return (res.data.data ?? []).map((tx) => {
+    const badge = recentBadge(tx);
+    return {
+      id: tx.id,
+      description: tx.description,
+      amount: Number(tx.amount),
+      type: tx.type,
+      date: tx.date,
+      categoryName: tx.category?.name,
+      categoryColor: tx.category?.color ?? null,
+      ...(badge ? { badge } : {}),
+      accountLabel: tx.bankAccount
+        ? [tx.bankAccount.bankName, tx.bankAccount.accountNumberLast4 && `··${tx.bankAccount.accountNumberLast4}`].filter(Boolean).join(' ')
+        : undefined,
+      memberName: tx.user?.name,
+      memberColor: tx.user?.colorTag ?? null,
+      paymentMode: tx.paymentMode ?? null,
+      isTransfer: tx.type === 'TRANSFER' || !!tx.transferPairId,
+    };
+  });
 }
 
 /** Totals for the transaction list as filtered. */

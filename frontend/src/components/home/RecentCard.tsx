@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeftRight } from 'lucide-react';
-import type { RecentTransaction } from '@/api/transactions';
+import type { RecentBadge, RecentTransaction } from '@/api/transactions';
 import { MerchantTile } from '@/components/transactions/MerchantTile';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { formatDate } from '@/lib/dateFormat';
@@ -31,7 +31,29 @@ export function TxnAmount({ tx, className }: { tx: RecentTransaction; className?
   return <Amount v={v} signed tone={v > 0 ? 'in' : 'out'} className={className} />;
 }
 
+const BADGE_TONE: Record<RecentBadge['tone'], string> = {
+  muted: 'bg-muted text-muted-foreground',
+  success: 'bg-success/[0.12] text-success-ink',
+  caution: 'bg-caution/[0.12] text-caution-ink',
+  cyan: 'bg-cyan/[0.12] text-cyan-ink',
+  violet: 'bg-violet/[0.12] text-violet-ink',
+};
+
 function CategoryChip({ tx }: { tx: RecentTransaction }) {
+  if (tx.badge) {
+    return (
+      <span
+        className={cn(
+          'inline-flex max-w-[220px] items-center gap-1.5 truncate whitespace-nowrap rounded-full px-2.5 py-1 text-[12.5px] font-medium',
+          BADGE_TONE[tx.badge.tone],
+        )}
+        title={tx.badge.label}
+      >
+        <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-70" />
+        <span className="truncate">{tx.badge.label}</span>
+      </span>
+    );
+  }
   if (!tx.categoryName) return <span className="text-muted-foreground">—</span>;
   const soft = softAvatarStyle(tx.categoryColor);
   return (
@@ -72,7 +94,7 @@ export function RecentCard({ rows, isError, sub }: { rows: RecentTransaction[] |
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[14px] font-medium">{tx.description}</span>
                     <span className="block truncate text-[12.5px] text-muted-foreground">
-                      {[formatDate(tx.date), tx.categoryName].filter(Boolean).join(', ')}
+                      {[formatDate(tx.date), tx.badge?.label ?? tx.categoryName].filter(Boolean).join(', ')}
                     </span>
                   </span>
                   <span className="text-[14px] font-semibold"><TxnAmount tx={tx} /></span>

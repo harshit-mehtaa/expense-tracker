@@ -201,6 +201,7 @@ export default function CategoriesPage() {
     qc.invalidateQueries({ queryKey: ['categories'] });
     qc.invalidateQueries({ queryKey: ['categories', 'all'] });
     qc.invalidateQueries({ queryKey: ['transactions'] });
+    qc.invalidateQueries({ queryKey: ['dashboard'] });
     qc.invalidateQueries({ queryKey: ['category-rules'] });
     qc.invalidateQueries({ queryKey: ['budgets-actuals'] });
     // A merge or delete moves transactions to another category, so the spending reports move too.

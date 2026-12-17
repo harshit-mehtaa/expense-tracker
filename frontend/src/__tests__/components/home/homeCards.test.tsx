@@ -6,7 +6,7 @@ import { owedLines } from '@/components/home/NetWorthCard';
 import { monthlyEnvelopes, envelopeTotals, budgetedSpendBy, joinAnd } from '@/components/home/BudgetCard';
 import { signedAmount } from '@/lib/alertMeta';
 import { Amount } from '@/components/home/homeParts';
-import { TxnAmount } from '@/components/home/RecentCard';
+import { RecentCard, TxnAmount } from '@/components/home/RecentCard';
 import { setAmountsHidden } from '@/lib/indianFormat';
 import type { BudgetActualItem } from '@/hooks/useBudgetsVsActuals';
 import type { UpcomingAlert } from '@/api/dashboard';
@@ -172,6 +172,16 @@ describe('Amount / TxnAmount', () => {
     render(<MemoryRouter><TxnAmount tx={tx} /></MemoryRouter>);
     expect(screen.getByLabelText('Transfer')).toBeInTheDocument();
     expect(screen.getByText('₹5,000')).toBeInTheDocument();
+  });
+
+  it('shows link/transfer badges in RecentCard when categoryName is absent', () => {
+    const rows: RecentTransaction[] = [
+      { id: '1', description: 'Nifty SIP', amount: 10000, type: 'EXPENSE', date: '2026-12-01', badge: { label: 'SIP · UTI Nifty 50', tone: 'success' } },
+      { id: '2', description: 'ITNS 280', amount: 24000, type: 'EXPENSE', date: '2026-12-02', badge: { label: 'Advance tax · FY 2026-27', tone: 'violet' } },
+    ];
+    render(<MemoryRouter><RecentCard rows={rows} isError={false} sub="Newest first" /></MemoryRouter>);
+    expect(screen.getByText('SIP · UTI Nifty 50')).toBeInTheDocument();
+    expect(screen.getByText('Advance tax · FY 2026-27')).toBeInTheDocument();
   });
 
   it('hides the figures, tick labels too, while amounts are hidden', () => {

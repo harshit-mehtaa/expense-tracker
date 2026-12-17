@@ -50,6 +50,32 @@ describe('fetchRecentTransactions', () => {
     capture('get', '/transactions', {});
     expect(await fetchRecentTransactions('2026-27')).toEqual([]);
   });
+
+  it('derives link and transfer badges matching Transactions.tsx categoryPill', async () => {
+    capture('get', '/transactions', {
+      data: [
+        { id: 'cc', description: 'HDFC Card', amount: 15000, type: 'EXPENSE', date: '2026-12-10', transferPairId: 'p1', isCreditCardBillPayment: true },
+        { id: 'atm', description: 'ATM', amount: 5000, type: 'EXPENSE', date: '2026-12-10', transferPairId: 'p2', transferCounterpartyAccount: { accountType: 'CASH' } },
+        { id: 'ref', description: 'Refund', amount: 500, type: 'INCOME', date: '2026-12-10', refundForTransactionId: 'orig' },
+        { id: 'sip', description: 'Nifty SIP', amount: 10000, type: 'EXPENSE', date: '2026-12-10', sipId: 's1', sip: { fundName: 'UTI Nifty 50' } },
+        { id: 'pol', description: 'LIC', amount: 12000, type: 'EXPENSE', date: '2026-12-10', insurancePolicyId: 'pol1', insurancePolicy: { policyName: 'Term Plan' } },
+        { id: 'emi', description: 'Home EMI', amount: 40000, type: 'EXPENSE', date: '2026-12-10', loanId: 'l1', loan: { lenderName: 'HDFC' } },
+        { id: 'adv', description: 'ITNS 280', amount: 24000, type: 'EXPENSE', date: '2026-12-10', advanceTaxFy: '2026-27' },
+        { id: 'fd', description: 'SBI FD', amount: 100000, type: 'EXPENSE', date: '2026-12-10', fixedDepositId: 'fd1', fixedDeposit: { bankName: 'SBI' } },
+      ],
+    });
+    const rows = await fetchRecentTransactions('2026-27');
+    expect(rows.map((r) => [r.id, r.badge])).toEqual([
+      ['cc', { label: 'CC Bill Payment Debit', tone: 'muted' }],
+      ['atm', { label: 'Cash Withdrawal', tone: 'success' }],
+      ['ref', { label: 'Refund', tone: 'caution' }],
+      ['sip', { label: 'SIP · UTI Nifty 50', tone: 'success' }],
+      ['pol', { label: 'Policy · Term Plan', tone: 'cyan' }],
+      ['emi', { label: 'EMI · HDFC', tone: 'violet' }],
+      ['adv', { label: 'Advance tax · FY 2026-27', tone: 'violet' }],
+      ['fd', { label: 'Fixed deposit · SBI', tone: 'success' }],
+    ]);
+  });
 });
 
 describe('downloadTransactionsCsv', () => {
