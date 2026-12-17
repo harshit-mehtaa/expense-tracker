@@ -174,7 +174,7 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
     mutationFn: ({ id, data }: { id: string; data: PropertyForm }) => investmentsApi.updateRealEstate(id, data),
     onSuccess: (saved) => {
       invalidateRE(); setShowPropertyForm(false); setEditingProperty(null); propertyForm.reset(getDefaultPropertyValues());
-      const unlinked = noteUnlinkedPayments(qc, saved?.unlinkedPayments);
+      const unlinked = noteUnlinkedPayments(qc, saved?.unlinkedPayments, saved?.unlinkedRecurringRules);
       if (unlinked) toast({ title: 'Property updated', description: unlinked, variant: 'success' });
     },
   });
@@ -184,7 +184,7 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
       investmentsApi.updateRealEstate(id, { owners }),
     onSuccess: (saved) => {
       invalidateRE(); setEditingOwnersProperty(null);
-      const unlinked = noteUnlinkedPayments(qc, saved?.unlinkedPayments);
+      const unlinked = noteUnlinkedPayments(qc, saved?.unlinkedPayments, saved?.unlinkedRecurringRules);
       if (unlinked) toast({ title: 'Owners updated', description: unlinked, variant: 'success' });
     },
   });

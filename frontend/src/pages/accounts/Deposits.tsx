@@ -124,7 +124,10 @@ export function DepositsPanel({ viewUserId, isViewingFamilyWide, adding, onAddin
   // Deposits count toward net worth, and a tax-saver FD toward the 80C tracker
   // (investmentService / taxService), so those refresh too.
   const refreshNetWorth = () => invalidateNetWorth(qc);
-  const refreshLinked = () => invalidateTransactionMutationCaches(qc, { includeAccountsAndLoans: false });
+  const refreshLinked = () => {
+    invalidateTransactionMutationCaches(qc, { includeAccountsAndLoans: false });
+    qc.invalidateQueries({ queryKey: ['recurring-rules'] });
+  };
   const deleteFD = useMutation({
     mutationFn: investmentsApi.deleteFD,
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['fds'] }); qc.invalidateQueries({ queryKey: ['tax-80c'] }); refreshNetWorth(); refreshLinked(); },

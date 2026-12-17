@@ -1,3 +1,4 @@
+import { TransactionType } from '@prisma/client';
 import { beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/config/prisma';
 import {
@@ -6,6 +7,7 @@ import {
   createInvestment,
   createRealEstate,
   createRecurringDeposit,
+  createRecurringRule,
   createSIP,
   createSubscription,
   createTransaction,
@@ -198,6 +200,90 @@ describe('Postgres holding link constraints & cascades', () => {
       );
       expect(kept.realEstateId).toBeNull();
       expect(Number(kept.amount)).toBe(500000);
+    });
+  });
+
+  describe('RecurringRule CHECK recurring_rule_one_link & 5x ON DELETE SET NULL', () => {
+    it('accepts each of the 5 holding links on EXPENSE rules and rejects dual links, subscription+holding, and non-EXPENSE', async () => {
+      const user = await createUser();
+      const [inv, fd, rd, gold, prop, sub] = await Promise.all([
+        createInvestment(user.id),
+        createFixedDeposit(user.id),
+        createRecurringDeposit(user.id),
+        createGoldHolding(user.id),
+        createRealEstate(user.id),
+        createSubscription(user.id),
+      ]);
+
+      const [rInv, rFd, rRd, rGold, rProp] = await Promise.all([
+        createRecurringRule(user.id, { investmentId: inv.id }),
+        createRecurringRule(user.id, { fixedDepositId: fd.id }),
+        createRecurringRule(user.id, { recurringDepositId: rd.id }),
+        createRecurringRule(user.id, { goldHoldingId: gold.id }),
+        createRecurringRule(user.id, { realEstateId: prop.id }),
+      ]);
+      expect(rInv.investmentId).toBe(inv.id);
+      expect(rFd.fixedDepositId).toBe(fd.id);
+      expect(rRd.recurringDepositId).toBe(rd.id);
+      expect(rGold.goldHoldingId).toBe(gold.id);
+      expect(rProp.realEstateId).toBe(prop.id);
+
+      await expect(
+        createRecurringRule(user.id, { fixedDepositId: fd.id, recurringDepositId: rd.id }),
+      ).rejects.toThrow(/recurring_rule_one_link/);
+
+      await expect(
+        createRecurringRule(user.id, { subscriptionId: sub.id, investmentId: inv.id }),
+      ).rejects.toThrow(/recurring_rule_one_link/);
+
+      await expect(
+        createRecurringRule(user.id, { type: TransactionType.INCOME, goldHoldingId: gold.id }),
+      ).rejects.toThrow(/recurring_rule_one_link/);
+
+      await expect(
+        createRecurringRule(user.id, { type: TransactionType.TRANSFER, realEstateId: prop.id }),
+      ).rejects.toThrow(/recurring_rule_one_link/);
+    });
+
+    it('SET NULLs RecurringRule holding FK on delete for all 5 holdings while preserving the rule', async () => {
+      const user = await createUser();
+      const [inv, fd, rd, gold, prop] = await Promise.all([
+        createInvestment(user.id),
+        createFixedDeposit(user.id),
+        createRecurringDeposit(user.id),
+        createGoldHolding(user.id),
+        createRealEstate(user.id),
+      ]);
+      const [rInv, rFd, rRd, rGold, rProp] = await Promise.all([
+        createRecurringRule(user.id, { investmentId: inv.id }),
+        createRecurringRule(user.id, { fixedDepositId: fd.id }),
+        createRecurringRule(user.id, { recurringDepositId: rd.id }),
+        createRecurringRule(user.id, { goldHoldingId: gold.id }),
+        createRecurringRule(user.id, { realEstateId: prop.id }),
+      ]);
+
+      await withRealTenant(async () => {
+        await prisma.investment.delete({ where: { id: inv.id } });
+        await prisma.fixedDeposit.delete({ where: { id: fd.id } });
+        await prisma.recurringDeposit.delete({ where: { id: rd.id } });
+        await prisma.goldHolding.delete({ where: { id: gold.id } });
+        await prisma.realEstate.delete({ where: { id: prop.id } });
+      });
+
+      const kept = await withRealTenant(() =>
+        Promise.all([
+          prisma.recurringRule.findUniqueOrThrow({ where: { id: rInv.id } }),
+          prisma.recurringRule.findUniqueOrThrow({ where: { id: rFd.id } }),
+          prisma.recurringRule.findUniqueOrThrow({ where: { id: rRd.id } }),
+          prisma.recurringRule.findUniqueOrThrow({ where: { id: rGold.id } }),
+          prisma.recurringRule.findUniqueOrThrow({ where: { id: rProp.id } }),
+        ]),
+      );
+      expect(kept[0].investmentId).toBeNull();
+      expect(kept[1].fixedDepositId).toBeNull();
+      expect(kept[2].recurringDepositId).toBeNull();
+      expect(kept[3].goldHoldingId).toBeNull();
+      expect(kept[4].realEstateId).toBeNull();
     });
   });
 });

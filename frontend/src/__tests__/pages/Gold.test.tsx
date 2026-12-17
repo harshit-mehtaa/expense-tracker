@@ -417,11 +417,12 @@ describe('Gold page — deleting a holding', () => {
     const user = userEvent.setup();
     const deleted: string[] = [];
     let count = 0;
+    let recurringRuleCount = 0;
     renderPage(<GoldPage />, {
       route: '/gold',
       user: MEMBER_USER,
       handlers: [
-        http.get(url('/transactions/asset-link-count'), () => HttpResponse.json({ data: { count } })),
+        http.get(url('/transactions/asset-link-count'), () => HttpResponse.json({ data: { count, recurringRuleCount } })),
         http.delete(url('/investments/gold/g-1'), () => { deleted.push('g-1'); return HttpResponse.json({ data: null }); }),
         ...goldHandlers(),
       ],
@@ -432,10 +433,21 @@ describe('Gold page — deleting a holding', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
 
     count = 4;
+    recurringRuleCount = 2;
     await user.click(within(table()).getByRole('button', { name: 'Delete Wedding bangles' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete Wedding bangles?' });
     expect(dialog).toHaveTextContent('4 linked payments will count as spending again');
+    expect(dialog).toHaveTextContent('2 recurring rules will be unlinked from this holding');
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deleted).toEqual(['g-1', 'g-1']));
+
+    count = 0;
+    recurringRuleCount = 1;
+    await user.click(within(table()).getByRole('button', { name: 'Delete Wedding bangles' }));
+    const ruleOnlyDialog = await screen.findByRole('dialog', { name: 'Delete Wedding bangles?' });
+    expect(ruleOnlyDialog).toHaveTextContent('1 recurring rule will be unlinked from this holding');
+    expect(ruleOnlyDialog).not.toHaveTextContent('linked payment');
+    await user.click(within(ruleOnlyDialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(deleted).toEqual(['g-1', 'g-1', 'g-1']));
   });
 });

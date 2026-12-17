@@ -38,6 +38,12 @@ vi.mock('../config/prisma', () => {
     subscription: {
       update: vi.fn(),
     },
+    investment: { findFirst: vi.fn() },
+    fixedDeposit: { findFirst: vi.fn() },
+    recurringDeposit: { findFirst: vi.fn() },
+    goldHolding: { findFirst: vi.fn() },
+    realEstate: { findFirst: vi.fn() },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: vi.fn(),
   };
   return { default: mockPrisma, prisma: mockPrisma };
@@ -945,5 +951,91 @@ describe('generateDueRecurringTransactions — rule-based auto-categorization', 
       expect.objectContaining({ ruleId: MOCK_RULE.id, userId: 'u1', error: 'db down' }),
     );
     errorSpy.mockRestore();
+  });
+});
+
+describe('holding-linked recurring rules (F3)', () => {
+  it('createRecurringRule links EXPENSE rules inside $transaction, locks RealEstate FOR KEY SHARE, and clears category', async () => {
+    const { renderRawSql } = await import('./helpers/rawSql');
+    (prisma as any).realEstate.findFirst.mockResolvedValueOnce({ id: 're-1' });
+    ruleMock.create.mockResolvedValueOnce({ id: 'rule-re', realEstateId: 're-1', categoryId: null });
+
+    await createRecurringRule('u1', {
+      amount: 20000,
+      type: 'EXPENSE',
+      description: 'Flat maintenance',
+      frequency: 'MONTHLY',
+      categoryId: 'cat-1',
+      assetLink: { kind: 'REAL_ESTATE', id: 're-1' },
+    });
+
+    expect((prisma as any).$transaction).toHaveBeenCalled();
+    expect(renderRawSql((prisma as any).$queryRaw.mock.calls[0]).sql)
+      .toBe('SELECT id FROM "RealEstate" WHERE id = $1 FOR KEY SHARE');
+    expect(assertCategoryMatchesTransactionType).not.toHaveBeenCalled();
+    expect(ruleMock.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ realEstateId: 're-1', categoryId: null }),
+    }));
+  });
+
+  it('createRecurringRule refuses non-EXPENSE holding links and unowned holdings', async () => {
+    await expect(createRecurringRule('u1', {
+      amount: 5000, type: 'INCOME', description: 'Bad', frequency: 'MONTHLY',
+      assetLink: { kind: 'INVESTMENT', id: 'inv-1' },
+    })).rejects.toThrow(/Only outgoing expense rules/);
+
+    (prisma as any).fixedDeposit.findFirst.mockResolvedValueOnce(null);
+    await expect(createRecurringRule('u1', {
+      amount: 5000, type: 'EXPENSE', description: 'FD', frequency: 'MONTHLY',
+      assetLink: { kind: 'FIXED_DEPOSIT', id: 'fd-x' },
+    })).rejects.toThrow(/Fixed deposit not found/);
+  });
+
+  it('catch-up links generated transactions, skips category rules, and locks RealEstate before BankAccount', async () => {
+    vi.setSystemTime(new Date('2024-03-01T12:00:00Z'));
+    const order: string[] = [];
+    (prisma as any).$queryRaw.mockImplementationOnce(async () => { order.push('realEstate-lock'); return []; });
+    (lockAccountsForBalanceWrite as any).mockImplementationOnce(async () => { order.push('account-lock'); });
+    ruleMock.updateMany.mockImplementationOnce(async () => { order.push('rule-update'); return { count: 1 }; });
+    (prisma as any).realEstate.findFirst.mockResolvedValueOnce({ id: 're-1' });
+    ruleMock.findMany.mockResolvedValue([{
+      ...MOCK_RULE,
+      categoryId: null,
+      realEstateId: 're-1',
+      nextRunDate: new Date('2024-03-01T00:00:00Z'),
+    }]);
+
+    const res = await generateDueRecurringTransactions('u1');
+    expect(res).toEqual({ generated: 1 });
+    expect(order).toEqual(['realEstate-lock', 'account-lock', 'rule-update']);
+    expect(resolveCategoryForTransaction).not.toHaveBeenCalled();
+    expect(txMock.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ realEstateId: 're-1', categoryId: null }),
+    }));
+  });
+
+  it('catch-up degrades cleanly (warns once, generates unlinked) across multi-month runs when holding is no longer owned', async () => {
+    vi.setSystemTime(new Date('2024-05-05T12:00:00Z'));
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    (prisma as any).recurringDeposit.findFirst.mockResolvedValueOnce(null);
+    ruleMock.findMany.mockResolvedValue([{
+      ...MOCK_RULE,
+      categoryId: null,
+      recurringDepositId: 'rd-gone',
+      nextRunDate: new Date('2024-04-01T00:00:00Z'),
+    }]);
+
+    const res = await generateDueRecurringTransactions('u1');
+    expect(res).toEqual({ generated: 2 });
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[recurring]'),
+      expect.objectContaining({ ruleId: MOCK_RULE.id, kind: 'RECURRING_DEPOSIT', holdingId: 'rd-gone' }),
+    );
+    expect((prisma as any).recurringDeposit.findFirst).toHaveBeenCalledTimes(1);
+    expect(txMock.create).toHaveBeenCalledTimes(2);
+    expect(txMock.create.mock.calls[0][0].data.recurringDepositId).toBeUndefined();
+    expect(txMock.create.mock.calls[0][0].data.categoryId).toBeNull();
+    warnSpy.mockRestore();
   });
 });

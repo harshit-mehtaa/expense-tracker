@@ -158,6 +158,9 @@ export interface RealEstateProperty {
   /** Set once, by recording a sale. Null means still owned. */
   soldAt?: string | null;
   salePrice?: number | null;
+  /** Returned by PUT /real-estate/:id when removing a co-owner unlinked their rows. */
+  unlinkedPayments?: number;
+  unlinkedRecurringRules?: number;
 }
 
 export interface ExchangeRate {

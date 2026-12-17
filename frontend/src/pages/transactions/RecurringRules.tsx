@@ -29,6 +29,7 @@ import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { cn } from '@/lib/utils';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import { paymentModeLabel } from '@/lib/paymentModes';
+import { assetLinkId, assetLinkLabel, assetLinkOf, holdingName } from '@/lib/assetLinks';
 import { useAuth } from '@/contexts/AuthContext';
 
 const FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
@@ -112,7 +113,8 @@ function accountLabel(rule: RecurringRule): string {
 }
 
 function subline(rule: RecurringRule): string {
-  const parts = [rule.category?.name ?? (rule.type === 'TRANSFER' ? 'Transfer' : 'No category')];
+  const linked = assetLinkLabel({ ...rule, holdingName: holdingName(rule) });
+  const parts = [linked ?? rule.category?.name ?? (rule.type === 'TRANSFER' ? 'Transfer' : 'No category')];
   if (rule.paymentMode) parts.push(rule.paymentMode === 'AUTO_DEBIT' ? 'auto-debit' : paymentModeLabel(rule.paymentMode));
   return parts.join(' · ');
 }
@@ -238,15 +240,18 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
 
   const applyMutation = useMutation({
     mutationFn: (rule: RecurringRule) => {
+      const linkKind = assetLinkOf(rule);
+      const linkId = assetLinkId(rule);
       return api.post('/transactions', {
         description: rule.description,
         amount: Number(rule.amount),
         type: rule.type,
         date: toDateInputValue(new Date()),
-        categoryId: rule.categoryId ?? undefined,
+        categoryId: linkKind ? undefined : (rule.categoryId ?? undefined),
         bankAccountId: rule.bankAccountId ?? undefined,
         paymentMode: rule.paymentMode ?? undefined,
         tags: rule.tags ?? [],
+        ...(linkKind && linkId ? { assetLink: { kind: linkKind, id: linkId } } : {}),
       }, {
         params: isAdmin ? { targetUserId: rule.userId } : {},
       });
@@ -289,7 +294,7 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
       if (status === 'active' && !r.isActive) return false;
       if (status === 'paused' && r.isActive) return false;
       if (!term) return true;
-      return [r.description, r.category?.name, r.bankAccount?.bankName].some((v) => v?.toLowerCase().includes(term));
+      return [r.description, r.category?.name, r.bankAccount?.bankName, holdingName(r)].some((v) => v?.toLowerCase().includes(term));
     });
   }, [rules, search, direction, status]);
 

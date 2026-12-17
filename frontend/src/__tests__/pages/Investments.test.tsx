@@ -491,7 +491,7 @@ describe('Investments page — deleting a holding payments are linked to', () =>
     const user = userEvent.setup();
     const deleted = setup(() => HttpResponse.json({ message: 'Investment not found' }, { status: 404 }));
     await user.click((await screen.findAllByRole('button', { name: 'Delete Axis Bluechip Fund' }))[0]);
-    expect(await screen.findByText('Could not check linked payments')).toBeInTheDocument();
+    expect(await screen.findByText('Could not check linked payments and rules')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(deleted()).toBe('');
   });

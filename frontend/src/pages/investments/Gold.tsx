@@ -100,7 +100,11 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
   const deleteGoldMutation = useMutation({
     mutationFn: investmentsApi.deleteGold,
     // Payments linked to it count as spending again.
-    onSuccess: () => { invalidateGold(); invalidateTransactionMutationCaches(qc, { includeAccountsAndLoans: false }); },
+    onSuccess: () => {
+      invalidateGold();
+      invalidateTransactionMutationCaches(qc, { includeAccountsAndLoans: false });
+      qc.invalidateQueries({ queryKey: ['recurring-rules'] });
+    },
   });
   const goldDelete = useHoldingDelete('GOLD', (id) => deleteGoldMutation.mutate(id));
 

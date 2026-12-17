@@ -250,7 +250,11 @@ export default function InvestmentsPage() {
   const deleteInvMutation = useMutation({
     mutationFn: investmentsApi.delete,
     // Payments linked to it count as spending again.
-    onSuccess: () => { invalidateInvestments(); invalidateTransactionMutationCaches(qc, { includeAccountsAndLoans: false }); },
+    onSuccess: () => {
+      invalidateInvestments();
+      invalidateTransactionMutationCaches(qc, { includeAccountsAndLoans: false });
+      qc.invalidateQueries({ queryKey: ['recurring-rules'] });
+    },
   });
   const investmentDelete = useHoldingDelete('INVESTMENT', (id) => deleteInvMutation.mutate(id));
 

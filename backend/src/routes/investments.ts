@@ -426,7 +426,16 @@ router.put('/real-estate/:id', asyncHandler(async (req, res) => {
   await recordAuditLog({ performedByUserId: req.user!.userId, action: 'UPDATE', entityType: 'RealEstate', entityId: prop.id, oldValue: oldProp, newValue: prop });
   const unlinkAudit = unlinkedPaymentsAudit(req.user!.userId, 'RealEstate', prop.id, unlinked);
   if (unlinkAudit) await recordAuditLog(unlinkAudit);
-  sendSuccess(res, unlinked ? { ...prop, unlinkedPayments: unlinked.count } : prop);
+  sendSuccess(
+    res,
+    unlinked
+      ? {
+        ...prop,
+        unlinkedPayments: unlinked.count,
+        ...(unlinked.recurringRuleCount ? { unlinkedRecurringRules: unlinked.recurringRuleCount } : {}),
+      }
+      : prop,
+  );
 }));
 
 router.delete('/real-estate/:id', asyncHandler(async (req, res) => {

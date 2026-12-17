@@ -35,11 +35,13 @@ A production-grade, Docker-based, locally-hosted Family Finance Management Syste
   It then counts as invested, not spending: it leaves budgets and
   spending reports and shows under "Invested" with your SIPs. It needs no category (linking
   clears one), and it never changes the holding's own figures. Matured, broken and sold
-  holdings can still take a link. Removing a co-owner from a property unlinks the payments
-  they made into it, and the save says how many. Deleting a holding keeps its payments but
-  returns them to spending, so the delete warns first when payments are linked to it. Since
-  invested money was never spent, a refund can't be tied to a SIP or holding payment, and
-  none offsets spending.
+  holdings can still take a link. Recurring expense rules can also link to a holding so
+  scheduled and "Run now" transactions are linked automatically (and skip category rules).
+  Removing a co-owner from a property unlinks the payments and recurring rules they made
+  into it, and the save says how many. Deleting a holding keeps its payments and recurring
+  rules but clears their link, so the delete warns first when payments or rules are linked
+  to it. Since invested money was never spent, a refund can't be tied to a SIP or holding
+  payment, and none offsets spending.
 - **Linked payments** — Reports lists, per loan, SIP, investment, deposit, gold holding,
   property, insurance policy and subscription, how many payments are linked to it in the FY
   and their total (a loan also shows what was prepaid). Click a row to see exactly those

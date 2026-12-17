@@ -772,10 +772,10 @@ describe('holding links: /:id/asset-link, /:id/asset-link-options, /asset-link-c
   });
 
   it('GET count answers for one holding (not taken by GET /:id) and validates the query', async () => {
-    assetCountMock.mockResolvedValue(4);
+    assetCountMock.mockResolvedValue({ count: 4, recurringRuleCount: 2 });
     const res = await request(makeMemberApp()).get(`/api/transactions/asset-link-count?kind=GOLD&id=${HOLDING}`);
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ count: 4 });
+    expect(res.body.data).toEqual({ count: 4, recurringRuleCount: 2 });
     expect(assetCountMock).toHaveBeenCalledWith('GOLD', HOLDING, 'member-id', 'MEMBER');
     expect(getByIdMock).not.toHaveBeenCalled();
     expect((await request(makeMemberApp()).get('/api/transactions/asset-link-count?kind=GOLD')).status).toBe(422);

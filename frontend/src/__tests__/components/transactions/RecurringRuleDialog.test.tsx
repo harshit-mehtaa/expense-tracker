@@ -163,6 +163,70 @@ describe('RecurringRuleDialog — new', () => {
     await user.click(save());
     expect(await screen.findByText('Couldn’t save it. Try again.')).toBeInTheDocument();
   });
+
+  it('links an EXPENSE rule to a holding (no category needed), validates half-picked kind, and resets on type change', async () => {
+    const user = userEvent.setup();
+    const seen: { created?: any; optionUserId?: string | null } = {};
+    const onClose = vi.fn();
+    renderPage(
+      <RecurringRuleDialog viewUserId="u-member" onClose={onClose} />,
+      {
+        route: '/transactions?tab=recurring',
+        handlers: [
+          http.get(url('/accounts'), () => HttpResponse.json({
+            data: [{ id: 'acc-1', bankName: 'HDFC Bank', accountType: 'SAVINGS', accountNumberLast4: '1234' }],
+          })),
+          http.get(url('/transactions/asset-link-options'), ({ request }) => {
+            seen.optionUserId = new URL(request.url).searchParams.get('targetUserId');
+            return HttpResponse.json({
+              data: {
+                INVESTMENT: [],
+                FIXED_DEPOSIT: [],
+                RECURRING_DEPOSIT: [{ id: 'rd-1', name: 'HDFC RD', detail: '₹5,000.00 a month', closed: false }],
+                GOLD: [],
+                REAL_ESTATE: [],
+              },
+            });
+          }),
+          http.post(url('/recurring'), async ({ request }) => {
+            seen.created = await request.json();
+            return HttpResponse.json({ data: { ...RULE, id: 'r-rd' } }, { status: 201 });
+          }),
+        ],
+      },
+    );
+
+    await user.type(screen.getByLabelText(/^Name/), 'Monthly RD');
+    await user.type(screen.getByLabelText(/^Amount/), '5000');
+    await user.selectOptions(await screen.findByLabelText(/^Account/), 'acc-1');
+    await user.selectOptions(screen.getByLabelText(/^Pays into/), 'RECURRING_DEPOSIT');
+    expect(screen.getByLabelText(/^Category/)).toBeDisabled();
+
+    // Half-picked kind without choosing a specific holding triggers validation
+    await user.click(save());
+    expect(screen.getByText('Pick a holding')).toBeInTheDocument();
+    expect(seen.created).toBeUndefined();
+
+    // Switching Money to Coming in hides holding picker & re-enables category
+    await user.click(screen.getByRole('button', { name: 'Coming in' }));
+    expect(screen.queryByLabelText(/^Pays into/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/^Category/)).not.toBeDisabled();
+
+    // Switch back to Going out and link to RD
+    await user.click(screen.getByRole('button', { name: 'Going out' }));
+    await user.selectOptions(screen.getByLabelText(/^Pays into/), 'RECURRING_DEPOSIT');
+    await user.selectOptions(await screen.findByLabelText(/^Recurring deposit/), 'rd-1');
+    await user.click(save());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(seen.optionUserId).toBe('u-member');
+    expect(seen.created).toMatchObject({
+      description: 'Monthly RD',
+      amount: 5000,
+      type: 'EXPENSE',
+      assetLink: { kind: 'RECURRING_DEPOSIT', id: 'rd-1' },
+    });
+    expect(seen.created).not.toHaveProperty('categoryId');
+  });
 });
 
 describe('RecurringRuleDialog — edit', () => {
@@ -193,5 +257,21 @@ describe('RecurringRuleDialog — edit', () => {
     await user.click(save());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(seen.updated).toEqual({ frequency: 'QUARTERLY', nextRunDate: '2027-01-05' });
+  });
+
+  it('shows the linked holding read-only when editing a holding-linked rule', () => {
+    setup({
+      rule: {
+        ...RULE,
+        type: 'EXPENSE',
+        categoryId: null,
+        category: null,
+        recurringDepositId: 'rd-1',
+        recurringDeposit: { bankName: 'SBI RD' },
+      },
+    });
+    expect(screen.getByLabelText(/^Pays into/)).toHaveValue('Recurring deposit · SBI RD');
+    expect(screen.getByLabelText(/^Pays into/)).toBeDisabled();
+    expect(screen.getByLabelText(/^Category/)).toHaveDisplayValue('None for an investment');
   });
 });

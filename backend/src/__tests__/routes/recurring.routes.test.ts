@@ -151,6 +151,16 @@ describe('POST /api/recurring', () => {
     expect(createMock).toHaveBeenCalledWith('u1', expect.objectContaining({ amount: 5000 }));
   });
 
+  it('passes valid assetLink through and rejects malformed assetLink with 422', async () => {
+    const assetLink = { kind: 'RECURRING_DEPOSIT', id: VALID_TARGET_ID };
+    const ok = await request(app).post('/api/recurring').send({ ...VALID_BODY, assetLink });
+    expect(ok.status).toBe(201);
+    expect(createMock).toHaveBeenCalledWith('u1', expect.objectContaining({ assetLink }));
+
+    const bad = await request(app).post('/api/recurring').send({ ...VALID_BODY, assetLink: { kind: 'CAR', id: VALID_TARGET_ID } });
+    expect(bad.status).toBe(422);
+  });
+
   it('returns 422 when amount is negative', async () => {
     const res = await request(app).post('/api/recurring').send({ ...VALID_BODY, amount: -100 });
     expect(res.status).toBe(422);

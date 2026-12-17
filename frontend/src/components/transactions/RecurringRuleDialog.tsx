@@ -7,8 +7,14 @@ import { AmountInput, FIELD, Field } from '@/components/shared/Field';
 import {
   createRecurringRule, updateRecurringRule, type RecurringFrequency, type RecurringRule,
 } from '@/api/recurring';
+import { fetchBulkAssetLinkOptions } from '@/api/transactions';
+import { formatAssetOptionLabel } from '@/components/transactions/LinkAssetModal';
+import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { formatAccountOption } from '@/lib/accountFormat';
+import {
+  ASSET_LINKS, ASSET_LINK_KINDS, assetLinkLabel, assetLinkOf, holdingName, type AssetLinkKind,
+} from '@/lib/assetLinks';
 import { toCategoryTreeOptions, getCategoryTreeOptionLabel } from '@/lib/categoryUtils';
 import { toDateInputValue } from '@/lib/dateFormat';
 import api from '@/lib/api';
@@ -53,10 +59,10 @@ export function firstRunOn(starts: string, frequency: RecurringFrequency, on: nu
 }
 
 /**
- * New recurring rule, or one opened to edit. A rule's money, name, amount, category and
- * account are fixed once made (routes/recurring.ts takes only the schedule and the
- * on/off switch on an update), so editing shows them but changes only Repeats, On and
- * the next run.
+ * New recurring rule, or one opened to edit. A rule's money, name, amount, category,
+ * holding link and account are fixed once made (routes/recurring.ts takes only the schedule
+ * and the on/off switch on an update), so editing shows them but changes only Repeats, On
+ * and the next run.
  */
 export function RecurringRuleDialog({ rule, viewUserId, actions, onClose }: {
   /** The rule being edited; none to make a new one. */
@@ -68,6 +74,7 @@ export function RecurringRuleDialog({ rule, viewUserId, actions, onClose }: {
   onClose: () => void;
 }) {
   const qc = useQueryClient();
+  const { user } = useAuth();
   const { toast } = useToast();
   const editing = !!rule;
   const today = toDateInputValue(new Date());
@@ -77,6 +84,8 @@ export function RecurringRuleDialog({ rule, viewUserId, actions, onClose }: {
   const [amount, setAmount] = useState(rule ? String(Number(rule.amount)) : '');
   const [categoryId, setCategoryId] = useState(rule?.categoryId ?? '');
   const [accountId, setAccountId] = useState(rule?.bankAccountId ?? '');
+  const [assetKind, setAssetKind] = useState<AssetLinkKind | ''>('');
+  const [assetId, setAssetId] = useState('');
   const [frequency, setFrequency] = useState<RecurringFrequency>(rule?.frequency ?? 'MONTHLY');
   const [starts, setStarts] = useState(rule ? rule.nextRunDate.slice(0, 10) : today);
   const [pickedOn, setOn] = useState<number>();
@@ -86,6 +95,7 @@ export function RecurringRuleDialog({ rule, viewUserId, actions, onClose }: {
   const startsDate = starts ? ymd(starts) : null;
   const on = pickedOn ?? (frequency === 'WEEKLY' ? startsDate?.getDay() : startsDate?.getDate()) ?? 1;
   const hasOn = frequency !== 'DAILY';
+  const ruleOwnerId = viewUserId ?? user?.id;
 
   const { data: categories = [] } = useQuery({
     queryKey: ['categories', 'all'],
@@ -95,14 +105,27 @@ export function RecurringRuleDialog({ rule, viewUserId, actions, onClose }: {
     queryKey: ['accounts', viewUserId],
     queryFn: () => api.get<{ data: any[] }>('/accounts', { params: viewUserId ? { userId: viewUserId } : {} }).then((r) => r.data.data),
   });
-  // A category fits only its own kind of money, and a transfer takes none.
+  const { data: assetOptions, isLoading: loadingAssets } = useQuery({
+    queryKey: ['asset-link-options', 'scope', ruleOwnerId ?? 'self'],
+    queryFn: () => fetchBulkAssetLinkOptions(ruleOwnerId),
+    enabled: !editing && type === 'EXPENSE',
+  });
+
+  const existingHoldingLabel = rule && assetLinkOf(rule)
+    ? assetLinkLabel({ ...rule, holdingName: holdingName(rule) })
+    : null;
+  const hasAssetLink = !editing && type === 'EXPENSE' && Boolean(assetKind);
+  const holdingsForKind = assetKind ? (assetOptions?.[assetKind] ?? []) : [];
+  // A category fits only its own kind of money; transfers and holding-linked rules take none.
+  const categoryDisabled = editing || type === 'TRANSFER' || hasAssetLink;
   const fitting = type === 'TRANSFER' ? [] : categories.filter((c) => c.type === type);
 
   const errors: Record<string, string> = {};
   if (!editing) {
     if (!name.trim()) errors.name = 'Enter a name';
     if (!(num(amount) > 0)) errors.amount = 'Enter the amount';
-    if (type !== 'TRANSFER' && !categoryId) errors.category = 'Pick a category';
+    if (type !== 'TRANSFER' && !hasAssetLink && !categoryId) errors.category = 'Pick a category';
+    if (hasAssetLink && !assetId) errors.holding = 'Pick a holding';
     if (!accountId) errors.account = 'Pick the account';
   }
   if (!starts) errors.starts = editing ? 'Pick the next run' : 'Pick when it starts';
@@ -122,12 +145,14 @@ export function RecurringRuleDialog({ rule, viewUserId, actions, onClose }: {
           type,
           frequency,
           nextRunDate,
-          categoryId: type === 'TRANSFER' ? undefined : categoryId,
+          categoryId: type === 'TRANSFER' || hasAssetLink ? undefined : categoryId,
           bankAccountId: accountId,
+          assetLink: assetKind && assetId ? { kind: assetKind, id: assetId } : undefined,
         }, viewUserId);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['recurring-rules'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
       toast({ title: editing ? 'Rule updated' : 'Recurring rule created', variant: 'success' });
       onClose();
     },
@@ -157,7 +182,13 @@ export function RecurringRuleDialog({ rule, viewUserId, actions, onClose }: {
         {editing ? (
           <p className="text-sm font-semibold">{MONEY.find((m) => m.value === type)?.label}</p>
         ) : (
-          <Segmented labelledBy="rule-money-label" value={type} onChange={(t) => { setType(t); setCategoryId(''); }} options={MONEY} className="self-start" />
+          <Segmented
+            labelledBy="rule-money-label"
+            value={type}
+            onChange={(t) => { setType(t); setCategoryId(''); setAssetKind(''); setAssetId(''); }}
+            options={MONEY}
+            className="self-start"
+          />
         )}
       </div>
 
@@ -168,15 +199,69 @@ export function RecurringRuleDialog({ rule, viewUserId, actions, onClose }: {
         <Field id="rule-amount" label="Amount" required={!editing} error={shown('amount')}>
           <AmountInput id="rule-amount" value={amount} disabled={editing} onChange={(e) => setAmount(e.target.value)} invalid={!!shown('amount')} />
         </Field>
-        <Field id="rule-category" label="Category" required={!editing && type !== 'TRANSFER'} error={shown('category')}>
-          <select id="rule-category" className={FIELD} value={categoryId} disabled={editing || type === 'TRANSFER'} onChange={(e) => setCategoryId(e.target.value)} {...err('category')}>
-            <option value="">{type === 'TRANSFER' ? 'None for a transfer' : 'Pick one'}</option>
+        <Field id="rule-category" label="Category" required={!editing && type !== 'TRANSFER' && !hasAssetLink} error={shown('category')}>
+          <select id="rule-category" className={FIELD} value={categoryId} disabled={categoryDisabled} onChange={(e) => setCategoryId(e.target.value)} {...err('category')}>
+            <option value="">
+              {type === 'TRANSFER'
+                ? 'None for a transfer'
+                : hasAssetLink || existingHoldingLabel
+                  ? 'None for an investment'
+                  : 'Pick one'}
+            </option>
             {editing && rule?.category && !fitting.some((c) => c.id === rule.categoryId) && <option value={rule.categoryId!}>{rule.category.name}</option>}
             {toCategoryTreeOptions(fitting).map(({ category: c, depth }) => (
               <option key={c.id} value={c.id}>{getCategoryTreeOptionLabel(c, depth)}</option>
             ))}
           </select>
         </Field>
+        {!editing && type === 'EXPENSE' && (
+          <Field id="rule-holding-kind" label="Pays into (optional)">
+            <select
+              id="rule-holding-kind"
+              className={FIELD}
+              value={assetKind}
+              onChange={(e) => {
+                const next = e.target.value as AssetLinkKind | '';
+                setAssetKind(next);
+                setAssetId('');
+                if (next) setCategoryId('');
+              }}
+            >
+              <option value="">Regular expense (none)</option>
+              {ASSET_LINK_KINDS.map((k) => (
+                <option key={k} value={k}>{ASSET_LINKS[k].label}</option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {!editing && type === 'EXPENSE' && assetKind && (
+          <Field id="rule-holding" label={ASSET_LINKS[assetKind].label} required error={shown('holding')}>
+            <select
+              id="rule-holding"
+              className={FIELD}
+              value={assetId}
+              disabled={loadingAssets || holdingsForKind.length === 0}
+              onChange={(e) => setAssetId(e.target.value)}
+              {...err('holding')}
+            >
+              <option value="">
+                {loadingAssets
+                  ? 'Loading…'
+                  : holdingsForKind.length === 0
+                    ? `No ${ASSET_LINKS[assetKind].label.toLowerCase()} yet`
+                    : `Pick ${ASSET_LINKS[assetKind].label.toLowerCase()}`}
+              </option>
+              {holdingsForKind.map((opt) => (
+                <option key={opt.id} value={opt.id}>{formatAssetOptionLabel(assetKind, opt)}</option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {editing && existingHoldingLabel && (
+          <Field id="rule-holding-readonly" label="Pays into">
+            <input id="rule-holding-readonly" className={FIELD} value={existingHoldingLabel} disabled readOnly />
+          </Field>
+        )}
         <Field id="rule-account" label="Account" required={!editing} error={shown('account')}>
           <select id="rule-account" className={FIELD} value={accountId} disabled={editing} onChange={(e) => setAccountId(e.target.value)} {...err('account')}>
             <option value="">{editing ? 'None' : 'Pick one'}</option>

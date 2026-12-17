@@ -8,6 +8,7 @@ vi.mock('../config/prisma', () => {
   const model = () => ({ findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), create: vi.fn() });
   const prisma = {
     transaction: { ...model(), count: vi.fn(), updateMany: vi.fn() },
+    recurringRule: { count: vi.fn() },
     investment: model(),
     fixedDeposit: model(),
     recurringDeposit: model(),
@@ -17,7 +18,7 @@ vi.mock('../config/prisma', () => {
     loanPrepayment: { findUnique: vi.fn(), findMany: vi.fn() },
     insurancePolicy: model(),
     sIP: model(),
-    bankAccount: model(),
+    bankAccount: { ...model(), findUniqueOrThrow: vi.fn() },
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
   };
@@ -33,6 +34,7 @@ import {
   convertTransactionToSIP,
   convertTransactionToTransfer,
   countAssetLinkedPayments,
+  createTransaction,
   getAssetLinkOptions,
   listAssetLinkOptions,
   linkTransactionsToAsset,
@@ -61,7 +63,13 @@ beforeEach(() => {
   db.$transaction.mockImplementation(async (fn: any) => fn(prisma));
   db.transaction.findUnique.mockResolvedValue(ROW);
   db.transaction.count.mockResolvedValue(0);
+  db.recurringRule.count.mockResolvedValue(0);
   db.transaction.update.mockImplementation(async ({ data }: any) => ({ ...ROW, ...data }));
+  db.transaction.create.mockImplementation(async ({ data }: any) => ({ id: 'tx-new', ...data }));
+  db.bankAccount.findFirst.mockResolvedValue({ id: 'acct-1', userId: 'u1', isActive: true });
+  db.bankAccount.findUnique.mockResolvedValue({ id: 'acct-1', openingBalanceDate: null, statementBalanceDate: null });
+  db.bankAccount.findUniqueOrThrow.mockResolvedValue({ id: 'acct-1', statementBalanceDate: null, statementBalance: null });
+  db.bankAccount.update.mockResolvedValue({});
   db.loanPrepayment.findUnique.mockResolvedValue(null);
   db.loanPrepayment.findMany.mockResolvedValue([]);
   for (const m of HOLDING_MODELS) db[m].findFirst.mockResolvedValue({ id: `${m}-1` });
@@ -344,19 +352,65 @@ describe('linkTransactionsToAsset (bulk)', () => {
 });
 
 describe('countAssetLinkedPayments', () => {
-  it('counts live payments linked to the holding, for the owner', async () => {
+  it('counts live payments and recurring rules linked to the holding, for the owner', async () => {
     db.transaction.count.mockResolvedValue(3);
-    await expect(countAssetLinkedPayments('FIXED_DEPOSIT', 'fd-1', 'u1', 'MEMBER')).resolves.toBe(3);
+    db.recurringRule.count.mockResolvedValue(2);
+    await expect(countAssetLinkedPayments('FIXED_DEPOSIT', 'fd-1', 'u1', 'MEMBER')).resolves.toEqual({ count: 3, recurringRuleCount: 2 });
     expect(db.fixedDeposit.findFirst.mock.calls[0][0].where).toEqual({ id: 'fd-1', userId: 'u1' });
     expect(db.transaction.count).toHaveBeenCalledWith({ where: { fixedDepositId: 'fd-1', deletedAt: null } });
+    expect(db.recurringRule.count).toHaveBeenCalledWith({ where: { fixedDepositId: 'fd-1' } });
   });
 
   it('lets an admin ask about any holding; a member only about their own', async () => {
     db.transaction.count.mockResolvedValue(0);
-    await expect(countAssetLinkedPayments('GOLD', 'g-1', 'admin', 'ADMIN')).resolves.toBe(0);
+    db.recurringRule.count.mockResolvedValue(1);
+    await expect(countAssetLinkedPayments('GOLD', 'g-1', 'admin', 'ADMIN')).resolves.toEqual({ count: 0, recurringRuleCount: 1 });
     expect(db.goldHolding.findFirst).not.toHaveBeenCalled();
     db.goldHolding.findFirst.mockResolvedValue(null);
     await expect(countAssetLinkedPayments('GOLD', 'g-1', 'u1', 'MEMBER')).rejects.toThrow(/Gold holding not found/);
+  });
+});
+
+describe('createTransaction with assetLink', () => {
+  const base = {
+    amount: 5000, type: 'EXPENSE', description: 'Monthly RD', date: '2026-06-01', bankAccountId: 'acct-1',
+  };
+
+  it('links an EXPENSE to an owned holding, skips category rules, and clears categoryId/categoryLearned', async () => {
+    (resolveCategoryForTransaction as any).mockResolvedValue('rule-cat');
+    await createTransaction('u1', {
+      ...base, categoryId: 'cat-1', categoryLearned: true, assetLink: { kind: 'RECURRING_DEPOSIT', id: 'rd-1' },
+    });
+    expect(resolveCategoryForTransaction).not.toHaveBeenCalled();
+    expect(db.transaction.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        recurringDepositId: 'recurringDeposit-1',
+        categoryId: undefined,
+        categoryLearned: false,
+      }),
+    }));
+  });
+
+  it('locks RealEstate FOR KEY SHARE before BankAccount FOR UPDATE', async () => {
+    await createTransaction('u1', { ...base, assetLink: { kind: 'REAL_ESTATE', id: 're-1' } });
+    expect(db.$queryRaw.mock.calls.slice(0, 2).map((c: unknown[]) => renderRawSql(c).sql)).toEqual([
+      'SELECT id FROM "RealEstate" WHERE id = $1 FOR KEY SHARE',
+      'SELECT id FROM "BankAccount" WHERE id = ANY($1) FOR UPDATE',
+    ]);
+  });
+
+  it('refuses non-EXPENSE types (INCOME and TRANSFER), conflicting links, and unowned holdings', async () => {
+    await expect(createTransaction('u1', { ...base, type: 'INCOME', assetLink: { kind: 'GOLD', id: 'g-1' } }))
+      .rejects.toThrow(/Only outgoing expense/);
+    await expect(createTransaction('u1', {
+      ...base, type: 'TRANSFER', transferToAccountId: 'acct-2', assetLink: { kind: 'GOLD', id: 'g-1' },
+    })).rejects.toThrow(/Only outgoing expense/);
+    await expect(createTransaction('u1', { ...base, loanId: 'loan-1', assetLink: { kind: 'GOLD', id: 'g-1' } }))
+      .rejects.toThrow(/cannot be linked to both/);
+
+    db.goldHolding.findFirst.mockResolvedValueOnce(null);
+    await expect(createTransaction('u1', { ...base, assetLink: { kind: 'GOLD', id: 'g-missing' } }))
+      .rejects.toThrow(/Gold holding not found/);
   });
 });
 

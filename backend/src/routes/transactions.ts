@@ -24,6 +24,11 @@ const CUID_RE = /^[a-z0-9]{20,30}$/i;
 const router = Router();
 router.use(requireAuth);
 
+const assetLinkSchema = z.object({
+  kind: z.enum(ASSET_LINK_KINDS),
+  id: z.string().cuid(),
+});
+
 const createTransactionSchema = z.object({
   bankAccountId: z.string().cuid().optional(),
   categoryId: z.string().cuid().optional(),
@@ -45,6 +50,7 @@ const createTransactionSchema = z.object({
   insurancePolicyId: z.string().cuid().optional(), // Linked insurance premium payment
   subscriptionId: z.string().cuid().optional(), // Linked subscription charge
   refundForTransactionId: z.string().cuid().optional(), // Linked refund for original expense
+  assetLink: assetLinkSchema.optional(), // Linked holding (EXPENSE only): invested, not spent
 }).refine(
   (d) => d.type !== 'TRANSFER' || !!d.transferToAccountId,
   { message: 'transferToAccountId is required for TRANSFER transactions', path: ['transferToAccountId'] },
@@ -231,14 +237,14 @@ router.get(
   }),
 );
 
-// How many payments are linked to one holding: its delete confirmation warns they will
-// count as spending again. Registered before GET '/:id', which would otherwise take it.
+// How many payments and recurring rules are linked to one holding: its delete confirmation
+// warns they will lose their link. Registered before GET '/:id', which would otherwise take it.
 router.get(
   '/asset-link-count',
   asyncHandler(async (req: Request, res: Response) => {
     const { kind, id } = assetLinkSchema.parse(req.query);
-    const count = await transactionService.countAssetLinkedPayments(kind, id, req.user!.userId, req.user!.role);
-    sendSuccess(res, { count });
+    const counts = await transactionService.countAssetLinkedPayments(kind, id, req.user!.userId, req.user!.role);
+    sendSuccess(res, counts);
   }),
 );
 
@@ -319,11 +325,6 @@ const policyLinkSchema = z.object({
 
 const loanLinkSchema = z.object({
   loanId: z.string().cuid(),
-});
-
-const assetLinkSchema = z.object({
-  kind: z.enum(ASSET_LINK_KINDS),
-  id: z.string().cuid(),
 });
 
 const bulkLoanLinkSchema = z.object({

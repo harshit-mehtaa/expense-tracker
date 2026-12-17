@@ -1595,6 +1595,25 @@ describe('getUpcomingAlerts', () => {
       await getUpcomingAlerts('admin', 'ADMIN');
       expect(rrMock().mock.calls[0][0].where).not.toHaveProperty('userId');
     });
+
+    it('labels holding-linked recurring rules with holding kind and name (including nullable Gold description)', async () => {
+      const nextRunDate = new Date('2025-04-20T00:00:00Z');
+      rrMock().mockResolvedValue([
+        { id: 'r-inv', description: 'PPF deposit', amount: 5000, type: 'EXPENSE', nextRunDate, investmentId: 'inv-1', investment: { name: 'PPF' } },
+        { id: 'r-fd', description: 'FD topup', amount: 10000, type: 'EXPENSE', nextRunDate, fixedDepositId: 'fd-1', fixedDeposit: { bankName: 'SBI' } },
+        { id: 'r-rd', description: 'Monthly RD', amount: 5000, type: 'EXPENSE', nextRunDate, recurringDepositId: 'rd-1', recurringDeposit: { bankName: 'HDFC' } },
+        { id: 'r-gold', description: 'Gold buy', amount: 2000, type: 'EXPENSE', nextRunDate, goldHoldingId: 'g-1', goldHolding: { type: 'DIGITAL', description: null } },
+        { id: 'r-re', description: 'Flat instalment', amount: 20000, type: 'EXPENSE', nextRunDate, realEstateId: 're-1', realEstate: { propertyName: 'Greenview' } },
+        { id: 'r-bare', description: 'Orphan', amount: 1000, type: 'EXPENSE', nextRunDate, investmentId: 'inv-2', investment: null },
+      ]);
+      const r = await getUpcomingAlerts('u1', 'MEMBER');
+      expect(r.find((a: any) => a.entityId === 'r-inv')?.title).toBe('PPF deposit (Investment · PPF)');
+      expect(r.find((a: any) => a.entityId === 'r-fd')?.title).toBe('FD topup (Fixed deposit · SBI)');
+      expect(r.find((a: any) => a.entityId === 'r-rd')?.title).toBe('Monthly RD (Recurring deposit · HDFC)');
+      expect(r.find((a: any) => a.entityId === 'r-gold')?.title).toBe('Gold buy (Gold holding · Digital gold)');
+      expect(r.find((a: any) => a.entityId === 'r-re')?.title).toBe('Flat instalment (Property · Greenview)');
+      expect(r.find((a: any) => a.entityId === 'r-bare')?.title).toBe('Orphan (Investment)');
+    });
   });
 
   it('groupBy row with null categoryId is skipped in actualsMap (line 307 false branch)', async () => {

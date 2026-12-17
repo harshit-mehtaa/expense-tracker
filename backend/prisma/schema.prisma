@@ -477,6 +477,7 @@ model FixedDeposit {
   bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
   nomination Nomination?
   transactions Transaction[]
+  recurringRules RecurringRule[]
 
   @@index([userId])
   @@index([maturityDate])
@@ -507,6 +508,7 @@ model RecurringDeposit {
   bankAccount BankAccount? @relation(fields: [bankAccountId], references: [id])
   nomination Nomination?
   transactions Transaction[]
+  recurringRules RecurringRule[]
 
   @@index([userId])
   @@index([maturityDate])
@@ -551,6 +553,7 @@ model Investment {
   capitalGains    CapitalGainEntry[]
   nomination Nomination?
   transactions Transaction[]
+  recurringRules RecurringRule[]
 
   @@index([userId])
   @@index([type])
@@ -638,6 +641,7 @@ model GoldHolding {
   asset Asset?
   nomination Nomination?
   transactions Transaction[]
+  recurringRules RecurringRule[]
   @@index([userId])
 }
 
@@ -670,6 +674,7 @@ model RealEstate {
   owners          RealEstateOwner[]
   nomination Nomination?
   transactions Transaction[]
+  recurringRules RecurringRule[]
 
   @@index([userId])
 }
@@ -879,19 +884,37 @@ model RecurringRule {
   /// direction cannot cascade. recurringService refuses to mutate or delete a rule
   /// carrying this, so a subscription's money has exactly one source of truth.
   subscriptionId        String?            @unique
+  // A recurring expense paying into a holding: generated and applied rows carry this
+  // link (counting as invested, not spent) and skip category rules. At most one of
+  // subscriptionId and these five is set, and only on EXPENSE rules (CHECK recurring_rule_one_link).
+  investmentId          String?
+  fixedDepositId        String?
+  recurringDepositId    String?
+  goldHoldingId         String?
+  realEstateId          String?
   createdAt             DateTime           @default(now())
   updatedAt             DateTime           @updatedAt
 
-  user         User          @relation(fields: [userId], references: [id])
-  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
-  category     Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  bankAccount  BankAccount?  @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
+  user             User              @relation(fields: [userId], references: [id])
+  subscription     Subscription?     @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  category         Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  bankAccount      BankAccount?      @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
+  investment       Investment?       @relation(fields: [investmentId], references: [id], onDelete: SetNull)
+  fixedDeposit     FixedDeposit?     @relation(fields: [fixedDepositId], references: [id], onDelete: SetNull)
+  recurringDeposit RecurringDeposit? @relation(fields: [recurringDepositId], references: [id], onDelete: SetNull)
+  goldHolding      GoldHolding?      @relation(fields: [goldHoldingId], references: [id], onDelete: SetNull)
+  realEstate       RealEstate?       @relation(fields: [realEstateId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([nextRunDate])
   @@index([isActive])
   @@index([categoryId])
   @@index([bankAccountId])
+  @@index([investmentId])
+  @@index([fixedDepositId])
+  @@index([recurringDepositId])
+  @@index([goldHoldingId])
+  @@index([realEstateId])
 }
 
 // ─── Budgets ──────────────────────────────────────────────────────────────────

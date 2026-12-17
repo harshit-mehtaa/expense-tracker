@@ -1464,6 +1464,40 @@ describe('Transactions page — Recurring tab mutations carry the selected membe
     await waitFor(() => expect(capturedParam).toBe('u-member'));
   });
 
+  it('shows a holding-linked rule label and passes assetLink (without categoryId) on Run now', async () => {
+    const user = userEvent.setup();
+    let capturedBody: any = null;
+    const rdRule = {
+      ...RULE,
+      id: 'rule-rd',
+      description: 'Monthly RD',
+      categoryId: null,
+      category: null,
+      recurringDepositId: 'rd-1',
+      recurringDeposit: { bankName: 'HDFC RD' },
+    };
+    renderPage(<TransactionsPage />, {
+      route: '/transactions?tab=recurring',
+      handlers: [
+        ...txHandlers({ rules: [rdRule] }),
+        http.post(url('/transactions'), async ({ request }) => {
+          capturedBody = await request.json();
+          return HttpResponse.json({ data: { ...TX, id: 'tx-rd' } }, { status: 201 });
+        }),
+      ],
+    });
+    expect(await screen.findByText(/Recurring deposit · HDFC RD/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Monthly RD' }));
+    await user.click(screen.getByRole('button', { name: 'Run now' }));
+
+    await waitFor(() => expect(capturedBody).toMatchObject({
+      description: 'Monthly RD',
+      type: 'EXPENSE',
+      assetLink: { kind: 'RECURRING_DEPOSIT', id: 'rd-1' },
+    }));
+    expect(capturedBody.categoryId).toBeUndefined();
+  });
+
   // Both mutations create transactions server-side (generate bulk-creates, apply POSTs
   // /transactions directly — the same endpoint AddTransactionModal's create mutation
   // uses) so both need the same invalidation contract, not just ['transactions'].

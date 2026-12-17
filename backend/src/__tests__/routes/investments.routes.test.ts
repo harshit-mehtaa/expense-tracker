@@ -989,17 +989,28 @@ describe('PUT /api/investments/real-estate/:id', () => {
     }));
   });
 
-  it('reports payments unlinked from a removed co-owner, and files them as their own audit entry', async () => {
+  it('reports payments and recurring rules unlinked from a removed co-owner, and files them as their own audit entry', async () => {
     const newProp = { id: 're-1', currentValue: 7_000_000 };
-    m(svc.updateRealEstate).mockResolvedValue({ ...newProp, unlinked: { transactionIds: ['t-1'], count: 1 } });
+    m(svc.updateRealEstate).mockResolvedValue({
+      ...newProp,
+      unlinked: { transactionIds: ['t-1'], count: 1, recurringRuleIds: ['rr-1'], recurringRuleCount: 1 },
+    });
     const res = await request(app).put('/api/investments/real-estate/re-1').send({ owners: [{ userId: 'u1', sharePercent: 100 }] });
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ ...newProp, unlinkedPayments: 1 });
+    expect(res.body.data).toEqual({ ...newProp, unlinkedPayments: 1, unlinkedRecurringRules: 1 });
     expect(m(recordAuditLog)).toHaveBeenCalledWith(expect.objectContaining({ action: 'UPDATE', newValue: newProp }));
     expect(m(recordAuditLog)).toHaveBeenCalledWith({
       performedByUserId: 'u1', action: 'UNLINK_TRANSACTIONS', entityType: 'RealEstate', entityId: 're-1',
-      newValue: { transactionIds: ['t-1'], reason: 'Paid by a removed co-owner' },
+      newValue: { transactionIds: ['t-1'], recurringRuleIds: ['rr-1'], reason: 'Paid by a removed co-owner' },
     });
+
+    // When 0 recurring rules were unlinked, unlinkedRecurringRules is omitted
+    m(svc.updateRealEstate).mockResolvedValueOnce({
+      ...newProp,
+      unlinked: { transactionIds: ['t-1'], count: 1, recurringRuleIds: [], recurringRuleCount: 0 },
+    });
+    const resTxOnly = await request(app).put('/api/investments/real-estate/re-1').send({ owners: [{ userId: 'u1', sharePercent: 100 }] });
+    expect(resTxOnly.body.data).toEqual({ ...newProp, unlinkedPayments: 1 });
   });
 
   // An explicit null is the only wire-representable "user cleared this field" signal —

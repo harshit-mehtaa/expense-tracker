@@ -310,10 +310,10 @@ export async function unlinkAsset(transactionId: string) {
   return res.data.data;
 }
 
-/** How many payments are linked to one holding (its delete confirmation warns about them). */
-export async function fetchAssetLinkCount(kind: AssetLinkKind, id: string): Promise<number> {
-  const res = await api.get<{ data: { count: number } }>('/transactions/asset-link-count', { params: { kind, id } });
-  return res.data.data.count;
+/** How many payments and recurring rules are linked to one holding (its delete confirmation warns about them). */
+export async function fetchAssetLinkCount(kind: AssetLinkKind, id: string): Promise<{ count: number; recurringRuleCount: number }> {
+  const res = await api.get<{ data: { count: number; recurringRuleCount?: number } }>('/transactions/asset-link-count', { params: { kind, id } });
+  return { count: res.data.data.count, recurringRuleCount: res.data.data.recurringRuleCount ?? 0 };
 }
 
 export async function unlinkLoan(transactionId: string) {

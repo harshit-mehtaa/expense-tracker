@@ -17,7 +17,27 @@ import {
   reportingIncomeWhere,
 } from '../utils/refundReporting';
 import { holdingPosition, sumDebits, unitlessSipDebits } from '../utils/investmentValue';
-import { NOT_INVESTED_SQL, REFUND_OF_SPENT_SQL } from '../utils/transactionLinks';
+import { goldName } from '../utils/holdingNames';
+import { ASSET_LINKS, ASSET_LINK_SELECT, NOT_INVESTED_SQL, REFUND_OF_SPENT_SQL, assetLinkOf, type AssetLinkFields } from '../utils/transactionLinks';
+
+function recurringRuleAlertTitle(rule: AssetLinkFields & {
+  description: string;
+  investment?: { name: string } | null;
+  fixedDeposit?: { bankName: string } | null;
+  recurringDeposit?: { bankName: string } | null;
+  goldHolding?: { type: string; description: string | null } | null;
+  realEstate?: { propertyName: string } | null;
+}): string {
+  const kind = assetLinkOf(rule);
+  if (!kind) return rule.description;
+  const name =
+    rule.investment?.name
+    ?? rule.fixedDeposit?.bankName
+    ?? rule.recurringDeposit?.bankName
+    ?? (rule.goldHolding ? goldName(rule.goldHolding).name : undefined)
+    ?? rule.realEstate?.propertyName;
+  return `${rule.description} (${name ? `${ASSET_LINKS[kind].label} · ${name}` : ASSET_LINKS[kind].label})`;
+}
 
 export async function getDashboardSummary(userId: string, requesterRole: string, fy?: string, targetUserId?: string) {
   // Lazy trigger: generate any due recurring transactions before computing the summary.
@@ -272,7 +292,15 @@ export async function getUpcomingAlerts(
           type: { in: [TransactionType.INCOME, TransactionType.EXPENSE] },
           nextRunDate: { gte: startOfToday, lte: windowEnd },
         },
-        select: { id: true, description: true, amount: true, type: true, nextRunDate: true },
+        select: {
+          id: true, description: true, amount: true, type: true, nextRunDate: true,
+          ...ASSET_LINK_SELECT,
+          investment: { select: { name: true } },
+          fixedDeposit: { select: { bankName: true } },
+          recurringDeposit: { select: { bankName: true } },
+          goldHolding: { select: { type: true, description: true } },
+          realEstate: { select: { propertyName: true } },
+        },
       }),
     ]);
 
@@ -415,7 +443,7 @@ export async function getUpcomingAlerts(
   for (const rule of recurringRules) {
     alerts.push({
       type: rule.type === TransactionType.INCOME ? 'RECURRING_INCOME' as const : 'RECURRING_EXPENSE' as const,
-      title: rule.description,
+      title: recurringRuleAlertTitle(rule),
       amount: Number(rule.amount),
       dueDate: rule.nextRunDate.toISOString(),
       daysUntilDue: istDaysUntil(rule.nextRunDate, now),

@@ -17,6 +17,7 @@ vi.mock('../config/prisma', () => {
     // SIP debits that were never given units (utils/investmentValue); updateMany unlinks
     // a removed co-owner's property payments (utils/holderLinks).
     transaction: { findMany: vi.fn().mockResolvedValue([]), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    recurringRule: { findMany: vi.fn().mockResolvedValue([]), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     $queryRaw: vi.fn().mockResolvedValue([]),
     // Interactive form: the callback gets this same mock as its client.
     $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(mockPrisma)),
@@ -176,6 +177,8 @@ beforeEach(() => {
   fxMock.findMany.mockResolvedValue([]);
   txMock.findMany.mockResolvedValue([]);
   txMock.updateMany.mockResolvedValue({ count: 0 });
+  (prisma as any).recurringRule.findMany.mockResolvedValue([]);
+  (prisma as any).recurringRule.updateMany.mockResolvedValue({ count: 0 });
   (prisma as any).$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(prisma));
   invMock.findMany.mockResolvedValue([]);
   invMock.count.mockResolvedValue(0);
@@ -1881,7 +1884,9 @@ describe('createRealEstate / updateRealEstate / deleteRealEstate', () => {
       where: { id: { in: ['t-1', 't-2', 't-3'] } },
       data: { realEstateId: null, updatedAt: expect.any(Date) },
     });
-    expect((result as any).unlinked).toEqual({ transactionIds: ['t-1', 't-2', 't-3'], count: 3 });
+    expect((result as any).unlinked).toEqual({
+      transactionIds: ['t-1', 't-2', 't-3'], count: 3, recurringRuleIds: [], recurringRuleCount: 0,
+    });
   });
 
   it('leaves links and locks alone when the owners are not being changed', async () => {

@@ -1,8 +1,9 @@
 import api from '@/lib/api';
+import type { AssetLinkFields, AssetLinkKind, RawHoldingLinks } from '@/lib/assetLinks';
 
 export type RecurringFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
 
-export interface RecurringRule {
+export interface RecurringRule extends AssetLinkFields, RawHoldingLinks {
   id: string;
   userId: string;
   frequency: RecurringFrequency;
@@ -52,6 +53,7 @@ export interface CreateRecurringRuleInput {
   gstAmount?: number;
   frequency: RecurringFrequency;
   nextRunDate?: string;
+  assetLink?: { kind: AssetLinkKind; id: string };
 }
 
 export async function fetchRecurringRules(viewUserId?: string): Promise<RecurringRule[]> {

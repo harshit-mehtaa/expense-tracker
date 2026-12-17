@@ -13,7 +13,7 @@ import {
   ASSET_LINKS, ASSET_LINK_SELECT, LINK_FILTER_KEYS, assetLinkOf, clearedAssetLinks, noCategoryLinkNulls, notInvested,
   type AssetLinkFields, type AssetLinkKind,
 } from '../utils/transactionLinks';
-import { lockSharedHolding } from '../utils/holderLinks';
+import { lockHoldingKeyShare, lockSharedHolding } from '../utils/holderLinks';
 import { ownerListWhere } from '../utils/resolveTargetUserId';
 import {
   fixedDepositName, goldName, investmentName, realEstateName, recurringDepositName,
@@ -443,7 +443,18 @@ export type NewTransactionInput = {
   insurancePolicyId?: string; // Linked policy premium payment; remains an EXPENSE
   subscriptionId?: string; // Linked subscription charge; remains an EXPENSE
   refundForTransactionId?: string; // Linked refund income for a previous EXPENSE
+  assetLink?: { kind: AssetLinkKind; id: string }; // Linked holding (EXPENSE only): invested, not spent
 };
+
+function assertValidAssetLinkInput(data: NewTransactionInput) {
+  if (!data.assetLink) return;
+  if (data.type !== 'EXPENSE') {
+    throw AppError.badRequest('Only outgoing expense transactions can be linked to an investment');
+  }
+  if (data.loanId || data.insurancePolicyId || data.subscriptionId || data.refundForTransactionId) {
+    throw AppError.badRequest('Transaction cannot be linked to both an investment and another link');
+  }
+}
 
 /** A loan the given user holds or co-owns — loanService's visibility rule. */
 function loanVisibleTo(loanId: string, userId: string): Prisma.LoanWhereInput {
@@ -477,6 +488,8 @@ export async function prepareTransaction(userId: string, data: NewTransactionInp
   if (data.type === 'TRANSFER' && !data.transferToAccountId) {
     throw AppError.badRequest('transferToAccountId is required for TRANSFER transactions');
   }
+  assertValidAssetLinkInput(data);
+  if (data.assetLink) return undefined;
 
   // A caller-chosen category must exist and match the type — and a TRANSFER can't have
   // one (its two legs are an EXPENSE and an INCOME; no category fits both). Checked
@@ -514,6 +527,7 @@ export async function writeTransactionTx(
   data: NewTransactionInput,
   categoryId: string | undefined,
 ) {
+  assertValidAssetLinkInput(data);
   const txDate = new Date(data.date);
 
   // Validate source account ownership
@@ -664,16 +678,24 @@ export async function writeTransactionTx(
     if (originalExpense.transferPairId) throw AppError.badRequest('Transfer transactions cannot be refunded');
     assertNotInvestedOriginal(originalExpense);
   }
+  let assetLinkData: AssetLinkFields = {};
+  if (data.assetLink) {
+    await lockHoldingKeyShare(tx, data.assetLink.kind, data.assetLink.id);
+    const holding = await findOwnedHolding(tx, data.assetLink.kind, data.assetLink.id, userId);
+    if (!holding) throw AppError.notFound(ASSET_LINKS[data.assetLink.kind].label);
+    assetLinkData = { [ASSET_LINKS[data.assetLink.kind].column]: holding.id };
+  }
 
   await lockAccountsForBalanceWrite(tx, [cashResolvedBankAccountId]);
   await assertNotBeforeAnchor(tx, cashResolvedBankAccountId, txDate);
 
+  const effectiveCategoryId = data.assetLink ? undefined : categoryId;
   // Single-leg transaction (INCOME or EXPENSE)
   const created = await tx.transaction.create({
     data: {
       userId,
       bankAccountId: cashResolvedBankAccountId,
-      categoryId,
+      categoryId: effectiveCategoryId,
       amount: data.amount,
       type: data.type as TransactionType,
       paymentMode: data.paymentMode as PaymentMode | undefined,
@@ -685,13 +707,14 @@ export async function writeTransactionTx(
       // What the app filled in and the user accepted untouched: kept out of learning so
       // it cannot reinforce itself. Only what is actually being saved counts.
       learnedTags: keptLearnedTags(data.tags ?? [], data.learnedTags),
-      categoryLearned: !!data.categoryLearned && !!data.categoryId,
+      categoryLearned: !!data.categoryLearned && !!effectiveCategoryId,
       isRecurring: data.isRecurring ?? false,
       gstAmount: data.gstAmount,
       loanId: effectiveLoanId,
       insurancePolicyId: effectiveInsurancePolicyId,
       subscriptionId: effectiveSubscriptionId,
       refundForTransactionId: effectiveRefundForTransactionId,
+      ...assetLinkData,
       balanceImpactApplied: true,
       // importHash is null for manual transactions
     },
@@ -1693,7 +1716,7 @@ function assetLinkBlocker(row: {
 }
 
 /** The holding of `kind` with this id that `ownerId` owns (a property: or co-owns), or null. */
-async function findOwnedHolding(
+export async function findOwnedHolding(
   ptx: Prisma.TransactionClient | typeof prisma,
   kind: AssetLinkKind,
   id: string,
@@ -1776,20 +1799,25 @@ export async function removeTransactionAssetLink(
 }
 
 /**
- * How many live payments are linked to this holding: what its delete confirmation warns
- * will count as spending again. A member asks only about a holding they own (a property:
- * or co-own); an admin about any.
+ * How many live payments and recurring rules are linked to this holding: what its delete
+ * confirmation warns will lose their link. A member asks only about a holding they own
+ * (a property: or co-own); an admin about any.
  */
 export async function countAssetLinkedPayments(
   kind: AssetLinkKind,
   id: string,
   requesterId: string,
   requesterRole: string,
-): Promise<number> {
+): Promise<{ count: number; recurringRuleCount: number }> {
   if (requesterRole !== 'ADMIN' && !(await findOwnedHolding(prisma, kind, id, requesterId))) {
     throw AppError.notFound(ASSET_LINKS[kind].label);
   }
-  return prisma.transaction.count({ where: { [ASSET_LINKS[kind].column]: id, deletedAt: null } });
+  const column = ASSET_LINKS[kind].column;
+  const [count, recurringRuleCount] = await Promise.all([
+    prisma.transaction.count({ where: { [column]: id, deletedAt: null } }),
+    prisma.recurringRule.count({ where: { [column]: id } }),
+  ]);
+  return { count, recurringRuleCount };
 }
 
 /** One holding the link picker offers. `closed`: matured, closed or sold (still linkable). */

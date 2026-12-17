@@ -8,12 +8,20 @@ import { assertCategoryMatchesTransactionType } from './categoryService';
 import { ownerListWhere, ownerScopedWhere } from '../utils/resolveTargetUserId';
 import { priceAsOf } from '../utils/subscriptionPricing';
 import { anchorCutoff } from '../utils/financialYear';
+import { ASSET_LINKS, assetLinkOf, type AssetLinkColumn, type AssetLinkKind } from '../utils/transactionLinks';
+import { lockHoldingKeyShare } from '../utils/holderLinks';
+import { findOwnedHolding } from './transactionService';
 
 const MAX_CATCH_UP_PER_RULE = 366;
 
 const ruleInclude = {
   category: { select: { id: true, name: true, color: true, icon: true, parentId: true, parent: { select: { id: true, name: true, icon: true, parentId: true } } } },
   bankAccount: { select: { bankName: true, accountNumberLast4: true } },
+  investment: { select: { id: true, name: true } },
+  fixedDeposit: { select: { id: true, bankName: true } },
+  recurringDeposit: { select: { id: true, bankName: true } },
+  goldHolding: { select: { id: true, type: true, description: true } },
+  realEstate: { select: { id: true, propertyName: true } },
 } as const;
 type DueRecurringRule = Prisma.RecurringRuleGetPayload<{
   include: { subscription: { include: { prices: true } } };
@@ -41,32 +49,50 @@ export interface CreateRecurringRuleInput {
   gstAmount?: number;
   frequency: RecurringFrequency;
   nextRunDate?: string; // ISO date; defaults to today
+  assetLink?: { kind: AssetLinkKind; id: string };
 }
 
 export async function createRecurringRule(userId: string, data: CreateRecurringRuleInput) {
+  const nextRunDate = data.nextRunDate ? new Date(data.nextRunDate) : new Date();
+  const baseData = {
+    userId,
+    frequency: data.frequency,
+    nextRunDate,
+    isActive: true,
+    amount: data.amount,
+    type: data.type as TransactionType,
+    description: data.description,
+    bankAccountId: data.bankAccountId ?? null,
+    paymentMode: (data.paymentMode as PaymentMode | undefined) ?? null,
+    tags: data.tags ?? [],
+    gstAmount: data.gstAmount ?? null,
+  };
+
+  if (data.assetLink) {
+    if (data.type !== 'EXPENSE') {
+      throw AppError.badRequest('Only outgoing expense rules can be linked to an investment');
+    }
+    const { kind, id } = data.assetLink;
+    return prisma.$transaction(async (tx) => {
+      await lockHoldingKeyShare(tx, kind, id);
+      const holding = await findOwnedHolding(tx, kind, id, userId);
+      if (!holding) throw AppError.notFound(ASSET_LINKS[kind].label);
+      return tx.recurringRule.create({
+        data: { ...baseData, categoryId: null, [ASSET_LINKS[kind].column]: holding.id },
+        include: ruleInclude,
+      });
+    });
+  }
+
   // A rule's type and category can't be edited afterwards (routes/recurring.ts
   // updateRuleSchema), so checking here covers every row catch-up generates from it —
   // generation itself writes directly and must not throw mid-batch.
   if (data.categoryId) await assertCategoryMatchesTransactionType(data.categoryId, data.type);
-  const nextRunDate = data.nextRunDate ? new Date(data.nextRunDate) : new Date();
 
   // One row. The spec used to be written as a Transaction as well, which put a charge
   // that never happened into the ledger and every aggregate built on it.
   return prisma.recurringRule.create({
-    data: {
-      userId,
-      frequency: data.frequency,
-      nextRunDate,
-      isActive: true,
-      amount: data.amount,
-      type: data.type as TransactionType,
-      description: data.description,
-      categoryId: data.categoryId ?? null,
-      bankAccountId: data.bankAccountId ?? null,
-      paymentMode: (data.paymentMode as PaymentMode | undefined) ?? null,
-      tags: data.tags ?? [],
-      gstAmount: data.gstAmount ?? null,
-    },
+    data: { ...baseData, categoryId: data.categoryId ?? null },
     include: ruleInclude,
   });
 }
@@ -148,6 +174,8 @@ async function generateRuleCatchUp(rule: DueRecurringRule, now: Date): Promise<n
   // auto-categorization rules are consulted at most once per catch-up — and only when
   // something is actually due.
   let resolvedCategoryId: string | null | undefined;
+  let linkedKind = assetLinkOf(rule);
+  let linkedId = linkedKind ? rule[ASSET_LINKS[linkedKind].column] : null;
 
   while (runDate <= now && generated < MAX_CATCH_UP_PER_RULE) {
     const dueDate = runDate;
@@ -225,13 +253,12 @@ async function generateRuleCatchUp(rule: DueRecurringRule, now: Date): Promise<n
     }
 
     // A template without a category gets one from the owner's rules, matching what the
-    // RecurringRules "apply" button does (it goes through createTransaction). Resolved
-    // outside the $transaction like the lookups above. A failed lookup degrades to
-    // uncategorized rather than breaking: the charge itself is still correct, and
-    // throwing would abort every OTHER rule this user has.
+    // RecurringRules "apply" button does (it goes through createTransaction). Holding-linked
+    // rules skip category rules: an invested payment needs no category. Resolved outside
+    // the $transaction like the lookups above. A failed lookup degrades to uncategorized.
     if (resolvedCategoryId === undefined) {
-      resolvedCategoryId = rule.categoryId;
-      if (!resolvedCategoryId) {
+      resolvedCategoryId = linkedKind ? null : rule.categoryId;
+      if (!linkedKind && !resolvedCategoryId) {
         try {
           resolvedCategoryId = (await resolveCategoryForTransaction(rule.userId, {
             type: rule.type,
@@ -248,7 +275,12 @@ async function generateRuleCatchUp(rule: DueRecurringRule, now: Date): Promise<n
     }
 
     const created = await prisma.$transaction(async (tx) => {
-      // Same lock-first rule as every other balance write.
+      // Global lock order across the backend: Holding (KEY SHARE) -> BankAccount ->
+      // RecurringRule/Transaction. Prevents deadlocks with holding deletes (ON DELETE SET NULL
+      // RI trigger), writeTransactionTx, and updateRealEstate, and prevents TOCTOU P2003.
+      if (linkedKind && linkedId) {
+        await lockHoldingKeyShare(tx, linkedKind, linkedId);
+      }
       await lockAccountsForBalanceWrite(tx, [resolvedBankAccountId]);
       const { count } = await tx.recurringRule.updateMany({
         where: {
@@ -260,11 +292,27 @@ async function generateRuleCatchUp(rule: DueRecurringRule, now: Date): Promise<n
       });
       if (count === 0) return false;
 
+      let holdingLink: Partial<Record<AssetLinkColumn, string>> = {};
+      if (linkedKind && linkedId) {
+        const holding = await findOwnedHolding(tx, linkedKind, linkedId, rule.userId);
+        if (holding) {
+          holdingLink = { [ASSET_LINKS[linkedKind].column]: holding.id };
+        } else {
+          console.warn(
+            '[recurring] linked holding is no longer owned by rule user; generating transaction unlinked',
+            { ruleId: rule.id, userId: rule.userId, kind: linkedKind, holdingId: linkedId, dueDate: dueDate.toISOString() },
+          );
+          // Degrade once for any remaining iterations of this catch-up loop.
+          linkedKind = null;
+          linkedId = null;
+        }
+      }
+
       await tx.transaction.create({
         data: {
           userId: rule.userId,
           bankAccountId: resolvedBankAccountId,
-          categoryId: resolvedCategoryId,
+          categoryId: linkedKind ? null : resolvedCategoryId,
           amount,
           type: rule.type,
           paymentMode: rule.paymentMode,
@@ -274,6 +322,7 @@ async function generateRuleCatchUp(rule: DueRecurringRule, now: Date): Promise<n
           isRecurring: false,
           gstAmount: rule.gstAmount,
           subscriptionId: rule.subscriptionId,
+          ...holdingLink,
         },
       });
 

@@ -9,6 +9,7 @@ import { resolveTargetUserId, resolveWriteUserId } from '../utils/resolveTargetU
 import { recordAuditLog } from '../services/auditService';
 import { PAYMENT_MODE } from '../constants/paymentModes';
 import { TAGS } from '../constants/tags';
+import { ASSET_LINK_KINDS } from '../utils/transactionLinks';
 
 const router = Router();
 router.use(requireAuth);
@@ -24,6 +25,7 @@ const createRuleSchema = z.object({
   gstAmount: z.number().nonnegative().optional(),
   frequency: z.nativeEnum(RecurringFrequency),
   nextRunDate: z.string().optional(),
+  assetLink: z.object({ kind: z.enum(ASSET_LINK_KINDS), id: z.string().cuid() }).optional(),
 });
 
 const updateRuleSchema = z.object({

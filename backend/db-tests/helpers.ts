@@ -2,6 +2,7 @@ import {
   GoldType,
   InvestmentType,
   PropertyType,
+  RecurringFrequency,
   Role,
   TransactionType,
   type Prisma,
@@ -218,6 +219,26 @@ export function createTransaction(
         amount: 1000,
         description: `Transaction ${n}`,
         date: new Date('2026-06-15T10:00:00.000Z'),
+        ...overrides,
+      },
+    }),
+  );
+}
+
+export function createRecurringRule(
+  userId: string,
+  overrides: Partial<Prisma.RecurringRuleUncheckedCreateInput> = {},
+) {
+  const n = nextSeq();
+  return withRealTenant(() =>
+    prisma.recurringRule.create({
+      data: {
+        userId,
+        frequency: RecurringFrequency.MONTHLY,
+        nextRunDate: new Date('2026-06-15T00:00:00.000Z'),
+        amount: 5000,
+        type: TransactionType.EXPENSE,
+        description: `Rule ${n}`,
         ...overrides,
       },
     }),
