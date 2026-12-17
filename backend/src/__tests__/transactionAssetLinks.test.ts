@@ -34,6 +34,8 @@ import {
   convertTransactionToTransfer,
   countAssetLinkedPayments,
   getAssetLinkOptions,
+  listAssetLinkOptions,
+  linkTransactionsToAsset,
   linkTransactionsToLoan,
   prepareTransaction,
   removeTransactionAssetLink,
@@ -211,6 +213,133 @@ describe('getAssetLinkOptions', () => {
     await expect(getAssetLinkOptions('tx-1', 'u1', 'MEMBER')).rejects.toThrow(/Transaction not found/);
     db.transaction.findUnique.mockResolvedValueOnce({ userId: 'u2', deletedAt: null });
     await expect(getAssetLinkOptions('tx-1', 'u1', 'MEMBER')).rejects.toMatchObject({ statusCode: 403 });
+  });
+});
+
+describe('listAssetLinkOptions', () => {
+  it('lists every active member\'s holdings with ownerName for an admin viewing Everyone', async () => {
+    db.investment.findMany.mockResolvedValue([{ id: 'inv-1', name: 'PPF', type: 'PPF', user: { name: 'Asha' } }]);
+    db.fixedDeposit.findMany.mockResolvedValue([
+      { id: 'fd-1', bankName: 'HDFC', principalAmount: '100000', status: 'ACTIVE', user: { name: 'Rohan' } },
+    ]);
+    db.recurringDeposit.findMany.mockResolvedValue([
+      { id: 'rd-1', bankName: 'SBI', monthlyInstallment: '5000', status: 'ACTIVE', user: { name: 'Asha' } },
+    ]);
+    db.goldHolding.findMany.mockResolvedValue([
+      { id: 'g-1', type: 'SGB', description: 'SGB 2026', soldAt: null, user: { name: 'Rohan' } },
+    ]);
+    db.realEstate.findMany.mockResolvedValue([
+      { id: 're-1', propertyName: 'Flat', location: 'Pune', soldAt: null, user: { name: 'Asha' } },
+    ]);
+
+    const out = await listAssetLinkOptions(undefined, 'ADMIN');
+    expect(out.INVESTMENT).toEqual([{ id: 'inv-1', name: 'PPF', detail: 'PPF', closed: false, ownerName: 'Asha' }]);
+    expect(out.FIXED_DEPOSIT[0].ownerName).toBe('Rohan');
+    expect(out.RECURRING_DEPOSIT[0].ownerName).toBe('Asha');
+    expect(out.GOLD[0].ownerName).toBe('Rohan');
+    expect(out.REAL_ESTATE[0].ownerName).toBe('Asha');
+    for (const m of ['investment', 'fixedDeposit', 'recurringDeposit', 'goldHolding', 'realEstate']) {
+      expect(db[m].findMany.mock.calls[0][0].where).toEqual({ user: { isActive: true, deletedAt: null } });
+    }
+  });
+
+  it('scopes to one member without ownerName, and refuses a member asking for Everyone', async () => {
+    for (const m of HOLDING_MODELS) db[m].findMany.mockResolvedValue([]);
+    await listAssetLinkOptions('u1', 'MEMBER');
+    expect(db.investment.findMany.mock.calls[0][0].where).toEqual({ userId: 'u1' });
+    expect(db.investment.findMany.mock.calls[0][0].select.user).toBeUndefined();
+    expect(db.realEstate.findMany.mock.calls[0][0].where).toEqual({
+      OR: [{ userId: 'u1' }, { owners: { some: { userId: 'u1' } } }],
+    });
+    await expect(listAssetLinkOptions(undefined, 'MEMBER')).rejects.toMatchObject({ statusCode: 403 });
+  });
+});
+
+describe('linkTransactionsToAsset (bulk)', () => {
+  it.each([
+    ['INVESTMENT', 'investment', 'investmentId'],
+    ['FIXED_DEPOSIT', 'fixedDeposit', 'fixedDepositId'],
+    ['RECURRING_DEPOSIT', 'recurringDeposit', 'recurringDepositId'],
+    ['GOLD', 'goldHolding', 'goldHoldingId'],
+  ] as const)('links eligible rows (and moves rows from another holding) to %s, clearing categories', async (kind, model, column) => {
+    db[model].findFirst.mockResolvedValue({ id: `${model}-1`, userId: 'u1' });
+    const plain = { ...ROW, id: 'tx-1' };
+    const moved = { ...ROW, id: 'tx-2', investmentId: kind === 'INVESTMENT' ? 'other-inv' : 'inv-old', goldHoldingId: kind === 'INVESTMENT' ? 'g-old' : null };
+    db.transaction.findMany
+      .mockResolvedValueOnce([plain, moved])
+      .mockResolvedValueOnce([]);
+
+    const out = await linkTransactionsToAsset(['tx-1', 'tx-2', 'tx-1'], { kind, id: `${model}-1` }, 'u1', 'MEMBER');
+
+    expect(out).toEqual({ linked: 2, skipped: { notFound: 0, alreadyLinked: 0, notEligible: 0, notOwned: 0 } });
+    expect(renderRawSql(db.$queryRaw.mock.calls[0]).sql).toBe('SELECT id FROM "Transaction" WHERE id = ANY($1) ORDER BY id FOR UPDATE');
+    expect(db.transaction.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['tx-1', 'tx-2'] } },
+      data: { ...CLEARED, [column]: `${model}-1`, categoryId: null, categoryLearned: false, updatedAt: expect.any(Date) },
+    });
+  });
+
+  it('locks RealEstate FOR KEY SHARE before Transaction FOR UPDATE and accepts co-owners', async () => {
+    db.realEstate.findFirst.mockResolvedValue({ id: 're-1', userId: 'u1', owners: [{ userId: 'u2' }] });
+    const r1 = { ...ROW, id: 'tx-1', userId: 'u1' };
+    const r2 = { ...ROW, id: 'tx-2', userId: 'u2' };
+    const r3 = { ...ROW, id: 'tx-3', userId: 'u3' };
+    db.transaction.findMany.mockResolvedValueOnce([r1, r2, r3]).mockResolvedValueOnce([]);
+
+    const out = await linkTransactionsToAsset(['tx-1', 'tx-2', 'tx-3'], { kind: 'REAL_ESTATE', id: 're-1' }, 'admin', 'ADMIN');
+
+    expect(db.$queryRaw.mock.calls.slice(0, 2).map((c: unknown[]) => renderRawSql(c).sql)).toEqual([
+      'SELECT id FROM "RealEstate" WHERE id = $1 FOR KEY SHARE',
+      'SELECT id FROM "Transaction" WHERE id = ANY($1) ORDER BY id FOR UPDATE',
+    ]);
+    expect(out).toEqual({ linked: 2, skipped: { notFound: 0, alreadyLinked: 0, notEligible: 0, notOwned: 1 } });
+  });
+
+  it('prevents a MEMBER co-owner from bulk-linking another co-owner\'s rows to a shared property', async () => {
+    db.realEstate.findFirst.mockResolvedValue({ id: 're-1', userId: 'u1', owners: [{ userId: 'u2' }] });
+    const mine = { ...ROW, id: 'tx-1', userId: 'u2' };
+    const theirs = { ...ROW, id: 'tx-2', userId: 'u1' };
+    db.transaction.findMany.mockResolvedValueOnce([mine, theirs]).mockResolvedValueOnce([]);
+
+    const out = await linkTransactionsToAsset(['tx-1', 'tx-2'], { kind: 'REAL_ESTATE', id: 're-1' }, 'u2', 'MEMBER');
+
+    expect(out).toEqual({ linked: 1, skipped: { notFound: 1, alreadyLinked: 0, notEligible: 0, notOwned: 0 } });
+    expect(db.transaction.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['tx-1'] } } }));
+  });
+
+  it('skips missing, already-linked, ineligible (incl. refunded), and unowned rows, skipping updateMany when 0 eligible', async () => {
+    db.fixedDeposit.findFirst.mockResolvedValue({ id: 'fd-1', userId: 'u1' });
+    const already = { ...ROW, id: 'tx-1', fixedDepositId: 'fd-1' };
+    const refundedRow = { ...ROW, id: 'tx-2' };
+    const income = { ...ROW, id: 'tx-3', type: 'INCOME' };
+    const otherOwner = { ...ROW, id: 'tx-4', userId: 'u2' };
+    db.transaction.findMany
+      .mockResolvedValueOnce([already, refundedRow, income, otherOwner])
+      .mockResolvedValueOnce([{ refundForTransactionId: 'tx-2' }]);
+
+    const out = await linkTransactionsToAsset(
+      ['tx-1', 'tx-2', 'tx-3', 'tx-4', 'tx-missing'],
+      { kind: 'FIXED_DEPOSIT', id: 'fd-1' },
+      'admin',
+      'ADMIN',
+    );
+
+    expect(out).toEqual({ linked: 0, skipped: { notFound: 1, alreadyLinked: 1, notEligible: 2, notOwned: 1 } });
+    expect(db.transaction.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('throws 404 when the holding does not exist or a MEMBER does not hold it', async () => {
+    db.goldHolding.findFirst.mockResolvedValueOnce(null);
+    await expect(linkTransactionsToAsset(['tx-1'], { kind: 'GOLD', id: 'g-x' }, 'admin', 'ADMIN'))
+      .rejects.toThrow(/Gold holding not found/);
+
+    db.realEstate.findFirst.mockResolvedValueOnce(null);
+    await expect(linkTransactionsToAsset(['tx-1'], { kind: 'REAL_ESTATE', id: 're-x' }, 'admin', 'ADMIN'))
+      .rejects.toThrow(/Property not found/);
+
+    db.fixedDeposit.findFirst.mockResolvedValueOnce({ id: 'fd-1', userId: 'u2' });
+    await expect(linkTransactionsToAsset(['tx-1'], { kind: 'FIXED_DEPOSIT', id: 'fd-1' }, 'u1', 'MEMBER'))
+      .rejects.toThrow(/Fixed deposit not found/);
   });
 });
 

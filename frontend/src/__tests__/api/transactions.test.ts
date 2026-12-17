@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   fetchRecentTransactions, downloadTransactionsCsv, assignAccount, describeAssignResult,
   fetchTransactionSummary, fetchPayeeHistory, linkLoan, unlinkLoan, linkLoanBulk, describeLinkLoanResult,
+  fetchBulkAssetLinkOptions, linkAssetBulk, describeLinkAssetResult,
 } from '@/api/transactions';
 import * as download from '@/lib/download';
 import { capture } from './captureRequest';
@@ -216,6 +217,55 @@ describe('describeLinkLoanResult', () => {
     expect(d.description).toBe(
       'Skipped: 1 is already linked to it; 2 are not plain expenses (income, a transfer, a SIP, a premium or a refund); '
       + '2 pay a prepayment on another loan; 2 are linked to another loan (change those one at a time); 1 belongs to a member who doesn\'t hold this loan; 2 no longer exist.',
+    );
+  });
+});
+
+describe('bulk asset links', () => {
+  it('fetches scoped options with and without targetUserId', async () => {
+    const empty = { INVESTMENT: [], FIXED_DEPOSIT: [], RECURRING_DEPOSIT: [], GOLD: [], REAL_ESTATE: [] };
+    const c1 = capture('get', '/transactions/asset-link-options', { data: empty });
+    await expect(fetchBulkAssetLinkOptions('user-2')).resolves.toEqual(empty);
+    expect(c1.seen?.params.get('targetUserId')).toBe('user-2');
+
+    const c2 = capture('get', '/transactions/asset-link-options', { data: empty });
+    await expect(fetchBulkAssetLinkOptions()).resolves.toEqual(empty);
+    expect(c2.seen?.params.has('targetUserId')).toBe(false);
+  });
+
+  it('links several rows: POST ids, kind and id', async () => {
+    const result = { linked: 2, skipped: { notFound: 0, alreadyLinked: 0, notEligible: 0, notOwned: 0 } };
+    const c = capture('post', '/transactions/bulk/asset-link', { data: result });
+    await expect(linkAssetBulk(['t1', 't2'], 'FIXED_DEPOSIT', 'fd-1')).resolves.toEqual(result);
+    expect(c.seen?.body).toEqual({ ids: ['t1', 't2'], kind: 'FIXED_DEPOSIT', id: 'fd-1' });
+  });
+});
+
+describe('describeLinkAssetResult', () => {
+  const none = { notFound: 0, alreadyLinked: 0, notEligible: 0, notOwned: 0 };
+
+  it('is a plain success when every row was linked', () => {
+    expect(describeLinkAssetResult({ linked: 1, skipped: none }, 'HDFC FD'))
+      .toEqual({ title: 'Linked 1 transaction to HDFC FD', description: undefined, variant: 'success' });
+  });
+
+  it('counts and explains every skip reason (singular and plural)', () => {
+    const d1 = describeLinkAssetResult({
+      linked: 3, skipped: { notFound: 1, alreadyLinked: 2, notEligible: 1, notOwned: 2 },
+    }, 'HDFC FD');
+    expect(d1.title).toBe('Linked 3 transactions to HDFC FD · skipped 6');
+    expect(d1.variant).toBe('warning');
+    expect(d1.description).toBe(
+      'Skipped: 2 are already linked to it; 1 is not a plain expense (income, a transfer, a SIP, a loan, a premium, a subscription or a refund); '
+      + '2 belong to a member who doesn\'t hold this; 1 no longer exists.',
+    );
+
+    const d2 = describeLinkAssetResult({
+      linked: 0, skipped: { notFound: 2, alreadyLinked: 1, notEligible: 2, notOwned: 1 },
+    }, 'SBI RD');
+    expect(d2.description).toBe(
+      'Skipped: 1 is already linked to it; 2 are not plain expenses (income, a transfer, a SIP, a loan, a premium, a subscription or a refund); '
+      + '1 belongs to a member who doesn\'t hold this; 2 no longer exist.',
     );
   });
 });

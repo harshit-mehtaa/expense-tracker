@@ -39,6 +39,8 @@ vi.mock('../../services/transactionService', () => ({
   updateTransactionAssetLink: vi.fn(),
   removeTransactionAssetLink: vi.fn(),
   getAssetLinkOptions: vi.fn(),
+  listAssetLinkOptions: vi.fn(),
+  linkTransactionsToAsset: vi.fn(),
   countAssetLinkedPayments: vi.fn(),
   updateTransactionRefundLink: vi.fn(),
   removeTransactionRefundLink: vi.fn(),
@@ -97,6 +99,8 @@ const removeLoanLinkMock = txSvc.removeTransactionLoanLink as ReturnType<typeof 
 const updateAssetLinkMock = txSvc.updateTransactionAssetLink as ReturnType<typeof vi.fn>;
 const removeAssetLinkMock = txSvc.removeTransactionAssetLink as ReturnType<typeof vi.fn>;
 const assetOptionsMock = txSvc.getAssetLinkOptions as ReturnType<typeof vi.fn>;
+const listAssetOptionsMock = txSvc.listAssetLinkOptions as ReturnType<typeof vi.fn>;
+const bulkAssetLinkMock = txSvc.linkTransactionsToAsset as ReturnType<typeof vi.fn>;
 const assetCountMock = txSvc.countAssetLinkedPayments as ReturnType<typeof vi.fn>;
 const bulkLoanLinkMock = txSvc.linkTransactionsToLoan as ReturnType<typeof vi.fn>;
 const auditMock = recordAuditLog as ReturnType<typeof vi.fn>;
@@ -775,6 +779,72 @@ describe('holding links: /:id/asset-link, /:id/asset-link-options, /asset-link-c
     expect(assetCountMock).toHaveBeenCalledWith('GOLD', HOLDING, 'member-id', 'MEMBER');
     expect(getByIdMock).not.toHaveBeenCalled();
     expect((await request(makeMemberApp()).get('/api/transactions/asset-link-count?kind=GOLD')).status).toBe(422);
+  });
+
+  it('GET /asset-link-options (registered before /:id) scopes MEMBER to self and ADMIN to target or Everyone', async () => {
+    listAssetOptionsMock.mockResolvedValue({ INVESTMENT: [], FIXED_DEPOSIT: [], RECURRING_DEPOSIT: [], GOLD: [], REAL_ESTATE: [] });
+
+    const memberRes = await request(makeMemberApp()).get(`/api/transactions/asset-link-options?targetUserId=${HOLDING}`);
+    expect(memberRes.status).toBe(200);
+    expect(listAssetOptionsMock).toHaveBeenCalledWith('member-id', 'MEMBER');
+    expect(getByIdMock).not.toHaveBeenCalled();
+
+    const adminAll = await request(makeApp()).get('/api/transactions/asset-link-options');
+    expect(adminAll.status).toBe(200);
+    expect(listAssetOptionsMock).toHaveBeenLastCalledWith(undefined, 'ADMIN');
+
+    userFindFirstMock.mockResolvedValueOnce({ id: HOLDING });
+    const adminOne = await request(makeApp()).get(`/api/transactions/asset-link-options?targetUserId=${HOLDING}`);
+    expect(adminOne.status).toBe(200);
+    expect(listAssetOptionsMock).toHaveBeenLastCalledWith(HOLDING, 'ADMIN');
+
+    expect((await request(makeApp()).get('/api/transactions/asset-link-options?targetUserId=bad')).status).toBe(400);
+    userFindFirstMock.mockResolvedValueOnce(null);
+    expect((await request(makeApp()).get(`/api/transactions/asset-link-options?targetUserId=${HOLDING}`)).status).toBe(404);
+  });
+});
+
+describe('POST /api/transactions/bulk/asset-link', () => {
+  const HOLDING = 'clm1234567890abcdefghij';
+  const IDS = ['clm1234567890abcdefgh01', 'clm1234567890abcdefgh02'];
+  const RESULT = { linked: 2, skipped: { notFound: 0, alreadyLinked: 0, notEligible: 0, notOwned: 0 } };
+
+  it('links as the requester, returns the counts and records one audit entry under the holding entityType', async () => {
+    bulkAssetLinkMock.mockResolvedValue(RESULT);
+    const res = await request(makeMemberApp())
+      .post('/api/transactions/bulk/asset-link')
+      .send({ ids: IDS, kind: 'FIXED_DEPOSIT', id: HOLDING });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(RESULT);
+    expect(bulkAssetLinkMock).toHaveBeenCalledWith(IDS, { kind: 'FIXED_DEPOSIT', id: HOLDING }, 'member-id', 'MEMBER');
+    expect(auditMock).toHaveBeenCalledTimes(1);
+    expect(auditMock).toHaveBeenCalledWith({
+      performedByUserId: 'member-id',
+      action: 'LINK_TRANSACTIONS',
+      entityType: 'FixedDeposit',
+      entityId: HOLDING,
+      newValue: { transactionIds: IDS, kind: 'FIXED_DEPOSIT', ...RESULT },
+    });
+  });
+
+  it('records no audit log when nothing was linked', async () => {
+    bulkAssetLinkMock.mockResolvedValue({ ...RESULT, linked: 0 });
+    const res = await request(makeApp())
+      .post('/api/transactions/bulk/asset-link')
+      .send({ ids: IDS, kind: 'GOLD', id: HOLDING });
+    expect(res.status).toBe(200);
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no ids', { ids: [], kind: 'GOLD', id: HOLDING }],
+    ['more than 500 ids', { ids: Array.from({ length: 501 }, () => IDS[0]), kind: 'GOLD', id: HOLDING }],
+    ['unknown kind', { ids: IDS, kind: 'CAR', id: HOLDING }],
+    ['malformed holding id', { ids: IDS, kind: 'GOLD', id: 'bad' }],
+  ])('returns 422 for %s', async (_label, body) => {
+    const res = await request(makeApp()).post('/api/transactions/bulk/asset-link').send(body);
+    expect(res.status).toBe(422);
+    expect(bulkAssetLinkMock).not.toHaveBeenCalled();
   });
 });
 

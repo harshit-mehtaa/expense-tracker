@@ -37,9 +37,13 @@ export function baseHandlers(user: TestUser = ADMIN_USER) {
     http.get(url('/transactions/suggest'), () => HttpResponse.json({
       data: { categoryId: null, categorySource: null, paymentMode: null, tags: [] },
     })),
-    // The transfer / SIP / policy dialogs ask what the merchant's history suggests — nothing by default.
+    // The transfer / SIP / policy / investment dialogs ask what the merchant's history suggests — nothing by default.
     http.get(url('/transactions/:id/suggestion'), () => HttpResponse.json({
-      data: { transfer: null, sip: null, policy: null, alternatives: { transfer: [], sip: [], policy: [] } },
+      data: { transfer: null, sip: null, policy: null, asset: null, alternatives: { transfer: [], sip: [], policy: [], asset: [] } },
+    })),
+    // Bulk "Link to investment" picker on Transactions — empty by default.
+    http.get(url('/transactions/asset-link-options'), () => HttpResponse.json({
+      data: { INVESTMENT: [], FIXED_DEPOSIT: [], RECURRING_DEPOSIT: [], GOLD: [], REAL_ESTATE: [] },
     })),
     // RecentImports in Settings' Data & backup card — no imports by default.
     http.get(url('/transactions/import/history'), () => HttpResponse.json({ data: [] })),

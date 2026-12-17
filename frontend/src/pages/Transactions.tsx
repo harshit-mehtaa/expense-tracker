@@ -48,8 +48,9 @@ import { fetchTransactionSummary } from '@/api/transactions';
 import { fetchRecurringRules } from '@/api/recurring';
 import { subscriptionsApi } from '@/api/subscriptions';
 import {
-  ASSIGN_ACCOUNT_LIMIT, assignAccount, describeAssignResult, downloadTransactionsCsv, fetchLinkSuggestion, type SuggestedLink,
+  ASSIGN_ACCOUNT_LIMIT, assignAccount, describeAssignResult, downloadTransactionsCsv, fetchLinkSuggestion,
   LINK_LOAN_LIMIT, linkLoan, unlinkLoan, linkLoanBulk, describeLinkLoanResult,
+  LINK_ASSET_LIMIT, fetchBulkAssetLinkOptions, linkAssetBulk, describeLinkAssetResult,
 } from '@/api/transactions';
 import type { Loan } from '@/api/loans';
 import { draftFromParams, type QuickAddDraft } from '@/lib/quickAdd';
@@ -64,8 +65,12 @@ import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { fyMonths, monthlyBudgetTotal } from '@/lib/homeMetrics';
 import { softAvatarStyle, firstName as memberFirstName } from '@/lib/memberAvatar';
 import { ModalScope } from '@/hooks/useModal';
-import { LinkAssetModal } from '@/components/transactions/LinkAssetModal';
-import { assetLinkLabel, assetLinkOf, holdingName, type AssetLinkFields, type RawHoldingLinks } from '@/lib/assetLinks';
+import { useSuggestedChoice } from '@/hooks/useSuggestedChoice';
+import { LinkAssetModal, formatAssetOptionLabel } from '@/components/transactions/LinkAssetModal';
+import {
+  ASSET_LINKS, ASSET_LINK_KINDS, assetLinkLabel, assetLinkOf, holdingName,
+  type AssetLinkFields, type AssetLinkKind, type RawHoldingLinks,
+} from '@/lib/assetLinks';
 
 interface Transaction extends AssetLinkFields {
   id: string;
@@ -602,44 +607,10 @@ function useLinkSuggestion(transactionId: string) {
   return isFetching ? undefined : data;
 }
 
-/**
- * Selects the suggested option once, when the field is still empty and the option is in
- * the list (`nameOf` knows it). Never again after that, nor once the user has picked
- * anything, so it cannot override a choice. Returns the note to show: why the
- * suggestion was picked while it is still selected; or, when the history was split
- * between two options and nothing was picked, those two, while the field is empty.
- */
-function useSuggestedChoice({ suggestion, alternatives = [], value, setValue, nameOf, evidenceNote }: {
-  suggestion: (SuggestedLink & { id: string }) | null | undefined;
-  alternatives?: string[];
-  value: string;
-  setValue: (id: string) => void;
-  /** The option's name if it is in the dialog's list, else undefined. */
-  nameOf: (id: string) => string | undefined;
-  /** Why an option the row itself points at was picked, in this dialog's terms. */
-  evidenceNote: string;
-}): string | null {
-  const settled = useRef(false);
-  const [applied, setApplied] = useState<string | null>(null);
-  const available = !!suggestion && nameOf(suggestion.id) !== undefined;
-  useEffect(() => {
-    if (settled.current) return;
-    if (value) { settled.current = true; return; }
-    if (!suggestion || !available) return;
-    settled.current = true;
-    setValue(suggestion.id);
-    setApplied(suggestion.id);
-  }, [suggestion, available, value, setValue]);
-  if (suggestion && applied && value === applied) {
-    if (suggestion.reason === 'evidence') return evidenceNote;
-    if (suggestion.reason === 'recent') return 'Suggested from your history: the last 3 times you linked this merchant, you picked this.';
-    return `Suggested from your history: picked for ${suggestion.count} of ${suggestion.total} earlier transactions from this merchant.`;
-  }
-  const names = alternatives.map(nameOf);
-  if (!suggestion && !value && names.length === 2 && names.every(Boolean)) {
-    return `This merchant usually goes to ${names[0]} or ${names[1]}.`;
-  }
-  return null;
+/** Fetches this row's merchant suggestion before handing it into LinkAssetModal. */
+function LinkAssetDialog({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
+  const suggestion = useLinkSuggestion(tx.id);
+  return <LinkAssetModal tx={tx} suggestion={suggestion} onClose={onClose} />;
 }
 
 function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
@@ -1860,6 +1831,8 @@ export default function TransactionsPage() {
   const [isBulkAssigning, setIsBulkAssigning] = useState(false);
   const [bulkLoanId, setBulkLoanId] = useState('');
   const [isBulkLinkingLoan, setIsBulkLinkingLoan] = useState(false);
+  const [bulkAssetKey, setBulkAssetKey] = useState('');
+  const [isBulkLinkingAsset, setIsBulkLinkingAsset] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   // Any value not in TABS (missing, bogus, or a stale/hand-typed query param) must
   // fall back to the default tab, never render neither. Deliberately not normalized
@@ -1919,6 +1892,7 @@ export default function TransactionsPage() {
   useEffect(() => {
     setSelectedIds(new Set());
     setBulkConfirmDelete(false);
+    setBulkAssetKey('');
     setPageIndex(0);
   }, [filters, selectedFY, viewUserId]);
 
@@ -2120,6 +2094,30 @@ export default function TransactionsPage() {
     }
   }
 
+  async function handleBulkLinkAsset() {
+    const ids = [...selectedIds];
+    if (ids.length > LINK_ASSET_LIMIT) {
+      toast({ title: `Link at most ${LINK_ASSET_LIMIT} transactions at a time`, variant: 'warning' });
+      return;
+    }
+    const sep = bulkAssetKey.indexOf(':');
+    const kind = bulkAssetKey.slice(0, sep) as AssetLinkKind;
+    const id = bulkAssetKey.slice(sep + 1);
+    const opt = bulkAssetOptions?.[kind]?.find((o) => o.id === id);
+    setIsBulkLinkingAsset(true);
+    try {
+      const result = await linkAssetBulk(ids, kind, id);
+      invalidateTransactionMutationCaches(qc);
+      toast(describeLinkAssetResult(result, opt ? opt.name : ASSET_LINKS[kind].label.toLowerCase()));
+      setSelectedIds(new Set());
+      setBulkAssetKey('');
+    } catch {
+      // The global api:error toast carries the server's reason; the selection stays for a retry.
+    } finally {
+      setIsBulkLinkingAsset(false);
+    }
+  }
+
   async function handleExport() {
     setExporting(true);
     try {
@@ -2131,6 +2129,12 @@ export default function TransactionsPage() {
 
   const { data: categories = [] } = useCategories();
   const { data: bulkLoans = [] } = useLoans(viewUserId);
+  const { data: bulkAssetOptions } = useQuery({
+    queryKey: ['asset-link-options', 'scope', viewUserId ?? 'all'],
+    queryFn: () => fetchBulkAssetLinkOptions(viewUserId),
+    enabled: selecting,
+  });
+  const hasBulkAssets = !!bulkAssetOptions && ASSET_LINK_KINDS.some((k) => bulkAssetOptions[k].length > 0);
   const { data: budgetActuals = [] } = useBudgetsVsActuals(selectedFY, viewUserId);
 
   // categoryId -> hex color, for the mobile card's category chip (previously flat gray
@@ -2715,6 +2719,32 @@ export default function TransactionsPage() {
                       </Button>
                     </>
                   )}
+                  {hasBulkAssets && (
+                    <>
+                      <select
+                        aria-label="Link to investment"
+                        value={bulkAssetKey}
+                        onChange={(e) => setBulkAssetKey(e.target.value)}
+                        className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+                      >
+                        <option value="">Link to investment…</option>
+                        {ASSET_LINK_KINDS.map((kind) => (
+                          bulkAssetOptions![kind].length > 0 ? (
+                            <optgroup key={kind} label={ASSET_LINKS[kind].heading}>
+                              {bulkAssetOptions![kind].map((opt) => (
+                                <option key={`${kind}:${opt.id}`} value={`${kind}:${opt.id}`}>
+                                  {formatAssetOptionLabel(kind, opt)}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ) : null
+                        ))}
+                      </select>
+                      <Button size="sm" variant="outline" onClick={handleBulkLinkAsset} disabled={!bulkAssetKey || isBulkLinkingAsset}>
+                        {isBulkLinkingAsset ? 'Linking…' : 'Link investment'}
+                      </Button>
+                    </>
+                  )}
                   {bulkConfirmDelete ? (
                     <>
                       <span className="text-sm font-medium text-destructive">Delete {selectedIds.size}?</span>
@@ -2945,7 +2975,7 @@ export default function TransactionsPage() {
       {convertingSIPTx && <ConvertToSIPModal tx={convertingSIPTx} onClose={() => setConvertingSIPTx(null)} />}
       {linkingPolicyTx && <LinkPolicyModal tx={linkingPolicyTx} onClose={() => setLinkingPolicyTx(null)} />}
       {linkingLoanTx && <LinkLoanModal tx={linkingLoanTx} onClose={() => setLinkingLoanTx(null)} />}
-      {linkingAssetTx && <LinkAssetModal tx={linkingAssetTx} onClose={() => setLinkingAssetTx(null)} />}
+      {linkingAssetTx && <LinkAssetDialog tx={linkingAssetTx} onClose={() => setLinkingAssetTx(null)} />}
       {linkingRefundTx && <LinkRefundModal tx={linkingRefundTx} onClose={() => setLinkingRefundTx(null)} />}
       {editingTx && <EditTransactionModal tx={editingTx} onClose={() => setEditingTx(null)} />}
       {deletingTx && <DeleteConfirmModal tx={deletingTx} onClose={() => setDeletingTx(null)} />}

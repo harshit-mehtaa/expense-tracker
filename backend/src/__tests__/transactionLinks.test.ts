@@ -22,6 +22,9 @@ describe('transactionLinks', () => {
   it('has one column per holding kind, and every list carries all five', () => {
     expect(ASSET_LINK_COLUMNS).toEqual(['investmentId', 'fixedDepositId', 'recurringDepositId', 'goldHoldingId', 'realEstateId']);
     expect(ASSET_LINK_KINDS.map((k) => ASSET_LINKS[k].column)).toEqual(ASSET_LINK_COLUMNS);
+    expect(ASSET_LINK_KINDS.map((k) => ASSET_LINKS[k].entityType)).toEqual([
+      'Investment', 'FixedDeposit', 'RecurringDeposit', 'GoldHolding', 'RealEstate',
+    ]);
     for (const list of [INVESTED_COLUMNS, LINK_FILTER_KEYS, NO_CATEGORY_LINK_COLUMNS]) {
       expect(list).toEqual(expect.arrayContaining(ASSET_LINK_COLUMNS));
     }

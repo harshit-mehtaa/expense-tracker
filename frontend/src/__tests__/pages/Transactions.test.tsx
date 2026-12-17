@@ -22,7 +22,7 @@
 import { useNavigate } from 'react-router-dom';
 import { describe, it, expect, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { InitialEntry } from 'react-router-dom';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import TransactionsPage from '@/pages/Transactions';
@@ -2567,6 +2567,72 @@ describe('Transactions page — loan links', () => {
     await pickRow(user, 0);
     expect(screen.getByRole('combobox', { name: 'Set account' })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Link to loan' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Link to investment' })).toBeNull();
+  });
+
+  it('bulk: links selected rows to an investment holding (with ownerName in Everyone view) and explains skips', async () => {
+    const user = userEvent.setup();
+    const seen: unknown[] = [];
+    const options = {
+      INVESTMENT: [{ id: 'inv-1', name: 'PPF', detail: 'PPF', closed: false, ownerName: 'Asha' }],
+      FIXED_DEPOSIT: [{ id: 'fd-1', name: 'SBI', detail: '₹1,00,000.00 deposit', closed: true }],
+      RECURRING_DEPOSIT: [],
+      GOLD: [],
+      REAL_ESTATE: [],
+    };
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        http.get(url('/transactions/asset-link-options'), () => HttpResponse.json({ data: options })),
+        http.post(url('/transactions/bulk/asset-link'), async ({ request }) => {
+          seen.push(await request.json());
+          return HttpResponse.json({
+            data: { linked: 1, skipped: { notFound: 0, alreadyLinked: 1, notEligible: 0, notOwned: 0 } },
+          });
+        }),
+        ...txHandlers({ transactions: [TX, EMI] }),
+      ],
+    });
+    await screen.findAllByText('Grocery run');
+    await pickRow(user, 0);
+    await pickRow(user, 1);
+
+    const picker = await screen.findByRole('combobox', { name: 'Link to investment' });
+    expect(within(picker).getByRole('option', { name: 'PPF · PPF (Asha)' })).toBeInTheDocument();
+    expect(within(picker).getByRole('option', { name: 'SBI · ₹1,00,000.00 deposit (matured)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Link investment' })).toBeDisabled();
+
+    await user.selectOptions(picker, 'INVESTMENT:inv-1');
+    await user.click(screen.getByRole('button', { name: 'Link investment' }));
+
+    expect(await screen.findByText('Linked 1 transaction to PPF · skipped 1')).toBeInTheDocument();
+    expect(screen.getByText('Skipped: 1 is already linked to it.')).toBeInTheDocument();
+    expect(seen).toEqual([{ ids: ['tx-1', 'tx-2'], kind: 'INVESTMENT', id: 'inv-1' }]);
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Link to investment' })).toBeNull());
+  });
+
+  it('bulk: keeps selection when bulk asset link fails', async () => {
+    const user = userEvent.setup();
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        http.get(url('/transactions/asset-link-options'), () => HttpResponse.json({
+          data: {
+            INVESTMENT: [], FIXED_DEPOSIT: [{ id: 'fd-1', name: 'HDFC', detail: null, closed: false }],
+            RECURRING_DEPOSIT: [], GOLD: [], REAL_ESTATE: [],
+          },
+        })),
+        http.post(url('/transactions/bulk/asset-link'), () => HttpResponse.json({ message: 'Fixed deposit not found' }, { status: 404 })),
+        ...txHandlers({ transactions: [TX] }),
+      ],
+    });
+    await screen.findAllByText('Grocery run');
+    await pickRow(user, 0);
+    const picker = await screen.findByRole('combobox', { name: 'Link to investment' });
+    await user.selectOptions(picker, 'FIXED_DEPOSIT:fd-1');
+    await user.click(screen.getByRole('button', { name: 'Link investment' }));
+    expect(await screen.findByText('Fixed deposit not found')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Link to investment' })).toBeInTheDocument();
   });
   it('an uncategorized loan payment reads as its EMI, not "Needs a category"', async () => {
     setup([{ ...LINKED, categoryId: null, category: null, categoryName: null }]);
@@ -3471,6 +3537,113 @@ describe('link dialogs: suggested from history', () => {
     });
     await waitFor(() => expect(within(modal).getByRole('combobox', { name: 'Insurance policy' })).toHaveValue('pol-1'));
     expect(within(modal).getByText(FROM_HISTORY)).toBeInTheDocument();
+  });
+
+  const ASSET_OPTIONS = {
+    INVESTMENT: [{ id: 'inv-1', name: 'PPF', detail: 'PPF', closed: false }],
+    FIXED_DEPOSIT: [{ id: 'fd-1', name: 'HDFC FD', detail: '₹1,00,000.00 deposit', closed: false }],
+    RECURRING_DEPOSIT: [{ id: 'rd-1', name: 'SBI RD', detail: '₹5,000.00 a month', closed: false }],
+    GOLD: [{ id: 'g-1', name: 'SGB 2026', detail: 'Sovereign gold bond', closed: false }],
+    REAL_ESTATE: [],
+  };
+
+  it('investment: pre-selects RD instalment evidence and FD principal evidence with distinct notes', async () => {
+    const { modal: rdModal } = await openDialog(/Investment or deposit/, 'Link to an Investment', {
+      extra: [
+        http.get(url('/transactions/tx-1/asset-link-options'), () => HttpResponse.json({ data: ASSET_OPTIONS })),
+        suggestion({ asset: { kind: 'RECURRING_DEPOSIT', id: 'rd-1', count: 1, total: 4, reason: 'evidence' } }),
+      ],
+    });
+    await waitFor(() => {
+      expect(within(rdModal).getByRole('combobox', { name: 'Kind' })).toHaveValue('RECURRING_DEPOSIT');
+      expect(within(rdModal).getByRole('combobox', { name: 'Holding' })).toHaveValue('rd-1');
+    });
+    expect(within(rdModal).getByText(/recurring deposit's monthly instalment/i)).toBeInTheDocument();
+  });
+
+  it('investment: pre-selects FD principal evidence and lets user override without reverting', async () => {
+    const { user, modal } = await openDialog(/Investment or deposit/, 'Link to an Investment', {
+      extra: [
+        http.get(url('/transactions/tx-1/asset-link-options'), () => HttpResponse.json({ data: ASSET_OPTIONS })),
+        suggestion({ asset: { kind: 'FIXED_DEPOSIT', id: 'fd-1', count: 1, total: 3, reason: 'evidence' } }),
+      ],
+    });
+    await waitFor(() => {
+      expect(within(modal).getByRole('combobox', { name: 'Kind' })).toHaveValue('FIXED_DEPOSIT');
+      expect(within(modal).getByRole('combobox', { name: 'Holding' })).toHaveValue('fd-1');
+    });
+    expect(within(modal).getByText(/fixed deposit's principal/i)).toBeInTheDocument();
+
+    await user.selectOptions(within(modal).getByRole('combobox', { name: 'Kind' }), 'GOLD');
+    await user.selectOptions(within(modal).getByRole('combobox', { name: 'Holding' }), 'g-1');
+    expect(within(modal).getByRole('combobox', { name: 'Kind' })).toHaveValue('GOLD');
+    expect(within(modal).getByRole('combobox', { name: 'Holding' })).toHaveValue('g-1');
+    expect(within(modal).queryByText(/fixed deposit's principal/i)).toBeNull();
+  });
+
+  it('investment: mentions two usual holdings when history is split, and ignores suggestions when editing', async () => {
+    const { modal } = await openDialog(/Investment or deposit/, 'Link to an Investment', {
+      extra: [
+        http.get(url('/transactions/tx-1/asset-link-options'), () => HttpResponse.json({ data: ASSET_OPTIONS })),
+        suggestion({
+          asset: null,
+          alternatives: {
+            transfer: [], sip: [], policy: [],
+            asset: [{ kind: 'FIXED_DEPOSIT', id: 'fd-1' }, { kind: 'GOLD', id: 'g-1' }],
+          },
+        }),
+      ],
+    });
+    expect(await within(modal).findByText(/This merchant usually goes to HDFC FD · ₹1,00,000\.00 deposit or SGB 2026 · Sovereign gold bond\./)).toBeInTheDocument();
+  });
+
+  it('investment: does not override an already-linked row when editing', async () => {
+    const user = userEvent.setup();
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        http.get(url('/transactions/tx-1/asset-link-options'), () => HttpResponse.json({ data: ASSET_OPTIONS })),
+        suggestion({ asset: { kind: 'GOLD', id: 'g-1', count: 5, total: 6, reason: 'usual' } }),
+        ...txHandlers({
+          transactions: [{ ...TX, fixedDepositId: 'fd-1', fixedDeposit: { bankName: 'HDFC FD' }, categoryId: null, category: null }],
+        }),
+      ],
+    });
+    const pane = await openDetails(user);
+    await user.click(within(pane).getByRole('button', { name: /Change investment/i }));
+    const modal = (await screen.findByRole('heading', { name: 'Change Investment Link' })).closest('div.space-y-4') as HTMLElement;
+    await waitFor(() => expect(within(modal).getByRole('combobox', { name: 'Holding' })).toHaveValue('fd-1'));
+    expect(within(modal).getByRole('combobox', { name: 'Kind' })).toHaveValue('FIXED_DEPOSIT');
+    expect(within(modal).queryByText(FROM_HISTORY)).toBeNull();
+  });
+
+  it('investment: changing Kind before a delayed suggestion resolves prevents the suggestion from overwriting Kind', async () => {
+    let resolveSuggestion!: () => void;
+    const delayed = new Promise<void>((r) => { resolveSuggestion = r; });
+    const { user, modal } = await openDialog(/Investment or deposit/, 'Link to an Investment', {
+      extra: [
+        http.get(url('/transactions/tx-1/asset-link-options'), () => HttpResponse.json({ data: ASSET_OPTIONS })),
+        http.get(url('/transactions/tx-1/suggestion'), async () => {
+          await delayed;
+          return HttpResponse.json({
+            data: {
+              transfer: null, sip: null, policy: null,
+              asset: { kind: 'RECURRING_DEPOSIT', id: 'rd-1', count: 5, total: 6, reason: 'usual' },
+              alternatives: { transfer: [], sip: [], policy: [], asset: [] },
+            },
+          });
+        }),
+      ],
+    });
+    // User switches Kind while the suggestion request is still in flight.
+    await user.selectOptions(within(modal).getByRole('combobox', { name: 'Kind' }), 'GOLD');
+    await act(async () => {
+      resolveSuggestion();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(within(modal).getByRole('combobox', { name: 'Kind' })).toHaveValue('GOLD');
+    expect(within(modal).getByRole('combobox', { name: 'Holding' })).toHaveValue('');
+    expect(within(modal).queryByText(FROM_HISTORY)).toBeNull();
   });
 });
 

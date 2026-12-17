@@ -7,6 +7,11 @@ vi.mock('../config/prisma', () => {
     bankAccount: { findMany: vi.fn() },
     sIP: { findMany: vi.fn() },
     insurancePolicy: { findMany: vi.fn() },
+    investment: { findMany: vi.fn() },
+    fixedDeposit: { findMany: vi.fn() },
+    recurringDeposit: { findMany: vi.fn() },
+    goldHolding: { findMany: vi.fn() },
+    realEstate: { findMany: vi.fn() },
   };
   return { default: mockPrisma, prisma: mockPrisma };
 });
@@ -141,7 +146,7 @@ describe('learnMerchantHabits', () => {
     expect(h!.transferAccountId).toEqual({ value: 'acc-hdfc', count: 2, total: 3 });
     expect(h!.total).toBe(3);
     expect(h!.votes).toEqual({
-      transfer: [v('acc-hdfc'), v('acc-hdfc')], sip: [v('s2'), v('s1')], policy: [v('pol-1')],
+      transfer: [v('acc-hdfc'), v('acc-hdfc')], sip: [v('s2'), v('s1')], policy: [v('pol-1')], asset: [],
     });
   });
 
@@ -178,9 +183,13 @@ describe('suggestForNewTransaction', () => {
     });
   });
 
-  it('gives no remembered category to a merchant that is usually a SIP, transfer or premium', async () => {
+  it('gives no remembered category to a merchant that is usually a SIP, transfer, premium or holding payment', async () => {
     findMany.mockResolvedValueOnce([past({ sipId: 'sip-1' }), past({ sipId: 'sip-1' })]);
     learned.mockResolvedValue(new Map([['EXPENSE|swiggy yesb ybl', { categoryId: 'cat-food' }]]));
+    expect((await suggestForNewTransaction('u1', { type: 'EXPENSE', description: SWIGGY })).categoryId).toBeNull();
+    expect(learned).not.toHaveBeenCalled();
+
+    findMany.mockResolvedValueOnce([past({ recurringDepositId: 'rd-1' }), past({ recurringDepositId: 'rd-1' })]);
     expect((await suggestForNewTransaction('u1', { type: 'EXPENSE', description: SWIGGY })).categoryId).toBeNull();
     expect(learned).not.toHaveBeenCalled();
   });
@@ -246,8 +255,13 @@ describe('suggestLinksForTransaction', () => {
   const accountFind = prisma.bankAccount.findMany as unknown as ReturnType<typeof vi.fn>;
   const sipFind = prisma.sIP.findMany as unknown as ReturnType<typeof vi.fn>;
   const policyFind = prisma.insurancePolicy.findMany as unknown as ReturnType<typeof vi.fn>;
-  const NO_ALTERNATIVES = { transfer: [], sip: [], policy: [] };
-  const NONE = { transfer: null, sip: null, policy: null, alternatives: NO_ALTERNATIVES };
+  const invFind = prisma.investment.findMany as unknown as ReturnType<typeof vi.fn>;
+  const fdFind = prisma.fixedDeposit.findMany as unknown as ReturnType<typeof vi.fn>;
+  const rdFind = prisma.recurringDeposit.findMany as unknown as ReturnType<typeof vi.fn>;
+  const goldFind = prisma.goldHolding.findMany as unknown as ReturnType<typeof vi.fn>;
+  const propFind = prisma.realEstate.findMany as unknown as ReturnType<typeof vi.fn>;
+  const NO_ALTERNATIVES = { transfer: [], sip: [], policy: [], asset: [] };
+  const NONE = { transfer: null, sip: null, policy: null, asset: null, alternatives: NO_ALTERNATIVES };
   const row = (over: Partial<LinkableTransaction> = {}): LinkableTransaction => ({
     id: 'tx-now', userId: 'u1', date: new Date('2026-12-01T10:00:00Z'), type: 'EXPENSE', description: SWIGGY,
     amount: new Prisma.Decimal('500.00'),
@@ -551,6 +565,106 @@ describe('suggestLinksForTransaction', () => {
       policyFind.mockResolvedValueOnce([policyRow('p1', '10000'), policyRow('p2', '25000')]);
       expect((await suggestLinksForTransaction(row({ amount: '25000.00' }))).policy)
         .toEqual({ insurancePolicyId: 'p2', count: 1, total: 3, reason: 'evidence' });
+    });
+  });
+
+  describe('holding links', () => {
+    it('suggests the usual holding across all 5 kinds with live + ownership filters, and skips INCOME', async () => {
+      // Investment
+      historyOf({ investmentId: 'inv-1' }, { investmentId: 'inv-1' });
+      invFind.mockResolvedValueOnce([{ id: 'inv-1' }]);
+      expect(await suggestLinksForTransaction(row())).toEqual({
+        ...NONE, asset: { kind: 'INVESTMENT', id: 'inv-1', count: 2, total: 2, reason: 'usual' },
+      });
+      expect(invFind).toHaveBeenCalledWith({ where: { id: { in: ['inv-1'] }, userId: 'u1' }, select: { id: true } });
+
+      // Gold (soldAt: null)
+      historyOf({ goldHoldingId: 'g-1' }, { goldHoldingId: 'g-1' });
+      goldFind.mockResolvedValueOnce([{ id: 'g-1' }]);
+      expect((await suggestLinksForTransaction(row())).asset).toEqual({
+        kind: 'GOLD', id: 'g-1', count: 2, total: 2, reason: 'usual',
+      });
+      expect(goldFind).toHaveBeenCalledWith({ where: { id: { in: ['g-1'] }, userId: 'u1', soldAt: null }, select: { id: true } });
+
+      // RealEstate (soldAt: null + owner/co-owner OR)
+      historyOf({ realEstateId: 're-1' }, { realEstateId: 're-1' });
+      propFind.mockResolvedValueOnce([{ id: 're-1' }]);
+      expect((await suggestLinksForTransaction(row())).asset).toEqual({
+        kind: 'REAL_ESTATE', id: 're-1', count: 2, total: 2, reason: 'usual',
+      });
+      expect(propFind).toHaveBeenCalledWith({
+        where: { id: { in: ['re-1'] }, soldAt: null, OR: [{ userId: 'u1' }, { owners: { some: { userId: 'u1' } } }] },
+        select: { id: true },
+      });
+
+      // Closed/matured/sold holding returns empty from DB -> dropped
+      historyOf({ fixedDepositId: 'fd-old' }, { fixedDepositId: 'fd-old' });
+      fdFind.mockResolvedValueOnce([]);
+      expect(await suggestLinksForTransaction(row())).toEqual(NONE);
+
+      // INCOME skips all holding queries
+      historyOf({ investmentId: 'inv-1' }, { investmentId: 'inv-1' });
+      expect(await suggestLinksForTransaction(row({ type: 'INCOME' }))).toEqual(NONE);
+      expect(invFind).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses RD monthlyInstallment and FD principalAmount as evidence, rejecting ties', async () => {
+      // RD instalment evidence decides among two active RDs
+      historyOf({ recurringDepositId: 'rd-1' }, { recurringDepositId: 'rd-2' }, { recurringDepositId: 'rd-1' }, { recurringDepositId: 'rd-2' });
+      rdFind.mockResolvedValueOnce([
+        { id: 'rd-1', monthlyInstallment: new Prisma.Decimal('5000.00') },
+        { id: 'rd-2', monthlyInstallment: new Prisma.Decimal('10000.00') },
+      ]);
+      expect((await suggestLinksForTransaction(row({ amount: '5000' }))).asset).toEqual({
+        kind: 'RECURRING_DEPOSIT', id: 'rd-1', count: 2, total: 4, reason: 'evidence',
+      });
+      expect(rdFind).toHaveBeenCalledWith({
+        where: { id: { in: ['rd-1', 'rd-2'] }, userId: 'u1', status: 'ACTIVE' },
+        select: { id: true, monthlyInstallment: true },
+      });
+
+      // FD principal evidence picks the matching FD even with a single vote
+      historyOf({ fixedDepositId: 'fd-1' }, { fixedDepositId: 'fd-1' }, { fixedDepositId: 'fd-2' });
+      fdFind.mockResolvedValueOnce([
+        { id: 'fd-1', principalAmount: new Prisma.Decimal('100000') },
+        { id: 'fd-2', principalAmount: new Prisma.Decimal('250000') },
+      ]);
+      expect((await suggestLinksForTransaction(row({ amount: 250000 }))).asset).toEqual({
+        kind: 'FIXED_DEPOSIT', id: 'fd-2', count: 1, total: 3, reason: 'evidence',
+      });
+      expect(fdFind).toHaveBeenCalledWith({
+        where: { id: { in: ['fd-1', 'fd-2'] }, userId: 'u1', status: 'ACTIVE' },
+        select: { id: true, principalAmount: true },
+      });
+
+      // Equal-amount RD + FD tie is no evidence -> returns both in alternatives.asset
+      historyOf({ recurringDepositId: 'rd-1' }, { fixedDepositId: 'fd-1' }, { recurringDepositId: 'rd-1' }, { fixedDepositId: 'fd-1' });
+      rdFind.mockResolvedValueOnce([{ id: 'rd-1', monthlyInstallment: new Prisma.Decimal('10000') }]);
+      fdFind.mockResolvedValueOnce([{ id: 'fd-1', principalAmount: new Prisma.Decimal('10000') }]);
+      expect(await suggestLinksForTransaction(row({ amount: '10000' }))).toEqual({
+        ...NONE,
+        alternatives: {
+          ...NO_ALTERNATIVES,
+          asset: [{ kind: 'RECURRING_DEPOSIT', id: 'rd-1' }, { kind: 'FIXED_DEPOSIT', id: 'fd-1' }],
+        },
+      });
+    });
+
+    it('supports recent-run holding suggestions', async () => {
+      const older = new Date('2026-01-01T00:00:00Z');
+      const newer = new Date('2026-05-01T00:00:00Z');
+      historyOf(
+        { goldHoldingId: 'g-2', date: newer },
+        { goldHoldingId: 'g-2', date: newer },
+        { goldHoldingId: 'g-2', date: newer },
+        { investmentId: 'inv-1', date: older },
+        { investmentId: 'inv-1', date: older },
+      );
+      goldFind.mockResolvedValueOnce([{ id: 'g-2' }]);
+      invFind.mockResolvedValueOnce([{ id: 'inv-1' }]);
+      expect((await suggestLinksForTransaction(row())).asset).toEqual({
+        kind: 'GOLD', id: 'g-2', count: 3, total: 5, reason: 'recent',
+      });
     });
   });
 });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -6,7 +6,11 @@ import { Label } from '@/components/ui/label';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { useToast } from '@/contexts/ToastContext';
 import { ModalScope } from '@/hooks/useModal';
-import { fetchAssetLinkOptions, linkAsset, unlinkAsset, type AssetLinkOption } from '@/api/transactions';
+import { useSuggestedChoice } from '@/hooks/useSuggestedChoice';
+import {
+  fetchAssetLinkOptions, linkAsset, unlinkAsset,
+  type AssetLinkOption, type LinkSuggestion,
+} from '@/api/transactions';
 import { ASSET_LINKS, ASSET_LINK_KINDS, assetLinkId, assetLinkOf, type AssetLinkFields, type AssetLinkKind } from '@/lib/assetLinks';
 import { formatDate } from '@/lib/dateFormat';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
@@ -20,9 +24,10 @@ export interface LinkAssetTx extends AssetLinkFields {
 }
 
 /** A closed holding stays linkable (an old payment into a matured FD); the list says so. */
-function optionLabel(kind: AssetLinkKind, option: AssetLinkOption): string {
+export function formatAssetOptionLabel(kind: AssetLinkKind, option: AssetLinkOption): string {
   const closed = option.closed ? (kind === 'GOLD' || kind === 'REAL_ESTATE' ? ' (sold)' : ' (matured)') : '';
-  return `${option.name}${option.detail ? ` · ${option.detail}` : ''}${closed}`;
+  const owner = option.ownerName ? ` (${option.ownerName})` : '';
+  return `${option.name}${option.detail ? ` · ${option.detail}` : ''}${closed}${owner}`;
 }
 
 /**
@@ -30,7 +35,15 @@ function optionLabel(kind: AssetLinkKind, option: AssetLinkOption): string {
  * property. It only records the payment as invested; the holding's own figures stay as
  * entered.
  */
-export function LinkAssetModal({ tx, onClose }: { tx: LinkAssetTx; onClose: () => void }) {
+export function LinkAssetModal({
+  tx,
+  suggestion,
+  onClose,
+}: {
+  tx: LinkAssetTx;
+  suggestion?: LinkSuggestion | null;
+  onClose: () => void;
+}) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const currentKind = assetLinkOf(tx);
@@ -38,12 +51,45 @@ export function LinkAssetModal({ tx, onClose }: { tx: LinkAssetTx; onClose: () =
   const isEditing = currentKind !== null;
   const [kind, setKind] = useState<AssetLinkKind>(currentKind ?? 'INVESTMENT');
   const [holdingId, setHoldingId] = useState(currentId ?? '');
+  const [userTouchedKind, setUserTouchedKind] = useState(false);
 
   const { data: options, isLoading } = useQuery({
     queryKey: ['asset-link-options', tx.id],
     queryFn: () => fetchAssetLinkOptions(tx.id),
   });
   const holdings = options?.[kind] ?? [];
+
+  const assetSuggestion = suggestion?.asset;
+  const suggestedOption = useMemo(
+    () => (assetSuggestion ? { ...assetSuggestion, id: `${assetSuggestion.kind}:${assetSuggestion.id}` } : assetSuggestion),
+    [assetSuggestion],
+  );
+  const setSuggestedChoice = useCallback((key: string) => {
+    const sep = key.indexOf(':');
+    setKind(key.slice(0, sep) as AssetLinkKind);
+    setHoldingId(key.slice(sep + 1));
+  }, []);
+  const nameOf = useCallback((key: string) => {
+    const sep = key.indexOf(':');
+    const k = key.slice(0, sep) as AssetLinkKind;
+    const id = key.slice(sep + 1);
+    const opt = options?.[k]?.find((o) => o.id === id);
+    return opt ? formatAssetOptionLabel(k, opt) : undefined;
+  }, [options]);
+  const evidenceNote = assetSuggestion?.kind === 'FIXED_DEPOSIT'
+    ? "Suggested: the amount matches this fixed deposit's principal."
+    : assetSuggestion?.kind === 'RECURRING_DEPOSIT'
+      ? "Suggested: the amount matches this recurring deposit's monthly instalment."
+      : 'Suggested: the amount matches this holding.';
+  const suggestionNote = useSuggestedChoice({
+    suggestion: suggestedOption,
+    alternatives: suggestion?.alternatives?.asset?.map((a) => `${a.kind}:${a.id}`),
+    value: holdingId ? `${kind}:${holdingId}` : '',
+    setValue: setSuggestedChoice,
+    nameOf,
+    evidenceNote,
+    settledExternally: userTouchedKind,
+  });
 
   const onError = (title: string) => (err: any) => {
     toast({ title, description: err?.response?.data?.message ?? 'Something went wrong', variant: 'error' });
@@ -96,7 +142,11 @@ export function LinkAssetModal({ tx, onClose }: { tx: LinkAssetTx; onClose: () =
             <select
               aria-label="Kind"
               value={kind}
-              onChange={(e) => { setKind(e.target.value as AssetLinkKind); setHoldingId(''); }}
+              onChange={(e) => {
+                setUserTouchedKind(true);
+                setKind(e.target.value as AssetLinkKind);
+                setHoldingId('');
+              }}
               className="w-full rounded-md border bg-background px-3 py-2 text-sm"
             >
               {ASSET_LINK_KINDS.map((k) => (
@@ -116,9 +166,12 @@ export function LinkAssetModal({ tx, onClose }: { tx: LinkAssetTx; onClose: () =
             >
               <option value="">{isLoading ? 'Loading…' : `Select ${label}`}</option>
               {holdings.map((option) => (
-                <option key={option.id} value={option.id}>{optionLabel(kind, option)}</option>
+                <option key={option.id} value={option.id}>{formatAssetOptionLabel(kind, option)}</option>
               ))}
             </select>
+            {suggestionNote && (
+              <p className="text-xs text-primary-text">{suggestionNote}</p>
+            )}
             {!isLoading && holdings.length === 0 && (
               <p className="text-xs text-muted-foreground">No {label} on record for this member yet.</p>
             )}

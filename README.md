@@ -29,7 +29,10 @@ A production-grade, Docker-based, locally-hosted Family Finance Management Syste
   since a payment can only be linked to a loan its payer holds; the save says how many.
 - **Investment links** — Link an expense to something you hold: an investment (a lump-sum
   fund, shares, PPF, NPS…), a fixed or recurring deposit, gold or a property ("Mark as… →
-  Investment or deposit"). It then counts as invested, not spending: it leaves budgets and
+  Investment or deposit"), one at a time or in bulk from the Transactions selection bar
+  (moves from another holding are allowed). The dialog also suggests the holding from the
+  merchant's history, or by matching an active RD's monthly instalment or FD's principal.
+  It then counts as invested, not spending: it leaves budgets and
   spending reports and shows under "Invested" with your SIPs. It needs no category (linking
   clears one), and it never changes the holding's own figures. Matured, broken and sold
   holdings can still take a link. Removing a co-owner from a property unlinks the payments

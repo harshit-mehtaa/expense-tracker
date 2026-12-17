@@ -129,13 +129,25 @@ export interface SuggestedLink {
   reason: 'evidence' | 'usual' | 'recent';
 }
 
-/** What the transfer / SIP / policy dialogs should offer first for a row; each is null when nothing is clear. */
+/** One suggested holding link: kind + id + how often the owner picked it. */
+export interface SuggestedAssetLink extends SuggestedLink {
+  kind: AssetLinkKind;
+  id: string;
+}
+
+/** What the transfer / SIP / policy / investment dialogs should offer first for a row; each is null when nothing is clear. */
 export interface LinkSuggestion {
   transfer: (SuggestedLink & { accountId: string }) | null;
   sip: (SuggestedLink & { sipId: string }) | null;
   policy: (SuggestedLink & { insurancePolicyId: string }) | null;
-  /** When nothing is picked: the two options this merchant usually goes to (ids). Missing from older servers. */
-  alternatives?: { transfer: string[]; sip: string[]; policy: string[] };
+  asset?: SuggestedAssetLink | null;
+  /** When nothing is picked: the two options this merchant usually goes to. Missing from older servers. */
+  alternatives?: {
+    transfer: string[];
+    sip: string[];
+    policy: string[];
+    asset?: Array<{ kind: AssetLinkKind; id: string }>;
+  };
 }
 
 export async function fetchLinkSuggestion(transactionId: string): Promise<LinkSuggestion> {
@@ -232,12 +244,59 @@ export interface AssetLinkOption {
   detail: string | null;
   /** Matured, closed or sold: still linkable, listed last. */
   closed: boolean;
+  /** Populated for an admin viewing Everyone so identical holdings across members stay distinct. */
+  ownerName?: string;
 }
 
 /** The holdings a row can be linked to (its owner's), by kind. */
 export async function fetchAssetLinkOptions(transactionId: string): Promise<Record<AssetLinkKind, AssetLinkOption[]>> {
   const res = await api.get<{ data: Record<AssetLinkKind, AssetLinkOption[]> }>(`/transactions/${transactionId}/asset-link-options`);
   return res.data.data;
+}
+
+/** The holdings the bulk picker offers for the current list scope (one member or Everyone). */
+export async function fetchBulkAssetLinkOptions(targetUserId?: string): Promise<Record<AssetLinkKind, AssetLinkOption[]>> {
+  const res = await api.get<{ data: Record<AssetLinkKind, AssetLinkOption[]> }>('/transactions/asset-link-options', {
+    params: targetUserId ? { targetUserId } : undefined,
+  });
+  return res.data.data;
+}
+
+/** What bulk "Link to investment" did; mirrors the server's LinkAssetResult. */
+export interface LinkAssetResult {
+  linked: number;
+  skipped: { notFound: number; alreadyLinked: number; notEligible: number; notOwned: number };
+}
+
+/** The server takes at most this many rows per request. */
+export const LINK_ASSET_LIMIT = 500;
+
+/** Links several expenses to one holding at once (moves from another holding are allowed). */
+export async function linkAssetBulk(ids: string[], kind: AssetLinkKind, id: string): Promise<LinkAssetResult> {
+  const res = await api.post<{ data: LinkAssetResult }>('/transactions/bulk/asset-link', { ids, kind, id });
+  return res.data.data;
+}
+
+/** A toast for a LinkAssetResult: what was linked, and why anything wasn't. */
+export function describeLinkAssetResult(result: LinkAssetResult, holdingLabel: string): {
+  title: string;
+  description?: string;
+  variant: 'success' | 'warning';
+} {
+  const { skipped } = result;
+  const reasons = [
+    skipped.alreadyLinked > 0 && `${plural(skipped.alreadyLinked, 'is', 'are')} already linked to it`,
+    skipped.notEligible > 0 && `${plural(skipped.notEligible, 'is not a plain expense', 'are not plain expenses')} (income, a transfer, a SIP, a loan, a premium, a subscription or a refund)`,
+    skipped.notOwned > 0 && `${plural(skipped.notOwned, 'belongs', 'belong')} to a member who doesn't hold this`,
+    skipped.notFound > 0 && `${plural(skipped.notFound, 'no longer exists', 'no longer exist')}`,
+  ].filter(Boolean) as string[];
+  const skippedCount = skipped.alreadyLinked + skipped.notEligible + skipped.notOwned + skipped.notFound;
+  const linked = `Linked ${plural(result.linked, 'transaction')} to ${holdingLabel}`;
+  return {
+    title: skippedCount > 0 ? `${linked} · skipped ${skippedCount}` : linked,
+    description: reasons.length > 0 ? `Skipped: ${reasons.join('; ')}.` : undefined,
+    variant: skippedCount > 0 ? 'warning' : 'success',
+  };
 }
 
 /** Link a payment to a holding: it counts as invested, and its category is cleared. */

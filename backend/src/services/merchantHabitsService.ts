@@ -5,7 +5,19 @@ import { HISTORY_LIMIT, MIN_SHARE, learnMerchantCategories, merchantKey } from '
 import { resolveCategoryForTransaction } from './categoryRuleService';
 import { MAX_TAG_LENGTH, MAX_TAGS } from '../constants/tags';
 import { anchorCutoff } from '../utils/financialYear';
-import { assetLinkOf } from '../utils/transactionLinks';
+import {
+  ASSET_LINKS, ASSET_LINK_SELECT, assetLinkOf, type AssetLinkFields, type AssetLinkKind,
+} from '../utils/transactionLinks';
+
+function holdingKey(row: AssetLinkFields): string | null {
+  const kind = assetLinkOf(row);
+  return kind ? `${kind}:${row[ASSET_LINKS[kind].column]}` : null;
+}
+
+function parseHoldingKey(key: string): { kind: AssetLinkKind; id: string } {
+  const sep = key.indexOf(':');
+  return { kind: key.slice(0, sep) as AssetLinkKind, id: key.slice(sep + 1) };
+}
 
 /**
  * Merchant habits: besides its category (merchantMemoryService), what the user usually
@@ -37,10 +49,12 @@ export interface MerchantHabits {
   transferAccountId: Habit<string> | null;
   sipId: Habit<string> | null;
   insurancePolicyId: Habit<string> | null;
+  /** `KIND:id` of the holding this merchant's expenses usually pay into. */
+  assetKey: Habit<string> | null;
   /** Rows of this merchant of this type. */
   total: number;
   /** Every link the merchant's rows carry, with the row's date, newest first, for choosing among several. */
-  votes: { transfer: Vote[]; sip: Vote[]; policy: Vote[] };
+  votes: { transfer: Vote[]; sip: Vote[]; policy: Vote[]; asset: Vote[] };
 }
 
 /** The value most rows share, if it is a clear habit. A tie goes to the most recent. */
@@ -102,7 +116,7 @@ export async function learnMerchantHabits(
     where: { userId, deletedAt: null, type, ...(excludeId ? { id: { not: excludeId } } : {}) },
     select: {
       id: true, date: true, description: true, paymentMode: true, tags: true, learnedTags: true, transferPairId: true,
-      sipId: true, insurancePolicyId: true, bankAccount: { select: { isCashAccount: true } },
+      sipId: true, insurancePolicyId: true, ...ASSET_LINK_SELECT, bankAccount: { select: { isCashAccount: true } },
     },
     orderBy: { date: 'desc' },
     take: HISTORY_LIMIT,
@@ -148,11 +162,13 @@ export async function learnMerchantHabits(
     transferAccountId,
     sipId: leader(rows.map((r) => r.sipId), total),
     insurancePolicyId: leader(rows.map((r) => r.insurancePolicyId), total),
+    assetKey: leader(rows.map(holdingKey), total),
     total,
     votes: {
       transfer: transferVotes,
       sip: present((r) => r.sipId),
       policy: present((r) => r.insurancePolicyId),
+      asset: present(holdingKey),
     },
   };
 }
@@ -183,7 +199,7 @@ export async function suggestForNewTransaction(
   ]);
   let categoryId = ruleCategory ?? null;
   let categorySource: NewTransactionSuggestion['categorySource'] = categoryId ? 'rule' : null;
-  const linkedHabit = habits && (habits.transferAccountId || habits.sipId || habits.insurancePolicyId);
+  const linkedHabit = habits && (habits.transferAccountId || habits.sipId || habits.insurancePolicyId || habits.assetKey);
   if (!categoryId && !linkedHabit) {
     const key = merchantKey(tx.description);
     const learned = key ? (await learnMerchantCategories(userId)).get(`${tx.type}|${key}`) : undefined;
@@ -280,20 +296,32 @@ export type LinkReason = 'evidence' | 'usual' | 'recent';
 
 interface Chosen { count: number; total: number; reason: LinkReason }
 
+export interface SuggestedAssetLink extends Chosen {
+  kind: AssetLinkKind;
+  id: string;
+}
+
 export interface LinkSuggestion {
   /** Mark as transfer: the other account (INCOME: where the money came from). */
   transfer: (Chosen & { accountId: string }) | null;
   sip: (Chosen & { sipId: string }) | null;
   policy: (Chosen & { insurancePolicyId: string }) | null;
+  asset: SuggestedAssetLink | null;
   /**
    * When nothing is clear but the merchant usually goes to one of two options: those
    * two, most used first, to mention without selecting either. Empty otherwise.
    */
-  alternatives: { transfer: string[]; sip: string[]; policy: string[] };
+  alternatives: {
+    transfer: string[];
+    sip: string[];
+    policy: string[];
+    asset: Array<{ kind: AssetLinkKind; id: string }>;
+  };
 }
 
 const NO_LINKS: LinkSuggestion = {
-  transfer: null, sip: null, policy: null, alternatives: { transfer: [], sip: [], policy: [] },
+  transfer: null, sip: null, policy: null, asset: null,
+  alternatives: { transfer: [], sip: [], policy: [], asset: [] },
 };
 
 /** How many of the most recent links must agree for recency alone to choose. */
@@ -386,7 +414,16 @@ export async function suggestLinksForTransaction(tx: LinkableTransaction): Promi
   const accountIds = tx.bankAccountId ? distinct(values(votes.transfer)).filter((id) => id !== tx.bankAccountId) : [];
   const sipIds = isExpense ? distinct(values(votes.sip)) : [];
   const policyIds = isExpense ? distinct(values(votes.policy)) : [];
-  const [accounts, sips, policies] = await Promise.all([
+  const assetKeys = isExpense ? distinct(values(votes.asset)) : [];
+  const byKind: Record<AssetLinkKind, string[]> = {
+    INVESTMENT: [], FIXED_DEPOSIT: [], RECURRING_DEPOSIT: [], GOLD: [], REAL_ESTATE: [],
+  };
+  for (const key of assetKeys) {
+    const parsed = parseHoldingKey(key);
+    byKind[parsed.kind].push(parsed.id);
+  }
+
+  const [accounts, sips, policies, investments, fds, rds, gold, properties] = await Promise.all([
     accountIds.length > 0
       ? prisma.bankAccount.findMany({
         where: { id: { in: accountIds }, userId: tx.userId, isActive: true },
@@ -409,6 +446,40 @@ export async function suggestLinksForTransaction(tx: LinkableTransaction): Promi
         select: { id: true, premiumAmount: true },
       })
       : [],
+    byKind.INVESTMENT.length > 0
+      ? prisma.investment.findMany({
+        where: { id: { in: byKind.INVESTMENT }, userId: tx.userId },
+        select: { id: true },
+      })
+      : [],
+    byKind.FIXED_DEPOSIT.length > 0
+      ? prisma.fixedDeposit.findMany({
+        where: { id: { in: byKind.FIXED_DEPOSIT }, userId: tx.userId, status: 'ACTIVE' },
+        select: { id: true, principalAmount: true },
+      })
+      : [],
+    byKind.RECURRING_DEPOSIT.length > 0
+      ? prisma.recurringDeposit.findMany({
+        where: { id: { in: byKind.RECURRING_DEPOSIT }, userId: tx.userId, status: 'ACTIVE' },
+        select: { id: true, monthlyInstallment: true },
+      })
+      : [],
+    byKind.GOLD.length > 0
+      ? prisma.goldHolding.findMany({
+        where: { id: { in: byKind.GOLD }, userId: tx.userId, soldAt: null },
+        select: { id: true },
+      })
+      : [],
+    byKind.REAL_ESTATE.length > 0
+      ? prisma.realEstate.findMany({
+        where: {
+          id: { in: byKind.REAL_ESTATE },
+          soldAt: null,
+          OR: [{ userId: tx.userId }, { owners: { some: { userId: tx.userId } } }],
+        },
+        select: { id: true },
+      })
+      : [],
   ]);
 
   // The save refuses a transfer dated on or before the other account's opening balance.
@@ -427,12 +498,30 @@ export async function suggestLinksForTransaction(tx: LinkableTransaction): Promi
     ids(fittingSips.filter((s) => amount.equals(s.monthlyAmount))));
   const policy = choose(values(votes.policy), upToRow(votes.policy), total, ids(policies),
     ids(policies.filter((p) => amount.equals(p.premiumAmount))));
+  const eligibleAssets = [
+    ...investments.map((r) => `INVESTMENT:${r.id}`),
+    ...fds.map((r) => `FIXED_DEPOSIT:${r.id}`),
+    ...rds.map((r) => `RECURRING_DEPOSIT:${r.id}`),
+    ...gold.map((r) => `GOLD:${r.id}`),
+    ...properties.map((r) => `REAL_ESTATE:${r.id}`),
+  ];
+  const evidenceAssets = [
+    ...fds.filter((r) => amount.equals(r.principalAmount)).map((r) => `FIXED_DEPOSIT:${r.id}`),
+    ...rds.filter((r) => amount.equals(r.monthlyInstallment)).map((r) => `RECURRING_DEPOSIT:${r.id}`),
+  ];
+  const asset = choose(values(votes.asset), upToRow(votes.asset), total, eligibleAssets, evidenceAssets);
 
   const why = (c: Chosen): Chosen => ({ count: c.count, total: c.total, reason: c.reason });
   return {
     transfer: transfer.chosen && { accountId: transfer.chosen.id, ...why(transfer.chosen) },
     sip: sip.chosen && { sipId: sip.chosen.id, ...why(sip.chosen) },
     policy: policy.chosen && { insurancePolicyId: policy.chosen.id, ...why(policy.chosen) },
-    alternatives: { transfer: transfer.alternatives, sip: sip.alternatives, policy: policy.alternatives },
+    asset: asset.chosen && { ...parseHoldingKey(asset.chosen.id), ...why(asset.chosen) },
+    alternatives: {
+      transfer: transfer.alternatives,
+      sip: sip.alternatives,
+      policy: policy.alternatives,
+      asset: asset.alternatives.map(parseHoldingKey),
+    },
   };
 }

@@ -11,7 +11,7 @@ import { prisma } from '../config/prisma';
 import { recordAuditLog } from '../services/auditService';
 import { resolveTargetUserId, resolveWriteUserId } from '../utils/resolveTargetUserId';
 import { PAYMENT_MODE } from '../constants/paymentModes';
-import { ASSET_LINK_KINDS } from '../utils/transactionLinks';
+import { ASSET_LINKS, ASSET_LINK_KINDS } from '../utils/transactionLinks';
 import { TAGS } from '../constants/tags';
 import { suggestForNewTransaction, suggestLinksForTransaction } from '../services/merchantHabitsService';
 import {
@@ -242,6 +242,17 @@ router.get(
   }),
 );
 
+// Holdings the bulk link picker offers for the caller's scope (member's own, one member
+// for an admin, or Everyone). Registered before GET '/:id', which would otherwise take it.
+router.get(
+  '/asset-link-options',
+  asyncHandler(async (req: Request, res: Response) => {
+    const targetUserId = await resolveTargetUserId(req);
+    const effectiveUserId = req.user!.role === 'ADMIN' ? targetUserId : req.user!.userId;
+    sendSuccess(res, await transactionService.listAssetLinkOptions(effectiveUserId, req.user!.role));
+  }),
+);
+
 router.get(
   '/:id',
   asyncHandler(async (req: Request, res: Response) => {
@@ -320,6 +331,12 @@ const bulkLoanLinkSchema = z.object({
   loanId: z.string().cuid(),
 });
 
+const bulkAssetLinkSchema = z.object({
+  ids: z.array(z.string().cuid()).min(1).max(500),
+  kind: z.enum(ASSET_LINK_KINDS),
+  id: z.string().cuid(),
+});
+
 const refundLinkSchema = z.object({
   refundForTransactionId: z.string().cuid(),
 });
@@ -371,6 +388,25 @@ router.post(
       });
     }
     sendSuccess(res, result, 'Linked to loan');
+  }),
+);
+
+router.post(
+  '/bulk/asset-link',
+  asyncHandler(async (req: Request, res: Response) => {
+    const { ids, kind, id } = bulkAssetLinkSchema.parse(req.body);
+    const result = await transactionService.linkTransactionsToAsset(ids, { kind, id }, req.user!.userId, req.user!.role);
+    // One entry per batch, under the holding: which rows were asked for and what happened.
+    if (result.linked > 0) {
+      await recordAuditLog({
+        performedByUserId: req.user!.userId,
+        action: 'LINK_TRANSACTIONS',
+        entityType: ASSET_LINKS[kind].entityType,
+        entityId: id,
+        newValue: { transactionIds: ids, kind, ...result },
+      });
+    }
+    sendSuccess(res, result, 'Linked to investment');
   }),
 );
 

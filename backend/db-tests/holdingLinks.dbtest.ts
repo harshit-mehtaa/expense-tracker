@@ -106,6 +106,27 @@ describe('Postgres holding link constraints & cascades', () => {
         ),
       ).rejects.toThrow(/transaction_one_link/);
     });
+
+    it('allows linkTransactionsToAsset to move rows across holding kinds without violating transaction_one_link', async () => {
+      const { linkTransactionsToAsset } = await import('../src/services/transactionService');
+      const user = await createUser();
+      const [fd, gold] = await Promise.all([
+        createFixedDeposit(user.id),
+        createGoldHolding(user.id),
+      ]);
+      const tx = await createTransaction(user.id, { fixedDepositId: fd.id });
+
+      const result = await withRealTenant(() =>
+        linkTransactionsToAsset([tx.id], { kind: 'GOLD', id: gold.id }, user.id, 'MEMBER'),
+      );
+      expect(result).toEqual({ linked: 1, skipped: { notFound: 0, alreadyLinked: 0, notEligible: 0, notOwned: 0 } });
+
+      const moved = await withRealTenant(() =>
+        prisma.transaction.findUniqueOrThrow({ where: { id: tx.id } }),
+      );
+      expect(moved.fixedDepositId).toBeNull();
+      expect(moved.goldHoldingId).toBe(gold.id);
+    });
   });
 
   describe('ON DELETE SET NULL for all 5 holdings', () => {

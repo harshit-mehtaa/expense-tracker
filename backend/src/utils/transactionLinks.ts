@@ -11,12 +11,15 @@ export const ASSET_LINK_KINDS = ['INVESTMENT', 'FIXED_DEPOSIT', 'RECURRING_DEPOS
 export type AssetLinkKind = typeof ASSET_LINK_KINDS[number];
 
 export const ASSET_LINKS = {
-  INVESTMENT: { column: 'investmentId', label: 'Investment' },
-  FIXED_DEPOSIT: { column: 'fixedDepositId', label: 'Fixed deposit' },
-  RECURRING_DEPOSIT: { column: 'recurringDepositId', label: 'Recurring deposit' },
-  GOLD: { column: 'goldHoldingId', label: 'Gold holding' },
-  REAL_ESTATE: { column: 'realEstateId', label: 'Property' },
-} as const satisfies Record<AssetLinkKind, { column: keyof Prisma.TransactionUncheckedCreateInput; label: string }>;
+  INVESTMENT: { column: 'investmentId', label: 'Investment', entityType: 'Investment' },
+  FIXED_DEPOSIT: { column: 'fixedDepositId', label: 'Fixed deposit', entityType: 'FixedDeposit' },
+  RECURRING_DEPOSIT: { column: 'recurringDepositId', label: 'Recurring deposit', entityType: 'RecurringDeposit' },
+  GOLD: { column: 'goldHoldingId', label: 'Gold holding', entityType: 'GoldHolding' },
+  REAL_ESTATE: { column: 'realEstateId', label: 'Property', entityType: 'RealEstate' },
+} as const satisfies Record<
+  AssetLinkKind,
+  { column: keyof Prisma.TransactionUncheckedCreateInput; label: string; entityType: string }
+>;
 
 export type AssetLinkColumn = typeof ASSET_LINKS[AssetLinkKind]['column'];
 

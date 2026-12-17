@@ -14,6 +14,7 @@ import {
   type AssetLinkFields, type AssetLinkKind,
 } from '../utils/transactionLinks';
 import { lockSharedHolding } from '../utils/holderLinks';
+import { ownerListWhere } from '../utils/resolveTargetUserId';
 import {
   fixedDepositName, goldName, investmentName, realEstateName, recurringDepositName,
 } from '../utils/holdingNames';
@@ -1792,7 +1793,45 @@ export async function countAssetLinkedPayments(
 }
 
 /** One holding the link picker offers. `closed`: matured, closed or sold (still linkable). */
-export interface AssetLinkOption { id: string; name: string; detail: string | null; closed: boolean }
+export interface AssetLinkOption { id: string; name: string; detail: string | null; closed: boolean; ownerName?: string }
+
+async function loadAssetLinkOptions(
+  userId: string | undefined,
+  requesterRole: string,
+): Promise<Record<AssetLinkKind, AssetLinkOption[]>> {
+  const ownerWhere = ownerListWhere(userId, requesterRole);
+  const userSelect = !userId ? { user: { select: { name: true } } } : {};
+  const withOwner = <T extends { user?: { name: string } }>(row: T, option: AssetLinkOption): AssetLinkOption =>
+    row.user ? { ...option, ownerName: row.user.name } : option;
+
+  const [investments, fds, rds, gold, properties] = await Promise.all([
+    prisma.investment.findMany({ where: ownerWhere, select: { id: true, name: true, type: true, ...userSelect }, orderBy: { name: 'asc' } }),
+    prisma.fixedDeposit.findMany({
+      where: ownerWhere, select: { id: true, bankName: true, principalAmount: true, status: true, ...userSelect }, orderBy: { startDate: 'desc' },
+    }),
+    prisma.recurringDeposit.findMany({
+      where: ownerWhere, select: { id: true, bankName: true, monthlyInstallment: true, status: true, ...userSelect }, orderBy: { startDate: 'desc' },
+    }),
+    prisma.goldHolding.findMany({
+      where: ownerWhere, select: { id: true, type: true, description: true, soldAt: true, ...userSelect }, orderBy: { purchaseDate: 'desc' },
+    }),
+    prisma.realEstate.findMany({
+      where: userId ? { OR: [{ userId }, { owners: { some: { userId } } }] } : ownerWhere,
+      select: { id: true, propertyName: true, location: true, soldAt: true, ...userSelect },
+      orderBy: { purchaseDate: 'desc' },
+    }),
+  ]);
+
+  // Stable: open first, then closed, each in the order fetched.
+  const openFirst = (options: AssetLinkOption[]) => [...options.filter((o) => !o.closed), ...options.filter((o) => o.closed)];
+  return {
+    INVESTMENT: investments.map((r) => withOwner(r, { id: r.id, ...investmentName(r), closed: false })),
+    FIXED_DEPOSIT: openFirst(fds.map((r) => withOwner(r, { id: r.id, ...fixedDepositName(r), closed: r.status !== 'ACTIVE' }))),
+    RECURRING_DEPOSIT: openFirst(rds.map((r) => withOwner(r, { id: r.id, ...recurringDepositName(r), closed: r.status !== 'ACTIVE' }))),
+    GOLD: openFirst(gold.map((r) => withOwner(r, { id: r.id, ...goldName(r), closed: r.soldAt !== null }))),
+    REAL_ESTATE: openFirst(properties.map((r) => withOwner(r, { id: r.id, ...realEstateName(r), closed: r.soldAt !== null }))),
+  };
+}
 
 /**
  * The holdings a row can be linked to, by kind: the row owner's (a property: also one
@@ -1806,35 +1845,117 @@ export async function getAssetLinkOptions(
   const tx = await prisma.transaction.findUnique({ where: { id: transactionId }, select: { userId: true, deletedAt: true } });
   if (!tx || tx.deletedAt) throw AppError.notFound('Transaction');
   if (requesterRole !== 'ADMIN' && tx.userId !== requesterId) throw AppError.forbidden();
-  const userId = tx.userId;
+  return loadAssetLinkOptions(tx.userId, requesterRole);
+}
 
-  const [investments, fds, rds, gold, properties] = await Promise.all([
-    prisma.investment.findMany({ where: { userId }, select: { id: true, name: true, type: true }, orderBy: { name: 'asc' } }),
-    prisma.fixedDeposit.findMany({
-      where: { userId }, select: { id: true, bankName: true, principalAmount: true, status: true }, orderBy: { startDate: 'desc' },
-    }),
-    prisma.recurringDeposit.findMany({
-      where: { userId }, select: { id: true, bankName: true, monthlyInstallment: true, status: true }, orderBy: { startDate: 'desc' },
-    }),
-    prisma.goldHolding.findMany({
-      where: { userId }, select: { id: true, type: true, description: true, soldAt: true }, orderBy: { purchaseDate: 'desc' },
-    }),
-    prisma.realEstate.findMany({
-      where: { OR: [{ userId }, { owners: { some: { userId } } }] },
-      select: { id: true, propertyName: true, location: true, soldAt: true },
-      orderBy: { purchaseDate: 'desc' },
-    }),
-  ]);
+/**
+ * The holdings the bulk link picker offers for a list scope: one member's (plus co-owned
+ * properties), or every active family member's for an admin viewing Everyone (with ownerName).
+ */
+export async function listAssetLinkOptions(
+  userId: string | undefined,
+  requesterRole: string,
+): Promise<Record<AssetLinkKind, AssetLinkOption[]>> {
+  return loadAssetLinkOptions(userId, requesterRole);
+}
 
-  // Stable: open first, then closed, each in the order fetched.
-  const openFirst = (options: AssetLinkOption[]) => [...options.filter((o) => !o.closed), ...options.filter((o) => o.closed)];
-  return {
-    INVESTMENT: investments.map((r) => ({ id: r.id, ...investmentName(r), closed: false })),
-    FIXED_DEPOSIT: openFirst(fds.map((r) => ({ id: r.id, ...fixedDepositName(r), closed: r.status !== 'ACTIVE' }))),
-    RECURRING_DEPOSIT: openFirst(rds.map((r) => ({ id: r.id, ...recurringDepositName(r), closed: r.status !== 'ACTIVE' }))),
-    GOLD: openFirst(gold.map((r) => ({ id: r.id, ...goldName(r), closed: r.soldAt !== null }))),
-    REAL_ESTATE: openFirst(properties.map((r) => ({ id: r.id, ...realEstateName(r), closed: r.soldAt !== null }))),
+/** Holding id and every userId who holds (or co-owns, for a property) it, or null. */
+async function findHoldingHolders(
+  ptx: Prisma.TransactionClient,
+  kind: AssetLinkKind,
+  id: string,
+): Promise<{ id: string; holders: Set<string> } | null> {
+  if (kind === 'REAL_ESTATE') {
+    const prop = await ptx.realEstate.findFirst({
+      where: { id },
+      select: { id: true, userId: true, owners: { select: { userId: true } } },
+    });
+    return prop ? { id: prop.id, holders: new Set([prop.userId, ...prop.owners.map((o) => o.userId)]) } : null;
+  }
+  const select = { id: true, userId: true } as const;
+  let holding: { id: string; userId: string } | null;
+  switch (kind) {
+    case 'INVESTMENT': holding = await ptx.investment.findFirst({ where: { id }, select }); break;
+    case 'FIXED_DEPOSIT': holding = await ptx.fixedDeposit.findFirst({ where: { id }, select }); break;
+    case 'RECURRING_DEPOSIT': holding = await ptx.recurringDeposit.findFirst({ where: { id }, select }); break;
+    case 'GOLD': holding = await ptx.goldHolding.findFirst({ where: { id }, select }); break;
+  }
+  return holding ? { id: holding.id, holders: new Set([holding.userId]) } : null;
+}
+
+/** What bulk "Link to investment" did, row by row. */
+export interface LinkAssetResult {
+  linked: number;
+  skipped: {
+    /** Missing, deleted, or another member's row (to a member). */
+    notFound: number;
+    /** Already linked to this exact holding. */
+    alreadyLinked: number;
+    /** Not a plain expense: income, a transfer, a SIP, a loan EMI, a premium, a subscription, a refund, or refunded. */
+    notEligible: number;
+    /** The row's owner does not hold (or co-own, for a property) this holding. */
+    notOwned: number;
   };
+}
+
+/**
+ * Bulk "Link to investment": e.g. a year of RD instalments or lump-sum deposits imported
+ * from a statement. Moves from another holding are allowed (matching updateTransactionAssetLink):
+ * every linked row clears all holding columns, sets the target, and clears its category.
+ */
+export async function linkTransactionsToAsset(
+  transactionIds: string[],
+  data: { kind: AssetLinkKind; id: string },
+  requesterId: string,
+  requesterRole: string,
+): Promise<LinkAssetResult> {
+  const ids = Array.from(new Set(transactionIds));
+  return prisma.$transaction(async (ptx) => {
+    // A property has co-owners: lock it before the rows, matching updateTransactionAssetLink
+    // and co-owner rewrites (lockSharedHolding).
+    if (data.kind === 'REAL_ESTATE') await lockSharedHolding(ptx, 'RealEstate', data.id, 'KEY SHARE');
+    const target = await findHoldingHolders(ptx, data.kind, data.id);
+    if (!target || (requesterRole !== 'ADMIN' && !target.holders.has(requesterId))) {
+      throw AppError.notFound(ASSET_LINKS[data.kind].label);
+    }
+
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
+    const rows = await ptx.transaction.findMany({
+      where: { id: { in: ids }, deletedAt: null },
+      select: {
+        id: true, userId: true, type: true, transferPairId: true, sipId: true, sipTransactionId: true,
+        loanId: true, insurancePolicyId: true, subscriptionId: true, refundForTransactionId: true, ...ASSET_LINK_SELECT,
+      },
+    });
+    const refunded = new Set((await ptx.transaction.findMany({
+      where: { refundForTransactionId: { in: ids }, deletedAt: null },
+      select: { refundForTransactionId: true },
+    })).map((r) => r.refundForTransactionId));
+
+    const column = ASSET_LINKS[data.kind].column;
+    const skipped = { notFound: ids.length - rows.length, alreadyLinked: 0, notEligible: 0, notOwned: 0 };
+    const eligible = rows.filter((row) => {
+      if (requesterRole !== 'ADMIN' && row.userId !== requesterId) { skipped.notFound += 1; return false; }
+      if (row[column] === target.id) { skipped.alreadyLinked += 1; return false; }
+      if (assetLinkBlocker(row, refunded.has(row.id) ? 1 : 0)) { skipped.notEligible += 1; return false; }
+      if (!target.holders.has(row.userId)) { skipped.notOwned += 1; return false; }
+      return true;
+    });
+
+    if (eligible.length > 0) {
+      await ptx.transaction.updateMany({
+        where: { id: { in: eligible.map((row) => row.id) } },
+        data: {
+          ...clearedAssetLinks(),
+          [column]: target.id,
+          categoryId: null,
+          categoryLearned: false,
+          updatedAt: new Date(),
+        },
+      });
+    }
+    return { linked: eligible.length, skipped };
+  });
 }
 
 /** What bulk "Link to loan" did, row by row. */
