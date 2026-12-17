@@ -256,6 +256,15 @@ describe('GET /api/transactions', () => {
     expect(getTransactionsMock.mock.calls[1][2].uncategorized).toBeUndefined();
   });
 
+  it('passes the refund pickers\' refundable filter through, and refuses any other value', async () => {
+    await request(makeApp()).get('/api/transactions?refundable=original&search=flight');
+    expect(getTransactionsMock.mock.calls[0][2]).toMatchObject({ refundable: 'original', search: 'flight' });
+    await request(makeApp()).get('/api/transactions?refundable=refund');
+    expect(getTransactionsMock.mock.calls[1][2].refundable).toBe('refund');
+    const bad = await request(makeApp()).get('/api/transactions?refundable=yes');
+    expect(bad.status).toBe(422);
+  });
+
   it('passes the link filters of a Reports drill-down through, and refuses a malformed id', async () => {
     const id = 'cmxomg13x001wd0ge66hrvjvl';
     await request(makeApp()).get(`/api/transactions?loanId=${id}&sipId=${id}&insurancePolicyId=${id}&subscriptionId=${id}`);

@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { noteUnlinkedPayments } from '@/lib/holderLinks';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -171,13 +172,21 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
 
   const updatePropertyMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: PropertyForm }) => investmentsApi.updateRealEstate(id, data),
-    onSuccess: () => { invalidateRE(); setShowPropertyForm(false); setEditingProperty(null); propertyForm.reset(getDefaultPropertyValues()); },
+    onSuccess: (saved) => {
+      invalidateRE(); setShowPropertyForm(false); setEditingProperty(null); propertyForm.reset(getDefaultPropertyValues());
+      const unlinked = noteUnlinkedPayments(qc, saved?.unlinkedPayments);
+      if (unlinked) toast({ title: 'Property updated', description: unlinked, variant: 'success' });
+    },
   });
 
   const updateOwnersMutation = useMutation({
     mutationFn: ({ id, owners }: { id: string; owners: OwnersForm['owners'] }) =>
       investmentsApi.updateRealEstate(id, { owners }),
-    onSuccess: () => { invalidateRE(); setEditingOwnersProperty(null); },
+    onSuccess: (saved) => {
+      invalidateRE(); setEditingOwnersProperty(null);
+      const unlinked = noteUnlinkedPayments(qc, saved?.unlinkedPayments);
+      if (unlinked) toast({ title: 'Owners updated', description: unlinked, variant: 'success' });
+    },
   });
 
   const properties: RealEstateProperty[] = reData?.properties ?? [];

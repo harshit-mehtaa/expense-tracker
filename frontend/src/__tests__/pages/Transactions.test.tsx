@@ -2734,18 +2734,125 @@ describe('Transactions page — holding links', () => {
     expect(screen.getByText('1 selected')).toBeInTheDocument();
   });
 
-  it('a refund cannot be tied to a SIP payment or a payment into a holding', async () => {
+  it('the refund picker asks the server for refundable expenses, and searches it', async () => {
     const user = userEvent.setup();
     const CREDIT = { ...TX, id: 'tx-9', description: 'Cashback credit', type: 'INCOME', amount: '500', categoryId: null, category: null };
-    const SIP_DEBIT = { ...TX, id: 'tx-4', description: 'SIP debit', sipId: 'sip-1', sip: { fundName: 'Flexi Cap' } };
-    setup([CREDIT, TX, INVESTED, SIP_DEBIT]);
+    const OLD_FLIGHT = { ...TX, id: 'tx-7', description: 'Flight to Goa', amount: '9000' };
+    const pickerRequests: URLSearchParams[] = [];
+    setup([CREDIT, TX, INVESTED], [
+      http.get(url('/transactions'), ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        if (!params.has('refundable')) return undefined;
+        pickerRequests.push(params);
+        // The server leaves out SIP and holding payments (REFUNDABLE_WHERE), and searches.
+        const rows = params.get('search') === 'goa' ? [OLD_FLIGHT] : [TX];
+        return HttpResponse.json({ data: rows, pagination: { ...PAGINATION, total: rows.length } });
+      }),
+    ]);
     const pane = await openDetails(user, 'Cashback credit');
     await user.click(within(pane).getByRole('button', { name: /^Mark as refund/ }));
-    // The refund dialog's one picker: the original expense.
     const picker = (await screen.findByRole('option', { name: /Select original expense|Loading expenses/ })).closest('select')!;
     await within(picker).findByRole('option', { name: /Grocery run/ });
-    expect(within(picker).queryByRole('option', { name: /FD top-up/ })).toBeNull();
-    expect(within(picker).queryByRole('option', { name: /SIP debit/ })).toBeNull();
+    expect(pickerRequests[0].get('refundable')).toBe('original');
+    // The server's largest page, not its default 20.
+    expect(pickerRequests[0].get('limit')).toBe('100');
+
+    // An expense older than the first page is found by searching for it.
+    await user.type(screen.getByRole('searchbox', { name: 'Search original expenses' }), 'goa');
+    const flight = await within(picker).findByRole('option', { name: /Flight to Goa/ });
+    expect(pickerRequests.at(-1)!.get('search')).toBe('goa');
+    await user.selectOptions(picker, flight);
+
+    // Picked, it stays listed and previewed when the search moves on.
+    await user.clear(screen.getByRole('searchbox', { name: 'Search original expenses' }));
+    await within(picker).findByRole('option', { name: /Grocery run/ });
+    expect(within(picker).getByRole('option', { name: /Flight to Goa/ })).toBeInTheDocument();
+    expect(picker).toHaveValue('tx-7');
+  });
+
+  it('an expense picks its refund credit from the server\'s unlinked credits, and links it', async () => {
+    const user = userEvent.setup();
+    const CREDIT = { ...TX, id: 'tx-9', description: 'Cashback credit', type: 'INCOME', amount: '500', categoryId: null, category: null };
+    const pickerRequests: URLSearchParams[] = [];
+    let linked: { path: string; body: unknown } | null = null;
+    setup([TX], [
+      http.get(url('/transactions'), ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        if (!params.has('refundable')) return undefined;
+        pickerRequests.push(params);
+        const rows = params.get('search') === 'nothing' ? [] : [CREDIT];
+        return HttpResponse.json({ data: rows, pagination: { ...PAGINATION, total: rows.length } });
+      }),
+      http.put(url('/transactions/:id/refund-link'), async ({ request }) => {
+        linked = { path: new URL(request.url).pathname, body: await request.json() };
+        return HttpResponse.json({ data: CREDIT });
+      }),
+    ]);
+    const pane = await openDetails(user);
+    await user.click(within(pane).getByRole('button', { name: /^Link refund credit/ }));
+    const picker = (await screen.findByRole('option', { name: /Select incoming refund|Loading credits/ })).closest('select')!;
+    await user.selectOptions(picker, await within(picker).findByRole('option', { name: /Cashback credit/ }));
+    expect(pickerRequests[0].get('refundable')).toBe('refund');
+
+    // Searched away, the picked credit stays.
+    await user.type(screen.getByRole('searchbox', { name: 'Search incoming refunds' }), 'nothing');
+    await waitFor(() => expect(pickerRequests.at(-1)!.get('search')).toBe('nothing'));
+    expect(picker).toHaveValue('tx-9');
+    await user.click(screen.getByRole('button', { name: 'Save Link' }));
+    await waitFor(() => expect(linked).toEqual({ path: '/transactions/tx-9/refund-link', body: { refundForTransactionId: 'tx-1' } }));
+  });
+
+  it('changing a refund link keeps its current original listed when it is not on the first page', async () => {
+    const user = userEvent.setup();
+    const LINKED = {
+      ...TX, id: 'tx-9', description: 'Cashback credit', type: 'INCOME', amount: '500', categoryId: null, category: null,
+      refundForTransactionId: 'old-1', refundFor: { id: 'old-1', description: 'Laptop, 2024' },
+    };
+    setup([LINKED, TX], [
+      http.get(url('/transactions'), ({ request }) => {
+        if (!new URL(request.url).searchParams.has('refundable')) return undefined;
+        return HttpResponse.json({ data: [TX], pagination: { ...PAGINATION, total: 1 } });
+      }),
+    ]);
+    const pane = await openDetails(user, 'Cashback credit');
+    await user.click(within(pane).getByRole('button', { name: /^Change refund link/ }));
+    const picker = (await screen.findByRole('option', { name: /Grocery run/ })).closest('select')!;
+    expect(within(picker).getByRole('option', { name: 'Laptop, 2024' })).toBeInTheDocument();
+    expect(picker).toHaveValue('old-1');
+  });
+
+  it('says when no credit matches the search', async () => {
+    const user = userEvent.setup();
+    setup([TX], [
+      http.get(url('/transactions'), ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        if (!params.has('refundable')) return undefined;
+        return HttpResponse.json({ data: [], pagination: { ...PAGINATION, total: 0 } });
+      }),
+    ]);
+    const pane = await openDetails(user);
+    await user.click(within(pane).getByRole('button', { name: /^Link refund credit/ }));
+    expect(await screen.findByText('Add or import the incoming refund before linking it.')).toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox', { name: 'Search incoming refunds' }), 'zzz');
+    expect(await screen.findByText('No incoming refund matches "zzz".')).toBeInTheDocument();
+  });
+
+  it('says when no expense matches the search', async () => {
+    const user = userEvent.setup();
+    const CREDIT = { ...TX, id: 'tx-9', description: 'Cashback credit', type: 'INCOME', amount: '500', categoryId: null, category: null };
+    setup([CREDIT, TX], [
+      http.get(url('/transactions'), ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        if (!params.has('refundable')) return undefined;
+        const rows = params.get('search') ? [] : [TX];
+        return HttpResponse.json({ data: rows, pagination: { ...PAGINATION, total: rows.length } });
+      }),
+    ]);
+    const pane = await openDetails(user, 'Cashback credit');
+    await user.click(within(pane).getByRole('button', { name: /^Mark as refund/ }));
+    await screen.findByRole('option', { name: /Grocery run/ });
+    await user.type(screen.getByRole('searchbox', { name: 'Search original expenses' }), 'zzz');
+    expect(await screen.findByText('No expense matches "zzz".')).toBeInTheDocument();
   });
 });
 

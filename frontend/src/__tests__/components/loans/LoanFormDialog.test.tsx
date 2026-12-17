@@ -463,6 +463,15 @@ describe('LoanFormDialog — editing a loan', () => {
     expect(seen.body).toMatchObject({ tenureMonths: 240, endDate: '2038-09-05' });
   });
 
+  it('says when the save unlinked EMIs of removed co-borrowers', async () => {
+    const user = userEvent.setup();
+    const { onClose } = setup({ loan: LOAN, save: () => HttpResponse.json({ data: { ...LOAN, unlinkedPayments: 2 } }) });
+    await user.click(submit());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(await screen.findByText('2 payments by removed co-owners were unlinked and count as spending again.')).toBeInTheDocument();
+    expect(screen.getByText('Loan updated')).toBeInTheDocument();
+  });
+
   it('a new first EMI restarts the schedule from it', async () => {
     const user = userEvent.setup();
     const { seen, onClose } = setup({ loan: LOAN });

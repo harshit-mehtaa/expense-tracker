@@ -353,49 +353,29 @@ function mapRawTransaction(tx: RawTransaction): Transaction {
   };
 }
 
-function useRefundCandidates(targetUserId?: string, enabled = true) {
+/**
+ * One side of a refund link, as the server filters it: `original`, the expenses a refund
+ * may be tied to (not SIP or holding payments: invested money was never spent); `refund`,
+ * credits not yet tied to one. Searched on the server, so any row can be found, not just
+ * the newest page.
+ */
+function useRefundPicker(side: 'original' | 'refund', search: string, targetUserId?: string, enabled = true) {
   return useQuery({
-    queryKey: ['refund-candidates', targetUserId],
+    queryKey: [side === 'original' ? 'refund-candidates' : 'incoming-refund-candidates', targetUserId, search],
     queryFn: async () => {
       const res = await api.get<{ data: RawTransaction[] }>('/transactions', {
         params: {
-          type: 'EXPENSE',
-          limit: 500,
+          refundable: side,
           sort: 'date:desc',
+          // The server's largest page; without it the picker would show only the newest 20.
+          limit: 100,
+          ...(search ? { search } : {}),
           ...(targetUserId ? { targetUserId } : {}),
         },
       });
-      // A SIP or holding payment is invested, not spent: the server refuses refunds of it.
-      return (res.data.data ?? [])
-        .map(mapRawTransaction)
-        .filter((candidate) => !candidate.sipId && !candidate.sipTransactionId && !assetLinkOf(candidate));
+      return (res.data.data ?? []).map(mapRawTransaction);
     },
-    enabled,
-  });
-}
-
-function useIncomingRefundCandidates(targetUserId?: string, enabled = true) {
-  return useQuery({
-    queryKey: ['incoming-refund-candidates', targetUserId],
-    queryFn: async () => {
-      const res = await api.get<{ data: RawTransaction[] }>('/transactions', {
-        params: {
-          type: 'INCOME',
-          limit: 500,
-          sort: 'date:desc',
-          ...(targetUserId ? { targetUserId } : {}),
-        },
-      });
-      return (res.data.data ?? [])
-        .map(mapRawTransaction)
-        .filter((candidate) => (
-          !candidate.transferPairId
-          && !candidate.sipId
-          && !candidate.sipTransactionId
-          && !candidate.insurancePolicyId
-          && !candidate.refundForTransactionId
-        ));
-    },
+    placeholderData: keepPreviousData,
     enabled,
   });
 }
@@ -1374,11 +1354,22 @@ function LinkRefundModal({ tx, onClose }: { tx: Transaction; onClose: () => void
   const targetUserId = user?.role === 'ADMIN' ? tx.userId : undefined;
   const isRefundTransaction = tx.type === 'INCOME';
   const isOriginalExpense = tx.type === 'EXPENSE';
-  const { data: expenses = [], isLoading: isExpensesLoading } = useRefundCandidates(targetUserId, isRefundTransaction);
-  const { data: incomingRefunds = [], isLoading: isIncomingRefundsLoading } = useIncomingRefundCandidates(targetUserId, isOriginalExpense);
+  const [pickerSearch, setPickerSearch] = useState('');
+  const search = useDebounced(pickerSearch.trim(), 300);
+  const { data: foundExpenses = [], isLoading: isExpensesLoading } = useRefundPicker('original', search, targetUserId, isRefundTransaction);
+  const { data: foundRefunds = [], isLoading: isIncomingRefundsLoading } = useRefundPicker('refund', search, targetUserId, isOriginalExpense);
   const [refundForTransactionId, setRefundForTransactionId] = useState(tx.refundForTransactionId ?? '');
   const [refundTransactionId, setRefundTransactionId] = useState('');
+  // The row picked stays listed (and its figures shown) when a later search leaves it out.
+  const [picked, setPicked] = useState<Transaction | null>(null);
+  const withPicked = (rows: Transaction[], id: string) =>
+    picked && picked.id === id && !rows.some((row) => row.id === id) ? [picked, ...rows] : rows;
+  const expenses = withPicked(foundExpenses, refundForTransactionId);
+  const incomingRefunds = withPicked(foundRefunds, refundTransactionId);
   const isEditing = !!tx.refundForTransactionId;
+  // Editing: the current original may be older than the first page; it still shows.
+  const currentOriginalMissing = isEditing && refundForTransactionId === tx.refundForTransactionId
+    && !expenses.some((expense) => expense.id === tx.refundForTransactionId);
 
   const selectedExpense = expenses.find((expense) => expense.id === refundForTransactionId);
   const selectedRefundedAmount = selectedExpense
@@ -1475,12 +1466,23 @@ function LinkRefundModal({ tx, onClose }: { tx: Transaction; onClose: () => void
             )}
           </div>
 
+          <Input
+            type="search"
+            value={pickerSearch}
+            onChange={(e) => setPickerSearch(e.target.value)}
+            placeholder={isOriginalExpense ? 'Search credits by description' : 'Search expenses by description'}
+            aria-label={isOriginalExpense ? 'Search incoming refunds' : 'Search original expenses'}
+          />
+
           {isOriginalExpense ? (
             <div className="space-y-1">
               <Label required>Refund Credit</Label>
               <select
                 value={refundTransactionId}
-                onChange={(e) => setRefundTransactionId(e.target.value)}
+                onChange={(e) => {
+                  setRefundTransactionId(e.target.value);
+                  setPicked(incomingRefunds.find((refund) => refund.id === e.target.value) ?? null);
+                }}
                 className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                 disabled={isIncomingRefundsLoading || incomingRefunds.length === 0}
               >
@@ -1492,7 +1494,9 @@ function LinkRefundModal({ tx, onClose }: { tx: Transaction; onClose: () => void
                 ))}
               </select>
               {!isIncomingRefundsLoading && incomingRefunds.length === 0 && (
-                <p className="text-xs text-muted-foreground">Add or import the incoming refund before linking it.</p>
+                <p className="text-xs text-muted-foreground">
+                  {search ? `No incoming refund matches "${search}".` : 'Add or import the incoming refund before linking it.'}
+                </p>
               )}
             </div>
           ) : (
@@ -1500,11 +1504,17 @@ function LinkRefundModal({ tx, onClose }: { tx: Transaction; onClose: () => void
               <Label required>Original Expense</Label>
               <select
                 value={refundForTransactionId}
-                onChange={(e) => setRefundForTransactionId(e.target.value)}
+                onChange={(e) => {
+                  setRefundForTransactionId(e.target.value);
+                  setPicked(expenses.find((expense) => expense.id === e.target.value) ?? null);
+                }}
                 className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                disabled={isExpensesLoading || expenses.length === 0}
+                disabled={isExpensesLoading || (expenses.length === 0 && !currentOriginalMissing)}
               >
                 <option value="">{isExpensesLoading ? 'Loading expenses…' : 'Select original expense'}</option>
+                {currentOriginalMissing && (
+                  <option value={tx.refundForTransactionId!}>{tx.refundForDescription ?? 'Current original expense'}</option>
+                )}
                 {expenses.map((expense) => (
                   <option key={expense.id} value={expense.id}>
                     {formatExpense(expense)}
@@ -1512,7 +1522,9 @@ function LinkRefundModal({ tx, onClose }: { tx: Transaction; onClose: () => void
                 ))}
               </select>
               {!isExpensesLoading && expenses.length === 0 && (
-                <p className="text-xs text-muted-foreground">Add the original expense before linking this refund.</p>
+                <p className="text-xs text-muted-foreground">
+                  {search ? `No expense matches "${search}".` : 'Add the original expense before linking this refund.'}
+                </p>
               )}
             </div>
           )}

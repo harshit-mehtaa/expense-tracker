@@ -25,22 +25,31 @@ A production-grade, Docker-based, locally-hosted Family Finance Management Syste
   shows what the repayment schedule expects is owed today and offers "Update to ₹X".
   Only a recorded prepayment lowers the balance, and its payment row stays locked.
   Bulk linking skips rows already on another loan; move those one at a time.
+  Removing a co-borrower unlinks the EMIs they paid (except a prepayment's own payment),
+  since a payment can only be linked to a loan its payer holds; the save says how many.
 - **Investment links** — Link an expense to something you hold: an investment (a lump-sum
   fund, shares, PPF, NPS…), a fixed or recurring deposit, gold or a property ("Mark as… →
   Investment or deposit"). It then counts as invested, not spending: it leaves budgets and
   spending reports and shows under "Invested" with your SIPs. It needs no category (linking
   clears one), and it never changes the holding's own figures. Matured, broken and sold
-  holdings can still take a link. Deleting a holding keeps its payments but returns them to
-  spending, so the delete warns first when payments are linked to it. Since invested money
-  was never spent, a refund can't be tied to a SIP or holding payment, and none offsets
-  spending.
+  holdings can still take a link. Removing a co-owner from a property unlinks the payments
+  they made into it, and the save says how many. Deleting a holding keeps its payments but
+  returns them to spending, so the delete warns first when payments are linked to it. Since
+  invested money was never spent, a refund can't be tied to a SIP or holding payment, and
+  none offsets spending.
 - **Linked payments** — Reports lists, per loan, SIP, investment, deposit, gold holding,
   property, insurance policy and subscription, how many payments are linked to it in the FY
   and their total (a loan also shows what was prepaid). Click a row to see exactly those
   payments in Transactions. A payment linked to a SIP, loan, policy or holding needs no
   category, and category rules don't put one on a loan payment or premium; uncategorized
   EMIs and premiums are reported under "Loan payments" and "Insurance premiums", not
-  "Uncategorised". Subscriptions still need one.
+  "Uncategorised". Subscriptions still need one. The CSV export names what each payment
+  pays in a "LinkedTo" column ("Fixed deposit · SBI", "Loan · HDFC Bank"…) and any
+  subscription in a "Subscription" column, both after the existing columns.
+- **Refunds** — Mark a credit as the refund of an earlier expense, or link a credit to an
+  expense from the expense. The pickers search all your transactions on the server, so an
+  expense from years ago can still be found, and only list rows that side of a refund can
+  take.
 - **Insurance Calendar** — Premium dues with 80C/80D eligibility badges
 - **Role-based access** — Admin sees all family data; Members see only their own
 - **Dark mode** — Toggle in the header

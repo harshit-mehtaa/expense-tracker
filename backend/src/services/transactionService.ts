@@ -10,9 +10,10 @@ import { anchorCutoff, formatISTDate, getFYRange, getISTDateBoundary } from '../
 import { makeImportHash } from './importService';
 import { buildPaginationArgs, processPaginationResult } from '../utils/pagination';
 import {
-  ASSET_LINKS, ASSET_LINK_SELECT, LINK_FILTER_KEYS, assetLinkOf, clearedAssetLinks, noCategoryLinkNulls,
+  ASSET_LINKS, ASSET_LINK_SELECT, LINK_FILTER_KEYS, assetLinkOf, clearedAssetLinks, noCategoryLinkNulls, notInvested,
   type AssetLinkFields, type AssetLinkKind,
 } from '../utils/transactionLinks';
+import { lockSharedHolding } from '../utils/holderLinks';
 import {
   fixedDepositName, goldName, investmentName, realEstateName, recurringDepositName,
 } from '../utils/holdingNames';
@@ -47,7 +48,25 @@ export interface TransactionFilters {
   recurringDepositId?: string;
   goldHoldingId?: string;
   realEstateId?: string;
+  /**
+   * The refund pickers: `original`, the expenses a refund may be tied to; `refund`, the
+   * credits not yet tied to one. Filtered here so the page limit counts only those.
+   */
+  refundable?: 'original' | 'refund';
 }
+
+/**
+ * What updateTransactionRefundLink accepts on each side: the original is a plain expense
+ * that wasn't invested (a SIP or holding payment was never counted as spent), the refund
+ * an unlinked credit that pays nothing else.
+ */
+const REFUNDABLE_WHERE: Record<'original' | 'refund', Prisma.TransactionWhereInput> = {
+  original: { type: 'EXPENSE', transferPairId: null, sipTransactionId: null, ...notInvested() },
+  refund: {
+    type: 'INCOME', transferPairId: null, sipId: null, sipTransactionId: null,
+    insurancePolicyId: null, refundForTransactionId: null,
+  },
+};
 
 
 type TransferAccountSummary = {
@@ -288,6 +307,7 @@ export function buildTransactionWhere(
   // both hold, so the list is empty rather than one filter silently replacing the other.
   const links = LINK_FILTER_KEYS.flatMap((key) => (filters[key] ? [{ [key]: filters[key] }] : []));
   if (links.length > 0) where.AND = [...links, { transferPairId: null }];
+  if (filters.refundable) where.AND = [...((where.AND as Prisma.TransactionWhereInput[] | undefined) ?? []), REFUNDABLE_WHERE[filters.refundable]];
 
   return where;
 }
@@ -609,6 +629,8 @@ export async function writeTransactionTx(
     // Owner-inclusive, matching loanService's visibility rule. Scoping this to
     // `userId` alone would let a co-owner view and edit a loan but not record an EMI
     // payment against it — requirement 4 half-landing as a confusing "Loan not found".
+    // Shared lock: an owners rewrite in flight finishes first (lockSharedHolding).
+    await lockSharedHolding(tx, 'Loan', effectiveLoanId, 'KEY SHARE');
     const loan = await tx.loan.findFirst({
       where: loanVisibleTo(effectiveLoanId, userId),
       select: { id: true },
@@ -782,6 +804,11 @@ export async function updateTransaction(
       throw AppError.badRequest('Transfer-paired transactions cannot have amount or type changed. Delete and re-create the transfer instead.');
     }
     if (amountChanged || typeChanged) await assertNotPrepaymentPayment(ptx, original);
+    // A SIP instalment bought units: as income it would keep its SIP and units while
+    // counting as money in. Unlink it from the SIP first.
+    if (typeChanged && (original.sipId || original.sipTransactionId)) {
+      throw AppError.badRequest('A SIP instalment cannot change type. Remove its SIP link first.');
+    }
 
     // Auto-resolve to the user's cash account when a paymentMode edit turns an unlinked
     // transaction into a CASH one — mirrors createTransaction's create-time behavior.
@@ -916,13 +943,15 @@ export async function updateTransaction(
         learnedTags: confirmLearned || (data.tags !== undefined && !sameTags(data.tags, original.tags)) ? [] : undefined,
         type: data.type as TransactionType | undefined,
         date: data.date ? new Date(data.date) : undefined,
-        insurancePolicyId: data.type && data.type !== 'EXPENSE' ? null : undefined,
+        // Links that only fit one direction go when the type CHANGES away from it. Not on
+        // presence: the edit form resends the unchanged type on every save.
+        insurancePolicyId: typeChanged && data.type !== 'EXPENSE' ? null : undefined,
         // A loan link is for outgoing payments only, like the policy link.
-        loanId: data.type && data.type !== 'EXPENSE' ? null : undefined,
-        subscriptionId: data.type && data.type !== 'EXPENSE' ? null : undefined,
+        loanId: typeChanged && data.type !== 'EXPENSE' ? null : undefined,
+        subscriptionId: typeChanged && data.type !== 'EXPENSE' ? null : undefined,
         // A payment into a holding is outgoing too: income can't be one.
-        ...(data.type && data.type !== 'EXPENSE' ? clearedAssetLinks() : {}),
-        refundForTransactionId: data.type && data.type !== 'INCOME' ? null : undefined,
+        ...(typeChanged && data.type !== 'EXPENSE' ? clearedAssetLinks() : {}),
+        refundForTransactionId: typeChanged && data.type !== 'INCOME' ? null : undefined,
         bankAccountId: cashAccountNewlyLinked ? cashResolvedBankAccountId : (cashAccountUnlinking ? null : undefined),
         balanceSupersededByAnchor: cashAccountUnlinking ? false : undefined,
         updatedAt: new Date(),
@@ -1157,7 +1186,7 @@ export async function convertTransactionToTransfer(
     if (requesterRole !== 'ADMIN' && original.userId !== requesterId) throw AppError.forbidden();
     if (original.transferPairId) throw AppError.badRequest('Transaction is already marked as a transfer');
     await assertNotPrepaymentPayment(ptx, original);
-    if (original.sipId) throw AppError.badRequest('SIP transactions cannot be converted to transfers');
+    if (original.sipId || original.sipTransactionId) throw AppError.badRequest('SIP transactions cannot be converted to transfers');
     if (assetLinkOf(original)) throw AppError.badRequest('Investment-linked transactions cannot be converted to transfers');
     if (original.insurancePolicyId) throw AppError.badRequest('Policy-linked transactions cannot be converted to transfers');
     if (original.refundForTransactionId) throw AppError.badRequest('Refund transactions cannot be converted to transfers');
@@ -1587,6 +1616,9 @@ export async function updateTransactionLoanLink(
   data: { loanId: string },
 ) {
   return prisma.$transaction(async (ptx) => {
+    // The loan first, then the row: the same order as an owners rewrite (lockSharedHolding),
+    // so the two can't deadlock.
+    await lockSharedHolding(ptx, 'Loan', data.loanId, 'KEY SHARE');
     // Row locked so a concurrent policy link or type change can't land between check and write.
     await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${transactionId} FOR UPDATE`;
     const original = await ptx.transaction.findUnique({ where: { id: transactionId } });
@@ -1694,6 +1726,9 @@ export async function updateTransactionAssetLink(
   data: { kind: AssetLinkKind; id: string },
 ) {
   return prisma.$transaction(async (ptx) => {
+    // A property has co-owners: lock it before the row, the same order as an owners
+    // rewrite (lockSharedHolding), so a removed co-owner's link can't slip in.
+    if (data.kind === 'REAL_ESTATE') await lockSharedHolding(ptx, 'RealEstate', data.id, 'KEY SHARE');
     // Row locked so a concurrent link of another kind or a type change can't land between check and write.
     await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${transactionId} FOR UPDATE`;
     const original = await ptx.transaction.findUnique({ where: { id: transactionId } });
@@ -1834,6 +1869,8 @@ export async function linkTransactionsToLoan(
 ): Promise<LinkLoanResult> {
   const ids = Array.from(new Set(transactionIds));
   return prisma.$transaction(async (ptx) => {
+    // Before the rows, the same order as an owners rewrite (lockSharedHolding).
+    await lockSharedHolding(ptx, 'Loan', loanId, 'KEY SHARE');
     const loan = await ptx.loan.findFirst({
       where: { id: loanId },
       select: { id: true, userId: true, owners: { select: { userId: true } } },
@@ -2291,12 +2328,44 @@ export async function getAllTransactionsForExport(
       sip: { select: { fundName: true } },
       insurancePolicy: { select: { policyName: true, providerName: true, policyNumber: true } },
       refundFor: { select: { description: true, amount: true, date: true } },
+      // The LinkedTo and Subscription columns.
+      loan: { select: { lenderName: true } },
+      subscription: { select: { name: true } },
+      investment: { select: { name: true, type: true } },
+      fixedDeposit: { select: { bankName: true, principalAmount: true } },
+      recurringDeposit: { select: { bankName: true, monthlyInstallment: true } },
+      goldHolding: { select: { type: true, description: true } },
+      realEstate: { select: { propertyName: true, location: true } },
     },
   });
 }
 
+type ExportRow = Awaited<ReturnType<typeof getAllTransactionsForExport>>[number];
+
+/** A linked holding's name, from the relation getAllTransactionsForExport includes for it. */
+const EXPORT_HOLDING_NAME: Record<AssetLinkKind, (r: ExportRow) => string> = {
+  INVESTMENT: (r) => investmentName(r.investment!).name,
+  FIXED_DEPOSIT: (r) => fixedDepositName(r.fixedDeposit!).name,
+  RECURRING_DEPOSIT: (r) => recurringDepositName(r.recurringDeposit!).name,
+  GOLD: (r) => goldName(r.goldHolding!).name,
+  REAL_ESTATE: (r) => realEstateName(r.realEstate!).name,
+};
+
+/**
+ * The one thing an exported payment pays, as "Kind · name": a loan, SIP, policy or holding
+ * (the database allows at most one). A subscription has its own column: it isn't exclusive.
+ */
+function linkedToCell(r: ExportRow): string {
+  if (r.loan) return `Loan · ${r.loan.lenderName}`;
+  if (r.sip) return `SIP · ${r.sip.fundName}`;
+  if (r.insurancePolicy) return `Policy · ${r.insurancePolicy.providerName} · ${r.insurancePolicy.policyName}`;
+  const kind = assetLinkOf(r);
+  return kind ? `${ASSET_LINKS[kind].label} · ${EXPORT_HOLDING_NAME[kind](r)}` : '';
+}
+
 export function buildCsv(rows: Awaited<ReturnType<typeof getAllTransactionsForExport>>): string {
-  const headers = ['Date', 'Description', 'Remark', 'Type', 'Amount', 'Category', 'SIP', 'Policy', 'RefundFor', 'Account', 'PaymentMode', 'Tags'];
+  // New columns go on the end, so a spreadsheet reading columns by position keeps working.
+  const headers = ['Date', 'Description', 'Remark', 'Type', 'Amount', 'Category', 'SIP', 'Policy', 'RefundFor', 'Account', 'PaymentMode', 'Tags', 'LinkedTo', 'Subscription'];
   const lines: string[] = [headers.join(',')];
   for (const r of rows) {
     lines.push([
@@ -2312,6 +2381,8 @@ export function buildCsv(rows: Awaited<ReturnType<typeof getAllTransactionsForEx
       csvCell(r.bankAccount ? `${r.bankAccount.bankName} ····${r.bankAccount.accountNumberLast4 ?? ''}` : ''),
       csvCell(r.paymentMode ?? ''),
       csvCell(r.tags.join(';')),
+      csvCell(linkedToCell(r)),
+      csvCell(r.subscription?.name ?? ''),
     ].join(','));
   }
   return lines.join('\r\n');

@@ -4,6 +4,7 @@
 import { describe, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
 import { familyIt as it } from './helpers/family';
 import { computeEmi } from '../utils/loanMath';
+import { renderRawSql } from './helpers/rawSql';
 
 // Mock prisma (loanService uses named import { prisma })
 vi.mock('../config/prisma', () => {
@@ -23,6 +24,9 @@ vi.mock('../config/prisma', () => {
     loanRateChange: {
       findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), deleteMany: vi.fn(), count: vi.fn(),
     },
+    // updateLoan unlinks a removed co-owner's EMIs (utils/holderLinks).
+    transaction: { findMany: vi.fn().mockResolvedValue([]), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     // Interactive form: the callback gets this same mock as its client.
     $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(mockPrisma)),
   };
@@ -843,6 +847,40 @@ describe('loan visibility — who can see and edit a shared loan', () => {
 
     const call = loanMock.update.mock.calls[0][0];
     expect(call.data.owners.create).toEqual([{ userId: 'u2', sharePercent: 100 }]);
+  });
+
+  it('unlinks EMIs by removed co-owners in the same transaction, after locking the loan', async () => {
+    loanMock.findFirst.mockResolvedValue({ ...MOCK_LOAN, userId: 'u1' });
+    loanMock.update.mockResolvedValue({ ...MOCK_LOAN, owners: [] });
+    userMock.findMany.mockResolvedValue([{ id: 'u1' }]);
+    (prisma as any).transaction.findMany.mockResolvedValueOnce([
+      { id: 't-1', deletedAt: null }, { id: 't-2', deletedAt: null }, { id: 't-3', deletedAt: new Date() },
+    ]);
+
+    const result = await updateLoan('u1', 'loan-1', {}, 'MEMBER', [{ userId: 'u1', sharePercent: 100 }]);
+
+    expect(renderRawSql((prisma as any).$queryRaw.mock.calls[0]).sql)
+      .toBe('SELECT id FROM "Loan" WHERE id = $1 FOR UPDATE');
+    expect((prisma as any).transaction.findMany).toHaveBeenCalledWith({
+      where: { loanId: 'loan-1', userId: { notIn: ['u1'] }, prepaymentPayment: { is: null } },
+      select: { id: true, deletedAt: true },
+    });
+    expect((prisma as any).transaction.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['t-1', 't-2', 't-3'] } },
+      data: { loanId: null, updatedAt: expect.any(Date) },
+    });
+    expect((result as any).unlinked).toEqual({ transactionIds: ['t-1', 't-2', 't-3'], count: 2 });
+  });
+
+  it('touches no links when the owners are not being changed', async () => {
+    loanMock.findFirst.mockResolvedValue({ ...MOCK_LOAN, userId: 'u1' });
+    loanMock.update.mockResolvedValue({ ...MOCK_LOAN, owners: [] });
+
+    const result = await updateLoan('u1', 'loan-1', { emiAmount: 1 });
+
+    expect((prisma as any).$queryRaw).not.toHaveBeenCalled();
+    expect((prisma as any).transaction.updateMany).not.toHaveBeenCalled();
+    expect(result).not.toHaveProperty('unlinked');
   });
 
   it('refuses to attach an asset belonging to another member', async () => {

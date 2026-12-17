@@ -10,11 +10,16 @@
 import { describe, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
 import { familyIt as it } from './helpers/family';
 import { NOMINATION_FOR_AUDIT } from '../services/nominationAudit';
+import { renderRawSql } from './helpers/rawSql';
 
 vi.mock('../config/prisma', () => {
   const mockPrisma = {
-    // SIP debits that were never given units (utils/investmentValue).
-    transaction: { findMany: vi.fn().mockResolvedValue([]) },
+    // SIP debits that were never given units (utils/investmentValue); updateMany unlinks
+    // a removed co-owner's property payments (utils/holderLinks).
+    transaction: { findMany: vi.fn().mockResolvedValue([]), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    // Interactive form: the callback gets this same mock as its client.
+    $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(mockPrisma)),
     investment: {
       findMany: vi.fn(),
       count: vi.fn(),
@@ -170,6 +175,8 @@ beforeEach(() => {
   (prisma as any).sIPTransaction.findMany.mockResolvedValue([]);
   fxMock.findMany.mockResolvedValue([]);
   txMock.findMany.mockResolvedValue([]);
+  txMock.updateMany.mockResolvedValue({ count: 0 });
+  (prisma as any).$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(prisma));
   invMock.findMany.mockResolvedValue([]);
   invMock.count.mockResolvedValue(0);
   invMock.findFirst.mockResolvedValue(MOCK_INV);
@@ -1847,6 +1854,46 @@ describe('createRealEstate / updateRealEstate / deleteRealEstate', () => {
       }),
     }));
     expect((result as any).owners).toHaveLength(2);
+  });
+
+  it('unlinks payments by removed co-owners in the same transaction, after locking the property', async () => {
+    // u3 held a share and linked payments; the new owners list drops them. The primary
+    // (u1) is always a holder, even when the list leaves them out.
+    reMock.update.mockResolvedValue({
+      id: 're-1', userId: 'u1', purchasePrice: 1, currentValue: 1, rentalIncomeMonthly: null, owners: [],
+    });
+    txMock.findMany.mockResolvedValueOnce([
+      { id: 't-1', deletedAt: null }, { id: 't-2', deletedAt: null }, { id: 't-3', deletedAt: null },
+    ]);
+
+    const result = await updateRealEstate('u1', 're-1', {
+      owners: [{ userId: 'u2', sharePercent: 100 }],
+    } as never);
+
+    expect((prisma as any).$transaction).toHaveBeenCalled();
+    expect(renderRawSql((prisma as any).$queryRaw.mock.calls[0]).sql)
+      .toBe('SELECT id FROM "RealEstate" WHERE id = $1 FOR UPDATE');
+    expect(txMock.findMany).toHaveBeenCalledWith({
+      where: { realEstateId: 're-1', userId: { notIn: ['u1', 'u2'] } },
+      select: { id: true, deletedAt: true },
+    });
+    expect(txMock.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['t-1', 't-2', 't-3'] } },
+      data: { realEstateId: null, updatedAt: expect.any(Date) },
+    });
+    expect((result as any).unlinked).toEqual({ transactionIds: ['t-1', 't-2', 't-3'], count: 3 });
+  });
+
+  it('leaves links and locks alone when the owners are not being changed', async () => {
+    reMock.update.mockResolvedValue({
+      id: 're-1', userId: 'u1', purchasePrice: 1, currentValue: 2, rentalIncomeMonthly: null, owners: [],
+    });
+
+    const result = await updateRealEstate('u1', 're-1', { currentValue: 2 });
+
+    expect((prisma as any).$queryRaw).not.toHaveBeenCalled();
+    expect(txMock.updateMany).not.toHaveBeenCalled();
+    expect(result).not.toHaveProperty('unlinked');
   });
 });
 

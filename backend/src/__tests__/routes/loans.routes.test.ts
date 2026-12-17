@@ -195,6 +195,26 @@ describe('PUT /api/loans/:id', () => {
     );
   });
 
+  it('reports EMIs unlinked from a removed co-owner, and files them as their own audit entry', async () => {
+    updateMock.mockResolvedValueOnce({ ...MOCK_LOAN, unlinked: { transactionIds: ['t-1', 't-2'], count: 1 } });
+    const res = await request(app).put('/api/loans/loan-1').send({ owners: [{ userId: 'u1', sharePercent: 100 }] });
+    expect(res.status).toBe(200);
+    expect(res.body.data.unlinkedPayments).toBe(1);
+    expect(res.body.data).not.toHaveProperty('unlinked');
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'UPDATE', newValue: MOCK_LOAN }));
+    expect(auditMock).toHaveBeenCalledWith({
+      performedByUserId: 'u1', action: 'UNLINK_TRANSACTIONS', entityType: 'Loan', entityId: MOCK_LOAN.id,
+      newValue: { transactionIds: ['t-1', 't-2'], reason: 'Paid by a removed co-owner' },
+    });
+  });
+
+  it('an owners change that unlinks nothing reports 0 and files no unlink entry', async () => {
+    updateMock.mockResolvedValueOnce({ ...MOCK_LOAN, unlinked: { transactionIds: [], count: 0 } });
+    const res = await request(app).put('/api/loans/loan-1').send({ owners: [{ userId: 'u1', sharePercent: 100 }] });
+    expect(res.body.data.unlinkedPayments).toBe(0);
+    expect(auditMock).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'UNLINK_TRANSACTIONS' }));
+  });
+
   it('ADMIN editing another member\'s loan — oldValue is populated, not silently null', async () => {
     // The regression this refactor exists to prevent: an admin-on-behalf-of edit must
     // not silently lose the audit trail's before-state.

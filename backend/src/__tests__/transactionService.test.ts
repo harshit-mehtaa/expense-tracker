@@ -87,6 +87,7 @@ import prisma from '../config/prisma';
 import { resolveCategoryForTransaction } from '../services/categoryRuleService';
 import { assertCategoryMatchesTransactionType } from '../services/categoryService';
 import { AppError } from '../utils/AppError';
+import { renderRawSql } from './helpers/rawSql';
 import { reapplyStatementBalances } from '../services/accountService';
 import {
   getTransactions,
@@ -113,6 +114,8 @@ import {
   buildCsv,
 } from '../services/transactionService';
 
+/** Every `$queryRaw` call so far, rendered (helpers/rawSql). */
+const rawSqls = () => (prisma as any).$queryRaw.mock.calls.map((call: unknown[]) => renderRawSql(call).sql);
 const txMock = (prisma as any).transaction;
 const acctMock = (prisma as any).bankAccount;
 const loanMock = (prisma as any).loan;
@@ -390,6 +393,26 @@ describe('getTransactions — uncategorized filter', () => {
     const where = await getWhere('user-1', 'MEMBER', { uncategorized: true, loanId: 'loan-1' });
     expect(where.loanId).toBeNull();
     expect(where.AND).toEqual([{ loanId: 'loan-1' }, { transferPairId: null }]);
+  });
+
+  it('refundable=original keeps only expenses a refund may be tied to, alongside a search', async () => {
+    const where = await getWhere('user-1', 'MEMBER', { refundable: 'original', search: 'flight' });
+    expect(where.OR).toHaveLength(2);
+    expect(where.AND).toEqual([{
+      type: 'EXPENSE', transferPairId: null, sipTransactionId: null,
+      sipId: null, investmentId: null, fixedDepositId: null, recurringDepositId: null, goldHoldingId: null, realEstateId: null,
+    }]);
+  });
+
+  it('refundable=refund keeps only unlinked credits, after any link filter', async () => {
+    const where = await getWhere('user-1', 'MEMBER', { refundable: 'refund', loanId: 'loan-1' });
+    expect(where.AND).toEqual([
+      { loanId: 'loan-1' }, { transferPairId: null },
+      {
+        type: 'INCOME', transferPairId: null, sipId: null, sipTransactionId: null,
+        insurancePolicyId: null, refundForTransactionId: null,
+      },
+    ]);
   });
 
   it('wins over a categoryIds filter rather than producing an impossible AND', async () => {
@@ -758,6 +781,8 @@ describe('createTransaction — INCOME/EXPENSE', () => {
   it('links an EXPENSE to a loan the user holds or co-owns, and leaves the loan balance alone', async () => {
     loanMock.findFirst.mockResolvedValue({ id: 'loan-1' });
     await createTransaction('u1', { ...BASE_DATA, amount: 2000, loanId: 'loan-1' });
+    // Shared lock first, so an owners rewrite in flight can't leave a removed co-owner's EMI.
+    expect(rawSqls()).toContain('SELECT id FROM "Loan" WHERE id = $1 FOR KEY SHARE');
     expect(loanMock.findFirst).toHaveBeenCalledWith({
       where: { id: 'loan-1', OR: [{ userId: 'u1' }, { owners: { some: { userId: 'u1' } } }] },
       select: { id: true },
@@ -1521,8 +1546,11 @@ describe('convertTransactionToTransfer', () => {
     }));
   });
 
-  it('rejects SIP-linked transactions', async () => {
-    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, sipId: 'sip-1' });
+  it.each([
+    ['sipId', { sipId: 'sip-1' }],
+    ['sipTransactionId', { sipTransactionId: 'st-1' }],
+  ])('rejects SIP-linked transactions (%s)', async (_name, link) => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, ...link });
     await expect(convertTransactionToTransfer('tx-1', 'u1', 'MEMBER', TO_DEST))
       .rejects.toThrow(/SIP transactions cannot be converted/i);
   });
@@ -2681,6 +2709,39 @@ describe('updateTransaction', () => {
     expect(txMock.update.mock.calls[0][0].data.investmentId).toBeUndefined();
   });
 
+  it('keeps an INCOME row\'s refund link when the edit resends its unchanged type', async () => {
+    // The edit form resends the type on every save: only a real change drops a link.
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, type: 'INCOME', amount: 1000, bankAccountId: null, refundForTransactionId: 'orig-1' });
+    txMock.update.mockResolvedValue({ ...MOCK_TX, type: 'INCOME' });
+
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'INCOME', description: 'Refund' });
+
+    const data = txMock.update.mock.calls[0][0].data;
+    expect(data.refundForTransactionId).toBeUndefined();
+    expect(data.loanId).toBeUndefined();
+    expect(data.investmentId).toBeUndefined();
+  });
+
+  it.each([
+    ['sipId', { sipId: 'sip-1' }],
+    ['sipTransactionId', { sipTransactionId: 'st-1' }],
+  ])('refuses to change the type of a SIP instalment (%s), before any write', async (_name, link) => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, type: 'EXPENSE', amount: 1000, bankAccountId: null, ...link });
+
+    await expect(updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'INCOME' }))
+      .rejects.toThrow('A SIP instalment cannot change type. Remove its SIP link first.');
+    expect(txMock.update).not.toHaveBeenCalled();
+  });
+
+  it('takes other edits of a SIP instalment, its unchanged type resent', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, type: 'EXPENSE', amount: 1000, bankAccountId: null, sipId: 'sip-1' });
+    txMock.update.mockResolvedValue({ ...MOCK_TX, sipId: 'sip-1' });
+
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'EXPENSE', description: 'SIP Jan' });
+
+    expect(txMock.update).toHaveBeenCalled();
+  });
+
   it('refuses a category on a payment into a holding, but takes other edits', async () => {
     const INVESTED = { ...MOCK_TX, type: 'EXPENSE', amount: 1000, bankAccountId: null, categoryId: null, fixedDepositId: 'fd-1' };
     txMock.findUnique.mockResolvedValue(INVESTED);
@@ -3125,7 +3186,32 @@ describe('buildCsv', () => {
   it('produces CSV with correct header row', () => {
     const csv = buildCsv([makeRow()]);
     const lines = csv.split('\r\n');
-    expect(lines[0]).toBe('Date,Description,Remark,Type,Amount,Category,SIP,Policy,RefundFor,Account,PaymentMode,Tags');
+    expect(lines[0]).toBe('Date,Description,Remark,Type,Amount,Category,SIP,Policy,RefundFor,Account,PaymentMode,Tags,LinkedTo,Subscription');
+  });
+
+  // The two new columns, by name (their position is the end of the row).
+  const linkCells = (row: Record<string, unknown>) => {
+    const cols = buildCsv([makeRow(row) as any]).split('\r\n')[1].split(',');
+    return cols.slice(-2);
+  };
+
+  it.each([
+    ['nothing', {}, '""'],
+    ['a loan', { loanId: 'l-1', loan: { lenderName: 'HDFC Bank' } }, '"Loan · HDFC Bank"'],
+    ['a SIP', { sipId: 's-1', sip: { fundName: 'Flexi Cap' } }, '"SIP · Flexi Cap"'],
+    ['a policy', { insurancePolicy: { providerName: 'LIC', policyName: 'Jeevan Anand' } }, '"Policy · LIC · Jeevan Anand"'],
+    ['an investment', { investmentId: 'i-1', investment: { name: 'Nifty ETF', type: 'MUTUAL_FUND' } }, '"Investment · Nifty ETF"'],
+    ['an FD', { fixedDepositId: 'f-1', fixedDeposit: { bankName: 'SBI', principalAmount: 100000 } }, '"Fixed deposit · SBI"'],
+    ['an RD', { recurringDepositId: 'r-1', recurringDeposit: { bankName: 'ICICI', monthlyInstallment: 5000 } }, '"Recurring deposit · ICICI"'],
+    ['gold', { goldHoldingId: 'g-1', goldHolding: { type: 'SGB', description: null } }, '"Gold holding · Sovereign gold bond"'],
+    ['a property', { realEstateId: 'p-1', realEstate: { propertyName: 'Flat 3B', location: 'Pune' } }, '"Property · Flat 3B"'],
+  ])('LinkedTo names what the row pays: %s', (_name, row, cell) => {
+    expect(linkCells(row)[0]).toBe(cell);
+  });
+
+  it('puts a subscription in its own column, beside any loan link', () => {
+    expect(linkCells({ loanId: 'l-1', loan: { lenderName: 'HDFC Bank' }, subscription: { name: 'Netflix' } }))
+      .toEqual(['"Loan · HDFC Bank"', '"Netflix"']);
   });
 
   it('defuses text that would run as a spreadsheet formula', () => {
@@ -3229,7 +3315,7 @@ describe('buildCsv', () => {
 
   it('returns only header for empty rows array', () => {
     const csv = buildCsv([]);
-    expect(csv).toBe('Date,Description,Remark,Type,Amount,Category,SIP,Policy,RefundFor,Account,PaymentMode,Tags');
+    expect(csv).toBe('Date,Description,Remark,Type,Amount,Category,SIP,Policy,RefundFor,Account,PaymentMode,Tags,LinkedTo,Subscription');
   });
 });
 
@@ -3635,8 +3721,11 @@ describe('updateTransactionLoanLink', () => {
     });
     expect(loanMock.update).not.toHaveBeenCalled();
     expect(result.loanId).toBe('loan-1');
-    // The row is locked before it is read, so a concurrent policy link can't slip in.
-    expect((prisma as any).$queryRaw).toHaveBeenCalled();
+    // The loan (shared) and then the row: the order an owners rewrite takes, so no deadlock.
+    expect(rawSqls().slice(0, 2)).toEqual([
+      'SELECT id FROM "Loan" WHERE id = $1 FOR KEY SHARE',
+      'SELECT id FROM "Transaction" WHERE id = $1 FOR UPDATE',
+    ]);
   });
 
   it('checks the loan against the ROW owner when an admin links a member\'s row', async () => {
@@ -3750,7 +3839,8 @@ describe('linkTransactionsToLoan (bulk)', () => {
       // A row on another loan is never moved in bulk: that is a per-row choice.
       skipped: { notFound: 1, alreadyLinked: 1, notEligible: 2, prepayment: 1, linkedElsewhere: 1, loanNotOwned: 0 },
     });
-    expect((prisma as any).$queryRaw).toHaveBeenCalled();
+    expect(rawSqls()[0]).toBe('SELECT id FROM "Loan" WHERE id = $1 FOR KEY SHARE');
+    expect(rawSqls()[1]).toContain('FOR UPDATE');
     expect(txMock.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ['a', 'b', 'co-owner'] } },
       data: { loanId: 'loan-1', updatedAt: expect.any(Date) },

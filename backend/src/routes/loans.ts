@@ -8,6 +8,7 @@ import { AppError } from '../utils/AppError';
 import { prisma } from '../config/prisma';
 import * as svc from '../services/loanService';
 import { recordAuditLog } from '../services/auditService';
+import { unlinkedPaymentsAudit } from '../utils/holderLinks';
 import { resolveTargetUserId, resolveWriteUserId } from '../utils/resolveTargetUserId';
 import { optionalQueryFY } from '../utils/querySchemas';
 import { getCurrentFY } from '../utils/financialYear';
@@ -275,7 +276,7 @@ router.post('/', asyncHandler(async (req, res) => {
 router.put('/:id', asyncHandler(async (req, res) => {
   const { owners, ...data } = loanUpdateSchema.parse(req.body);
   const oldLoan = await svc.getLoanForAudit(req.user!.userId, req.params.id, req.user!.role);
-  const loan = await svc.updateLoan(req.user!.userId, req.params.id, data as any, req.user!.role, owners);
+  const { unlinked, ...loan } = await svc.updateLoan(req.user!.userId, req.params.id, data as any, req.user!.role, owners);
   await recordAuditLog({
     performedByUserId: req.user!.userId,
     action: 'UPDATE',
@@ -284,7 +285,9 @@ router.put('/:id', asyncHandler(async (req, res) => {
     oldValue: oldLoan,
     newValue: loan,
   });
-  sendSuccess(res, loan);
+  const unlinkAudit = unlinkedPaymentsAudit(req.user!.userId, 'Loan', loan.id, unlinked);
+  if (unlinkAudit) await recordAuditLog(unlinkAudit);
+  sendSuccess(res, unlinked ? { ...loan, unlinkedPayments: unlinked.count } : loan);
 }));
 
 router.delete('/:id', asyncHandler(async (req, res) => {

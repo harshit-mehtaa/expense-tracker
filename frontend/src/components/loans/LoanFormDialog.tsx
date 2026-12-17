@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { noteUnlinkedPayments } from '@/lib/holderLinks';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -351,11 +352,12 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
       if (data.outstandingBalance !== undefined) body.outstandingBalance = data.outstandingBalance;
       return loansApi.update(loan.id, body);
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ['loans'] });
       qc.invalidateQueries({ queryKey: ['report-networth'] });
       if (loan) qc.invalidateQueries({ queryKey: ['loan-amort', loan.id] });
-      toast({ title: editing ? 'Loan updated' : 'Loan added', variant: 'success' });
+      const unlinked = noteUnlinkedPayments(qc, saved?.unlinkedPayments);
+      toast({ title: editing ? 'Loan updated' : 'Loan added', ...(unlinked ? { description: unlinked } : {}), variant: 'success' });
       onClose();
     },
     onError: (err: any) => toast({ title: err?.response?.data?.message ?? 'Could not save the loan', variant: 'error' }),

@@ -11,6 +11,7 @@ import { ensureCashAccount, lockAccountsForBalanceWrite } from './accountService
 import { recordAuditLog } from './auditService';
 import type { Prisma, LoanType, Loan, RateChangeAdjust, RateChangeReason } from '@prisma/client';
 import { hideDemoUsers } from '../config/tenant';
+import { lockSharedHolding, unlinkPaymentsOfFormerHolders } from '../utils/holderLinks';
 
 export interface LoanOwnerInput {
   userId: string;
@@ -314,19 +315,30 @@ export async function updateLoan(
     await assertActiveLoanOwners(ownerRows);
   }
 
-  const updated = await prisma.loan.update({
-    where: { id },
-    data: {
-      ...data,
-      ...(ownerRows
-        ? { owners: { deleteMany: {}, create: ownerRows.map((o) => ({ userId: o.userId, sharePercent: o.sharePercent })) } }
-        : {}),
-    },
-    include: loanInclude,
+  return prisma.$transaction(async (ptx) => {
+    // Locked before the owners rewrite so a concurrent link can't slip in an EMI by
+    // someone being removed (see lockSharedHolding).
+    if (ownerRows) await lockSharedHolding(ptx, 'Loan', id, 'UPDATE');
+    const updated = await ptx.loan.update({
+      where: { id },
+      data: {
+        ...data,
+        ...(ownerRows
+          ? { owners: { deleteMany: {}, create: ownerRows.map((o) => ({ userId: o.userId, sharePercent: o.sharePercent })) } }
+          : {}),
+      },
+      include: loanInclude,
+    });
+    // undefined for an ADMIN, matching the GET path: an admin is not an owner, and
+    // decorating with their id would write sharePercent 0 into the audit newValue.
+    const decorated = decorateLoan(updated, requesterRole === 'ADMIN' ? undefined : requesterId);
+    if (!ownerRows) return decorated;
+    // The primary (loan.userId) can't change and always holds the loan.
+    const holders = [loan.userId, ...ownerRows.map((o) => o.userId)];
+    // The route audits these and reports the count; they are not a loan field.
+    const unlinked = await unlinkPaymentsOfFormerHolders(ptx, 'Loan', id, holders);
+    return { ...decorated, unlinked };
   });
-  // undefined for an ADMIN, matching the GET path: an admin is not an owner, and
-  // decorating with their id would write sharePercent 0 into the audit newValue.
-  return decorateLoan(updated, requesterRole === 'ADMIN' ? undefined : requesterId);
 }
 
 export async function deleteLoan(requesterId: string, id: string, requesterRole = 'MEMBER') {

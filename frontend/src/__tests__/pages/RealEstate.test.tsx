@@ -180,6 +180,47 @@ describe('Real Estate page — smoke', () => {
     expect(body.notes).toBeNull();
   });
 
+  it('says when saving the property unlinked payments by removed co-owners', async () => {
+    const user = userEvent.setup();
+    renderPage(<RealEstatePage />, {
+      route: '/real-estate',
+      user: MEMBER_USER,
+      handlers: [
+        ...reHandlers(),
+        http.put(url('/investments/real-estate/re-1'), () => HttpResponse.json({ data: { ...PROPERTY, unlinkedPayments: 1 } })),
+      ],
+    });
+    await screen.findByText('Koramangala Flat');
+    await user.click(screen.getByRole('button', { name: 'Edit Koramangala Flat' }));
+    await screen.findByRole('heading', { name: /edit property/i });
+    await user.click(screen.getByRole('button', { name: /save property/i }));
+    expect(await screen.findByText('1 payment by a removed co-owner was unlinked and counts as spending again.')).toBeInTheDocument();
+  });
+
+  it('says how many payments the owners editor unlinked, and nothing when none were', async () => {
+    const user = userEvent.setup();
+    let unlinkedPayments = 3;
+    renderPage(<RealEstatePage />, {
+      route: '/real-estate',
+      user: MEMBER_USER,
+      handlers: [
+        ...reHandlers(),
+        http.put(url('/investments/real-estate/re-1'), () => HttpResponse.json({ data: { ...PROPERTY, unlinkedPayments } })),
+      ],
+    });
+    await screen.findByText('Koramangala Flat');
+    await user.click(screen.getByRole('button', { name: 'Edit owners of Koramangala Flat' }));
+    await user.click(await screen.findByRole('button', { name: 'Save Owners' }));
+    expect(await screen.findByText('3 payments by removed co-owners were unlinked and count as spending again.')).toBeInTheDocument();
+    expect(screen.getByText('Owners updated')).toBeInTheDocument();
+
+    unlinkedPayments = 0;
+    await user.click(screen.getByRole('button', { name: 'Edit owners of Koramangala Flat' }));
+    await user.click(await screen.findByRole('button', { name: 'Save Owners' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save Owners' })).toBeNull());
+    expect(screen.getAllByText('Owners updated')).toHaveLength(1);
+  });
+
   it('surfaces an error toast when the real-estate request fails', async () => {
     renderPage(<RealEstatePage />, {
       route: '/real-estate',

@@ -989,6 +989,19 @@ describe('PUT /api/investments/real-estate/:id', () => {
     }));
   });
 
+  it('reports payments unlinked from a removed co-owner, and files them as their own audit entry', async () => {
+    const newProp = { id: 're-1', currentValue: 7_000_000 };
+    m(svc.updateRealEstate).mockResolvedValue({ ...newProp, unlinked: { transactionIds: ['t-1'], count: 1 } });
+    const res = await request(app).put('/api/investments/real-estate/re-1').send({ owners: [{ userId: 'u1', sharePercent: 100 }] });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ ...newProp, unlinkedPayments: 1 });
+    expect(m(recordAuditLog)).toHaveBeenCalledWith(expect.objectContaining({ action: 'UPDATE', newValue: newProp }));
+    expect(m(recordAuditLog)).toHaveBeenCalledWith({
+      performedByUserId: 'u1', action: 'UNLINK_TRANSACTIONS', entityType: 'RealEstate', entityId: 're-1',
+      newValue: { transactionIds: ['t-1'], reason: 'Paid by a removed co-owner' },
+    });
+  });
+
   // An explicit null is the only wire-representable "user cleared this field" signal —
   // the form always sends the full object on every save, so omitted/'' can't be relied on.
   it.each(['rentalIncomeMonthly', 'notes'])('accepts an explicit null for %s, passing it through to the service unchanged', async (field) => {

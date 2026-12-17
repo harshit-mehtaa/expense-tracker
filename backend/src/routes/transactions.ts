@@ -68,7 +68,7 @@ const listTransactionsQuery = transactionFilterQuery.extend({
   minAmount: optionalQueryNumber(),
   maxAmount: optionalQueryNumber(),
   cursor: optionalQueryCuid(),
-  // No max: pagination.ts caps at 100 by contract, and the refund pickers send 500.
+  // No max: pagination.ts caps at 100 by contract.
   limit: optionalQueryInt(1),
   sort: optionalQuery(z.string().regex(/^(date|amount):(asc|desc)$/, 'Expected date|amount:asc|desc')),
   // "Needs a category": only `true` means anything, so any other value is a typo worth a 422.
@@ -84,6 +84,8 @@ const listTransactionsQuery = transactionFilterQuery.extend({
   recurringDepositId: optionalQueryCuid(),
   goldHoldingId: optionalQueryCuid(),
   realEstateId: optionalQueryCuid(),
+  // The refund pickers: only rows that side of a refund link can take.
+  refundable: optionalQuery(z.enum(['original', 'refund'])),
 });
 
 /**
@@ -123,6 +125,7 @@ function listFilters(q: z.infer<typeof listTransactionsQuery>): transactionServi
     recurringDepositId: q.recurringDepositId,
     goldHoldingId: q.goldHoldingId,
     realEstateId: q.realEstateId,
+    refundable: q.refundable,
   };
 }
 

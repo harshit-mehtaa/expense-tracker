@@ -8,6 +8,7 @@ import { validateFY } from '../utils/financialYear';
 import { resolveTargetUserId, resolveWriteUserId } from '../utils/resolveTargetUserId';
 import * as svc from '../services/investmentService';
 import { recordAuditLog } from '../services/auditService';
+import { unlinkedPaymentsAudit } from '../utils/holderLinks';
 import { FDStatus, InvestmentType, RDStatus, SIPStatus } from '@prisma/client';
 import { optionalQuery, optionalQueryInt } from '../utils/querySchemas';
 
@@ -421,9 +422,11 @@ const reUpdateSchema = patchOf(reSchema);
 router.put('/real-estate/:id', asyncHandler(async (req, res) => {
   const data = reUpdateSchema.parse(req.body);
   const oldProp = await svc.getRealEstateForAudit(req.user!.userId, req.params.id, req.user!.role);
-  const prop = await svc.updateRealEstate(req.user!.userId, req.params.id, data as any, req.user!.role);
+  const { unlinked, ...prop } = await svc.updateRealEstate(req.user!.userId, req.params.id, data as any, req.user!.role);
   await recordAuditLog({ performedByUserId: req.user!.userId, action: 'UPDATE', entityType: 'RealEstate', entityId: prop.id, oldValue: oldProp, newValue: prop });
-  sendSuccess(res, prop);
+  const unlinkAudit = unlinkedPaymentsAudit(req.user!.userId, 'RealEstate', prop.id, unlinked);
+  if (unlinkAudit) await recordAuditLog(unlinkAudit);
+  sendSuccess(res, unlinked ? { ...prop, unlinkedPayments: unlinked.count } : prop);
 }));
 
 router.delete('/real-estate/:id', asyncHandler(async (req, res) => {

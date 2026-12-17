@@ -27,6 +27,7 @@ vi.mock('../services/categoryRuleService', () => ({ resolveCategoryForTransactio
 vi.mock('../services/categoryService', () => ({ assertCategoryMatchesTransactionType: vi.fn() }));
 
 import prisma from '../config/prisma';
+import { renderRawSql } from './helpers/rawSql';
 import { resolveCategoryForTransaction } from '../services/categoryRuleService';
 import {
   convertTransactionToSIP,
@@ -89,6 +90,11 @@ describe('updateTransactionAssetLink', () => {
 
   it('links a property the row owner owns or co-owns', async () => {
     await updateTransactionAssetLink('tx-1', 'u1', 'MEMBER', { kind: 'REAL_ESTATE', id: 'realEstate-1' });
+    // A property has co-owners: locked (shared) before the row, the order an owners rewrite takes.
+    expect(db.$queryRaw.mock.calls.slice(0, 2).map((call: unknown[]) => renderRawSql(call).sql)).toEqual([
+      'SELECT id FROM "RealEstate" WHERE id = $1 FOR KEY SHARE',
+      'SELECT id FROM "Transaction" WHERE id = $1 FOR UPDATE',
+    ]);
     expect(db.realEstate.findFirst).toHaveBeenCalledWith({
       where: { id: 'realEstate-1', OR: [{ userId: 'u1' }, { owners: { some: { userId: 'u1' } } }] },
       select: { id: true },

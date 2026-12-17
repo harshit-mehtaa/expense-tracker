@@ -117,6 +117,8 @@ export interface Loan {
   outstandingBalanceShare?: number;
   emiAmountShare?: number;
   userName?: string;
+  /** Set by an update that changed the owners: payments of removed co-owners it unlinked. */
+  unlinkedPayments?: number;
 }
 
 export interface AmortizationRow {

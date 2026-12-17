@@ -9,6 +9,7 @@ import type { Prisma, InvestmentType, FDStatus, RDStatus, SIPStatus } from '@pri
 import { NOMINATION_FOR_AUDIT } from './nominationAudit';
 import { holdingPosition, sumDebits, unitlessSipDebits, type HoldingInput, type HoldingPosition } from '../utils/investmentValue';
 import { hideDemoUsers } from '../config/tenant';
+import { lockSharedHolding, unlinkPaymentsOfFormerHolders } from '../utils/holderLinks';
 
 type Flow = { amount: number; date: Date };
 
@@ -986,15 +987,25 @@ export async function updateRealEstate(requesterId: string, id: string, data: Re
     await assertActiveRealEstateOwners(ownerRows);
   }
 
-  const property = await prisma.realEstate.update({
-    where: { id },
-    data: {
-      ...propertyData,
-      ...(ownerRows ? { owners: { deleteMany: {}, create: ownerRows.map((owner) => ({ userId: owner.userId, sharePercent: owner.sharePercent })) } } : {}),
-    } as any,
-    include: realEstateInclude,
+  return prisma.$transaction(async (ptx) => {
+    // Locked before the owners rewrite so a concurrent link can't slip in a payment by
+    // someone being removed (see lockSharedHolding).
+    if (ownerRows) await lockSharedHolding(ptx, 'RealEstate', id, 'UPDATE');
+    const property = await ptx.realEstate.update({
+      where: { id },
+      data: {
+        ...propertyData,
+        ...(ownerRows ? { owners: { deleteMany: {}, create: ownerRows.map((owner) => ({ userId: owner.userId, sharePercent: owner.sharePercent })) } } : {}),
+      } as any,
+      include: realEstateInclude,
+    });
+    if (!ownerRows) return decorateRealEstateProperty(property);
+    // The primary (r.userId) can't change and always holds the property.
+    const holders = [r.userId, ...ownerRows.map((owner) => owner.userId)];
+    // The route audits these and reports the count; they are not a property field.
+    const unlinked = await unlinkPaymentsOfFormerHolders(ptx, 'RealEstate', id, holders);
+    return { ...decorateRealEstateProperty(property), unlinked };
   });
-  return decorateRealEstateProperty(property);
 }
 
 /**
