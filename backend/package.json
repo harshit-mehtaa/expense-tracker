@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:db": "vitest run --config vitest.db.config.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
@@ -24,6 +25,7 @@
     "prisma:backfill-cash": "tsx prisma/backfill-cash-accounts.ts",
     "validate:opening-balance": "tsx scripts/validate-opening-balance.ts",
     "typecheck:scripts": "tsc -p tsconfig.scripts.json",
+    "typecheck:dbtest": "tsc -p tsconfig.dbtest.json",
     "prisma:studio": "prisma studio"
   },
   "dependencies": {

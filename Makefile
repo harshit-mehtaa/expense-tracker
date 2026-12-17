@@ -1,7 +1,8 @@
-.PHONY: start stop restart build reset-db seed seed-demo remove-demo remove-legacy-demo generate logs shell-backend shell-db backup-db restore-db start-prod build-prod stop-prod logs-prod
+.PHONY: start stop restart build reset-db seed seed-demo remove-demo remove-legacy-demo generate logs shell-backend shell-db backup-db restore-db test-db start-prod build-prod stop-prod logs-prod
 
 # The sidebar shows which commit the running app was started from.
 export APP_COMMIT ?= $(shell git rev-parse --short=7 HEAD 2>/dev/null)
+DBTEST_PORT ?= 55432
 
 # ── Dev lifecycle ──────────────────────────────────────────────────────────
 
@@ -89,6 +90,32 @@ shell-backend:
 
 shell-db:
 	docker compose exec db psql -U $${POSTGRES_USER:-familyfinance} $${POSTGRES_DB:-familyfinance}
+
+# ── Testing ────────────────────────────────────────────────────────────────
+
+# Runs backend real-Postgres integration tests against an ephemeral tmpfs container
+# bound to loopback only — never touches the compose `db` service or real/demo DBs.
+test-db:
+	@set -eu; \
+	name="ff-dbtest-$$$$"; \
+	trap 'docker rm -f "$$name" >/dev/null 2>&1 || true' EXIT; \
+	trap 'exit 130' INT; \
+	trap 'exit 143' TERM; \
+	docker run -d --name "$$name" --tmpfs /var/lib/postgresql/data \
+		-p "127.0.0.1:$(DBTEST_PORT):5432" \
+		-e POSTGRES_USER=dbtest -e POSTGRES_PASSWORD=dbtest -e POSTGRES_DB=familyfinance_dbtest \
+		postgres:16-alpine >/dev/null; \
+	i=0; \
+	until docker exec "$$name" pg_isready -h 127.0.0.1 -U dbtest -d familyfinance_dbtest >/dev/null 2>&1; do \
+		i=$$((i + 1)); \
+		if [ "$$i" -ge 40 ]; then \
+			echo "Postgres test container did not become ready:" >&2; \
+			docker logs "$$name" >&2; \
+			exit 1; \
+		fi; \
+		sleep 0.5; \
+	done; \
+	cd backend && TEST_DATABASE_URL="postgresql://dbtest:dbtest@127.0.0.1:$(DBTEST_PORT)/familyfinance_dbtest" npm run test:db
 
 # ── Production ─────────────────────────────────────────────────────────────
 

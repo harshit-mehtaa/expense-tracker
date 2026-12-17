@@ -1,0 +1,12 @@
+{
+  // Type-checks the real-Postgres DB integration test suite, which sits outside src/
+  // so `npm run test:coverage` (100% gate on src/**/*.ts) and Docker builds ignore it.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "declaration": false,
+    "declarationMap": false
+  },
+  "include": ["db-tests/**/*.ts", "src/types/**/*.d.ts"]
+}
