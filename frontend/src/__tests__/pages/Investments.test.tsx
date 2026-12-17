@@ -455,7 +455,7 @@ describe('Investments page — deleting a holding payments are linked to', () =>
     const deleted = setup(() => HttpResponse.json({ data: { count: 1 } }));
     await user.click((await screen.findAllByRole('button', { name: 'Delete Axis Bluechip Fund' }))[0]);
     const dialog = await screen.findByRole('dialog', { name: 'Delete Axis Bluechip Fund?' });
-    expect(dialog).toHaveTextContent('1 linked payment will count as spending again');
+    expect(dialog).toHaveTextContent('1 linked transaction will count as spending or income again');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(deleted()).toBe('');

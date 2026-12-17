@@ -20,6 +20,7 @@ export interface LinkAssetTx extends AssetLinkFields {
   description: string;
   date: string;
   amount: number;
+  type?: 'INCOME' | 'EXPENSE' | 'TRANSFER';
   holdingName?: string;
 }
 
@@ -91,6 +92,7 @@ export function LinkAssetModal({
     settledExternally: userTouchedKind,
   });
 
+  const isIncome = tx.type === 'INCOME';
   const onError = (title: string) => (err: any) => {
     toast({ title, description: err?.response?.data?.message ?? 'Something went wrong', variant: 'error' });
   };
@@ -98,10 +100,13 @@ export function LinkAssetModal({
     mutationFn: () => linkAsset(tx.id, kind, holdingId),
     onSuccess: () => {
       invalidateTransactionMutationCaches(qc);
-      toast({ title: isEditing ? 'Investment link updated' : 'Linked as invested', variant: 'success' });
+      toast({
+        title: isEditing ? 'Investment link updated' : (isIncome ? 'Linked as capital returned' : 'Linked as invested'),
+        variant: 'success',
+      });
       onClose();
     },
-    onError: onError('Could not link the payment'),
+    onError: onError(isIncome ? 'Could not link the transaction' : 'Could not link the payment'),
   });
   const removeMutation = useMutation({
     mutationFn: () => unlinkAsset(tx.id),
@@ -176,7 +181,9 @@ export function LinkAssetModal({
               <p className="text-xs text-muted-foreground">No {label} on record for this member yet.</p>
             )}
             <p className="text-xs text-muted-foreground">
-              Counts as invested, not spending, and needs no category. The holding&apos;s own figures don&apos;t change.
+              {isIncome
+                ? "Counts as capital returned, not income, and needs no category. The holding's own figures don't change."
+                : "Counts as invested, not spending, and needs no category. The holding's own figures don't change."}
             </p>
           </div>
 

@@ -130,8 +130,10 @@ export interface TransactionSummary {
   received: number;
   /** Net spending per IST day ("YYYY-MM-DD"), days with none left out, oldest first. */
   byDay: Array<{ date: string; spent: number }>;
-  /** Under a loan / SIP / policy / subscription filter, what was paid to it (gross); else null. */
+  /** Under a loan / SIP / policy / subscription / holding filter, what was paid to it (gross); else null. */
   paid?: number | null;
+  /** Under a link filter, what was returned from it (gross INCOME, e.g. holding redemption/maturity); else null. */
+  returned?: number | null;
 }
 
 /** The list's own query params minus paging (cursor, limit, sort are ignored if sent). */
@@ -346,7 +348,7 @@ export function describeLinkAssetResult(result: LinkAssetResult, holdingLabel: s
   const { skipped } = result;
   const reasons = [
     skipped.alreadyLinked > 0 && `${plural(skipped.alreadyLinked, 'is', 'are')} already linked to it`,
-    skipped.notEligible > 0 && `${plural(skipped.notEligible, 'is not a plain expense', 'are not plain expenses')} (income, a transfer, a SIP, a loan, a premium, a subscription or a refund)`,
+    skipped.notEligible > 0 && `${plural(skipped.notEligible, 'is not a plain expense or income', 'are not plain expenses or income')} (a transfer, a SIP, a loan, a premium, a subscription or a refund)`,
     skipped.notOwned > 0 && `${plural(skipped.notOwned, 'belongs', 'belong')} to a member who doesn't hold this`,
     skipped.notFound > 0 && `${plural(skipped.notFound, 'no longer exists', 'no longer exist')}`,
   ].filter(Boolean) as string[];

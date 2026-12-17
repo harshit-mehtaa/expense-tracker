@@ -436,7 +436,7 @@ describe('Gold page — deleting a holding', () => {
     recurringRuleCount = 2;
     await user.click(within(table()).getByRole('button', { name: 'Delete Wedding bangles' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete Wedding bangles?' });
-    expect(dialog).toHaveTextContent('4 linked payments will count as spending again');
+    expect(dialog).toHaveTextContent('4 linked transactions will count as spending or income again');
     expect(dialog).toHaveTextContent('2 recurring rules will be unlinked from this holding');
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deleted).toEqual(['g-1', 'g-1']));

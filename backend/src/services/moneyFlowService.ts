@@ -102,7 +102,7 @@ export async function getFlowBreakdown(
     _sum: { amount: true },
   }).then((r) => Number(r._sum.amount ?? 0));
 
-  const [loanLinked, prepayments, unpairedPrepayments, premiums, transfersOut, sipInvested, assetInvested, advanceTax] = await Promise.all([
+  const [loanLinked, prepayments, unpairedPrepayments, premiums, transfersOut, sipInvested, assetInvested, assetReturned, advanceTax] = await Promise.all([
     sum(expenseWhere({ loanId: { not: null }, transferPairId: null, prepaymentPayment: null })),
     prepaymentSum({}),
     prepaymentSum({ transactionId: null }),
@@ -111,6 +111,15 @@ export async function getFlowBreakdown(
     sum(expenseWhere({ sipId: { not: null }, transferPairId: null })),
     // Paid into an investment, deposit, gold or property: invested, not spent.
     sum(expenseWhere({ OR: ASSET_LINK_COLUMNS.map((column) => ({ [column]: { not: null } })), transferPairId: null })),
+    // Capital returned from a holding (maturity, redemption, withdrawal, sale): not income.
+    sum({
+      ...userFilter,
+      deletedAt: null,
+      type: TransactionType.INCOME,
+      date,
+      transferPairId: null,
+      OR: ASSET_LINK_COLUMNS.map((column) => ({ [column]: { not: null } })),
+    }),
     // Advance tax is reconciled per financial year (manual vs linked), so a month has none.
     monthRange
       ? Promise.resolve(null)
@@ -128,6 +137,7 @@ export async function getFlowBreakdown(
     transfersOut: roundPaise(transfersOut),
     sipInvested: roundPaise(sipInvested),
     assetInvested: roundPaise(assetInvested),
+    assetReturned: roundPaise(assetReturned),
   };
 }
 
@@ -140,13 +150,23 @@ export interface LinkedPaymentItem {
   name: string;
   /** Loan type, a policy's insurer, a holding's type, size or place; null for the others. */
   detail: string | null;
-  /** Linked expense rows in range. 0 for a loan listed only for a prepayment whose payment row is gone. */
+  /** Linked rows in range (EXPENSE + INCOME for holdings). 0 for a loan listed only for an unpaired prepayment. */
   count: number;
-  /** Every linked expense: what the Transactions drill-down lists and totals. */
+  /** Every linked EXPENSE in range (paid in): what the Transactions drill-down totals as paid. */
   total: number;
   /** Loans only: prepayments among (or, unpaired, beside) those payments; null otherwise. */
   prepaid: number | null;
+  /** Holdings only: capital returned (linked INCOME) in range; null for non-holdings. */
+  returned: number | null;
+  /** Holdings only: all-time linked EXPENSE for this holding in caller's scope; null for non-holdings. */
+  lifetimePaid: number | null;
+  /** Holdings only: all-time linked INCOME for this holding in caller's scope; null for non-holdings. */
+  lifetimeReturned: number | null;
+  /** Holdings only: lifetimeReturned − lifetimePaid; null for non-holdings. */
+  lifetimeNet: number | null;
 }
+
+const NO_RETURN = { returned: null, lifetimePaid: null, lifetimeReturned: null, lifetimeNet: null } as const;
 
 const KIND_ORDER: LinkedPaymentKind[] = ['LOAN', 'SIP', ...ASSET_LINK_KINDS, 'INSURANCE', 'ADVANCE_TAX', 'SUBSCRIPTION'];
 
@@ -204,27 +224,80 @@ export async function getLinkedPayments(
   };
   const totals = { _sum: { amount: true }, _count: { _all: true } } as const;
 
-  // Per holding kind: its linked payments grouped by holding, then named.
+  const holdingBaseWhere: Prisma.TransactionWhereInput = {
+    ...(effectiveUserId ? { userId: effectiveUserId } : {}),
+    deletedAt: null,
+    type: { in: [TransactionType.EXPENSE, TransactionType.INCOME] },
+    transferPairId: null,
+  };
+
+  // Per holding kind: period EXPENSE (paid in) + INCOME (capital returned), plus
+  // caller-scoped lifetime paid/returned/net across all FYs for those active holdings.
   const holdingItems = () => Promise.all(ASSET_LINK_KINDS.map(async (kind): Promise<LinkedPaymentItem[]> => {
     const column = ASSET_LINKS[kind].column;
     const rows = await prisma.transaction.groupBy({
-      by: [column] as Prisma.TransactionScalarFieldEnum[],
-      where: { ...where, [column]: { not: null } },
+      by: [column, 'type'] as Prisma.TransactionScalarFieldEnum[],
+      where: { ...holdingBaseWhere, date, [column]: { not: null } },
       ...totals,
-    }) as unknown as Array<{ _sum: { amount: Prisma.Decimal | null }; _count: { _all: number } } & Record<string, unknown>>;
+    }) as unknown as Array<{
+      type: TransactionType;
+      _sum: { amount: Prisma.Decimal | null };
+      _count: { _all: number };
+    } & Record<string, unknown>>;
     if (rows.length === 0) return [];
-    const names = new Map((await HOLDING_NAMES[kind](rows.map((row) => row[column] as string))).map((n) => [n.id, n]));
-    return rows.map((row) => {
+
+    const byId = new Map<string, { count: number; paid: number; returned: number }>();
+    for (const row of rows) {
       const id = row[column] as string;
+      const cur = byId.get(id) ?? { count: 0, paid: 0, returned: 0 };
+      const amt = Number(row._sum.amount ?? 0);
+      cur.count += row._count._all;
+      if (row.type === TransactionType.INCOME) cur.returned += amt;
+      else cur.paid += amt;
+      byId.set(id, cur);
+    }
+    const ids = [...byId.keys()];
+
+    const [namedList, lifetimeRows] = await Promise.all([
+      HOLDING_NAMES[kind](ids),
+      prisma.transaction.groupBy({
+        by: [column, 'type'] as Prisma.TransactionScalarFieldEnum[],
+        where: { ...holdingBaseWhere, [column]: { in: ids } },
+        _sum: { amount: true },
+      }) as unknown as Promise<Array<{
+        type: TransactionType;
+        _sum: { amount: Prisma.Decimal | null };
+      } & Record<string, unknown>>>,
+    ]);
+    const names = new Map(namedList.map((n) => [n.id, n]));
+    const lifetime = new Map<string, { paid: number; returned: number }>();
+    for (const row of lifetimeRows) {
+      const id = row[column] as string;
+      const cur = lifetime.get(id) ?? { paid: 0, returned: 0 };
+      const amt = Number(row._sum.amount ?? 0);
+      if (row.type === TransactionType.INCOME) cur.returned += amt;
+      else cur.paid += amt;
+      lifetime.set(id, cur);
+    }
+
+    return ids.map((id) => {
+      const period = byId.get(id)!;
+      const life = lifetime.get(id) ?? { paid: period.paid, returned: period.returned };
       const named = names.get(id);
+      const lifetimePaid = roundPaise(life.paid);
+      const lifetimeReturned = roundPaise(life.returned);
       return {
         kind,
         id,
         name: named?.name ?? DELETED_HOLDING[kind],
         detail: named?.detail ?? null,
-        count: row._count._all,
-        total: roundPaise(Number(row._sum.amount ?? 0)),
+        count: period.count,
+        total: roundPaise(period.paid),
         prepaid: null,
+        returned: roundPaise(period.returned),
+        lifetimePaid,
+        lifetimeReturned,
+        lifetimeNet: roundPaise(lifetimeReturned - lifetimePaid),
       };
     });
   })).then((lists) => lists.flat());
@@ -295,7 +368,7 @@ export async function getLinkedPayments(
     describe: (id: string) => { name: string; detail: string | null },
   ): LinkedPaymentItem[] => rows.map((row) => {
     const id = row[key] as string;
-    return { kind, id, ...describe(id), count: row._count._all, total: roundPaise(amount(row._sum)), prepaid: null };
+    return { kind, id, ...describe(id), count: row._count._all, total: roundPaise(amount(row._sum)), prepaid: null, ...NO_RETURN };
   });
 
   // The parent of a link is deleted with SetNull, so a name is missing only in a race.
@@ -311,6 +384,7 @@ export async function getLinkedPayments(
         count: row?._count._all ?? 0,
         total: roundPaise(amount(row?._sum)),
         prepaid: roundPaise(prepaidBy.get(id) ?? 0),
+        ...NO_RETURN,
       };
     }),
     ...grouped('SIP', sips, 'sipId', (id) => ({ name: sipById.get(id) ?? 'Deleted SIP', detail: null })),
@@ -326,12 +400,15 @@ export async function getLinkedPayments(
       count: stats.count,
       total: roundPaise(stats.total),
       prepaid: null,
+      ...NO_RETURN,
     })),
     ...grouped('SUBSCRIPTION', subscriptions, 'subscriptionId', (id) => ({
       name: subscriptionById.get(id) ?? 'Deleted subscription', detail: null,
     })),
     ...holdings,
   ];
-  items.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || b.total - a.total);
+  items.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)
+    || b.total - a.total
+    || (b.returned ?? 0) - (a.returned ?? 0));
   return { fy, month: month ?? null, items };
 }

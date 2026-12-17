@@ -50,7 +50,7 @@ const createTransactionSchema = z.object({
   insurancePolicyId: z.string().cuid().optional(), // Linked insurance premium payment
   subscriptionId: z.string().cuid().optional(), // Linked subscription charge
   refundForTransactionId: z.string().cuid().optional(), // Linked refund for original expense
-  assetLink: assetLinkSchema.optional(), // Linked holding (EXPENSE only): invested, not spent
+  assetLink: assetLinkSchema.optional(), // Linked holding (EXPENSE = invested, INCOME = capital returned)
 }).refine(
   (d) => d.type !== 'TRANSFER' || !!d.transferToAccountId,
   { message: 'transferToAccountId is required for TRANSFER transactions', path: ['transferToAccountId'] },

@@ -55,8 +55,8 @@ export function useHoldingDelete(kind: AssetLinkKind, remove: (id: string) => vo
       <div className="space-y-2 text-sm">
         {pending.count > 0 && (
           <p>
-            {pending.count === 1 ? '1 linked payment' : `${pending.count.toLocaleString('en-IN')} linked payments`} will
-            count as spending again. The payments themselves are kept.
+            {pending.count === 1 ? '1 linked transaction' : `${pending.count.toLocaleString('en-IN')} linked transactions`} will
+            count as spending or income again. The transactions themselves are kept.
           </p>
         )}
         {pending.recurringRuleCount > 0 && (

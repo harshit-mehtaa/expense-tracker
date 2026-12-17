@@ -82,6 +82,13 @@ export function LinkedPayments({ fy, fyLabel, targetUserId, viewUserId }: {
               </h3>
               <ul className="mt-1.5 divide-y divide-border">
                 {group.rows.map((item) => {
+                  const returned = item.returned ?? 0;
+                  const hasReturn = returned > 0;
+                  const countWord = hasReturn ? 'transaction' : 'payment';
+                  const roundedNet = item.lifetimeNet != null ? Math.round(item.lifetimeNet) : null;
+                  const lifetimeNetText = (item.lifetimeReturned ?? 0) > 0 && roundedNet != null
+                    ? `Lifetime net ${roundedNet > 0 ? '+' : roundedNet < 0 ? '−' : ''}₹${formatINRWhole(Math.abs(item.lifetimeNet!))}`
+                    : null;
                   // A prepayment is part of `total` when its payment row is linked; one recorded
                   // without a payment row is not, so it reads "prepaid", never "incl.".
                   const body = (
@@ -91,12 +98,28 @@ export function LinkedPayments({ fy, fyLabel, targetUserId, viewUserId }: {
                         <span className="block text-xs text-muted-foreground">
                           {[
                             item.detail,
-                            item.count > 0 ? plural(item.count, 'payment') : 'No payments linked',
+                            item.count > 0 ? plural(item.count, countWord) : 'No payments linked',
                             item.prepaid ? `₹${formatINRWhole(item.prepaid)} prepaid` : null,
+                            lifetimeNetText,
                           ].filter(Boolean).join(' · ')}
                         </span>
                       </span>
-                      <Rupees amount={item.total} className="font-bold" />
+                      {hasReturn ? (
+                        item.total === 0 ? (
+                          <span className="shrink-0 font-bold text-success-ink">
+                            <Rupees amount={returned} signed /> back
+                          </span>
+                        ) : (
+                          <span className="shrink-0 text-right">
+                            <Rupees amount={item.total} className="block font-bold" />
+                            <span className="block text-xs font-medium text-success-ink">
+                              <Rupees amount={returned} signed /> back
+                            </span>
+                          </span>
+                        )
+                      ) : (
+                        <Rupees amount={item.total} className="font-bold" />
+                      )}
                     </>
                   );
                   return (
@@ -105,7 +128,7 @@ export function LinkedPayments({ fy, fyLabel, targetUserId, viewUserId }: {
                         <button
                           type="button"
                           onClick={() => open(item)}
-                          aria-label={`${item.name}: ${plural(item.count, 'payment')}, see them in Transactions`}
+                          aria-label={`${item.name}: ${plural(item.count, countWord)}, see them in Transactions`}
                           className="flex w-full items-center gap-3 rounded-lg py-2.5 text-left text-sm hover:bg-muted/60"
                         >
                           {body}

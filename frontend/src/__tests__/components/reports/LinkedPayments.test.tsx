@@ -103,4 +103,44 @@ describe('LinkedPayments', () => {
     expect(await screen.findByText('Couldn’t load linked payments.')).toBeInTheDocument();
     expect(screen.queryByText(/No payments linked/)).toBeNull();
   });
+
+  it('shows capital returned as primary figure on INCOME-only holdings, both figures on mixed holdings, and lifetime net', async () => {
+    setup(() => HttpResponse.json({
+      data: {
+        fy: '2026-27',
+        month: null,
+        items: [
+          {
+            kind: 'FIXED_DEPOSIT', id: 'fd-1', name: 'HDFC Matured FD', detail: '₹5,00,000 deposit',
+            count: 1, total: 0, prepaid: null, returned: 550000,
+            lifetimePaid: 500000, lifetimeReturned: 550000, lifetimeNet: 50000,
+          },
+          {
+            kind: 'INVESTMENT', id: 'inv-1', name: 'Nifty 50 ETF', detail: 'Mutual fund',
+            count: 3, total: 100000, prepaid: null, returned: 40000,
+            lifetimePaid: 100000, lifetimeReturned: 40000, lifetimeNet: -60000,
+          },
+          {
+            kind: 'GOLD', id: 'g-1', name: 'Gold coins', detail: null,
+            count: 2, total: 50000, prepaid: null, returned: 50000,
+            lifetimePaid: 50000, lifetimeReturned: 50000, lifetimeNet: 0,
+          },
+        ],
+      },
+    }));
+
+    const fdRegion = await screen.findByRole('region', { name: 'Fixed deposits' });
+    expect(within(fdRegion).getByText('₹5,00,000 deposit · 1 transaction · Lifetime net +₹50,000')).toBeInTheDocument();
+    expect(within(fdRegion).getByText('+₹5,50,000')).toBeInTheDocument();
+    expect(within(fdRegion).queryByText('₹0')).toBeNull();
+    expect(within(fdRegion).getByRole('button', { name: /^HDFC Matured FD: 1 transaction/ })).toBeInTheDocument();
+
+    const invRegion = screen.getByRole('region', { name: 'Investments' });
+    expect(within(invRegion).getByText('Mutual fund · 3 transactions · Lifetime net −₹60,000')).toBeInTheDocument();
+    expect(within(invRegion).getByText('₹1,00,000')).toBeInTheDocument();
+    expect(within(invRegion).getByText('+₹40,000')).toBeInTheDocument();
+
+    const goldRegion = screen.getByRole('region', { name: 'Gold' });
+    expect(within(goldRegion).getByText('2 transactions · Lifetime net ₹0')).toBeInTheDocument();
+  });
 });

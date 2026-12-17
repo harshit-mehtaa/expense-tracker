@@ -415,7 +415,8 @@ export async function suggestLinksForTransaction(tx: LinkableTransaction): Promi
   const accountIds = tx.bankAccountId ? distinct(values(votes.transfer)).filter((id) => id !== tx.bankAccountId) : [];
   const sipIds = isExpense ? distinct(values(votes.sip)) : [];
   const policyIds = isExpense ? distinct(values(votes.policy)) : [];
-  const assetKeys = isExpense ? distinct(values(votes.asset)) : [];
+  // Both EXPENSE (paid in) and INCOME (capital returned) can link to a holding.
+  const assetKeys = distinct(values(votes.asset));
   const byKind: Record<AssetLinkKind, string[]> = {
     INVESTMENT: [], FIXED_DEPOSIT: [], RECURRING_DEPOSIT: [], GOLD: [], REAL_ESTATE: [],
   };
@@ -506,10 +507,12 @@ export async function suggestLinksForTransaction(tx: LinkableTransaction): Promi
     ...gold.map((r) => `GOLD:${r.id}`),
     ...properties.map((r) => `REAL_ESTATE:${r.id}`),
   ];
-  const evidenceAssets = [
-    ...fds.filter((r) => amount.equals(r.principalAmount)).map((r) => `FIXED_DEPOSIT:${r.id}`),
-    ...rds.filter((r) => amount.equals(r.monthlyInstallment)).map((r) => `RECURRING_DEPOSIT:${r.id}`),
-  ];
+  const evidenceAssets = isExpense
+    ? [
+      ...fds.filter((r) => amount.equals(r.principalAmount)).map((r) => `FIXED_DEPOSIT:${r.id}`),
+      ...rds.filter((r) => amount.equals(r.monthlyInstallment)).map((r) => `RECURRING_DEPOSIT:${r.id}`),
+    ]
+    : [];
   const asset = choose(values(votes.asset), upToRow(votes.asset), total, eligibleAssets, evidenceAssets);
 
   const why = (c: Chosen): Chosen => ({ count: c.count, total: c.total, reason: c.reason });

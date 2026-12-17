@@ -284,7 +284,13 @@ export default function ReportsPage() {
               label="Premiums and tax" value={committed === undefined ? '—' : compactRupees(committed)}
               note="Insurance premiums and advance tax"
             />
-            <StatTile label="Invested" value={flow ? compactRupees(flow.sipInvested + flow.assetInvested) : '—'} note="SIPs and linked holdings" />
+            <StatTile
+              label="Invested"
+              value={flow ? compactRupees(flow.sipInvested + flow.assetInvested) : '—'}
+              note={(flow?.assetReturned ?? 0) > 0
+                ? `${compactRupees(flow!.assetReturned!)} returned from holdings`
+                : 'SIPs and linked holdings'}
+            />
             {summary?.netWorthChange !== undefined ? (
               <StatTile
                 label="Net worth change"

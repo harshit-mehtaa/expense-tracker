@@ -46,7 +46,7 @@ export async function getTransactionSummary(
   // so it would read ₹0 for them; this is the figure the Reports row shows.
   const linked = LINK_FILTER_KEYS.some((key) => Boolean(filters[key]));
 
-  const [count, expenses, refunds, income, paid] = await Promise.all([
+  const [count, expenses, refunds, income, paid, returned] = await Promise.all([
     prisma.transaction.count({ where }),
     prisma.transaction.findMany({
       where: { AND: [where, reportingExpenseWhere()] },
@@ -65,6 +65,12 @@ export async function getTransactionSummary(
     linked
       ? prisma.transaction.aggregate({
         where: { AND: [where, { type: 'EXPENSE', transferPairId: null }] },
+        _sum: { amount: true },
+      }).then((r) => roundPaise(Number(r._sum.amount ?? 0)))
+      : Promise.resolve(null),
+    linked
+      ? prisma.transaction.aggregate({
+        where: { AND: [where, { type: 'INCOME', transferPairId: null }] },
         _sum: { amount: true },
       }).then((r) => roundPaise(Number(r._sum.amount ?? 0)))
       : Promise.resolve(null),
@@ -89,6 +95,8 @@ export async function getTransactionSummary(
     received: roundPaise(Number(income._sum.amount ?? 0)),
     /** Gross paid to the linked item; null without a link filter. */
     paid,
+    /** Gross capital returned from the linked item (INCOME); null without a link filter. */
+    returned,
     byDay,
   };
 }

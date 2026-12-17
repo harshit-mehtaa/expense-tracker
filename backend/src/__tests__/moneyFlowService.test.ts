@@ -113,7 +113,8 @@ describe('getFlowBreakdown', () => {
       else if (w.insurancePolicyId) amount = 12000.5;
       else if (w.transferPairId?.not === null) amount = 8000;
       else if (w.sipId) amount = 5000;
-      else if (w.OR) amount = 7000;
+      else if (w.OR && w.type === 'EXPENSE') amount = 7000;
+      else if (w.OR && w.type === 'INCOME') amount = 9500;
       return Promise.resolve({ _sum: { amount } });
     });
     // ₹10,000 of prepayments, ₹4,000 of it recorded before payments were paired.
@@ -135,14 +136,15 @@ describe('getFlowBreakdown', () => {
       transfersOut: 8000,
       sipInvested: 5000,
       assetInvested: 7000,
+      assetReturned: 9500,
     });
     const { start, end } = getFYRange('2026-27');
     for (const [args] of db.transaction.aggregate.mock.calls) {
-      expect(args.where).toMatchObject({ userId: 'm1', deletedAt: null, type: 'EXPENSE', date: { gte: start, lte: end } });
+      expect(args.where).toMatchObject({ userId: 'm1', deletedAt: null, date: { gte: start, lte: end } });
     }
-    // Loan-linked, premium, SIP and holding sums leave transfer legs out; the transfer sum is only them.
+    // Loan-linked, premium, SIP and holding (EXPENSE + INCOME) sums leave transfer legs out.
     const wheres = db.transaction.aggregate.mock.calls.map(([a]: any[]) => a.where);
-    expect(wheres.filter((w: any) => w.transferPairId === null)).toHaveLength(4);
+    expect(wheres.filter((w: any) => w.transferPairId === null)).toHaveLength(5);
     // Invested in a holding: any one of the five holding links.
     expect(wheres.find((w: any) => w.OR)?.OR).toEqual([
       { investmentId: { not: null } }, { fixedDepositId: { not: null } }, { recurringDepositId: { not: null } },
@@ -178,10 +180,13 @@ describe('getFlowBreakdown', () => {
 });
 
 describe('getLinkedPayments', () => {
-  const g = (key: string, id: string, amount: number | null, count = 1) => ({ [key]: id, _sum: { amount }, _count: { _all: count } });
-  /** groupBy answered by which link it groups on (and, for loans, whether it is the paired-prepayment query). */
+  const NO_RET = { returned: null, lifetimePaid: null, lifetimeReturned: null, lifetimeNet: null };
+  const g = (key: string, id: string, amount: number | null, count = 1, type: 'EXPENSE' | 'INCOME' = 'EXPENSE') =>
+    ({ [key]: id, type, _sum: { amount }, _count: { _all: count } });
+  /** groupBy answered by which link it groups on (and period vs undated lifetime query for holdings). */
   function setup(rows: {
-    loans?: any[]; paired?: any[]; unpaired?: any[]; sips?: any[]; policies?: any[]; advanceTax?: any[]; subs?: any[]; holdings?: Record<string, any[]>;
+    loans?: any[]; paired?: any[]; unpaired?: any[]; sips?: any[]; policies?: any[]; advanceTax?: any[]; subs?: any[];
+    holdings?: Record<string, any[]>; lifetimeHoldings?: Record<string, any[]>;
   }) {
     db.transaction.groupBy.mockImplementation((args: any) => {
       const [by] = args.by;
@@ -190,6 +195,8 @@ describe('getLinkedPayments', () => {
       if (by === 'insurancePolicyId') return Promise.resolve(rows.policies ?? []);
       if (by === 'advanceTaxFy') return Promise.resolve(rows.advanceTax ?? []);
       if (by === 'subscriptionId') return Promise.resolve(rows.subs ?? []);
+      // Holding lifetime query has no `date` filter
+      if (!args.where.date) return Promise.resolve(rows.lifetimeHoldings?.[by] ?? rows.holdings?.[by] ?? []);
       return Promise.resolve(rows.holdings?.[by] ?? []);
     });
     db.investment.findMany.mockResolvedValue([{ id: 'inv-1', name: 'PPF account', type: 'PPF' }, { id: 'inv-2', name: 'Odd', type: 'NEW_TYPE' }]);
@@ -225,12 +232,12 @@ describe('getLinkedPayments', () => {
     expect(out.fy).toBe('2026-27');
     expect(out.month).toBeNull();
     expect(out.items).toEqual([
-      { kind: 'LOAN', id: 'loan-1', name: 'HDFC Bank', detail: 'HOME', count: 3, total: 160000, prepaid: 100000 },
-      { kind: 'LOAN', id: 'loan-2', name: 'SBI', detail: 'CAR', count: 3, total: 30000, prepaid: 0 },
-      { kind: 'SIP', id: 'sip-1', name: 'Parag Parikh Flexi Cap', detail: null, count: 12, total: 60000, prepaid: null },
-      { kind: 'SIP', id: 'sip-2', name: 'Nifty 50', detail: null, count: 1, total: 5000, prepaid: null },
-      { kind: 'INSURANCE', id: 'pol-1', name: 'Term plan', detail: 'LIC', count: 1, total: 25000, prepaid: null },
-      { kind: 'SUBSCRIPTION', id: 'sub-1', name: 'Netflix', detail: null, count: 12, total: 7788, prepaid: null },
+      { kind: 'LOAN', id: 'loan-1', name: 'HDFC Bank', detail: 'HOME', count: 3, total: 160000, prepaid: 100000, ...NO_RET },
+      { kind: 'LOAN', id: 'loan-2', name: 'SBI', detail: 'CAR', count: 3, total: 30000, prepaid: 0, ...NO_RET },
+      { kind: 'SIP', id: 'sip-1', name: 'Parag Parikh Flexi Cap', detail: null, count: 12, total: 60000, prepaid: null, ...NO_RET },
+      { kind: 'SIP', id: 'sip-2', name: 'Nifty 50', detail: null, count: 1, total: 5000, prepaid: null, ...NO_RET },
+      { kind: 'INSURANCE', id: 'pol-1', name: 'Term plan', detail: 'LIC', count: 1, total: 25000, prepaid: null, ...NO_RET },
+      { kind: 'SUBSCRIPTION', id: 'sub-1', name: 'Netflix', detail: null, count: 12, total: 7788, prepaid: null, ...NO_RET },
     ]);
   });
 
@@ -262,8 +269,8 @@ describe('getLinkedPayments', () => {
     });
     const out = await getLinkedPayments('m1', 'MEMBER', '2026-27', undefined);
     expect(out.items).toEqual([
-      { kind: 'LOAN', id: 'loan-1', name: 'HDFC Bank', detail: 'HOME', count: 2, total: 40000, prepaid: 10000 },
-      { kind: 'LOAN', id: 'loan-2', name: 'SBI', detail: 'CAR', count: 0, total: 0, prepaid: 50000 },
+      { kind: 'LOAN', id: 'loan-1', name: 'HDFC Bank', detail: 'HOME', count: 2, total: 40000, prepaid: 10000, ...NO_RET },
+      { kind: 'LOAN', id: 'loan-2', name: 'SBI', detail: 'CAR', count: 0, total: 0, prepaid: 50000, ...NO_RET },
     ]);
   });
 
@@ -337,17 +344,63 @@ describe('getLinkedPayments', () => {
       ['REAL_ESTATE', 'Deleted property', null, 1, 0, null],
       ['INSURANCE', 'Term plan', 'LIC', 1, 2000, null],
     ]);
-    // Each holding kind is grouped on its own column, scoped like the rest, and named by id.
-    const holdingCall = db.transaction.groupBy.mock.calls.find(([a]: any[]) => a.by[0] === 'fixedDepositId')[0];
-    expect(holdingCall.where).toMatchObject({ userId: 'm1', type: 'EXPENSE', transferPairId: null, fixedDepositId: { not: null } });
+    // Each holding kind is grouped on its own column + type, scoped by userId for both period and lifetime.
+    const holdingCall = db.transaction.groupBy.mock.calls.find(([a]: any[]) => a.by[0] === 'fixedDepositId' && a.where.date)[0];
+    expect(holdingCall.where).toMatchObject({ userId: 'm1', type: { in: ['EXPENSE', 'INCOME'] }, transferPairId: null, fixedDepositId: { not: null } });
+    const lifetimeCall = db.transaction.groupBy.mock.calls.find(([a]: any[]) => a.by[0] === 'fixedDepositId' && !a.where.date)[0];
+    expect(lifetimeCall.where).toMatchObject({ userId: 'm1', deletedAt: null, transferPairId: null, fixedDepositId: { in: ['fd-1'] } });
     expect(db.fixedDeposit.findMany.mock.calls[0][0].where).toEqual({ id: { in: ['fd-1'] } });
 
     db.transaction.aggregate.mockImplementation((args: any) =>
-      Promise.resolve({ _sum: { amount: args.where.OR ? 3305110 : null } }));
+      Promise.resolve({ _sum: { amount: args.where.OR && args.where.type === 'EXPENSE' ? 3305110 : null } }));
     const flow = await getFlowBreakdown('m1', 'MEMBER', '2026-27', undefined);
     const holdingTotal = out.items.filter((i) => !['LOAN', 'SIP', 'INSURANCE', 'SUBSCRIPTION'].includes(i.kind))
       .reduce((s, i) => s + i.total, 0);
     expect(holdingTotal).toBe(flow.assetInvested);
+  });
+
+  it('tracks holding capital returned, INCOME-only holdings, and caller-scoped lifetime paid/returned/net', async () => {
+    setup({
+      sips: [g('sipId', 'sip-1', 5000, 1), g('sipId', 'sip-2', 5000, 1)],
+      holdings: {
+        fixedDepositId: [g('fixedDepositId', 'fd-1', 550000, 1, 'INCOME')],
+        investmentId: [
+          g('investmentId', 'inv-2', 20000, 1, 'INCOME'),
+          g('investmentId', 'inv-1', 50000, 1, 'INCOME'),
+        ],
+      },
+      lifetimeHoldings: {
+        fixedDepositId: [
+          g('fixedDepositId', 'fd-1', 500000, 1, 'EXPENSE'),
+          g('fixedDepositId', 'fd-1', 550000, 1, 'INCOME'),
+        ],
+        // Empty lifetime for inv-2 covers fallback to period totals
+        investmentId: [
+          g('investmentId', 'inv-1', 30000, 1, 'EXPENSE'),
+          g('investmentId', 'inv-1', null, 1, 'INCOME'),
+        ],
+      },
+    });
+    const out = await getLinkedPayments('m1', 'MEMBER', '2026-27', undefined);
+    expect(out.items).toEqual([
+      { kind: 'SIP', id: 'sip-1', name: 'Parag Parikh Flexi Cap', detail: null, count: 1, total: 5000, prepaid: null, ...NO_RET },
+      { kind: 'SIP', id: 'sip-2', name: 'Nifty 50', detail: null, count: 1, total: 5000, prepaid: null, ...NO_RET },
+      {
+        kind: 'INVESTMENT', id: 'inv-1', name: 'PPF account', detail: 'PPF',
+        count: 1, total: 0, prepaid: null, returned: 50000,
+        lifetimePaid: 30000, lifetimeReturned: 0, lifetimeNet: -30000,
+      },
+      {
+        kind: 'INVESTMENT', id: 'inv-2', name: 'Odd', detail: 'NEW_TYPE',
+        count: 1, total: 0, prepaid: null, returned: 20000,
+        lifetimePaid: 0, lifetimeReturned: 20000, lifetimeNet: 20000,
+      },
+      {
+        kind: 'FIXED_DEPOSIT', id: 'fd-1', name: 'HDFC Bank', detail: '₹5,00,000.00 deposit',
+        count: 1, total: 0, prepaid: null, returned: 550000,
+        lifetimePaid: 500000, lifetimeReturned: 550000, lifetimeNet: 50000,
+      },
+    ]);
   });
 
   it('skips the name lookup for a holding kind with no payments', async () => {
@@ -363,7 +416,7 @@ describe('getLinkedPayments', () => {
     db.transaction.aggregate.mockResolvedValueOnce({ _sum: { amount: 24000 }, _count: { _all: 1 } });
     const out = await getLinkedPayments('m1', 'MEMBER', '2026-27', undefined);
     expect(out.items).toEqual([
-      { kind: 'ADVANCE_TAX', id: '2026-27', name: 'FY 2026-27', detail: null, count: 3, total: 96000, prepaid: null },
+      { kind: 'ADVANCE_TAX', id: '2026-27', name: 'FY 2026-27', detail: null, count: 3, total: 96000, prepaid: null, ...NO_RET },
     ]);
 
     // Categorized Advance Tax rows alone (no explicit advanceTaxFy rows) also show up for the FY
@@ -371,7 +424,7 @@ describe('getLinkedPayments', () => {
     db.transaction.aggregate.mockResolvedValueOnce({ _sum: { amount: null }, _count: { _all: 1 } });
     const catOnly = await getLinkedPayments('m1', 'MEMBER', '2026-27', undefined);
     expect(catOnly.items).toEqual([
-      { kind: 'ADVANCE_TAX', id: '2026-27', name: 'FY 2026-27', detail: null, count: 1, total: 0, prepaid: null },
+      { kind: 'ADVANCE_TAX', id: '2026-27', name: 'FY 2026-27', detail: null, count: 1, total: 0, prepaid: null, ...NO_RET },
     ]);
   });
 });

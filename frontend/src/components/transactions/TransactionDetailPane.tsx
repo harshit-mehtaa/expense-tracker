@@ -229,8 +229,10 @@ export function TransactionDetailPane({
           {tx.type === 'TRANSFER' ? (
             <span className={cn(FIELD, 'mt-1.5 text-muted-foreground')}>Transfer · no category</span>
           ) : assetLinkOf(tx) && !tx.categoryId ? (
-            // Invested, not spent: it never reaches a budget, so a category would do nothing.
-            <span className={cn(FIELD, 'mt-1.5 text-muted-foreground')}>Invested · no category</span>
+            // Invested or capital returned: never reaches a budget or income total, so no category.
+            <span className={cn(FIELD, 'mt-1.5 text-muted-foreground')}>
+              {tx.type === 'INCOME' ? 'Capital returned · no category' : 'Invested · no category'}
+            </span>
           ) : (
             <select
               value={categoryId}

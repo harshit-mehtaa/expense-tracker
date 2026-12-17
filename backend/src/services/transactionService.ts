@@ -65,8 +65,8 @@ export interface TransactionFilters {
 const REFUNDABLE_WHERE: Record<'original' | 'refund', Prisma.TransactionWhereInput> = {
   original: { type: 'EXPENSE', transferPairId: null, sipTransactionId: null, advanceTaxFy: null, ...notInvested() },
   refund: {
-    type: 'INCOME', transferPairId: null, sipId: null, sipTransactionId: null,
-    insurancePolicyId: null, refundForTransactionId: null, advanceTaxFy: null,
+    type: 'INCOME', transferPairId: null, sipTransactionId: null,
+    insurancePolicyId: null, refundForTransactionId: null, advanceTaxFy: null, ...notInvested(),
   },
 };
 
@@ -449,13 +449,13 @@ export type NewTransactionInput = {
   insurancePolicyId?: string; // Linked policy premium payment; remains an EXPENSE
   subscriptionId?: string; // Linked subscription charge; remains an EXPENSE
   refundForTransactionId?: string; // Linked refund income for a previous EXPENSE
-  assetLink?: { kind: AssetLinkKind; id: string }; // Linked holding (EXPENSE only): invested, not spent
+  assetLink?: { kind: AssetLinkKind; id: string }; // Linked holding (EXPENSE = invested, INCOME = capital returned)
 };
 
 function assertValidAssetLinkInput(data: NewTransactionInput) {
   if (!data.assetLink) return;
-  if (data.type !== 'EXPENSE') {
-    throw AppError.badRequest('Only outgoing expense transactions can be linked to an investment');
+  if (data.type !== 'EXPENSE' && data.type !== 'INCOME') {
+    throw AppError.badRequest('Only expense or income transactions can be linked to an investment');
   }
   if (data.loanId || data.insurancePolicyId || data.subscriptionId || data.refundForTransactionId) {
     throw AppError.badRequest('Transaction cannot be linked to both an investment and another link');
@@ -889,10 +889,10 @@ export async function updateTransaction(
       // A paired leg is stored as EXPENSE/INCOME but is half of a transfer, which is
       // never categorized (createTransaction and convertTransactionToTransfer agree).
       if (original.transferPairId) throw AppError.badRequest('Transfers cannot be categorized');
-      // Invested, not spent: it never reaches a budget, and the link cleared its category.
-      // (Leaving EXPENSE drops the link, below, so the new type may take one.)
-      if (!typeChanged && assetLinkOf(original)) {
-        throw AppError.badRequest('A payment into an investment takes no category. Remove the link first.');
+      // Invested or capital back: never reaches a budget, and the link cleared its category.
+      // (Only changing to TRANSFER drops the link, below; EXPENSE <-> INCOME preserves it.)
+      if (!(typeChanged && data.type === 'TRANSFER') && assetLinkOf(original)) {
+        throw AppError.badRequest('An investment-linked transaction takes no category. Remove the link first.');
       }
       await assertCategoryMatchesTransactionType(effectiveCategoryId, effectiveType, ptx);
     }
@@ -980,8 +980,9 @@ export async function updateTransaction(
         loanId: typeChanged && data.type !== 'EXPENSE' ? null : undefined,
         subscriptionId: typeChanged && data.type !== 'EXPENSE' ? null : undefined,
         advanceTaxFy: typeChanged && data.type !== 'EXPENSE' ? null : undefined,
-        // A payment into a holding is outgoing too: income can't be one.
-        ...(typeChanged && data.type !== 'EXPENSE' ? clearedAssetLinks() : {}),
+        // Both EXPENSE (paid in) and INCOME (capital back) can stay linked to a holding;
+        // only converting to TRANSFER clears the holding link.
+        ...(typeChanged && data.type === 'TRANSFER' ? clearedAssetLinks() : {}),
         refundForTransactionId: typeChanged && data.type !== 'INCOME' ? null : undefined,
         bankAccountId: cashAccountNewlyLinked ? cashResolvedBankAccountId : (cashAccountUnlinking ? null : undefined),
         balanceSupersededByAnchor: cashAccountUnlinking ? false : undefined,
@@ -1729,7 +1730,7 @@ function assetLinkBlocker(row: {
   if (row.subscriptionId) return 'Subscription charges cannot be linked to an investment';
   if (row.advanceTaxFy) return 'Advance tax transactions cannot be linked to an investment';
   if (row.refundForTransactionId) return 'Refund transactions cannot be linked to an investment';
-  if (row.type !== 'EXPENSE') return 'Only outgoing expense transactions can be linked to an investment';
+  if (row.type !== 'EXPENSE' && row.type !== 'INCOME') return 'Only expense or income transactions can be linked to an investment';
   if (refundCount > 0) return 'Transactions with refunds cannot be linked to an investment';
   return null;
 }
@@ -2004,7 +2005,7 @@ export interface LinkAssetResult {
     notFound: number;
     /** Already linked to this exact holding. */
     alreadyLinked: number;
-    /** Not a plain expense: income, a transfer, a SIP, a loan EMI, a premium, a subscription, a refund, or refunded. */
+    /** Not a plain expense or income: a transfer, a SIP, a loan EMI, a premium, a subscription, a refund, or refunded. */
     notEligible: number;
     /** The row's owner does not hold (or co-own, for a property) this holding. */
     notOwned: number;
@@ -2162,17 +2163,21 @@ export async function updateTransactionRefundLink(
   data: { refundForTransactionId: string },
 ) {
   return prisma.$transaction(async (ptx) => {
+    // Lock both rows in deterministic order so a concurrent holding/transfer link on
+    // either row serializes cleanly without deadlock.
+    const lockIds = [...new Set([transactionId, data.refundForTransactionId])].sort();
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ANY(${lockIds}) ORDER BY id FOR UPDATE`;
+
     const refund = await ptx.transaction.findUnique({ where: { id: transactionId } });
     if (!refund || refund.deletedAt) throw AppError.notFound('Transaction');
     if (requesterRole !== 'ADMIN' && refund.userId !== requesterId) throw AppError.forbidden();
     if (refund.transferPairId) throw AppError.badRequest('Transfer transactions cannot be linked as refunds');
     if (refund.sipId || refund.sipTransactionId) throw AppError.badRequest('SIP transactions cannot be linked as refunds');
     if (refund.insurancePolicyId) throw AppError.badRequest('Policy-linked transactions cannot be linked as refunds');
+    if (assetLinkOf(refund)) throw AppError.badRequest('Investment-linked transactions cannot be linked as refunds');
     if (refund.type !== 'INCOME') throw AppError.badRequest('Only incoming transactions can be linked as refunds');
     if (refund.id === data.refundForTransactionId) throw AppError.badRequest('A transaction cannot refund itself');
 
-    // The original is locked like every link path locks its row (see the create path).
-    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${data.refundForTransactionId} FOR UPDATE`;
     const originalExpense = await ptx.transaction.findFirst({
       where: { id: data.refundForTransactionId, userId: refund.userId, deletedAt: null, type: 'EXPENSE' },
       select: { id: true, transferPairId: true, sipId: true, sipTransactionId: true, advanceTaxFy: true, ...ASSET_LINK_SELECT },

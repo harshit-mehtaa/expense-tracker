@@ -32,30 +32,35 @@ A production-grade, Docker-based, locally-hosted Family Finance Management Syste
   Bulk linking skips rows already on another loan; move those one at a time.
   Removing a co-borrower unlinks the EMIs they paid (except a prepayment's own payment),
   since a payment can only be linked to a loan its payer holds; the save says how many.
-- **Investment links** — Link an expense to something you hold: an investment (a lump-sum
-  fund, shares, PPF, NPS…), a fixed or recurring deposit, gold or a property ("Mark as… →
-  Investment or deposit"), one at a time or in bulk from the Transactions selection bar
-  (moves from another holding are allowed). The dialog also suggests the holding from the
-  merchant's history, or by matching an active RD's monthly instalment or FD's principal.
-  It then counts as invested, not spending: it leaves budgets and
-  spending reports and shows under "Invested" with your SIPs. It needs no category (linking
-  clears one), and it never changes the holding's own figures. Matured, broken and sold
-  holdings can still take a link. Recurring expense rules can also link to a holding so
-  scheduled and "Run now" transactions are linked automatically (and skip category rules).
-  Removing a co-owner from a property unlinks the payments and recurring rules they made
-  into it, and the save says how many. Deleting a holding keeps its payments and recurring
-  rules but clears their link, so the delete warns first when payments or rules are linked
-  to it. Since invested money was never spent, a refund can't be tied to a SIP or holding
-  payment, and none offsets spending.
+- **Investment links** — Link an expense **or income** transaction to something you hold:
+  an investment (a lump-sum fund, shares, PPF, NPS…), a fixed or recurring deposit, gold
+  or a property ("Mark as… → Investment or deposit" for expenses, or "Mark as… → Capital
+  returned" for redemptions, FD/RD maturities and sale proceeds), one at a time or in bulk
+  from the Transactions selection bar (moves from another holding are allowed). The dialog
+  also suggests the holding from the merchant's history, or (for expenses) by matching an
+  active RD's monthly instalment or FD's principal. Expenses count as invested, not
+  spending (showing under "Invested" with your SIPs); linked income counts as capital
+  returned, not income (excluded from P&L, cash-flow and income totals). Neither needs a
+  category (linking clears one), and neither changes the holding's own figures. Matured,
+  broken and sold holdings can still take a link. Recurring expense rules can also link to
+  a holding so scheduled and "Run now" transactions are linked automatically (and skip
+  category rules). Removing a co-owner from a property unlinks the transactions and
+  recurring rules they made on it, and the save says how many. Deleting a holding keeps
+  its transactions and recurring rules but clears their link, so the delete warns first
+  when transactions or rules are linked to it. Since invested money was never spent and
+  returned capital is not a refund, holding-linked rows can't be tied to refunds.
 - **Linked payments** — Reports lists, per loan, SIP, investment, deposit, gold holding,
-  property, insurance policy and subscription, how many payments are linked to it in the FY
-  and their total (a loan also shows what was prepaid). Click a row to see exactly those
-  payments in Transactions. A payment linked to a SIP, loan, policy or holding needs no
-  category, and category rules don't put one on a loan payment or premium; uncategorized
-  EMIs and premiums are reported under "Loan payments" and "Insurance premiums", not
-  "Uncategorised". Subscriptions still need one. The CSV export names what each payment
-  pays in a "LinkedTo" column ("Fixed deposit · SBI", "Loan · HDFC Bank"…) and any
-  subscription in a "Subscription" column, both after the existing columns.
+  property, insurance policy and subscription, how many transactions are linked to it in
+  the FY and their total (a loan also shows what was prepaid; holdings with returned
+  capital also show `+₹… back` for the FY and all-time `Lifetime net`). Click a row to
+  see exactly those transactions in Transactions (where holdings with capital returned
+  show paid in, back and net in the summary strip). A payment linked to a SIP, loan,
+  policy or holding needs no category, and category rules don't put one on a loan payment
+  or premium; uncategorized EMIs and premiums are reported under "Loan payments" and
+  "Insurance premiums", not "Uncategorised". Subscriptions still need one. The CSV export
+  names what each payment pays in a "LinkedTo" column ("Fixed deposit · SBI",
+  "Loan · HDFC Bank"…) and any subscription in a "Subscription" column, both after the
+  existing columns.
 - **Refunds** — Mark a credit as the refund of an earlier expense, or link a credit to an
   expense from the expense. The pickers search all your transactions on the server, so an
   expense from years ago can still be found, and only list rows that side of a refund can

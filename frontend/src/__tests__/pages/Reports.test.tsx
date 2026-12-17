@@ -118,6 +118,19 @@ describe('Reports page — smoke', () => {
     expect(screen.queryByRole('combobox', { name: /accounts/i })).toBeNull();
   });
 
+  it('notes capital returned from holdings on the Invested tile when assetReturned > 0', async () => {
+    renderPage(<ReportsPage />, {
+      route: '/reports',
+      handlers: [
+        http.get(url('/dashboard/flow-breakdown'), () => HttpResponse.json({ data: { ...FLOW, assetReturned: 550000 } })),
+        ...reportHandlers(),
+      ],
+    });
+    await ready();
+    const glance = screen.getByRole('region', { name: 'Year at a glance' });
+    expect(await within(glance).findByText('₹5.5L returned from holdings')).toBeInTheDocument();
+  });
+
   it('keeps the FY select focused while a new FY loads, with the old figures dimmed and busy', async () => {
     const user = userEvent.setup();
     let release: () => void = () => {};

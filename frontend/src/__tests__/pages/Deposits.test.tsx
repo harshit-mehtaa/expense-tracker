@@ -145,7 +145,7 @@ describe('Deposits panel — your deposits', () => {
     await user.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Delete' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete HDFC Bank FD?' });
     expect(asked).toBe('?kind=FIXED_DEPOSIT&id=fd-1');
-    expect(dialog).toHaveTextContent('3 linked payments will count as spending again');
+    expect(dialog).toHaveTextContent('3 linked transactions will count as spending or income again');
     expect(deleted).toBe('');
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deleted).toBe('fd-1'));

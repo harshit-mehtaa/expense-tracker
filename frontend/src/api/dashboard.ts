@@ -103,6 +103,8 @@ export interface FlowBreakdown {
   sipInvested: number;
   /** Paid into an investment, deposit, gold or property: invested, not spent. */
   assetInvested: number;
+  /** Returned from an investment, deposit, gold or property: capital back, not counted as income. */
+  assetReturned?: number;
 }
 
 export async function fetchFlowBreakdown(
@@ -130,6 +132,14 @@ export interface LinkedPaymentItem {
   total: number;
   /** Loans only: the prepayments among (or beside) those payments. */
   prepaid: number | null;
+  /** Holdings only: capital returned (INCOME rows linked to the holding) in the range; null for non-holdings. */
+  returned?: number | null;
+  /** Holdings only: all-time linked EXPENSE sum for the viewed scope; null for non-holdings. */
+  lifetimePaid?: number | null;
+  /** Holdings only: all-time linked INCOME sum for the viewed scope; null for non-holdings. */
+  lifetimeReturned?: number | null;
+  /** Holdings only: lifetimeReturned − lifetimePaid; null for non-holdings. */
+  lifetimeNet?: number | null;
 }
 
 /** GET /dashboard/linked-payments: per loan, SIP, policy and subscription, the FY's payments. */
@@ -141,6 +151,10 @@ export async function fetchLinkedPayments(opts: { fy: string; targetUserId?: str
     ...item,
     total: Number(item.total),
     prepaid: item.prepaid == null ? null : Number(item.prepaid),
+    returned: item.returned == null ? null : Number(item.returned),
+    lifetimePaid: item.lifetimePaid == null ? null : Number(item.lifetimePaid),
+    lifetimeReturned: item.lifetimeReturned == null ? null : Number(item.lifetimeReturned),
+    lifetimeNet: item.lifetimeNet == null ? null : Number(item.lifetimeNet),
   }));
 }
 

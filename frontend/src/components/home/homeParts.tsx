@@ -41,7 +41,7 @@ export function Amount({ v, short, signed, tone, className }: {
 }) {
   const abs = Math.abs(v);
   const body = short ? formatINRHeadline(abs) : `₹${formatINRWhole(abs)}`;
-  const sign = v < 0 && abs >= 0.5 ? '−' : signed && v > 0 ? '+' : '';
+  const sign = v < 0 && abs >= 0.5 ? '−' : signed && v > 0 && abs >= 0.5 ? '+' : '';
   const toneKey = tone === 'auto' ? (v > 0 ? 'in' : v < 0 ? 'out' : undefined) : tone;
   return (
     <span className={cn('whitespace-nowrap tabular-nums', toneKey && TONES[toneKey], className)} title={formatINR(v)}>

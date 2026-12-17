@@ -2803,7 +2803,7 @@ describe('Transactions page — holding links', () => {
     expect(await screen.findByText('Could not remove the link')).toBeInTheDocument();
   });
 
-  it('its Edit dialog takes no category while it stays an expense, and saves without one', async () => {
+  it('its Edit dialog takes no category for EXPENSE or INCOME while holding-linked, and saves without one', async () => {
     const user = userEvent.setup();
     let body: any;
     setup([INVESTED], [http.put(url('/transactions/tx-3'), async ({ request }) => {
@@ -2814,14 +2814,56 @@ describe('Transactions page — holding links', () => {
     await user.click(within(pane).getByRole('button', { name: 'Edit transaction' }));
     const dialog = (await screen.findByRole('heading', { name: 'Edit Transaction' })).closest('[role="dialog"]') as HTMLElement;
     expect(within(dialog).getByText('Invested · no category')).toBeInTheDocument();
-    // Turned into income it loses the link, so a category is offered again.
+    // Turned into income it keeps the holding link as capital returned, still taking no category.
     const type = within(dialog).getByDisplayValue('Expense');
     await user.selectOptions(type, 'INCOME');
-    expect(within(dialog).queryByText('Invested · no category')).toBeNull();
+    expect(within(dialog).getByText('Capital returned · no category')).toBeInTheDocument();
     await user.selectOptions(type, 'EXPENSE');
     await user.click(within(dialog).getByRole('button', { name: /save changes/i }));
     await waitFor(() => expect(body).toBeDefined());
     expect(body.categoryId ?? null).toBeNull();
+  });
+
+  it('links an INCOME transaction as capital returned and shows capital-back labels in detail pane', async () => {
+    const user = userEvent.setup();
+    const MATURITY = {
+      ...TX, id: 'tx-mat', type: 'INCOME', description: 'HDFC FD Maturity', amount: 550000, categoryId: null, category: null,
+    };
+    const LINKED_MATURITY = { ...MATURITY, fixedDepositId: 'fd-1', fixedDeposit: { id: 'fd-1', bankName: 'HDFC Bank' } };
+    let linkedBody: any;
+    let current = MATURITY;
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        http.get(url('/transactions'), () => HttpResponse.json({ data: [current], pagination: { ...PAGINATION, total: 1 } })),
+        http.get(url('/transactions/tx-mat/asset-link-options'), () => HttpResponse.json({
+          data: {
+            INVESTMENT: [],
+            FIXED_DEPOSIT: [{ id: 'fd-1', name: 'HDFC Bank', detail: '₹5,00,000 deposit', closed: true }],
+            RECURRING_DEPOSIT: [],
+            GOLD: [],
+            REAL_ESTATE: [],
+          },
+        })),
+        http.put(url('/transactions/tx-mat/asset-link'), async ({ request }) => {
+          linkedBody = await request.json();
+          current = LINKED_MATURITY;
+          return HttpResponse.json({ data: LINKED_MATURITY });
+        }),
+        ...txHandlers({ transactions: [MATURITY] }),
+      ],
+    });
+    const pane = await openDetails(user, 'HDFC FD Maturity');
+    await user.click(within(pane).getByRole('button', { name: /^Capital returned/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Link to an investment' });
+    expect(within(dialog).getByText(/Counts as capital returned, not income/)).toBeInTheDocument();
+    await user.selectOptions(within(dialog).getByLabelText('Kind'), 'FIXED_DEPOSIT');
+    await user.selectOptions(within(dialog).getByLabelText('Holding'), 'fd-1');
+    await user.click(within(dialog).getByRole('button', { name: 'Save Link' }));
+    await waitFor(() => expect(linkedBody).toEqual({ kind: 'FIXED_DEPOSIT', id: 'fd-1' }));
+    expect(await screen.findByText('Linked as capital returned')).toBeInTheDocument();
+    await waitFor(() => expect(within(pane).getByText('Capital returned · no category')).toBeInTheDocument());
+    expect(within(pane).getByText('Capital back: Fixed deposit · HDFC Bank')).toBeInTheDocument();
   });
 
   it('bulk: a payment into a holding cannot be picked', async () => {
@@ -2957,7 +2999,7 @@ describe('Transactions page — holding links', () => {
 });
 
 describe('Transactions page — Reports drill-down to linked payments', () => {
-  function setup(route: InitialEntry, paid: number | null = 84000) {
+  function setup(route: InitialEntry, paid: number | null = 84000, returned: number | null = null) {
     const lists: URLSearchParams[] = [];
     const summaries: URLSearchParams[] = [];
     renderPage(<TransactionsPage />, {
@@ -2965,7 +3007,7 @@ describe('Transactions page — Reports drill-down to linked payments', () => {
       handlers: [
         http.get(url('/transactions/summary'), ({ request }) => {
           summaries.push(new URL(request.url).searchParams);
-          return HttpResponse.json({ data: { count: 2, spent: 84000, received: 0, paid, byDay: [] } });
+          return HttpResponse.json({ data: { count: 2, spent: 84000, received: 0, paid, returned, byDay: [] } });
         }),
         http.get(url('/transactions'), ({ request }) => {
           lists.push(new URL(request.url).searchParams);
@@ -3015,6 +3057,24 @@ describe('Transactions page — Reports drill-down to linked payments', () => {
     await screen.findByRole('button', { name: 'Showing payments to Policy only. Show all transactions' });
     expect(await screen.findByText(/ in$/)).toBeInTheDocument();
     expect(screen.queryByText(/ paid$/)).toBeNull();
+  });
+
+  it('shows paid in, back and net when a holding drill-down has capital returned', async () => {
+    setup({ pathname: '/transactions', search: '?fixedDepositId=fd-1', state: { linkLabel: 'Fixed deposit · HDFC Bank' } }, 500000, 550000);
+    await screen.findByRole('button', { name: 'Showing payments to Fixed deposit · HDFC Bank only. Show all transactions' });
+    expect(await screen.findByText(/paid in,/)).toBeInTheDocument();
+    expect(screen.getByText('₹5,00,000')).toBeInTheDocument();
+    expect(screen.getByText('₹5,50,000')).toBeInTheDocument();
+    expect(screen.getByText('+₹50,000')).toBeInTheDocument();
+  });
+
+  it('shows only "₹Y back" without ₹0 paid in or a bogus period net on an INCOME-only holding period', async () => {
+    setup({ pathname: '/transactions', search: '?fixedDepositId=fd-1', state: { linkLabel: 'Fixed deposit · HDFC Bank' } }, 0, 550000);
+    await screen.findByRole('button', { name: 'Showing payments to Fixed deposit · HDFC Bank only. Show all transactions' });
+    expect(await screen.findByText(/ back$/)).toBeInTheDocument();
+    expect(screen.getByText('₹5,50,000')).toBeInTheDocument();
+    expect(screen.queryByText(/paid in/)).toBeNull();
+    expect(screen.queryByText(/\(net/)).toBeNull();
   });
 });
 

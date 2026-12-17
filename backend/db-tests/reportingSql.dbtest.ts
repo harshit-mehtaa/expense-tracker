@@ -67,6 +67,15 @@ describe('Postgres raw-SQL reporting (getCashflow & getProfitAndLoss)', () => {
       createTransaction(user.id, { sipId: sip.id, amount: 10000, date: juneDate }),
     ]);
 
+    // 5 holding-linked INCOME credits (capital returned / maturity / sale) -> excluded from income
+    await Promise.all([
+      createTransaction(user.id, { type: TransactionType.INCOME, investmentId: inv.id, amount: 21000, date: juneDate }),
+      createTransaction(user.id, { type: TransactionType.INCOME, fixedDepositId: fd.id, amount: 22000, date: juneDate }),
+      createTransaction(user.id, { type: TransactionType.INCOME, recurringDepositId: rd.id, amount: 23000, date: juneDate }),
+      createTransaction(user.id, { type: TransactionType.INCOME, goldHoldingId: gold.id, amount: 24000, date: juneDate }),
+      createTransaction(user.id, { type: TransactionType.INCOME, realEstateId: prop.id, amount: 25000, date: juneDate }),
+    ]);
+
     // Refunds of INVESTED rows (all 5 holding types + SIP) -> 0 income, 0 expense offset
     await Promise.all([
       createTransaction(user.id, {

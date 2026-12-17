@@ -603,10 +603,22 @@ describe('suggestLinksForTransaction', () => {
       fdFind.mockResolvedValueOnce([]);
       expect(await suggestLinksForTransaction(row())).toEqual(NONE);
 
-      // INCOME skips all holding queries
+      // INCOME also receives holding suggestions (for repeated redemptions/maturities),
+      // while principal/instalment amount evidence stays EXPENSE-only.
       historyOf({ investmentId: 'inv-1' }, { investmentId: 'inv-1' });
-      expect(await suggestLinksForTransaction(row({ type: 'INCOME' }))).toEqual(NONE);
-      expect(invFind).toHaveBeenCalledTimes(1);
+      invFind.mockResolvedValueOnce([{ id: 'inv-1' }]);
+      expect((await suggestLinksForTransaction(row({ type: 'INCOME' }))).asset).toEqual({
+        kind: 'INVESTMENT', id: 'inv-1', count: 2, total: 2, reason: 'usual',
+      });
+      expect(invFind).toHaveBeenCalledTimes(2);
+
+      // INCOME amount matching FD principal does not trigger evidence
+      historyOf({ fixedDepositId: 'fd-1' }, { fixedDepositId: 'fd-2' });
+      fdFind.mockResolvedValueOnce([
+        { id: 'fd-1', principalAmount: new Prisma.Decimal('100000') },
+        { id: 'fd-2', principalAmount: new Prisma.Decimal('250000') },
+      ]);
+      expect((await suggestLinksForTransaction(row({ type: 'INCOME', amount: 250000 }))).asset).toBeNull();
     });
 
     it('uses RD monthlyInstallment and FD principalAmount as evidence, rejecting ties', async () => {

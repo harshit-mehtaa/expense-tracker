@@ -147,7 +147,7 @@ describe('updateTransactionAssetLink', () => {
     [{ insurancePolicyId: 'pol-1' }, 0, /Policy-linked/],
     [{ subscriptionId: 'sub-1' }, 0, /Subscription charges/],
     [{ refundForTransactionId: 'tx-0' }, 0, /Refund transactions/],
-    [{ type: 'INCOME' }, 0, /Only outgoing expense/],
+    [{ type: 'TRANSFER' }, 0, /Only expense or income/],
     [{}, 1, /with refunds/],
   ])('refuses a row that can\'t be one (%o, refunds %d)', async (patch, refunds, message) => {
     db.transaction.findUnique.mockResolvedValue({ ...ROW, ...patch });
@@ -155,6 +155,13 @@ describe('updateTransactionAssetLink', () => {
     await expect(updateTransactionAssetLink('tx-1', 'u1', 'MEMBER', { kind: 'INVESTMENT', id: 'investment-1' }))
       .rejects.toThrow(message);
     expect(db.transaction.update).not.toHaveBeenCalled();
+  });
+
+  it('allows linking an INCOME transaction (capital returned / maturity / sale) to a holding', async () => {
+    db.transaction.findUnique.mockResolvedValue({ ...ROW, type: 'INCOME', categoryId: 'cat-inc' });
+    const out = await updateTransactionAssetLink('tx-1', 'u1', 'MEMBER', { kind: 'FIXED_DEPOSIT', id: 'fixedDeposit-1' });
+    expect(out.fixedDepositId).toBe('fixedDeposit-1');
+    expect(out.categoryId).toBeNull();
   });
 });
 
@@ -318,14 +325,28 @@ describe('linkTransactionsToAsset (bulk)', () => {
     expect(db.transaction.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['tx-1'] } } }));
   });
 
+  it('bulk-links INCOME transactions (capital returned) and clears their categoryId', async () => {
+    db.fixedDeposit.findFirst.mockResolvedValue({ id: 'fd-1', userId: 'u1' });
+    const maturity = { ...ROW, id: 'tx-mat', type: 'INCOME', categoryId: 'cat-inc' };
+    db.transaction.findMany.mockResolvedValueOnce([maturity]).mockResolvedValueOnce([]);
+
+    const out = await linkTransactionsToAsset(['tx-mat'], { kind: 'FIXED_DEPOSIT', id: 'fd-1' }, 'u1', 'MEMBER');
+
+    expect(out).toEqual({ linked: 1, skipped: { notFound: 0, alreadyLinked: 0, notEligible: 0, notOwned: 0 } });
+    expect(db.transaction.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['tx-mat'] } },
+      data: expect.objectContaining({ ...CLEARED, fixedDepositId: 'fd-1', categoryId: null, categoryLearned: false }),
+    });
+  });
+
   it('skips missing, already-linked, ineligible (incl. refunded), and unowned rows, skipping updateMany when 0 eligible', async () => {
     db.fixedDeposit.findFirst.mockResolvedValue({ id: 'fd-1', userId: 'u1' });
     const already = { ...ROW, id: 'tx-1', fixedDepositId: 'fd-1' };
     const refundedRow = { ...ROW, id: 'tx-2' };
-    const income = { ...ROW, id: 'tx-3', type: 'INCOME' };
+    const transfer = { ...ROW, id: 'tx-3', type: 'TRANSFER' };
     const otherOwner = { ...ROW, id: 'tx-4', userId: 'u2' };
     db.transaction.findMany
-      .mockResolvedValueOnce([already, refundedRow, income, otherOwner])
+      .mockResolvedValueOnce([already, refundedRow, transfer, otherOwner])
       .mockResolvedValueOnce([{ refundForTransactionId: 'tx-2' }]);
 
     const out = await linkTransactionsToAsset(
@@ -402,12 +423,14 @@ describe('createTransaction with assetLink', () => {
     ]);
   });
 
-  it('refuses non-EXPENSE types (INCOME and TRANSFER), conflicting links, and unowned holdings', async () => {
-    await expect(createTransaction('u1', { ...base, type: 'INCOME', assetLink: { kind: 'GOLD', id: 'g-1' } }))
-      .rejects.toThrow(/Only outgoing expense/);
+  it('allows INCOME with assetLink and refuses TRANSFER, conflicting links, and unowned holdings', async () => {
+    await createTransaction('u1', { ...base, type: 'INCOME', assetLink: { kind: 'GOLD', id: 'goldHolding-1' } });
+    expect(db.transaction.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ type: 'INCOME', goldHoldingId: 'goldHolding-1', categoryId: undefined }),
+    }));
     await expect(createTransaction('u1', {
       ...base, type: 'TRANSFER', transferToAccountId: 'acct-2', assetLink: { kind: 'GOLD', id: 'g-1' },
-    })).rejects.toThrow(/Only outgoing expense/);
+    })).rejects.toThrow(/Only expense or income/);
     await expect(createTransaction('u1', { ...base, loanId: 'loan-1', assetLink: { kind: 'GOLD', id: 'g-1' } }))
       .rejects.toThrow(/cannot be linked to both/);
 
@@ -471,8 +494,18 @@ describe('refunds of an invested payment', () => {
     await expect(updateTransactionRefundLink('tx-r', 'u1', 'MEMBER', { refundForTransactionId: 'tx-1' }))
       .rejects.toThrow(/SIP and investment payments cannot be refunded/);
     expect(db.transaction.update).not.toHaveBeenCalled();
-    // The original is locked before it is checked, so it can't be linked meanwhile.
-    expect(db.$queryRaw.mock.calls[0][1]).toBe('tx-1');
+    // Both rows are locked in deterministic order before checks run.
+    expect(renderRawSql(db.$queryRaw.mock.calls[0])).toEqual({
+      sql: 'SELECT id FROM "Transaction" WHERE id = ANY($1) ORDER BY id FOR UPDATE',
+      values: [['tx-1', 'tx-r']],
+    });
+  });
+
+  it('refuses linking a holding-linked INCOME row as a refund', async () => {
+    db.transaction.findUnique.mockResolvedValueOnce({ ...refund, fixedDepositId: 'fd-1' });
+    await expect(updateTransactionRefundLink('tx-r', 'u1', 'MEMBER', { refundForTransactionId: 'tx-1' }))
+      .rejects.toThrow(/Investment-linked transactions cannot be linked as refunds/);
+    expect(db.transaction.update).not.toHaveBeenCalled();
   });
 });
 

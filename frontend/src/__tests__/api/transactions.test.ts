@@ -282,7 +282,7 @@ describe('describeLinkAssetResult', () => {
     expect(d1.title).toBe('Linked 3 transactions to HDFC FD · skipped 6');
     expect(d1.variant).toBe('warning');
     expect(d1.description).toBe(
-      'Skipped: 2 are already linked to it; 1 is not a plain expense (income, a transfer, a SIP, a loan, a premium, a subscription or a refund); '
+      'Skipped: 2 are already linked to it; 1 is not a plain expense or income (a transfer, a SIP, a loan, a premium, a subscription or a refund); '
       + '2 belong to a member who doesn\'t hold this; 1 no longer exists.',
     );
 
@@ -290,7 +290,7 @@ describe('describeLinkAssetResult', () => {
       linked: 0, skipped: { notFound: 2, alreadyLinked: 1, notEligible: 2, notOwned: 1 },
     }, 'SBI RD');
     expect(d2.description).toBe(
-      'Skipped: 1 is already linked to it; 2 are not plain expenses (income, a transfer, a SIP, a loan, a premium, a subscription or a refund); '
+      'Skipped: 1 is already linked to it; 2 are not plain expenses or income (a transfer, a SIP, a loan, a premium, a subscription or a refund); '
       + '1 belongs to a member who doesn\'t hold this; 2 no longer exist.',
     );
   });

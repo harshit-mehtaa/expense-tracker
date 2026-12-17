@@ -48,6 +48,7 @@ describe('getTransactionSummary', () => {
       spent: 170.3,
       received: 5000,
       paid: null,
+      returned: null,
       byDay: [
         { date: '2026-12-01', spent: 200.3 },
         { date: '2026-12-05', spent: -30 },
@@ -55,27 +56,29 @@ describe('getTransactionSummary', () => {
     });
   });
 
-  it('under a link filter, also says what was paid to the item: gross expenses, no transfers', async () => {
-    tx.count.mockResolvedValue(2);
+  it('under a link filter, says what was paid and returned: gross expenses and income, no transfers', async () => {
+    tx.count.mockResolvedValue(3);
     tx.findMany.mockResolvedValue([]);
     tx.aggregate
       .mockResolvedValueOnce({ _sum: { amount: null } }) // received
-      .mockResolvedValueOnce({ _sum: { amount: '20000.004' } }); // paid
-    const filters = { sipId: 'sip-1' };
+      .mockResolvedValueOnce({ _sum: { amount: '20000.004' } }) // paid
+      .mockResolvedValueOnce({ _sum: { amount: '22500.50' } }); // returned
+    const filters = { fixedDepositId: 'fd-1' };
 
     const out = await getTransactionSummary('m1', 'MEMBER', filters);
 
     const where = buildTransactionWhere('m1', 'MEMBER', filters);
     expect(tx.aggregate.mock.calls[1][0].where).toEqual({ AND: [where, { type: 'EXPENSE', transferPairId: null }] });
-    // A SIP debit is investing, not spending: "spent" stays 0 while "paid" carries it.
-    expect(out).toMatchObject({ count: 2, spent: 0, paid: 20000 });
+    expect(tx.aggregate.mock.calls[2][0].where).toEqual({ AND: [where, { type: 'INCOME', transferPairId: null }] });
+    expect(out).toMatchObject({ count: 3, spent: 0, paid: 20000, returned: 22500.5 });
   });
 
-  it.each([['loanId'], ['insurancePolicyId'], ['subscriptionId']])('computes paid under %s too', async (key) => {
+  it.each([['loanId'], ['insurancePolicyId'], ['subscriptionId']])('computes paid and returned under %s too', async (key) => {
     tx.findMany.mockResolvedValue([]);
     tx.aggregate.mockResolvedValue({ _sum: { amount: null } });
     const out = await getTransactionSummary('m1', 'MEMBER', { [key]: 'id-1' });
     expect(out.paid).toBe(0);
+    expect(out.returned).toBe(0);
   });
 
   it('reads the list\'s own where-clause, intersected with the reporting rules', async () => {

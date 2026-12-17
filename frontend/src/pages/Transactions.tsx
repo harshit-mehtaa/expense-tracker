@@ -31,7 +31,7 @@ import { OwnDataNote } from '@/components/shared/OwnDataNote';
 import { PageTabs, tabPanelProps, usePanelId } from '@/components/shared/PageTabs';
 import RecurringRulesPage from '@/pages/transactions/RecurringRules';
 import SubscriptionsPage from '@/pages/subscriptions/Subscriptions';
-import { formatINR } from '@/lib/indianFormat';
+import { formatINR, roundINR } from '@/lib/indianFormat';
 import { buildMemberColorMap } from '@/lib/memberAvatar';
 import { PAYMENT_MODES, PAYMENT_MODE_LABELS, paymentModeLabel } from '@/lib/paymentModes';
 import { formatAccountOption } from '@/lib/accountFormat';
@@ -416,9 +416,9 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
   const selectedType = watch('type');
   const selectedCategoryId = watch('categoryId') ?? '';
   const previousType = useRef(selectedType);
-  // A payment into a holding takes no category while it stays an expense (the server
-  // refuses one); turned into income it loses the link and may take one.
-  const invested = !!assetLinkOf(tx) && selectedType === 'EXPENSE' && !tx.categoryId;
+  // A holding-linked transaction (invested EXPENSE or capital-returned INCOME) takes no
+  // category in this dialog (both EXPENSE and INCOME keep the holding link on the server).
+  const invested = !!assetLinkOf(tx) && !tx.categoryId;
 
   // Reset categoryId only when the user actually changes type — a category only fits one
   // type. Switching back to the row's own type restores its category, so an accidental
@@ -524,7 +524,9 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
               <div className="col-span-2 space-y-1">
                 <Label htmlFor="tx-edit-categoryId">Category (optional)</Label>
                 {invested ? (
-                  <p id="tx-edit-categoryId" className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">Invested · no category</p>
+                  <p id="tx-edit-categoryId" className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                    {selectedType === 'INCOME' ? 'Capital returned · no category' : 'Invested · no category'}
+                  </p>
                 ) : (
                 <select id="tx-edit-categoryId" {...register('categoryId')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
                   <option value="">— Uncategorized —</option>
@@ -1795,7 +1797,7 @@ function linkedLines(tx: Transaction): string[] {
   if (tx.advanceTaxFy) return [`Advance tax: FY ${tx.advanceTaxFy}`];
   if (tx.refundForTransactionId) return [`Refund for: ${tx.refundForDescription ?? 'Original expense'}`];
   const holding = assetLinkLabel(tx);
-  return holding ? [`Invested: ${holding}`] : [];
+  return holding ? [`${tx.type === 'INCOME' ? 'Capital back' : 'Invested'}: ${holding}`] : [];
 }
 
 export default function TransactionsPage() {
@@ -1982,11 +1984,11 @@ export default function TransactionsPage() {
     && !tx.advanceTaxFy
     && !assetLinkOf(tx)
     && (tx.type === 'INCOME' || tx.type === 'EXPENSE');
-  // A payment into a holding: an expense with no other link and no refunds against it.
+  // A payment into (EXPENSE) or capital returned from (INCOME) a holding: plain row with no other link or refunds.
   const canManageAssetLink = (tx: Transaction) =>
     canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId
     && !tx.insurancePolicyId && !tx.loanId && !tx.subscriptionId && !tx.advanceTaxFy && !tx.refundForTransactionId
-    && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
+    && (tx.refundedAmount ?? 0) === 0 && (tx.type === 'EXPENSE' || tx.type === 'INCOME');
   // An advance tax payment: a plain expense with no other link and no refunds against it.
   const canManageAdvanceTaxLink = (tx: Transaction) =>
     canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId
@@ -2302,7 +2304,11 @@ export default function TransactionsPage() {
     if (canConvertToSIP(tx)) out.push({ key: 'sip', title: 'SIP investment', hint: 'Links to a fund; updates units', icon: <TrendingUp className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setConvertingSIPTx(tx) });
     if (canManageSIPLink(tx)) out.push({ key: 'sip', title: 'Change SIP link', hint: 'Move it to another SIP', icon: <TrendingUp className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setConvertingSIPTx(tx) });
     if (canManageLoanLink(tx)) out.push({ key: 'loan', title: tx.loanId ? 'Change loan link' : 'Loan EMI', hint: 'Records it against a loan', icon: <Landmark className="h-4 w-4" />, tone: 'bg-violet/[0.12] text-violet-ink', onSelect: () => setLinkingLoanTx(tx) });
-    if (canManageAssetLink(tx)) out.push({ key: 'asset', title: assetLinkOf(tx) ? 'Change investment link' : 'Investment or deposit', hint: 'Counts as invested, not spent', icon: <PiggyBank className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setLinkingAssetTx(tx) });
+    if (canManageAssetLink(tx)) {
+      out.push(tx.type === 'INCOME'
+        ? { key: 'asset', title: assetLinkOf(tx) ? 'Change investment link' : 'Capital returned', hint: 'Redemption, maturity or sale proceeds; not counted as income', icon: <PiggyBank className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setLinkingAssetTx(tx) }
+        : { key: 'asset', title: assetLinkOf(tx) ? 'Change investment link' : 'Investment or deposit', hint: 'Counts as invested, not spent', icon: <PiggyBank className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setLinkingAssetTx(tx) });
+    }
     if (canManagePolicyLink(tx)) out.push({ key: 'policy', title: tx.insurancePolicyId ? 'Change policy link' : 'Insurance premium', hint: 'Links to a policy and 80C/80D', icon: <Shield className="h-4 w-4" />, tone: 'bg-danger/[0.10] text-danger-ink', onSelect: () => setLinkingPolicyTx(tx) });
     if (canManageAdvanceTaxLink(tx)) out.push({ key: 'advance-tax', title: tx.advanceTaxFy ? 'Change advance tax FY' : 'Advance tax', hint: 'Counts toward advance tax paid for the FY', icon: <ReceiptText className="h-4 w-4" />, tone: 'bg-violet/[0.12] text-violet-ink', onSelect: () => setLinkingAdvanceTaxTx(tx) });
     if (canManageRefundLink(tx)) {
@@ -2634,7 +2640,21 @@ export default function TransactionsPage() {
                 {summary.count.toLocaleString('en-IN')} transaction{summary.count === 1 ? '' : 's'},{' '}
                 {filters.link && filters.types.length === 0 && summary.paid != null ? (
                   // What the Reports row showed: a SIP's debits are investing, so "spent" would read ₹0.
-                  <><Amount v={summary.paid} className="font-semibold text-foreground" /> paid</>
+                  // Holdings with returned capital only (e.g. cross-FY maturity) show "₹Y back" without a
+                  // misleading ₹0 paid in / bogus period net; mixed periods show paid in, back, and net.
+                  (summary.returned ?? 0) > 0 ? (
+                    summary.paid === 0 ? (
+                      <><Amount v={summary.returned!} className="font-semibold text-success-ink" /> back</>
+                    ) : (
+                      <>
+                        <Amount v={summary.paid} className="font-semibold text-foreground" /> paid in,{' '}
+                        <Amount v={summary.returned!} className="font-semibold text-success-ink" /> back{' '}
+                        (net <Amount v={roundINR(summary.returned! - summary.paid)} signed tone="auto" className="font-semibold" />)
+                      </>
+                    )
+                  ) : (
+                    <><Amount v={summary.paid} className="font-semibold text-foreground" /> paid</>
+                  )
                 ) : (
                   <>
                     <Amount v={summary.spent} className="font-semibold text-foreground" /> spent,{' '}

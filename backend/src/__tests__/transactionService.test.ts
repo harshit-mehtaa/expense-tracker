@@ -424,6 +424,7 @@ describe('getTransactions — uncategorized filter', () => {
       {
         type: 'INCOME', transferPairId: null, sipId: null, sipTransactionId: null,
         insurancePolicyId: null, refundForTransactionId: null, advanceTaxFy: null,
+        investmentId: null, fixedDepositId: null, recurringDepositId: null, goldHoldingId: null, realEstateId: null,
       },
     ]);
   });
@@ -2704,9 +2705,7 @@ describe('updateTransaction', () => {
 
     expect(txMock.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
-        type: 'INCOME', loanId: null, subscriptionId: null,
-        // A payment into a holding is outgoing too: all five holding links are dropped.
-        investmentId: null, fixedDepositId: null, recurringDepositId: null, goldHoldingId: null, realEstateId: null,
+        type: 'INCOME', loanId: null, insurancePolicyId: null, subscriptionId: null, advanceTaxFy: null,
       }),
     }));
     expect(loanMock.update).not.toHaveBeenCalled();
@@ -2767,14 +2766,28 @@ describe('updateTransaction', () => {
     expect(txMock.update).toHaveBeenCalled();
   });
 
-  it('a holding payment that stops being an expense loses the link and may take a category', async () => {
-    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, type: 'EXPENSE', amount: 1000, bankAccountId: null, categoryId: null, goldHoldingId: 'g-1' });
-    txMock.update.mockResolvedValue({ ...MOCK_TX, type: 'INCOME' });
+  it('preserves a holding link across EXPENSE <-> INCOME edits and still refuses a category, while TRANSFER clears it', async () => {
+    const linked = { ...MOCK_TX, type: 'EXPENSE', amount: 1000, bankAccountId: null, categoryId: null, goldHoldingId: 'g-1' };
+    txMock.findUnique.mockResolvedValue(linked);
 
-    await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'INCOME', categoryId: 'cat-income' });
+    // Flipping EXPENSE -> INCOME keeps the holding link, so setting a category is still refused
+    await expect(updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'INCOME', categoryId: 'cat-income' }))
+      .rejects.toThrow(/takes no category/);
 
+    // Flipping EXPENSE -> INCOME without category preserves the holding link
+    txMock.update.mockResolvedValue({ ...linked, type: 'INCOME' });
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'INCOME', categoryId: null });
     expect(txMock.update).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ type: 'INCOME', categoryId: 'cat-income', goldHoldingId: null }),
+      data: expect.objectContaining({ type: 'INCOME' }),
+    }));
+    expect(txMock.update.mock.calls[0][0].data).not.toHaveProperty('goldHoldingId');
+
+    // Flipping to TRANSFER clears the holding link
+    txMock.update.mockClear();
+    txMock.update.mockResolvedValue({ ...MOCK_TX, type: 'TRANSFER' });
+    await updateTransaction('tx-1', 'u1', 'MEMBER', { type: 'TRANSFER', categoryId: null });
+    expect(txMock.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ type: 'TRANSFER', categoryId: null, goldHoldingId: null }),
     }));
   });
 
