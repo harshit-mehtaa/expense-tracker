@@ -39,6 +39,10 @@ vi.mock('../config/prisma', () => {
     sIPTransaction: { findMany: vi.fn() },
     insurancePolicy: { findMany: vi.fn() },
     advanceTaxEvent: { findMany: vi.fn() },
+    taxProfile: { findUnique: vi.fn(), findMany: vi.fn() },
+    capitalGainEntry: { findMany: vi.fn() },
+    otherSourceIncome: { findMany: vi.fn() },
+    housePropertyDetail: { findMany: vi.fn() },
     subscription: { findMany: vi.fn() },
     // Assets not already represented by a RealEstate or GoldHolding row.
     asset: { findMany: vi.fn() },
@@ -116,6 +120,11 @@ function resetAllMocks() {
   sipMock.findMany.mockResolvedValue([]);
   insMock.findMany.mockResolvedValue([]);
   taxEventMock.findMany.mockResolvedValue([]);
+  (prisma as any).taxProfile.findMany.mockResolvedValue([]);
+  (prisma as any).taxProfile.findUnique.mockResolvedValue(null);
+  (prisma as any).capitalGainEntry.findMany.mockResolvedValue([]);
+  (prisma as any).otherSourceIncome.findMany.mockResolvedValue([]);
+  (prisma as any).housePropertyDetail.findMany.mockResolvedValue([]);
   subscriptionMock.findMany.mockResolvedValue([]);
   assetMock.findMany.mockResolvedValue([]);
   budgetMock.findMany.mockResolvedValue([]);
@@ -1324,15 +1333,73 @@ describe('getUpcomingAlerts', () => {
     expect(insAlert).toBeUndefined();
   });
 
-  it('AdvanceTax event due in 10 days → ADVANCE_TAX alert', async () => {
+  it('AdvanceTax event due in 10 days → ADVANCE_TAX alert when no tax profile exists yet', async () => {
     const dueDate = new Date('2025-04-25T12:00:00.000Z'); // 10 days from pinned
     taxEventMock.findMany.mockResolvedValue([{
-      id: 'tax-1', description: 'Q1 Advance Tax', dueDate,
+      id: 'tax-1', fyYear: '2025-26', percentageDue: 15, description: 'Q1 Advance Tax', dueDate,
     }]);
+    (prisma as any).taxProfile.findMany.mockResolvedValue([]);
+    txMock.groupBy.mockResolvedValue([]);
     const r = await getUpcomingAlerts('u1', 'MEMBER');
     const alert = r.find((a: any) => a.type === 'ADVANCE_TAX');
     expect(alert).toBeDefined();
     expect(alert!.daysUntilDue).toBe(10);
+  });
+
+  it('AdvanceTax event suppressed when every owing user has covered percentageDue, kept otherwise', async () => {
+    const dueDate = new Date('2025-04-25T12:00:00.000Z');
+    taxEventMock.findMany.mockResolvedValue([
+      { id: 'tax-q1', fyYear: '2025-26', percentageDue: 15, description: 'Q1 Advance Tax', dueDate },
+      { id: 'tax-q2', fyYear: '2025-26', percentageDue: 45, description: 'Q2 Advance Tax', dueDate },
+    ]);
+    // u1 owes 100k via estimatedTaxLiability (paid 20k linked -> covers Q1 15k, not Q2 45k)
+    // u2 has salary only (no estimate) -> computes via getTaxSummary (OLD regime tax > 10k, TDS 0, manual 50k covers Q1 & Q2)
+    // u3 has 0 salary and no estimate -> ignored (beyondTds = 0)
+    (prisma as any).taxProfile.findMany.mockResolvedValue([
+      { userId: 'u1', estimatedTaxLiability: '100000', grossSalary: null, taxPaidTds: '0', taxPaidAdvance: null },
+      { userId: 'u2', estimatedTaxLiability: null, grossSalary: '1500000', taxPaidTds: '0', taxPaidAdvance: '200000' },
+      { userId: 'u3', estimatedTaxLiability: null, grossSalary: null, taxPaidTds: null, taxPaidAdvance: null },
+    ]);
+    (prisma as any).taxProfile.findUnique.mockResolvedValue({
+      userId: 'u2', fyYear: '2025-26', regime: 'NEW', grossSalary: '1500000', taxPaidTds: '0', taxPaidAdvance: '200000',
+    });
+    txMock.groupBy.mockResolvedValue([{ userId: 'u1', _sum: { amount: '20000' } }]);
+    txMock.aggregate.mockResolvedValue({ _sum: { amount: null } });
+
+    const r = await getUpcomingAlerts('admin-1', 'ADMIN');
+    expect(r.find((a: any) => a.entityId === 'tax-q1')).toBeUndefined();
+    expect(r.find((a: any) => a.entityId === 'tax-q2')).toBeDefined();
+
+    // Also cover OLD regime branch + missing totalsByUser entry (paid defaults to 0)
+    (prisma as any).taxProfile.findMany.mockResolvedValueOnce([
+      { userId: 'u2', estimatedTaxLiability: null, grossSalary: '1500000', taxPaidTds: '0', taxPaidAdvance: null },
+    ]).mockResolvedValueOnce([]);
+    (prisma as any).taxProfile.findUnique.mockResolvedValueOnce({
+      userId: 'u2', fyYear: '2025-26', regime: 'OLD', grossSalary: '1500000', taxPaidTds: '0', taxPaidAdvance: null,
+    });
+    txMock.groupBy.mockResolvedValueOnce([]);
+    const r2 = await getUpcomingAlerts('u2', 'MEMBER');
+    expect(r2.find((a: any) => a.entityId === 'tax-q1')).toBeDefined();
+
+    // Unestimated non-salary ITR-2 income (e.g. capital gains without estimatedTaxLiability)
+    // must NOT suppress the reminder even when salary-only advance tax is covered.
+    (prisma as any).taxProfile.findMany.mockResolvedValue([
+      { userId: 'u1', estimatedTaxLiability: '100000', grossSalary: null, taxPaidTds: '0', taxPaidAdvance: '100000' },
+    ]);
+    (prisma as any).capitalGainEntry.findMany.mockResolvedValueOnce([{ userId: 'u1' }, { userId: 'u2' }]);
+    (prisma as any).otherSourceIncome.findMany.mockResolvedValueOnce([{ userId: 'u1' }]);
+    (prisma as any).housePropertyDetail.findMany.mockResolvedValueOnce([{ userId: 'u1' }]);
+    txMock.groupBy.mockResolvedValue([]);
+    const r3 = await getUpcomingAlerts('admin-1', 'ADMIN');
+    expect(r3.find((a: any) => a.entityId === 'tax-q1')).toBeDefined();
+
+    // A member with linked advance tax but no salary/estimate also keeps the reminder visible.
+    (prisma as any).taxProfile.findMany.mockResolvedValue([
+      { userId: 'u1', estimatedTaxLiability: '100000', grossSalary: null, taxPaidTds: '0', taxPaidAdvance: '100000' },
+    ]);
+    txMock.groupBy.mockResolvedValue([{ userId: 'u4', _sum: { amount: '25000' } }]);
+    const r4 = await getUpcomingAlerts('admin-1', 'ADMIN');
+    expect(r4.find((a: any) => a.entityId === 'tax-q1')).toBeDefined();
   });
 
   it('ADMIN role: budget alerts section skipped entirely', async () => {

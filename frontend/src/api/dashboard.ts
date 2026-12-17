@@ -116,7 +116,7 @@ export async function fetchFlowBreakdown(
   return res.data.data;
 }
 
-export type LinkedPaymentKind = 'LOAN' | 'SIP' | 'INSURANCE' | 'SUBSCRIPTION' | AssetLinkKind;
+export type LinkedPaymentKind = 'LOAN' | 'SIP' | 'INSURANCE' | 'ADVANCE_TAX' | 'SUBSCRIPTION' | AssetLinkKind;
 
 /** Mirrors moneyFlowService.getLinkedPayments' item: one linked thing and what it was paid. */
 export interface LinkedPaymentItem {
@@ -254,8 +254,8 @@ export async function fetchTrialBalance(fy?: string, targetUserId?: string): Pro
 export interface SpendingByCategoryRow {
   categoryId: string | null;
   category: { id: string; name: string } | null;
-  /** An uncategorized loan EMI or premium: named by what it pays ("Loan payments"), not "Uncategorized". */
-  link?: 'LOAN' | 'INSURANCE';
+  /** An uncategorized loan EMI, premium, or advance tax row: named by what it pays, not "Uncategorized". */
+  link?: 'LOAN' | 'INSURANCE' | 'ADVANCE_TAX';
   categoryName?: string;
   total: number;
 }

@@ -13,7 +13,11 @@ A production-grade, Docker-based, locally-hosted Family Finance Management Syste
   and recent transactions, for the whole family or one member. The budget ring paces
   spending in categories with a monthly budget against those budgets; quarterly and yearly
   budgets and unbudgeted spending stay on the Budgets page
-- **Tax Centre** — 80C/80D tracker, HRA calculator, advance tax calendar, Old vs New Regime comparison
+- **Tax Centre** — 80C/80D tracker, HRA calculator, advance tax calendar, Old vs New Regime comparison.
+  Advance tax can be recorded on the Tax Profile ("Mark paid" / profile form) or by marking
+  bank expense transactions as **Advance tax** for an FY ("Mark as… → Advance tax"); both
+  paths reconcile per member via `max(manual, linked)` with no double-counting, and Home's
+  FY timeline, Tax Centre, Reports, and upcoming reminders all reflect the reconciled total.
 - **Bank Statement Import** — CSV import for HDFC, SBI, ICICI, Axis, Kotak with duplicate detection
 - **FD/RD Management** — Fixed and Recurring Deposits with maturity calculators
 - **SIP Tracker** — Mutual Fund SIPs with XIRR calculation

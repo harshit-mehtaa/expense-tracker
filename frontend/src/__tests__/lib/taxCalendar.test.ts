@@ -72,6 +72,16 @@ describe('buildTaxCalendar', () => {
     expect(rows.find((r) => r.id === 'advance-Q4-u-asha')!.note).toBe('₹40,000 · salary only so far');
   });
 
+  it('mentions advance tax on record in not-needed and unknown calendar notes', () => {
+    const notNeeded = advanceTaxPlan({ fy: '2026-27', tax: 5000, tds: 0, advancePaid: 25000, today });
+    const r1 = buildTaxCalendar({ fy: '2026-27', today, advance: [{ name: 'Asha', personId: 'u-asha', plan: notNeeded }], oldRegimeNames: [] });
+    expect(r1.find((r) => r.id === 'advance-Q1')!.note).toContain('₹25,000 on record');
+
+    const unknown = advanceTaxPlan({ fy: '2026-27', tax: 0, tds: 0, advancePaid: 30000, today, partial: true });
+    const r2 = buildTaxCalendar({ fy: '2026-27', today, advance: [{ name: 'Asha', personId: 'u-asha', isSelf: true, plan: unknown }], oldRegimeNames: [] });
+    expect(r2.find((r) => r.id === 'advance-Q3-u-asha')!.note).toContain('₹30,000 on record');
+  });
+
   it('only asks for proofs and tax-saving payments from someone on the old regime', () => {
     const none = buildTaxCalendar({ fy: '2026-27', today, advance: [], oldRegimeNames: [] });
     expect(none.find((r) => r.id === 'proofs')?.status).toBe('not-needed');

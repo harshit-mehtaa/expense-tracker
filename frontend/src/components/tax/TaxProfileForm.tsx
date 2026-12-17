@@ -118,6 +118,12 @@ export function TaxProfileForm({ fy, target, onSaved }: {
     queryFn: () => taxApi.getProfile(fy, target),
   });
 
+  const { data: summary } = useQuery({
+    queryKey: summaryKey(fy, target),
+    queryFn: () => taxApi.getSummary(fy, target) as Promise<{ advanceTax?: { linked: number } }>,
+  });
+  const linkedAdvanceTax = summary?.advanceTax?.linked ?? 0;
+
   const { data: tracker80C } = useQuery({
     queryKey: ['tax-80c', fy, target],
     queryFn: () => taxApi.get80CTracker(fy, target),
@@ -154,6 +160,7 @@ export function TaxProfileForm({ fy, target, onSaved }: {
     onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: summaryKey(fy, target) });
       qc.invalidateQueries({ queryKey: profileKey(fy, target) });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
       // Adopts the authoritative saved values immediately rather than waiting on the
       // invalidated query's own refetch round trip.
       reset(toProfileFormValues(saved));
@@ -266,6 +273,11 @@ export function TaxProfileForm({ fy, target, onSaved }: {
         <div className="space-y-1">
           <Label htmlFor="tax-advance">Advance tax paid (₹)</Label>
           <Input id="tax-advance" {...register('taxPaidAdvance')} type="number" />
+          {linkedAdvanceTax > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Linked from transactions: ₹{linkedAdvanceTax.toLocaleString('en-IN')} (the higher of this field and linked transactions is counted).
+            </p>
+          )}
         </div>
         <div className="space-y-1">
           <Label htmlFor="tax-self-assessment">Self-assessment tax paid (₹)</Label>

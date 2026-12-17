@@ -3893,4 +3893,81 @@ describe('Transactions page — stat tiles', () => {
     await screen.findAllByText('Grocery run');
     expect(screen.queryByRole('button', { name: /^Needs a category/ })).toBeNull();
   });
+
+  it('links, updates FY, and unlinks an expense as advance tax, and supports ?advanceTaxFy= drill-down', async () => {
+    const user = userEvent.setup();
+    const putBodies: unknown[] = [];
+    let deleteCalled = false;
+    const seenQuery: Array<{ fy: string | null; advanceTaxFy: string | null }> = [];
+    const challan = {
+      ...TX,
+      id: 'tx-challan',
+      description: 'ITNS 280 Challan',
+      amount: '24000.00',
+      categoryId: null,
+      category: null,
+      date: '2026-06-15T10:00:00.000Z',
+    };
+    let currentFy: string | null = null;
+
+    renderPage(<TransactionsPage />, {
+      route: '/transactions?advanceTaxFy=2026-27',
+      handlers: [
+        http.get(url('/transactions'), ({ request }) => {
+          const sp = new URL(request.url).searchParams;
+          seenQuery.push({ fy: sp.get('fy'), advanceTaxFy: sp.get('advanceTaxFy') });
+          return HttpResponse.json({
+            data: [{ ...challan, advanceTaxFy: currentFy }],
+            pagination: PAGINATION,
+          });
+        }),
+        http.put(url('/transactions/tx-challan/advance-tax-link'), async ({ request }) => {
+          const body = await request.json() as { fy: string };
+          putBodies.push(body);
+          currentFy = body.fy;
+          return HttpResponse.json({ data: { ...challan, advanceTaxFy: currentFy } });
+        }),
+        http.delete(url('/transactions/tx-challan/advance-tax-link'), () => {
+          deleteCalled = true;
+          currentFy = null;
+          return HttpResponse.json({ data: { ...challan, advanceTaxFy: null } });
+        }),
+        ...txHandlers().slice(1),
+      ],
+    });
+
+    // ?advanceTaxFy= drill-down omits date-range fy and shows the active filter chip.
+    await screen.findAllByText('ITNS 280 Challan');
+    expect(seenQuery.some((q) => q.advanceTaxFy === '2026-27' && q.fy === null)).toBe(true);
+    expect(screen.getByText('Advance tax · FY 2026-27')).toBeInTheDocument();
+
+    // Open detail pane and mark as advance tax; verify server error keeps modal open with alert,
+    // then switching FY clears the error and succeeds.
+    await user.click(screen.getAllByText('ITNS 280 Challan')[0]);
+    await user.click(await screen.findByRole('button', { name: 'Advance tax' }));
+    const dialog = await screen.findByRole('dialog', { name: /mark as advance tax/i });
+    expect(within(dialog).getByLabelText(/financial year/i)).toHaveValue('2026-27');
+
+    // First attempt fails -> inline error shown, dialog stays open
+    server.use(http.put(url('/transactions/tx-challan/advance-tax-link'), () =>
+      HttpResponse.json({ message: 'Server busy' }, { status: 500 }), { once: true }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save Link' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Server busy');
+
+    // Change FY clears error and saves cleanly
+    await user.selectOptions(within(dialog).getByLabelText(/financial year/i), '2025-26');
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    await user.selectOptions(within(dialog).getByLabelText(/financial year/i), '2026-27');
+    await user.click(within(dialog).getByRole('button', { name: 'Save Link' }));
+    await waitFor(() => expect(putBodies).toEqual([{ fy: '2026-27' }]));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /mark as advance tax/i })).toBeNull());
+
+    // Now linked: button changes to "Change advance tax FY", and Remove Link unlinks it.
+    await user.click(await screen.findByRole('button', { name: 'Change advance tax FY' }));
+    const editDialog = await screen.findByRole('dialog', { name: /change advance tax financial year/i });
+    expect(within(editDialog).getByText('Currently: Advance tax · FY 2026-27')).toBeInTheDocument();
+    await user.click(within(editDialog).getByRole('button', { name: 'Remove Link' }));
+    await waitFor(() => expect(deleteCalled).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /change advance tax financial year/i })).toBeNull());
+  });
 });

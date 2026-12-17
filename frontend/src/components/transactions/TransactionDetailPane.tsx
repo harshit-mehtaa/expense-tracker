@@ -35,9 +35,10 @@ export interface DetailTransaction extends AssetLinkFields {
   updatedAt?: string;
   importHash?: string | null;
   transferPairId?: string | null;
-  /** A loan EMI or a premium is labelled by what it pays, so its category is optional. */
+  /** A loan EMI, premium, or advance tax debit is labelled by what it pays, so its category is optional. */
   loanId?: string | null;
   insurancePolicyId?: string | null;
+  advanceTaxFy?: string | null;
 }
 
 /** One "Mark as" card: what the row can become, and the dialog that does it. */
@@ -237,8 +238,8 @@ export function TransactionDetailPane({
               disabled={!editable}
               className={cn(FIELD, 'mt-1.5 disabled:cursor-not-allowed disabled:opacity-70')}
             >
-              {/* A loan EMI or a premium is labelled by what it pays: a category is optional. */}
-              <option value="">{tx.loanId || tx.insurancePolicyId ? 'No category (optional)' : 'Needs a category'}</option>
+              {/* A loan EMI, premium, or advance tax debit is labelled by what it pays: a category is optional. */}
+              <option value="">{tx.loanId || tx.insurancePolicyId || tx.advanceTaxFy ? 'No category (optional)' : 'Needs a category'}</option>
               {options.map(({ category: c, depth }) => (
                 <option key={c.id} value={c.id}>{getCategoryTreeOptionLabel(c, depth)}</option>
               ))}

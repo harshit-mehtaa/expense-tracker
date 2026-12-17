@@ -29,7 +29,7 @@ describe('transactionLinks', () => {
       expect(list).toEqual(expect.arrayContaining(ASSET_LINK_COLUMNS));
     }
     expect(INVESTED_COLUMNS).toContain('sipId');
-    expect(NO_CATEGORY_LINK_COLUMNS).toEqual(expect.arrayContaining(['loanId', 'insurancePolicyId', 'sipId']));
+    expect(NO_CATEGORY_LINK_COLUMNS).toEqual(expect.arrayContaining(['loanId', 'insurancePolicyId', 'sipId', 'advanceTaxFy']));
     // A subscription charge still needs a category.
     expect(NO_CATEGORY_LINK_COLUMNS).not.toContain('subscriptionId');
   });

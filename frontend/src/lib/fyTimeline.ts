@@ -36,6 +36,9 @@ export interface TimelineQuarter {
   amount: number;
   status: QuarterStatus;
   daysLeft: number;
+  /** Multi-member owed state: how many owing earners have already covered this quarter. */
+  paidCount?: number;
+  owingCount?: number;
 }
 
 export interface TimelineAdvance {
@@ -44,8 +47,10 @@ export interface TimelineAdvance {
    * the people to count could not be read.
    */
   state: 'owed' | 'not-needed' | 'unknown';
-  /** Advance tax on record, of those who owe it. */
+  /** Advance tax on record: for owing earners when owed (unclamped), else across all plans. */
   paid: number;
+  /** When owed, advance tax recorded by members who do not themselves owe advance tax. */
+  otherPaid: number;
   /** The year's advance tax, of those who owe it. */
   total: number;
   /** Someone's plan covers salary only, so the figures may be low. */
@@ -117,6 +122,8 @@ function advanceOf(plans: AdvanceTaxPlan[], start: number, today: Date, unknownP
     const col = colOf(date);
     if (state !== 'owed') return { key: q.key, date, col, amount: 0, status: state, daysLeft };
     const statuses = owing.map((p) => p.instalments[i].status);
+    const paidCount = statuses.filter((x) => x === 'paid').length;
+    const owingCount = owing.length;
     let status: QuarterStatus;
     if (statuses.every((x) => x === 'paid')) status = 'paid';
     else if (daysLeft < 0) status = 'overdue';
@@ -126,11 +133,18 @@ function advanceOf(plans: AdvanceTaxPlan[], start: number, today: Date, unknownP
     const amount = status === 'paid'
       ? owing.reduce((t, p) => t + p.instalments[i].amount, 0)
       : owing.reduce((t, p) => t + stillOwed(p, i), 0);
-    return { key: q.key, date, col, amount, status, daysLeft };
+    return { key: q.key, date, col, amount, status, daysLeft, paidCount, owingCount };
   });
+  const paid = state === 'owed'
+    ? owing.reduce((t, p) => t + p.advancePaid, 0)
+    : plans.reduce((t, p) => t + p.advancePaid, 0);
+  const otherPaid = state === 'owed'
+    ? plans.filter((p) => !p.needed).reduce((t, p) => t + p.advancePaid, 0)
+    : 0;
   return {
     state,
-    paid: owing.reduce((t, p) => t + Math.min(p.advancePaid, p.beyondTds), 0),
+    paid,
+    otherPaid,
     total: owing.reduce((t, p) => t + p.beyondTds, 0),
     partial: state === 'owed' && partial,
     quarters,

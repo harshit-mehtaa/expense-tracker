@@ -6,7 +6,7 @@ import { AppError } from '../utils/AppError';
 import { ensureCashAccount, lockAccountsForBalanceWrite, reapplyStatementBalances, type StatementBalanceKept } from './accountService';
 import { resolveCategoryForTransaction } from './categoryRuleService';
 import { assertCategoryMatchesTransactionType } from './categoryService';
-import { anchorCutoff, formatISTDate, getFYRange, getISTDateBoundary } from '../utils/financialYear';
+import { anchorCutoff, formatISTDate, getFYRange, getISTDateBoundary, isValidFY } from '../utils/financialYear';
 import { makeImportHash } from './importService';
 import { buildPaginationArgs, processPaginationResult } from '../utils/pagination';
 import {
@@ -49,6 +49,7 @@ export interface TransactionFilters {
   recurringDepositId?: string;
   goldHoldingId?: string;
   realEstateId?: string;
+  advanceTaxFy?: string;
   /**
    * The refund pickers: `original`, the expenses a refund may be tied to; `refund`, the
    * credits not yet tied to one. Filtered here so the page limit counts only those.
@@ -58,14 +59,13 @@ export interface TransactionFilters {
 
 /**
  * What updateTransactionRefundLink accepts on each side: the original is a plain expense
- * that wasn't invested (a SIP or holding payment was never counted as spent), the refund
- * an unlinked credit that pays nothing else.
+ * that wasn't invested or advance tax, the refund an unlinked credit that pays nothing else.
  */
 const REFUNDABLE_WHERE: Record<'original' | 'refund', Prisma.TransactionWhereInput> = {
-  original: { type: 'EXPENSE', transferPairId: null, sipTransactionId: null, ...notInvested() },
+  original: { type: 'EXPENSE', transferPairId: null, sipTransactionId: null, advanceTaxFy: null, ...notInvested() },
   refund: {
     type: 'INCOME', transferPairId: null, sipId: null, sipTransactionId: null,
-    insurancePolicyId: null, refundForTransactionId: null,
+    insurancePolicyId: null, refundForTransactionId: null, advanceTaxFy: null,
   },
 };
 
@@ -180,6 +180,7 @@ async function findTransferCounterpartCandidates(
       insurancePolicyId: null,
       refundForTransactionId: null,
       loanId: null,
+      advanceTaxFy: null,
       ...clearedAssetLinks(),
     },
     select: {
@@ -672,7 +673,7 @@ export async function writeTransactionTx(
     await tx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${effectiveRefundForTransactionId} FOR UPDATE`;
     const originalExpense = await tx.transaction.findFirst({
       where: { id: effectiveRefundForTransactionId, userId, deletedAt: null, type: 'EXPENSE' },
-      select: { id: true, transferPairId: true, sipId: true, sipTransactionId: true, ...ASSET_LINK_SELECT },
+      select: { id: true, transferPairId: true, sipId: true, sipTransactionId: true, advanceTaxFy: true, ...ASSET_LINK_SELECT },
     });
     if (!originalExpense) throw AppError.notFound('Original expense transaction');
     if (originalExpense.transferPairId) throw AppError.badRequest('Transfer transactions cannot be refunded');
@@ -973,6 +974,7 @@ export async function updateTransaction(
         // A loan link is for outgoing payments only, like the policy link.
         loanId: typeChanged && data.type !== 'EXPENSE' ? null : undefined,
         subscriptionId: typeChanged && data.type !== 'EXPENSE' ? null : undefined,
+        advanceTaxFy: typeChanged && data.type !== 'EXPENSE' ? null : undefined,
         // A payment into a holding is outgoing too: income can't be one.
         ...(typeChanged && data.type !== 'EXPENSE' ? clearedAssetLinks() : {}),
         refundForTransactionId: typeChanged && data.type !== 'INCOME' ? null : undefined,
@@ -1213,6 +1215,7 @@ export async function convertTransactionToTransfer(
     if (original.sipId || original.sipTransactionId) throw AppError.badRequest('SIP transactions cannot be converted to transfers');
     if (assetLinkOf(original)) throw AppError.badRequest('Investment-linked transactions cannot be converted to transfers');
     if (original.insurancePolicyId) throw AppError.badRequest('Policy-linked transactions cannot be converted to transfers');
+    if (original.advanceTaxFy) throw AppError.badRequest('Advance tax transactions cannot be converted to transfers');
     if (original.refundForTransactionId) throw AppError.badRequest('Refund transactions cannot be converted to transfers');
     if (original.type !== 'EXPENSE' && original.type !== 'INCOME') {
       throw AppError.badRequest('Only income or expense transactions can be converted to transfers');
@@ -1416,6 +1419,7 @@ export async function convertTransactionToSIP(
     await assertNotPrepaymentPayment(ptx, original);
     if (original.sipId || original.sipTransactionId) throw AppError.badRequest('Transaction is already marked as SIP');
     if (original.insurancePolicyId) throw AppError.badRequest('Policy-linked transactions cannot be marked as SIP');
+    if (original.advanceTaxFy) throw AppError.badRequest('Advance tax transactions cannot be marked as SIP');
     if (assetLinkOf(original)) throw AppError.badRequest('Investment-linked transactions cannot be marked as SIP');
     if (original.refundForTransactionId) throw AppError.badRequest('Refund transactions cannot be marked as SIP');
     if (original.type !== 'EXPENSE') throw AppError.badRequest('Only outgoing expense transactions can be marked as SIP');
@@ -1565,6 +1569,7 @@ export async function updateTransactionInsurancePolicyLink(
     await assertNotPrepaymentPayment(ptx, original);
     if (original.sipId || original.sipTransactionId) throw AppError.badRequest('SIP transactions cannot be linked to an insurance policy');
     if (assetLinkOf(original)) throw AppError.badRequest('Investment-linked transactions cannot be linked to an insurance policy');
+    if (original.advanceTaxFy) throw AppError.badRequest('Advance tax transactions cannot be linked to an insurance policy');
     if (original.refundForTransactionId) throw AppError.badRequest('Refund transactions cannot be linked to an insurance policy');
     if (original.type !== 'EXPENSE') throw AppError.badRequest('Only outgoing expense transactions can be linked to an insurance policy');
     const refundCount = await ptx.transaction.count({ where: { refundForTransactionId: original.id, deletedAt: null } });
@@ -1615,12 +1620,13 @@ export async function removeTransactionInsurancePolicyLink(
  */
 function loanLinkBlocker(row: {
   type: string; transferPairId: string | null; sipId: string | null; sipTransactionId: string | null;
-  insurancePolicyId: string | null; refundForTransactionId: string | null;
+  insurancePolicyId: string | null; advanceTaxFy?: string | null; refundForTransactionId: string | null;
 } & AssetLinkFields, refundCount: number): string | null {
   if (row.transferPairId) return 'Transfer transactions cannot be linked to a loan';
   if (row.sipId || row.sipTransactionId) return 'SIP transactions cannot be linked to a loan';
   if (assetLinkOf(row)) return 'Investment-linked transactions cannot be linked to a loan';
   if (row.insurancePolicyId) return 'Policy-linked transactions cannot be linked to a loan';
+  if (row.advanceTaxFy) return 'Advance tax transactions cannot be linked to a loan';
   if (row.refundForTransactionId) return 'Refund transactions cannot be linked to a loan';
   if (row.type !== 'EXPENSE') return 'Only outgoing expense transactions can be linked to a loan';
   if (refundCount > 0) return 'Transactions with refunds cannot be linked to a loan';
@@ -1688,7 +1694,14 @@ export async function removeTransactionLoanLink(
  * A refund nets spending; an invested payment (SIP debit, payment into a holding) was never
  * counted as spent, so a refund of one would under-count spending.
  */
-function assertNotInvestedOriginal(original: { sipId: string | null; sipTransactionId: string | null } & AssetLinkFields) {
+function assertNotInvestedOriginal(original: {
+  sipId: string | null;
+  sipTransactionId: string | null;
+  advanceTaxFy?: string | null;
+} & AssetLinkFields) {
+  if (original.advanceTaxFy) {
+    throw AppError.badRequest('Advance tax transactions cannot be refunded');
+  }
   if (original.sipId || original.sipTransactionId || assetLinkOf(original)) {
     throw AppError.badRequest('SIP and investment payments cannot be refunded');
   }
@@ -1702,17 +1715,84 @@ function assertNotInvestedOriginal(original: { sipId: string | null; sipTransact
 function assetLinkBlocker(row: {
   type: string; transferPairId: string | null; sipId: string | null; sipTransactionId: string | null;
   loanId: string | null; insurancePolicyId: string | null; subscriptionId: string | null;
-  refundForTransactionId: string | null;
+  advanceTaxFy?: string | null; refundForTransactionId: string | null;
 }, refundCount: number): string | null {
   if (row.transferPairId) return 'Transfer transactions cannot be linked to an investment';
   if (row.sipId || row.sipTransactionId) return 'SIP transactions cannot be linked to an investment';
   if (row.loanId) return 'Loan-linked transactions cannot be linked to an investment';
   if (row.insurancePolicyId) return 'Policy-linked transactions cannot be linked to an investment';
   if (row.subscriptionId) return 'Subscription charges cannot be linked to an investment';
+  if (row.advanceTaxFy) return 'Advance tax transactions cannot be linked to an investment';
   if (row.refundForTransactionId) return 'Refund transactions cannot be linked to an investment';
   if (row.type !== 'EXPENSE') return 'Only outgoing expense transactions can be linked to an investment';
   if (refundCount > 0) return 'Transactions with refunds cannot be linked to an investment';
   return null;
+}
+
+/**
+ * Why a row can't be marked as advance tax, or null when it can: a plain outgoing expense
+ * that isn't a transfer leg, refund, refunded, or paying a loan/SIP/policy/subscription/holding.
+ */
+function advanceTaxLinkBlocker(row: {
+  type: string; transferPairId: string | null; sipId: string | null; sipTransactionId: string | null;
+  loanId: string | null; insurancePolicyId: string | null; subscriptionId: string | null;
+  refundForTransactionId: string | null;
+} & AssetLinkFields, refundCount: number): string | null {
+  if (row.transferPairId) return 'Transfer transactions cannot be marked as advance tax';
+  if (row.sipId || row.sipTransactionId) return 'SIP transactions cannot be marked as advance tax';
+  if (row.loanId) return 'Loan-linked transactions cannot be marked as advance tax';
+  if (row.insurancePolicyId) return 'Policy-linked transactions cannot be marked as advance tax';
+  if (row.subscriptionId) return 'Subscription charges cannot be marked as advance tax';
+  if (assetLinkOf(row)) return 'Investment-linked transactions cannot be marked as advance tax';
+  if (row.refundForTransactionId) return 'Refund transactions cannot be marked as advance tax';
+  if (row.type !== 'EXPENSE') return 'Only outgoing expense transactions can be marked as advance tax';
+  if (refundCount > 0) return 'Transactions with refunds cannot be marked as advance tax';
+  return null;
+}
+
+/** Marks an outgoing expense as an advance tax payment for `fy` ("YYYY-YY"). */
+export async function updateTransactionAdvanceTaxLink(
+  transactionId: string,
+  requesterId: string,
+  requesterRole: string,
+  data: { fy: string },
+) {
+  if (!isValidFY(data.fy)) throw AppError.badRequest('Invalid financial year (expected YYYY-YY)');
+  return prisma.$transaction(async (ptx) => {
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${transactionId} FOR UPDATE`;
+    const original = await ptx.transaction.findUnique({ where: { id: transactionId } });
+    if (!original || original.deletedAt) throw AppError.notFound('Transaction');
+    if (requesterRole !== 'ADMIN' && original.userId !== requesterId) throw AppError.forbidden();
+    const refundCount = await ptx.transaction.count({ where: { refundForTransactionId: original.id, deletedAt: null } });
+    const blocker = advanceTaxLinkBlocker(original, refundCount);
+    if (blocker) throw AppError.badRequest(blocker);
+    await assertNotPrepaymentPayment(ptx, original);
+
+    return ptx.transaction.update({
+      where: { id: original.id },
+      data: { advanceTaxFy: data.fy, updatedAt: new Date() },
+    });
+  });
+}
+
+/** Removes the advance tax link from a transaction. */
+export async function removeTransactionAdvanceTaxLink(
+  transactionId: string,
+  requesterId: string,
+  requesterRole: string,
+) {
+  return prisma.$transaction(async (ptx) => {
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${transactionId} FOR UPDATE`;
+    const original = await ptx.transaction.findUnique({ where: { id: transactionId } });
+    if (!original || original.deletedAt) throw AppError.notFound('Transaction');
+    if (requesterRole !== 'ADMIN' && original.userId !== requesterId) throw AppError.forbidden();
+    if (!original.advanceTaxFy) throw AppError.badRequest('Transaction is not linked to advance tax');
+
+    return ptx.transaction.update({
+      where: { id: original.id },
+      data: { advanceTaxFy: null, updatedAt: new Date() },
+    });
+  });
 }
 
 /** The holding of `kind` with this id that `ownerId` owns (a property: or co-owns), or null. */
@@ -1952,7 +2032,7 @@ export async function linkTransactionsToAsset(
       where: { id: { in: ids }, deletedAt: null },
       select: {
         id: true, userId: true, type: true, transferPairId: true, sipId: true, sipTransactionId: true,
-        loanId: true, insurancePolicyId: true, subscriptionId: true, refundForTransactionId: true, ...ASSET_LINK_SELECT,
+        loanId: true, insurancePolicyId: true, subscriptionId: true, advanceTaxFy: true, refundForTransactionId: true, ...ASSET_LINK_SELECT,
       },
     });
     const refunded = new Set((await ptx.transaction.findMany({
@@ -2035,7 +2115,7 @@ export async function linkTransactionsToLoan(
       where: { id: { in: ids }, deletedAt: null },
       select: {
         id: true, userId: true, type: true, loanId: true, transferPairId: true, sipId: true, sipTransactionId: true,
-        insurancePolicyId: true, refundForTransactionId: true, ...ASSET_LINK_SELECT,
+        insurancePolicyId: true, advanceTaxFy: true, refundForTransactionId: true, ...ASSET_LINK_SELECT,
       },
     });
     const refunded = new Set((await ptx.transaction.findMany({
@@ -2090,7 +2170,7 @@ export async function updateTransactionRefundLink(
     await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${data.refundForTransactionId} FOR UPDATE`;
     const originalExpense = await ptx.transaction.findFirst({
       where: { id: data.refundForTransactionId, userId: refund.userId, deletedAt: null, type: 'EXPENSE' },
-      select: { id: true, transferPairId: true, sipId: true, sipTransactionId: true, ...ASSET_LINK_SELECT },
+      select: { id: true, transferPairId: true, sipId: true, sipTransactionId: true, advanceTaxFy: true, ...ASSET_LINK_SELECT },
     });
     if (!originalExpense) throw AppError.notFound('Original expense transaction');
     if (originalExpense.transferPairId) throw AppError.badRequest('Transfer transactions cannot be refunded');
@@ -2508,6 +2588,7 @@ function linkedToCell(r: ExportRow): string {
   if (r.loan) return `Loan · ${r.loan.lenderName}`;
   if (r.sip) return `SIP · ${r.sip.fundName}`;
   if (r.insurancePolicy) return `Policy · ${r.insurancePolicy.providerName} · ${r.insurancePolicy.policyName}`;
+  if (r.advanceTaxFy) return `Advance tax · FY ${r.advanceTaxFy}`;
   const kind = assetLinkOf(r);
   return kind ? `${ASSET_LINKS[kind].label} · ${EXPORT_HOLDING_NAME[kind](r)}` : '';
 }

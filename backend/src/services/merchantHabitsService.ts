@@ -276,6 +276,7 @@ export interface LinkableTransaction {
   insurancePolicyId: string | null;
   loanId: string | null;
   subscriptionId: string | null;
+  advanceTaxFy?: string | null;
   refundForTransactionId: string | null;
   /** The holding columns (investmentId, fixedDepositId, …): a payment into one is linked. */
   investmentId?: string | null;
@@ -401,7 +402,7 @@ export async function suggestLinksForTransaction(tx: LinkableTransaction): Promi
   if (tx.type !== 'INCOME' && tx.type !== 'EXPENSE') return NO_LINKS;
   if (tx.refundForTransactionId || tx.refunds.length > 0) return NO_LINKS;
   const unlinked = !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !tx.insurancePolicyId
-    && !tx.loanId && !tx.subscriptionId && !assetLinkOf(tx);
+    && !tx.loanId && !tx.subscriptionId && !tx.advanceTaxFy && !assetLinkOf(tx);
   if (!unlinked) return NO_LINKS;
 
   const habits = await learnMerchantHabits(tx.userId, tx.type, tx.description, tx.id);

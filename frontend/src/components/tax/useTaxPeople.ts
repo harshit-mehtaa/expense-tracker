@@ -42,9 +42,20 @@ export interface TaxSummary {
   oldRegime: { taxableIncome: number; tax: number; taxAfterPaid: number; refund: number };
   newRegime: { taxableIncome: number; tax: number; taxAfterPaid: number; refund: number };
   taxPaid: number;
+  advanceTax?: { manual: number; linked: number; effective: number };
   electedRegime: 'OLD' | 'NEW';
   recommendedRegime: 'OLD' | 'NEW';
   savings: number;
+}
+
+/** Reconciled advance tax paid: prefers the server summary (which includes linked bank
+ *  transactions even with no TaxProfile row), falling back to the raw profile column. */
+export function effectiveAdvancePaid(
+  summary?: Pick<TaxSummary, 'advanceTax'> | null,
+  profile?: Record<string, unknown> | null,
+): number {
+  if (summary?.advanceTax) return summary.advanceTax.effective;
+  return num(profile?.taxPaidAdvance);
 }
 
 const first = (name: string) => name.trim().split(/\s+/)[0] ?? name;
@@ -160,18 +171,26 @@ export function advanceFor(opts: {
   const salaryTax = summary
     ? (summary.electedRegime === 'NEW' ? summary.newRegime.tax : summary.oldRegime.tax)
     : 0;
+  const hasSalary = (summary?.grossSalary ?? 0) > 0;
   const estimate = profile?.estimatedTaxLiability;
   const otherIncome = otherIncomeKinds(opts.itr2);
+  const advancePaid = effectiveAdvancePaid(summary, profile);
   const result = personAdvancePlan({
     fy: opts.fy,
     today: opts.today,
     dueDates: opts.dueDates,
     salaryTax,
-    hasSalary: (summary?.grossSalary ?? 0) > 0,
+    hasSalary,
     expected: estimate === null || estimate === undefined || estimate === '' ? null : num(estimate),
     otherIncome,
     tds: num(profile?.taxPaidTds),
-    advancePaid: num(profile?.taxPaidAdvance),
+    advancePaid,
   });
-  return result && { ...result, otherIncome };
+  return result && {
+    ...result,
+    otherIncome,
+    hasSalary,
+    advanceTaxLinked: summary?.advanceTax?.linked ?? 0,
+    advanceTaxManual: summary?.advanceTax?.manual ?? num(profile?.taxPaidAdvance),
+  };
 }

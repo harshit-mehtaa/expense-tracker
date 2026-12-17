@@ -5,6 +5,8 @@ import {
   getISTDateBoundary, istDay, istDaysUntil, nextMonthlyOccurrence,
 } from '../utils/financialYear';
 import { generateDueRecurringTransactions } from './recurringService';
+import { getTaxSummary } from './taxService';
+import { getAdvanceTaxTotalsByUser } from '../utils/advanceTax';
 import { computeMonthlyPreEmi } from '../utils/loanMath';
 import { priceAsOf } from '../utils/subscriptionPricing';
 import { ownerShareMultiplier } from '../utils/ownerShares';
@@ -451,15 +453,84 @@ export async function getUpcomingAlerts(
     });
   }
 
-  for (const tax of advanceTax) {
-    const daysUntil = Math.ceil((tax.dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-    alerts.push({
-      type: 'ADVANCE_TAX' as const,
-      title: tax.description,
-      dueDate: tax.dueDate.toISOString(),
-      daysUntilDue: daysUntil,
-      entityId: tax.id,
-    });
+  if (advanceTax.length > 0) {
+    // Suppress an advance-tax reminder once every owing user in scope has covered that
+    // instalment's cumulative share (matching taxPlanning.ts: >= ₹10,000 threshold and
+    // ₹1 rounding slack, using estimatedTaxLiability when entered else salary tax).
+    // Never suppress when any user in scope has non-salary ITR-2 income on record without
+    // an expected total tax estimate (their plan is partial / unknown).
+    const fyList = [...new Set(advanceTax.map((t) => t.fyYear))];
+    const scopeByFy = new Map<string, { incomplete: boolean; owing: Array<{ beyondTds: number; paid: number }> }>();
+    for (const advFy of fyList) {
+      const [profiles, totalsByUser, cgUsers, osUsers, hpUsers] = await Promise.all([
+        prisma.taxProfile.findMany({
+          where: { ...userFilter, fyYear: advFy },
+          select: { userId: true, estimatedTaxLiability: true, grossSalary: true, taxPaidTds: true },
+        }),
+        getAdvanceTaxTotalsByUser(advFy, effectiveUserId),
+        prisma.capitalGainEntry.findMany({
+          where: { ...userFilter, fyYear: advFy, deletedAt: null },
+          select: { userId: true },
+        }),
+        prisma.otherSourceIncome.findMany({
+          where: { ...userFilter, fyYear: advFy, deletedAt: null },
+          select: { userId: true },
+        }),
+        prisma.housePropertyDetail.findMany({
+          where: { ...userFilter, fyYear: advFy, deletedAt: null },
+          select: { userId: true },
+        }),
+      ]);
+      const estimatedUsers = new Set(
+        profiles.filter((p) => p.estimatedTaxLiability !== null).map((p) => p.userId),
+      );
+      const salariedUsers = new Set(
+        profiles.filter((p) => Number(p.grossSalary ?? 0) > 0).map((p) => p.userId),
+      );
+      const unestimatedAdvancePaidUsers = [...totalsByUser.entries()]
+        .filter(([uid, t]) => t.effective > 0 && !salariedUsers.has(uid))
+        .map(([uid]) => uid);
+      const incompleteCandidates = new Set([
+        ...cgUsers.map((r) => r.userId),
+        ...osUsers.map((r) => r.userId),
+        ...hpUsers.map((r) => r.userId),
+        ...unestimatedAdvancePaidUsers,
+      ]);
+      const incomplete = [...incompleteCandidates].some((uid) => !estimatedUsers.has(uid));
+      const owing: Array<{ beyondTds: number; paid: number }> = [];
+      for (const p of profiles) {
+        let tax: number;
+        if (p.estimatedTaxLiability !== null) {
+          tax = Number(p.estimatedTaxLiability);
+        } else if (Number(p.grossSalary ?? 0) > 0) {
+          const summary = await getTaxSummary(p.userId, advFy);
+          tax = summary.electedRegime === 'NEW' ? summary.newRegime.tax : summary.oldRegime.tax;
+        } else {
+          tax = 0;
+        }
+        const beyondTds = Math.max(Math.round(tax - Number(p.taxPaidTds ?? 0)), 0);
+        if (beyondTds >= 10_000) {
+          owing.push({ beyondTds, paid: totalsByUser.get(p.userId)?.effective ?? 0 });
+        }
+      }
+      scopeByFy.set(advFy, { incomplete, owing });
+    }
+
+    for (const tax of advanceTax) {
+      const scope = scopeByFy.get(tax.fyYear)!;
+      const covered = !scope.incomplete && scope.owing.length > 0 && scope.owing.every(
+        (u) => u.paid >= Math.round((u.beyondTds * tax.percentageDue) / 100) - 1,
+      );
+      if (covered) continue;
+      const daysUntil = Math.ceil((tax.dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+      alerts.push({
+        type: 'ADVANCE_TAX' as const,
+        title: tax.description,
+        dueDate: tax.dueDate.toISOString(),
+        daysUntilDue: daysUntil,
+        entityId: tax.id,
+      });
+    }
   }
 
   // Budget overspend alerts — always scoped to individual user (budgets are per-user, not family-wide)

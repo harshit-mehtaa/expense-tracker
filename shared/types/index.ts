@@ -161,6 +161,7 @@ export interface TransactionFilters {
   startDate?: string;
   endDate?: string;
   fy?: string;                     // e.g., "2024-25"
+  advanceTaxFy?: string;           // e.g., "2026-27"
   search?: string;
   minAmount?: number;
   maxAmount?: number;
@@ -188,6 +189,7 @@ export interface TransactionDTO {
   receiptUrl?: string;
   isRecurring: boolean;
   gstAmount?: number;
+  advanceTaxFy?: string | null;
   createdAt: string;
 }
 

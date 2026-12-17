@@ -13,7 +13,7 @@ function keysInvalidated(opts?: { includeAccountsAndLoans?: boolean }) {
 describe('invalidateTransactionMutationCaches', () => {
   it('refreshes everything a transaction write can change, learned categories and import history included', () => {
     expect(keysInvalidated()).toEqual(expect.arrayContaining([
-      ['transactions'], ['budgets'], ['budgets-actuals'], ['dashboard'],
+      ['transactions'], ['budgets'], ['budgets-actuals'], ['dashboard'], ['tax-summary'],
       ['learned-categories'], ['transaction-suggest'], ['transaction-link-suggestion'], IMPORT_HISTORY_KEY,
       ['profit-and-loss'], ['report-spending'], ['accounts'], ['loans'], ['report-networth'],
     ]));

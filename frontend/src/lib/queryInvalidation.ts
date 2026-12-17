@@ -41,6 +41,7 @@ export function invalidateTransactionMutationCaches(
   qc.invalidateQueries({ queryKey: ['budgets'] });
   qc.invalidateQueries({ queryKey: ['budgets-actuals'] });
   qc.invalidateQueries({ queryKey: ['dashboard'] });
+  qc.invalidateQueries({ queryKey: ['tax-summary'] });
   qc.invalidateQueries({ queryKey: ['learned-categories'] });
   // What the app suggests is learned from these rows.
   qc.invalidateQueries({ queryKey: ['transaction-suggest'] });

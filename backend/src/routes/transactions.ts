@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { asyncHandler } from '../utils/asyncHandler';
 import { sendSuccess, sendCreated, sendNoContent, sendPaginated } from '../utils/response';
 import { requireAuth } from '../middleware/auth';
-import { getCurrentFY } from '../utils/financialYear';
+import { getCurrentFY, isValidFY } from '../utils/financialYear';
 import * as transactionService from '../services/transactionService';
 import * as transactionInsightsService from '../services/transactionInsightsService';
 import { AppError } from '../utils/AppError';
@@ -90,6 +90,7 @@ const listTransactionsQuery = transactionFilterQuery.extend({
   recurringDepositId: optionalQueryCuid(),
   goldHoldingId: optionalQueryCuid(),
   realEstateId: optionalQueryCuid(),
+  advanceTaxFy: optionalQueryFY(),
   // The refund pickers: only rows that side of a refund link can take.
   refundable: optionalQuery(z.enum(['original', 'refund'])),
 });
@@ -131,6 +132,7 @@ function listFilters(q: z.infer<typeof listTransactionsQuery>): transactionServi
     recurringDepositId: q.recurringDepositId,
     goldHoldingId: q.goldHoldingId,
     realEstateId: q.realEstateId,
+    advanceTaxFy: q.advanceTaxFy,
     refundable: q.refundable,
   };
 }
@@ -340,6 +342,10 @@ const bulkAssetLinkSchema = z.object({
 
 const refundLinkSchema = z.object({
   refundForTransactionId: z.string().cuid(),
+});
+
+const advanceTaxLinkSchema = z.object({
+  fy: z.string().refine(isValidFY, 'Invalid financial year (expected YYYY-YY)'),
 });
 
 // Bulk "Set account": rows with no account (an unlinked statement import) go into one.
@@ -695,6 +701,41 @@ router.delete(
       newValue: tx,
     });
     sendSuccess(res, tx, 'Investment link removed');
+  }),
+);
+
+router.put(
+  '/:id/advance-tax-link',
+  asyncHandler(async (req: Request, res: Response) => {
+    const body = advanceTaxLinkSchema.parse(req.body);
+    const oldTx = await transactionService.getTransactionById(req.params.id, req.user!.userId, req.user!.role);
+    const tx = await transactionService.updateTransactionAdvanceTaxLink(req.params.id, req.user!.userId, req.user!.role, body);
+    await recordAuditLog({
+      performedByUserId: req.user!.userId,
+      action: 'UPDATE',
+      entityType: 'Transaction',
+      entityId: tx.id,
+      oldValue: oldTx,
+      newValue: tx,
+    });
+    sendSuccess(res, tx, 'Advance tax link updated');
+  }),
+);
+
+router.delete(
+  '/:id/advance-tax-link',
+  asyncHandler(async (req: Request, res: Response) => {
+    const oldTx = await transactionService.getTransactionById(req.params.id, req.user!.userId, req.user!.role);
+    const tx = await transactionService.removeTransactionAdvanceTaxLink(req.params.id, req.user!.userId, req.user!.role);
+    await recordAuditLog({
+      performedByUserId: req.user!.userId,
+      action: 'UPDATE',
+      entityType: 'Transaction',
+      entityId: tx.id,
+      oldValue: oldTx,
+      newValue: tx,
+    });
+    sendSuccess(res, tx, 'Advance tax link removed');
   }),
 );
 

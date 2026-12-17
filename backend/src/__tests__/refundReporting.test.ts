@@ -305,19 +305,20 @@ describe('getNetExpenseByUserCategory', () => {
 
   it('groups expenses by userId and categoryId, and by the loan or policy an uncategorized row pays', async () => {
     await getNetExpenseByUserCategory(USER_FILTER, DATE_FILTER);
-    expect(txMock.groupBy.mock.calls[0][0].by).toEqual(['userId', 'categoryId', 'loanId', 'insurancePolicyId']);
+    expect(txMock.groupBy.mock.calls[0][0].by).toEqual(['userId', 'categoryId', 'loanId', 'insurancePolicyId', 'advanceTaxFy']);
   });
 
   it('keys an uncategorized EMI or premium (and its refund) by its link; a categorized one keeps its category', async () => {
     txMock.groupBy.mockResolvedValueOnce([
       { userId: 'u1', categoryId: null, loanId: 'loan-1', insurancePolicyId: null, _sum: { amount: 30000 } },
       { userId: 'u1', categoryId: null, loanId: 'loan-2', insurancePolicyId: null, _sum: { amount: 10000 } },
-      { userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: 'pol-1', _sum: { amount: 12000 } },
-      { userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: null, _sum: { amount: 500 } },
-      { userId: 'u1', categoryId: 'housing', loanId: 'loan-1', insurancePolicyId: null, _sum: { amount: 900 } },
+      { userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: 'pol-1', advanceTaxFy: null, _sum: { amount: 12000 } },
+      { userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: null, advanceTaxFy: '2026-27', _sum: { amount: 24000 } },
+      { userId: 'u1', categoryId: null, loanId: null, insurancePolicyId: null, advanceTaxFy: null, _sum: { amount: 500 } },
+      { userId: 'u1', categoryId: 'housing', loanId: 'loan-1', insurancePolicyId: null, advanceTaxFy: null, _sum: { amount: 900 } },
     ]);
     txMock.findMany.mockResolvedValueOnce([
-      { amount: 1000, userId: 'u1', refundFor: { userId: 'u1', categoryId: null, loanId: 'loan-1', insurancePolicyId: null } },
+      { amount: 1000, userId: 'u1', refundFor: { userId: 'u1', categoryId: null, loanId: 'loan-1', insurancePolicyId: null, advanceTaxFy: null } },
     ]);
 
     const totals = await getNetExpenseByUserCategory(USER_FILTER, DATE_FILTER);
@@ -325,11 +326,12 @@ describe('getNetExpenseByUserCategory', () => {
     expect(Object.fromEntries(totals)).toEqual({
       'u1::LOAN': 39000,
       'u1::INSURANCE': 12000,
+      'u1::ADVANCE_TAX': 24000,
       'u1:': 500,
       'u1:housing': 900,
     });
     expect(txMock.findMany.mock.calls[0][0].select.refundFor).toEqual({
-      select: { userId: true, categoryId: true, loanId: true, insurancePolicyId: true },
+      select: { userId: true, categoryId: true, loanId: true, insurancePolicyId: true, advanceTaxFy: true },
     });
   });
 });
@@ -356,7 +358,7 @@ describe('parseNetExpenseKey / netExpenseByCategory', () => {
       { categoryId: null, link: 'INSURANCE', total: 70 },
       { categoryId: null, total: 20 },
     ]);
-    expect(SPENDING_LINK_NAMES).toEqual({ LOAN: 'Loan payments', INSURANCE: 'Insurance premiums' });
+    expect(SPENDING_LINK_NAMES).toEqual({ LOAN: 'Loan payments', INSURANCE: 'Insurance premiums', ADVANCE_TAX: 'Advance tax' });
   });
 });
 

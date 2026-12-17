@@ -8,7 +8,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
-import { Search, Receipt, Landmark, X, Download, Trash2, SlidersHorizontal, ChevronDown, Repeat, TrendingUp, Shield, Undo2, CreditCard, PiggyBank } from 'lucide-react';
+import { Search, Receipt, ReceiptText, Landmark, X, Download, Trash2, SlidersHorizontal, ChevronDown, Repeat, TrendingUp, Shield, Undo2, CreditCard, PiggyBank } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -67,6 +67,7 @@ import { softAvatarStyle, firstName as memberFirstName } from '@/lib/memberAvata
 import { ModalScope } from '@/hooks/useModal';
 import { useSuggestedChoice } from '@/hooks/useSuggestedChoice';
 import { LinkAssetModal, formatAssetOptionLabel } from '@/components/transactions/LinkAssetModal';
+import { LinkAdvanceTaxModal } from '@/components/transactions/LinkAdvanceTaxModal';
 import {
   ASSET_LINKS, ASSET_LINK_KINDS, assetLinkLabel, assetLinkOf, holdingName,
   type AssetLinkFields, type AssetLinkKind, type RawHoldingLinks,
@@ -103,6 +104,7 @@ interface Transaction extends AssetLinkFields {
   loanId?: string | null;
   loanName?: string;
   subscriptionId?: string | null;
+  advanceTaxFy?: string | null;
   /** The holding an investment-linked row pays into (see lib/assetLinks). */
   holdingName?: string;
   /** This row paid a loan prepayment: it lowered the balance, so it is locked. */
@@ -181,17 +183,22 @@ interface TxFilters {
 
 interface LinkFilter { param: LinkParam; id: string; label: string }
 
-const LINK_PARAMS = Object.values(LINK_KINDS).map((k) => k.param);
+const LINK_PARAMS: readonly LinkParam[] = Object.values(LINK_KINDS).map((k) => k.param);
 
 /**
- * A Reports "Linked payments" row opens /transactions?loanId=… (or sipId, …), with the
- * item's name in router state. Read once, when the filters are first set up: the URL is
- * cleaned straight after (which drops the state too), so later reads would find nothing.
+ * A Reports "Linked payments" row opens /transactions?loanId=… (or sipId, …), and Tax Centre
+ * opens /transactions?advanceTaxFy=…, with an optional label in router state. Read once,
+ * when the filters are first set up: the URL is cleaned straight after (which drops the state
+ * too), so later reads would find nothing.
  */
 function linkFromUrl(params: URLSearchParams, state: unknown): LinkFilter | null {
+  const label = (state as { linkLabel?: unknown } | null)?.linkLabel;
+  const advFy = params.get('advanceTaxFy');
+  if (advFy) {
+    return { param: 'advanceTaxFy', id: advFy, label: typeof label === 'string' ? label : `Advance tax · FY ${advFy}` };
+  }
   const kind = Object.values(LINK_KINDS).find((k) => params.get(k.param));
   if (!kind) return null;
-  const label = (state as { linkLabel?: unknown } | null)?.linkLabel;
   return { param: kind.param, id: params.get(kind.param)!, label: typeof label === 'string' ? label : kind.label };
 }
 
@@ -259,7 +266,9 @@ async function fetchFYCount(fy: string, targetUserId?: string): Promise<number> 
 /** The list's filters as /transactions (and /transactions/summary) query params. */
 function listParams(fy: string, filters: TxFilters, targetUserId?: string) {
   return {
-    fy,
+    // Advance tax links are scoped by `advanceTaxFy` directly (not transaction date),
+    // so omit the FY date window when drilling down from Tax Centre.
+    fy: filters.link?.param === 'advanceTaxFy' ? undefined : fy,
     search: filters.search || undefined,
     type: filters.types.length ? filters.types.join(',') : undefined,
     // Not sent while showing uncategorized rows: the server ignores it then anyway
@@ -1773,6 +1782,7 @@ function linkedLabel(tx: Transaction): string | null {
   if (tx.sipId || tx.sipTransactionId) return tx.sipName ? `SIP · ${tx.sipName}` : 'SIP';
   if (tx.insurancePolicyId) return tx.insurancePolicyName ? `Insurance premium · ${tx.insurancePolicyName}` : 'Insurance premium';
   if (tx.loanId) return `${tx.isPrepaymentPayment ? 'Prepayment' : 'Loan EMI'}${tx.loanName ? ` · ${tx.loanName}` : ''}`;
+  if (tx.advanceTaxFy) return `Advance tax · FY ${tx.advanceTaxFy}`;
   return assetLinkLabel(tx);
 }
 
@@ -1782,6 +1792,7 @@ function linkedLines(tx: Transaction): string[] {
   if (tx.sipId || tx.sipTransactionId) return [tx.sipName ? `SIP: ${tx.sipName}` : 'SIP', ...sipLines(tx)];
   if (tx.insurancePolicyId) return [[tx.insurancePolicyName, tx.insuranceProviderName].filter(Boolean).join(' · ') || 'Insurance policy'];
   if (tx.loanId) return [`${tx.isPrepaymentPayment ? 'Prepayment' : 'EMI'}: ${tx.loanName ?? 'Loan'}`];
+  if (tx.advanceTaxFy) return [`Advance tax: FY ${tx.advanceTaxFy}`];
   if (tx.refundForTransactionId) return [`Refund for: ${tx.refundForDescription ?? 'Original expense'}`];
   const holding = assetLinkLabel(tx);
   return holding ? [`Invested: ${holding}`] : [];
@@ -1809,6 +1820,7 @@ export default function TransactionsPage() {
   const [linkingPolicyTx, setLinkingPolicyTx] = useState<Transaction | null>(null);
   const [linkingLoanTx, setLinkingLoanTx] = useState<Transaction | null>(null);
   const [linkingAssetTx, setLinkingAssetTx] = useState<Transaction | null>(null);
+  const [linkingAdvanceTaxTx, setLinkingAdvanceTaxTx] = useState<Transaction | null>(null);
   const [linkingRefundTx, setLinkingRefundTx] = useState<Transaction | null>(null);
   const [documentsTx, setDocumentsTx] = useState<Transaction | null>(null);
   // The row opened in the detail pane, and a row being copied into a new one.
@@ -1945,6 +1957,7 @@ export default function TransactionsPage() {
     && !tx.sipId
     && !tx.sipTransactionId
     && !tx.insurancePolicyId
+    && !tx.advanceTaxFy
     && !tx.refundForTransactionId
     && !assetLinkOf(tx)
     && (tx.refundedAmount ?? 0) === 0
@@ -1952,11 +1965,11 @@ export default function TransactionsPage() {
     && (tx.type === 'EXPENSE' || tx.type === 'INCOME');
   const canConvertToSIP = (tx: Transaction) =>
     canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !tx.insurancePolicyId
-    && !assetLinkOf(tx) && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
+    && !tx.advanceTaxFy && !assetLinkOf(tx) && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
   const canManageSIPLink = (tx: Transaction) =>
     canEdit(tx) && !tx.transferPairId && !!(tx.sipId || tx.sipTransactionId) && tx.type === 'EXPENSE';
   const canManagePolicyLink = (tx: Transaction) =>
-    canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !assetLinkOf(tx)
+    canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !tx.advanceTaxFy && !assetLinkOf(tx)
     && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
   const canManageLoanLink = (tx: Transaction) =>
     canManagePolicyLink(tx) && !tx.insurancePolicyId && !tx.refundForTransactionId;
@@ -1966,12 +1979,18 @@ export default function TransactionsPage() {
     && !tx.sipId
     && !tx.sipTransactionId
     && !tx.insurancePolicyId
+    && !tx.advanceTaxFy
     && !assetLinkOf(tx)
     && (tx.type === 'INCOME' || tx.type === 'EXPENSE');
   // A payment into a holding: an expense with no other link and no refunds against it.
   const canManageAssetLink = (tx: Transaction) =>
     canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId
-    && !tx.insurancePolicyId && !tx.loanId && !tx.subscriptionId && !tx.refundForTransactionId
+    && !tx.insurancePolicyId && !tx.loanId && !tx.subscriptionId && !tx.advanceTaxFy && !tx.refundForTransactionId
+    && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
+  // An advance tax payment: a plain expense with no other link and no refunds against it.
+  const canManageAdvanceTaxLink = (tx: Transaction) =>
+    canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId
+    && !tx.insurancePolicyId && !tx.loanId && !tx.subscriptionId && !tx.refundForTransactionId && !assetLinkOf(tx)
     && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
 
   function toggleSelect(id: string) {
@@ -2257,6 +2276,7 @@ export default function TransactionsPage() {
     if (tx.sipId || tx.sipTransactionId) return <span className={cn(pill, 'bg-success/[0.12] text-success-ink')} title={tx.sipName}><TrendingUp className="h-3 w-3" aria-hidden="true" />SIP{tx.sipName ? ` · ${tx.sipName}` : ''}</span>;
     if (tx.insurancePolicyId) return <span className={cn(pill, 'bg-cyan/[0.12] text-cyan-ink')} title={tx.insurancePolicyName}><Shield className="h-3 w-3" aria-hidden="true" />Policy{tx.insurancePolicyName ? ` · ${tx.insurancePolicyName}` : ''}</span>;
     if (tx.loanId && tx.type === 'EXPENSE') return <span className={cn(pill, 'bg-violet/[0.12] text-violet-ink')} title={tx.loanName}><Landmark className="h-3 w-3" aria-hidden="true" />{tx.isPrepaymentPayment ? 'Prepayment' : 'EMI'}{tx.loanName ? ` · ${tx.loanName}` : ''}</span>;
+    if (tx.advanceTaxFy) return <span className={cn(pill, 'bg-violet/[0.12] text-violet-ink')} title={`Advance tax · FY ${tx.advanceTaxFy}`}><ReceiptText className="h-3 w-3" aria-hidden="true" />Advance tax · FY {tx.advanceTaxFy}</span>;
     const holding = assetLinkLabel(tx);
     if (holding) return <span className={cn(pill, 'bg-success/[0.12] text-success-ink')} title={holding}><PiggyBank className="h-3 w-3" aria-hidden="true" /><span className="truncate">{holding}</span></span>;
     if (!tx.categoryName) return <span className="text-sm text-faint">—</span>;
@@ -2284,6 +2304,7 @@ export default function TransactionsPage() {
     if (canManageLoanLink(tx)) out.push({ key: 'loan', title: tx.loanId ? 'Change loan link' : 'Loan EMI', hint: 'Records it against a loan', icon: <Landmark className="h-4 w-4" />, tone: 'bg-violet/[0.12] text-violet-ink', onSelect: () => setLinkingLoanTx(tx) });
     if (canManageAssetLink(tx)) out.push({ key: 'asset', title: assetLinkOf(tx) ? 'Change investment link' : 'Investment or deposit', hint: 'Counts as invested, not spent', icon: <PiggyBank className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setLinkingAssetTx(tx) });
     if (canManagePolicyLink(tx)) out.push({ key: 'policy', title: tx.insurancePolicyId ? 'Change policy link' : 'Insurance premium', hint: 'Links to a policy and 80C/80D', icon: <Shield className="h-4 w-4" />, tone: 'bg-danger/[0.10] text-danger-ink', onSelect: () => setLinkingPolicyTx(tx) });
+    if (canManageAdvanceTaxLink(tx)) out.push({ key: 'advance-tax', title: tx.advanceTaxFy ? 'Change advance tax FY' : 'Advance tax', hint: 'Counts toward advance tax paid for the FY', icon: <ReceiptText className="h-4 w-4" />, tone: 'bg-violet/[0.12] text-violet-ink', onSelect: () => setLinkingAdvanceTaxTx(tx) });
     if (canManageRefundLink(tx)) {
       out.push(tx.type === 'EXPENSE'
         ? { key: 'refund', title: 'Link refund credit', hint: 'Ties a credit back to this spend', icon: <Undo2 className="h-4 w-4" />, tone: 'bg-caution/[0.12] text-caution-ink', onSelect: () => setLinkingRefundTx(tx) }
@@ -2918,7 +2939,7 @@ export default function TransactionsPage() {
           markAs={markAsFor(detailTx)}
           linked={linkedLines(detailTx)}
           chips={<>
-            {(detailTx.transferPairId || detailTx.refundForTransactionId || detailTx.sipId || detailTx.sipTransactionId || detailTx.insurancePolicyId || detailTx.loanId || assetLinkOf(detailTx)) && categoryPill(detailTx)}
+            {(detailTx.transferPairId || detailTx.refundForTransactionId || detailTx.sipId || detailTx.sipTransactionId || detailTx.insurancePolicyId || detailTx.loanId || detailTx.advanceTaxFy || assetLinkOf(detailTx)) && categoryPill(detailTx)}
             {(detailTx.refundedAmount ?? 0) > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full bg-caution/[0.08] px-2.5 py-1 text-xs font-semibold text-caution-ink">
                 Refunded <INRDisplay amount={detailTx.refundedAmount} />
@@ -2976,6 +2997,7 @@ export default function TransactionsPage() {
       {linkingPolicyTx && <LinkPolicyModal tx={linkingPolicyTx} onClose={() => setLinkingPolicyTx(null)} />}
       {linkingLoanTx && <LinkLoanModal tx={linkingLoanTx} onClose={() => setLinkingLoanTx(null)} />}
       {linkingAssetTx && <LinkAssetDialog tx={linkingAssetTx} onClose={() => setLinkingAssetTx(null)} />}
+      {linkingAdvanceTaxTx && <LinkAdvanceTaxModal tx={linkingAdvanceTaxTx} onClose={() => setLinkingAdvanceTaxTx(null)} />}
       {linkingRefundTx && <LinkRefundModal tx={linkingRefundTx} onClose={() => setLinkingRefundTx(null)} />}
       {editingTx && <EditTransactionModal tx={editingTx} onClose={() => setEditingTx(null)} />}
       {deletingTx && <DeleteConfirmModal tx={deletingTx} onClose={() => setDeletingTx(null)} />}

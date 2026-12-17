@@ -17,7 +17,7 @@ vi.mock('../config/prisma', () => {
     recurringDeposit: { findMany: vi.fn() },
     goldHolding: { findMany: vi.fn() },
     realEstate: { findMany: vi.fn() },
-    taxProfile: { aggregate: vi.fn() },
+    taxProfile: { aggregate: vi.fn(), findMany: vi.fn() },
   };
   return { default: mock, prisma: mock };
 });
@@ -35,6 +35,8 @@ beforeEach(() => {
   db.budget.findMany.mockResolvedValue([]);
   db.loanPrepayment.aggregate.mockResolvedValue({ _sum: { amount: null } });
   db.taxProfile.aggregate.mockResolvedValue({ _sum: { taxPaidAdvance: null } });
+  db.taxProfile.findMany.mockResolvedValue([]);
+  db.transaction.groupBy.mockResolvedValue([]);
 });
 
 // The first findMany is expenses, the second refunds (refundReporting's order).
@@ -117,7 +119,8 @@ describe('getFlowBreakdown', () => {
     // ₹10,000 of prepayments, ₹4,000 of it recorded before payments were paired.
     db.loanPrepayment.aggregate.mockImplementation((args: any) =>
       Promise.resolve({ _sum: { amount: args.where.transactionId === null ? 4000 : 10000 } }));
-    db.taxProfile.aggregate.mockResolvedValue({ _sum: { taxPaidAdvance: '45000' } });
+    db.taxProfile.findMany.mockResolvedValue([{ userId: 'm1', taxPaidAdvance: '45000' }]);
+    db.transaction.groupBy.mockResolvedValue([{ userId: 'm1', _sum: { amount: '20000' } }]);
 
     const out = await getFlowBreakdown('m1', 'MEMBER', '2026-27', undefined);
 
@@ -148,14 +151,14 @@ describe('getFlowBreakdown', () => {
     expect(wheres.find((w: any) => w.loanId)).toMatchObject({ loanId: { not: null }, prepaymentPayment: null });
     expect(db.loanPrepayment.aggregate.mock.calls[0][0].where).toEqual({ date: { gte: start, lte: end }, loan: { userId: 'm1' } });
     expect(db.loanPrepayment.aggregate.mock.calls[1][0].where).toEqual({ date: { gte: start, lte: end }, loan: { userId: 'm1' }, transactionId: null });
-    expect(db.taxProfile.aggregate.mock.calls[0][0].where).toEqual({ userId: 'm1', fyYear: '2026-27' });
+    expect(db.taxProfile.findMany.mock.calls[0][0].where).toEqual({ userId: 'm1', fyYear: '2026-27' });
   });
 
   it('for one month uses the IST month range and reports no advance tax', async () => {
     const out = await getFlowBreakdown('admin', 'ADMIN', '2026-27', '2026-12');
     expect(out.month).toBe('2026-12');
     expect(out.advanceTax).toBeNull();
-    expect(db.taxProfile.aggregate).not.toHaveBeenCalled();
+    expect(db.taxProfile.findMany).not.toHaveBeenCalled();
     const where = db.transaction.aggregate.mock.calls[0][0].where;
     expect(where.date).toEqual({ gte: new Date('2026-11-30T18:30:00Z'), lt: new Date('2026-12-31T18:30:00Z') });
     // Family-wide: no user filter on transactions or prepayments.
@@ -178,13 +181,14 @@ describe('getLinkedPayments', () => {
   const g = (key: string, id: string, amount: number | null, count = 1) => ({ [key]: id, _sum: { amount }, _count: { _all: count } });
   /** groupBy answered by which link it groups on (and, for loans, whether it is the paired-prepayment query). */
   function setup(rows: {
-    loans?: any[]; paired?: any[]; unpaired?: any[]; sips?: any[]; policies?: any[]; subs?: any[]; holdings?: Record<string, any[]>;
+    loans?: any[]; paired?: any[]; unpaired?: any[]; sips?: any[]; policies?: any[]; advanceTax?: any[]; subs?: any[]; holdings?: Record<string, any[]>;
   }) {
     db.transaction.groupBy.mockImplementation((args: any) => {
       const [by] = args.by;
       if (by === 'loanId') return Promise.resolve(args.where.prepaymentPayment ? rows.paired ?? [] : rows.loans ?? []);
       if (by === 'sipId') return Promise.resolve(rows.sips ?? []);
       if (by === 'insurancePolicyId') return Promise.resolve(rows.policies ?? []);
+      if (by === 'advanceTaxFy') return Promise.resolve(rows.advanceTax ?? []);
       if (by === 'subscriptionId') return Promise.resolve(rows.subs ?? []);
       return Promise.resolve(rows.holdings?.[by] ?? []);
     });
@@ -352,5 +356,13 @@ describe('getLinkedPayments', () => {
     expect(db.goldHolding.findMany).toHaveBeenCalledTimes(1);
     expect(db.fixedDeposit.findMany).not.toHaveBeenCalled();
     expect(db.realEstate.findMany).not.toHaveBeenCalled();
+  });
+
+  it('includes ADVANCE_TAX linked payments grouped by advanceTaxFy', async () => {
+    setup({ advanceTax: [g('advanceTaxFy', '2026-27', 72000, 2)] });
+    const out = await getLinkedPayments('m1', 'MEMBER', '2026-27', undefined);
+    expect(out.items).toEqual([
+      { kind: 'ADVANCE_TAX', id: '2026-27', name: 'FY 2026-27', detail: null, count: 2, total: 72000, prepaid: null },
+    ]);
   });
 });

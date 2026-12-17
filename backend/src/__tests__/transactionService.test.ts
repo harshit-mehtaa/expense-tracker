@@ -399,7 +399,7 @@ describe('getTransactions — uncategorized filter', () => {
     const where = await getWhere('user-1', 'MEMBER', { refundable: 'original', search: 'flight' });
     expect(where.OR).toHaveLength(2);
     expect(where.AND).toEqual([{
-      type: 'EXPENSE', transferPairId: null, sipTransactionId: null,
+      type: 'EXPENSE', transferPairId: null, sipTransactionId: null, advanceTaxFy: null,
       sipId: null, investmentId: null, fixedDepositId: null, recurringDepositId: null, goldHoldingId: null, realEstateId: null,
     }]);
   });
@@ -410,7 +410,7 @@ describe('getTransactions — uncategorized filter', () => {
       { loanId: 'loan-1' }, { transferPairId: null },
       {
         type: 'INCOME', transferPairId: null, sipId: null, sipTransactionId: null,
-        insurancePolicyId: null, refundForTransactionId: null,
+        insurancePolicyId: null, refundForTransactionId: null, advanceTaxFy: null,
       },
     ]);
   });
@@ -838,7 +838,7 @@ describe('createTransaction — INCOME/EXPENSE', () => {
     expect(txMock.findFirst).toHaveBeenCalledWith({
       where: { id: 'expense-1', userId: 'u1', deletedAt: null, type: 'EXPENSE' },
       select: {
-        id: true, transferPairId: true, sipId: true, sipTransactionId: true, investmentId: true, fixedDepositId: true,
+        id: true, transferPairId: true, sipId: true, sipTransactionId: true, advanceTaxFy: true, investmentId: true, fixedDepositId: true,
         recurringDepositId: true, goldHoldingId: true, realEstateId: true,
       },
     });
@@ -2241,7 +2241,7 @@ describe('updateTransactionRefundLink', () => {
     expect(txMock.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ id: 'expense-1', userId: 'u1', deletedAt: null, type: 'EXPENSE' }),
       select: {
-        id: true, transferPairId: true, sipId: true, sipTransactionId: true, investmentId: true, fixedDepositId: true,
+        id: true, transferPairId: true, sipId: true, sipTransactionId: true, advanceTaxFy: true, investmentId: true, fixedDepositId: true,
         recurringDepositId: true, goldHoldingId: true, realEstateId: true,
       },
     }));

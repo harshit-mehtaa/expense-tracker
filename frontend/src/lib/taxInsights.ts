@@ -99,13 +99,17 @@ export function buildTaxInsights(people: InsightPerson[]): TaxInsight[] {
     const plan = p.advance;
     if (plan?.partial && !plan.needed) {
       const v = voice(p);
+      const hasOtherIncome = (p.otherIncome?.length ?? 0) > 0;
+      const body = hasOtherIncome
+        ? `${p.isSelf ? 'You have' : `${p.name} has`} ${listNames(p.otherIncome!)} this year, and the plan here only covers salary. Advance tax is due once the year’s tax beyond TDS reaches ₹10,000.`
+        : `${v.has} ${rupees(plan.advancePaid)} of advance tax on record, with no expected total tax entered yet. Enter the expected tax to track quarterly instalments.`;
       out.push({
         id: `advance-unknown-${p.name}`,
         tone: 'caution',
         icon: 'alert',
         kicker: 'Advance tax not worked out',
         title: `Enter ${v.possessive} expected tax for the year`,
-        body: `${p.isSelf ? 'You have' : `${p.name} has`} ${listNames(p.otherIncome ?? ['other income'])} this year, and the plan here only covers salary. Advance tax is due once the year’s tax beyond TDS reaches ₹10,000.`,
+        body,
         action: { label: 'Enter expected tax', tab: 'overview' },
       });
       continue;

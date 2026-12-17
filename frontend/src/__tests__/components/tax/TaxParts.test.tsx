@@ -20,8 +20,11 @@ import { MEMBER_USER } from '../../support/fixtures';
 failOnConsoleError();
 
 const PROFILE = { id: 'prof-1', regime: 'OLD', grossSalary: 1200000, hraReceived: 0, rentPaidMonthly: 0, cityType: 'METRO' };
-const formHandlers = (loans: object[] = []) => [
+const formHandlers = (loans: object[] = [], linkedAdvanceTax = 0) => [
   http.get(url('/tax/profile'), () => HttpResponse.json({ data: PROFILE })),
+  http.get(url('/tax/summary'), () => HttpResponse.json({
+    data: { advanceTax: { manual: 0, linked: linkedAdvanceTax, effective: linkedAdvanceTax } },
+  })),
   http.get(url('/tax/80c-tracker'), () => HttpResponse.json({ data: null })),
   http.get(url('/loans'), () => HttpResponse.json({ data: loans })),
 ];
@@ -164,6 +167,11 @@ describe('TaxProfileForm — less travelled paths', () => {
     await waitFor(() => expect(screen.getByLabelText(/gross salary/i)).toHaveValue(1200000));
     await user.click(screen.getByRole('button', { name: /calculate & save/i }));
     expect(await screen.findAllByText(/Profile locked|Request failed/)).not.toHaveLength(0);
+  });
+
+  it('shows linked advance tax hint when bank transactions are linked for the FY', async () => {
+    renderPage(<TaxProfileForm fy="2026-27" />, { handlers: formHandlers([], 48000) });
+    expect(await screen.findByText(/Linked from transactions: ₹48,000/)).toBeInTheDocument();
   });
 });
 

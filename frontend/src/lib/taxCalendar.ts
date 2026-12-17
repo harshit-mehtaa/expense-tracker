@@ -68,6 +68,7 @@ export function buildTaxCalendar(opts: {
   const owing = advance.filter((a) => a.plan.needed || a.plan.partial);
   if (owing.length === 0) {
     const plan = advance[0]?.plan;
+    const recorded = advance.reduce((sum, a) => sum + a.plan.advancePaid, 0);
     const dates = plan?.instalments.map((i) => i.dueDate)
       ?? [new Date(start, 5, 15), new Date(start, 8, 15), new Date(start, 11, 15), new Date(end, 2, 15)];
     [15, 45, 75, 100].forEach((pct, i) => {
@@ -75,7 +76,9 @@ export function buildTaxCalendar(opts: {
         id: `advance-Q${i + 1}`,
         date: dates[i],
         title: `Advance tax · Q${i + 1} (${pct}%)`,
-        note: 'Not needed · tax beyond TDS is under ₹10,000',
+        note: recorded > 0
+          ? `Not needed · tax beyond TDS is under ₹10,000 (${rupees(recorded)} on record)`
+          : 'Not needed · tax beyond TDS is under ₹10,000',
         status: 'not-needed',
         daysLeft: daysBetween(today, dates[i]),
       });
@@ -83,7 +86,10 @@ export function buildTaxCalendar(opts: {
   } else {
     for (const { name, personId, isSelf, plan } of owing) {
       const suffix = owing.length > 1 ? ` · ${name}` : '';
-      const unknownNote = `Plan covers salary only · enter ${isSelf ? 'your' : `${name}’s`} expected total tax`;
+      const baseUnknown = `Plan covers salary only · enter ${isSelf ? 'your' : `${name}’s`} expected total tax`;
+      const unknownNote = plan.advancePaid > 0
+        ? `${baseUnknown} · ${rupees(plan.advancePaid)} on record`
+        : baseUnknown;
       for (const inst of plan.instalments) {
         const pct = `${inst.key} (${inst.cumulativePct}%)`;
         let status: DeadlineStatus;

@@ -5,6 +5,7 @@ import type { Prisma } from '@prisma/client';
 import { calcCapitalGainsSummary } from './capitalGainsService';
 import { calcOtherIncomeSummary } from './otherIncomeService';
 import { calcHousePropertyIncome } from './housePropertyService';
+import { getLinkedAdvanceTaxForUser, reconcileAdvanceTax } from '../utils/advanceTax';
 
 // ─── Indian Tax Slabs (FY-parameterised) ─────────────────────────────────────
 // Old regime slabs are unchanged between FY 2024-25 and 2025-26 (Budget 2025).
@@ -134,8 +135,8 @@ export async function getTaxSummary(userId: string, fy: string) {
   const grossSalary = Number(profile?.grossSalary ?? 0);
   const standardDeduction = Math.min(50000, grossSalary); // Standard deduction ₹50K
 
-  // Auto-aggregate 80C from investments + FDs + insurance
-  const [investments, fds, insurance80C, insurance80D, loans] = await Promise.all([
+  // Auto-aggregate 80C from investments + FDs + insurance, and linked advance-tax debits
+  const [investments, fds, insurance80C, insurance80D, loans, linkedAdvanceTax] = await Promise.all([
     prisma.investment.findMany({ where: { userId, isTaxSaving: true, purchaseDate: { gte: start, lt: end } } }),
     prisma.fixedDeposit.findMany({ where: { userId, isTaxSaver: true, startDate: { gte: start, lt: end } } }),
     prisma.insurancePolicy.findMany({ where: { userId, is80cEligible: true } }),
@@ -148,6 +149,7 @@ export async function getTaxSummary(userId: string, fy: string) {
       },
       include: { owners: { select: { userId: true, sharePercent: true } } },
     }),
+    getLinkedAdvanceTaxForUser(userId, fy),
   ]);
 
   const invAmount = investments.reduce((s, i) => s + Number(i.unitsOrQuantity) * Number(i.purchasePricePerUnit), 0);
@@ -222,7 +224,8 @@ export async function getTaxSummary(userId: string, fy: string) {
   const newTaxableIncome = Math.max(grossSalary - newRegimeSlab.stdDeduction, 0);
   const newTax = addSurchargeAndCess(calcNewRegimeTax(newTaxableIncome, fy), newTaxableIncome, 'NEW');
 
-  const taxPaid = Number(profile?.taxPaidAdvance ?? 0) + Number(profile?.taxPaidTds ?? 0) + Number(profile?.taxPaidSelfAssessment ?? 0);
+  const advanceTax = reconcileAdvanceTax(Number(profile?.taxPaidAdvance ?? 0), linkedAdvanceTax);
+  const taxPaid = advanceTax.effective + Number(profile?.taxPaidTds ?? 0) + Number(profile?.taxPaidSelfAssessment ?? 0);
 
   return {
     fy,
@@ -251,6 +254,7 @@ export async function getTaxSummary(userId: string, fy: string) {
       refund: Math.max(taxPaid - newTax, 0),
     },
     taxPaid,
+    advanceTax,
     electedRegime: (profile?.regime ?? 'OLD') as 'OLD' | 'NEW',
     recommendedRegime: oldTax <= newTax ? 'OLD' : 'NEW',
     savings: Math.abs(oldTax - newTax),

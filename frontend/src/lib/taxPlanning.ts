@@ -200,7 +200,7 @@ export function personAdvancePlan(opts: {
 }): { plan: AdvanceTaxPlan; source: 'expected' | 'salary' } | null {
   const { expected, otherIncome, salaryTax } = opts;
   const hasSalary = opts.hasSalary ?? salaryTax > 0;
-  if (!hasSalary && otherIncome.length === 0 && expected === null) return null;
+  if (!hasSalary && otherIncome.length === 0 && expected === null && opts.advancePaid <= 0) return null;
   const source = expected !== null ? 'expected' : 'salary';
   const plan = advanceTaxPlan({
     fy: opts.fy,
@@ -209,7 +209,7 @@ export function personAdvancePlan(opts: {
     advancePaid: opts.advancePaid,
     today: opts.today,
     dueDates: opts.dueDates,
-    partial: source === 'salary' && otherIncome.length > 0,
+    partial: source === 'salary' && (otherIncome.length > 0 || (!hasSalary && opts.advancePaid > 0)),
   });
   return { plan, source };
 }

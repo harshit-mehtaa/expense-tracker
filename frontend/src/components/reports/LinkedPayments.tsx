@@ -18,10 +18,11 @@ export const LINK_KINDS: Record<LinkedPaymentKind, { heading: string; label: str
   GOLD: { heading: ASSET_LINKS.GOLD.heading, label: ASSET_LINKS.GOLD.label, param: 'goldHoldingId' },
   REAL_ESTATE: { heading: ASSET_LINKS.REAL_ESTATE.heading, label: ASSET_LINKS.REAL_ESTATE.label, param: 'realEstateId' },
   INSURANCE: { heading: 'Insurance', label: 'Policy', param: 'insurancePolicyId' },
+  ADVANCE_TAX: { heading: 'Advance tax', label: 'Advance tax', param: 'advanceTaxFy' },
   SUBSCRIPTION: { heading: 'Subscriptions', label: 'Subscription', param: 'subscriptionId' },
 };
 
-export type LinkParam = 'loanId' | 'sipId' | 'insurancePolicyId' | 'subscriptionId'
+export type LinkParam = 'loanId' | 'sipId' | 'insurancePolicyId' | 'advanceTaxFy' | 'subscriptionId'
   | 'investmentId' | 'fixedDepositId' | 'recurringDepositId' | 'goldHoldingId' | 'realEstateId';
 
 function plural(n: number, word: string) {

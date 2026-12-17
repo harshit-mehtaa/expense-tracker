@@ -172,9 +172,10 @@ describe('TaxCentre — Overview', () => {
       }),
     ]);
     // ₹40,000 beyond TDS: 75% by 15 Dec is ₹30,000, of which ₹6,000 is already recorded.
-    await user.click(await screen.findByRole('button', { name: 'Mark 15 Dec instalment paid' }));
+    // Both Asha and Ravi have advance tax cards in Everyone view, so each button names its owner.
+    await user.click(await screen.findByRole('button', { name: 'Mark Asha’s 15 Dec instalment paid' }));
     const dialog = await screen.findByRole('dialog', { name: /record advance tax paid/i });
-    expect(within(dialog).getByText(/adds to the ₹6,000 already recorded/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/adds to the ₹6,000 already on record/i)).toBeInTheDocument();
     const amount = within(dialog).getByLabelText(/amount paid/i);
     expect(amount).toHaveValue(24000);
     await user.clear(amount);
@@ -185,11 +186,36 @@ describe('TaxCentre — Overview', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('Everyone view renders an advance tax card for each member and marks the chosen member paid', async () => {
+    atDecFirst();
+    const user = userEvent.setup();
+    const calls: { target: string | null; body: any }[] = [];
+    mount('/tax', [
+      http.get(url('/tax/summary'), () => HttpResponse.json({
+        data: { ...TAX_SUMMARY, advanceTax: { manual: 0, linked: 24000, effective: 24000 } },
+      })),
+      http.post(url('/tax/profile'), async ({ request }) => {
+        calls.push({ target: new URL(request.url).searchParams.get('targetUserId'), body: await request.json() });
+        return HttpResponse.json({ data: TAX_PROFILE });
+      }),
+    ]);
+    expect(await screen.findByRole('heading', { name: 'Asha’s advance tax' })).toBeInTheDocument();
+    const raviCard = (await screen.findByRole('heading', { name: 'Ravi’s advance tax' })).closest('section')!;
+    expect(within(raviCard).getByText(/₹24,000 linked from bank transactions for FY/i)).toBeInTheDocument();
+    expect(within(raviCard).getByRole('link', { name: 'View linked transactions' })).toHaveAttribute('href', '/transactions?advanceTaxFy=2026-27');
+    await user.click(within(raviCard).getByRole('button', { name: 'Mark Ravi’s 15 Dec instalment paid' }));
+    const dialog = await screen.findByRole('dialog', { name: /record advance tax paid/i });
+    expect(within(dialog).getByText(/Includes ₹24,000 from linked bank transactions/i)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /save payment/i }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toEqual({ target: 'u-member', body: { taxPaidAdvance: 30000 } });
+  });
+
   it('Mark paid refuses a blank or zero amount', async () => {
     atDecFirst();
     const user = userEvent.setup();
     mount('/tax');
-    await user.click(await screen.findByRole('button', { name: 'Mark 15 Dec instalment paid' }));
+    await user.click(await screen.findByRole('button', { name: 'Mark Asha’s 15 Dec instalment paid' }));
     const dialog = await screen.findByRole('dialog', { name: /record advance tax paid/i });
     await user.clear(within(dialog).getByLabelText(/amount paid/i));
     expect(within(dialog).getByRole('button', { name: /save payment/i })).toBeDisabled();
@@ -203,7 +229,7 @@ describe('TaxCentre — Overview', () => {
     mount('/tax', [
       http.post(url('/tax/profile'), () => HttpResponse.json({ message: 'Database unavailable' }, { status: 500 })),
     ]);
-    await user.click(await screen.findByRole('button', { name: 'Mark 15 Dec instalment paid' }));
+    await user.click(await screen.findByRole('button', { name: 'Mark Asha’s 15 Dec instalment paid' }));
     const dialog = await screen.findByRole('dialog', { name: /record advance tax paid/i });
     await user.click(within(dialog).getByRole('button', { name: /save payment/i }));
     expect(await screen.findByText('Advance tax payment not saved')).toBeInTheDocument();
@@ -221,7 +247,7 @@ describe('TaxCentre — Overview', () => {
         return HttpResponse.json({ data: TAX_PROFILE });
       }),
     ]);
-    const card = (await screen.findByRole('heading', { name: /advance tax$/i })).closest('section')!;
+    const card = (await screen.findByRole('heading', { name: 'Asha’s advance tax' })).closest('section')!;
     expect(within(card).getByText(/planned from the ₹2,50,000 expected total tax/i)).toBeInTheDocument();
     const input = within(card).getByLabelText(/expected total tax this year/i);
     await waitFor(() => expect(input).toHaveValue(250000));
@@ -242,7 +268,7 @@ describe('TaxCentre — Overview', () => {
       http.get(url('/tax/summary'), () => HttpResponse.json({ data: { ...TAX_SUMMARY, oldRegime: { ...REGIME, tax: 5000 }, newRegime: { ...REGIME, tax: 5000 } } })),
       http.get(url('/tax/itr2-summary'), () => HttpResponse.json({ data: ITR2_WITH_GAINS })),
     ]);
-    const card = (await screen.findByRole('heading', { name: /advance tax$/i })).closest('section')!;
+    const card = (await screen.findByRole('heading', { name: 'Asha’s advance tax' })).closest('section')!;
     expect(await within(card).findByText(/covers salary only/i)).toBeInTheDocument();
     expect(within(card).getByText(/has capital gains this year|have capital gains this year/i)).toBeInTheDocument();
     expect(within(card).queryByText(/not needed|no advance tax is due/i)).toBeNull();

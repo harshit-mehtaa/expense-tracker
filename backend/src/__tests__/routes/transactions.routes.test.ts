@@ -38,6 +38,8 @@ vi.mock('../../services/transactionService', () => ({
   linkTransactionsToLoan: vi.fn(),
   updateTransactionAssetLink: vi.fn(),
   removeTransactionAssetLink: vi.fn(),
+  updateTransactionAdvanceTaxLink: vi.fn(),
+  removeTransactionAdvanceTaxLink: vi.fn(),
   getAssetLinkOptions: vi.fn(),
   listAssetLinkOptions: vi.fn(),
   linkTransactionsToAsset: vi.fn(),
@@ -98,6 +100,8 @@ const updateLoanLinkMock = txSvc.updateTransactionLoanLink as ReturnType<typeof 
 const removeLoanLinkMock = txSvc.removeTransactionLoanLink as ReturnType<typeof vi.fn>;
 const updateAssetLinkMock = txSvc.updateTransactionAssetLink as ReturnType<typeof vi.fn>;
 const removeAssetLinkMock = txSvc.removeTransactionAssetLink as ReturnType<typeof vi.fn>;
+const updateAdvanceTaxLinkMock = txSvc.updateTransactionAdvanceTaxLink as ReturnType<typeof vi.fn>;
+const removeAdvanceTaxLinkMock = txSvc.removeTransactionAdvanceTaxLink as ReturnType<typeof vi.fn>;
 const assetOptionsMock = txSvc.getAssetLinkOptions as ReturnType<typeof vi.fn>;
 const listAssetOptionsMock = txSvc.listAssetLinkOptions as ReturnType<typeof vi.fn>;
 const bulkAssetLinkMock = txSvc.linkTransactionsToAsset as ReturnType<typeof vi.fn>;
@@ -761,6 +765,28 @@ describe('holding links: /:id/asset-link, /:id/asset-link-options, /asset-link-c
     expect(res.status).toBe(200);
     expect(removeAssetLinkMock).toHaveBeenCalledWith('tx-1', 'member-id', 'MEMBER');
     expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({ newValue: expect.objectContaining({ fixedDepositId: null }) }));
+  });
+
+  it('PUT and DELETE /:id/advance-tax-link validate FY, delegate, and audit; GET ?advanceTaxFy= filters', async () => {
+    updateAdvanceTaxLinkMock.mockResolvedValue({ ...MOCK_TX, advanceTaxFy: '2026-27' });
+    removeAdvanceTaxLinkMock.mockResolvedValue({ ...MOCK_TX, advanceTaxFy: null });
+
+    const putRes = await request(makeMemberApp()).put('/api/transactions/tx-1/advance-tax-link').send({ fy: '2026-27' });
+    expect(putRes.status).toBe(200);
+    expect(updateAdvanceTaxLinkMock).toHaveBeenCalledWith('tx-1', 'member-id', 'MEMBER', { fy: '2026-27' });
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'UPDATE', entityType: 'Transaction', newValue: expect.objectContaining({ advanceTaxFy: '2026-27' }),
+    }));
+
+    expect((await request(makeMemberApp()).put('/api/transactions/tx-1/advance-tax-link').send({ fy: '2026-99' })).status).toBe(422);
+
+    const delRes = await request(makeMemberApp()).delete('/api/transactions/tx-1/advance-tax-link');
+    expect(delRes.status).toBe(200);
+    expect(removeAdvanceTaxLinkMock).toHaveBeenCalledWith('tx-1', 'member-id', 'MEMBER');
+
+    const listRes = await request(makeMemberApp()).get('/api/transactions?advanceTaxFy=2026-27');
+    expect(listRes.status).toBe(200);
+    expect(getTransactionsMock).toHaveBeenCalledWith('member-id', 'MEMBER', expect.objectContaining({ advanceTaxFy: '2026-27' }));
   });
 
   it('GET options returns what the row can be linked to', async () => {

@@ -139,6 +139,14 @@ describe('personAdvancePlan', () => {
     expect(r.source).toBe('expected');
     expect(r.plan.instalments.every((i) => i.status === 'not-needed')).toBe(true);
   });
+
+  it('preserves recorded advancePaid even with no salary, no other income, and no expected tax', () => {
+    const r = personAdvancePlan({ ...base, salaryTax: 0, hasSalary: false, expected: null, otherIncome: [], advancePaid: 50_000 })!;
+    expect(r).not.toBeNull();
+    expect(r.plan.advancePaid).toBe(50_000);
+    expect(r.plan.partial).toBe(true);
+    expect(r.plan.needed).toBe(false);
+  });
 });
 
 describe('allocate80D', () => {

@@ -61,14 +61,14 @@ export const REFUND_OF_SPENT_SQL = Prisma.sql`"refundForTransactionId" IS NOT NU
 )`;
 
 /** The links a row can be filtered by (a Reports drill-down). Transfers never count. */
-export const LINK_FILTER_KEYS = ['loanId', 'sipId', 'insurancePolicyId', 'subscriptionId', ...ASSET_LINK_COLUMNS] as const;
+export const LINK_FILTER_KEYS = ['loanId', 'sipId', 'insurancePolicyId', 'subscriptionId', 'advanceTaxFy', ...ASSET_LINK_COLUMNS] as const;
 export type LinkFilterKey = typeof LINK_FILTER_KEYS[number];
 
 /**
  * A row linked to one of these is labelled by what it pays, so it needs no category: a
- * loan EMI, a premium, a SIP debit, a payment into a holding. A subscription still does.
+ * loan EMI, a premium, a SIP debit, advance tax, or a payment into a holding. A subscription still does.
  */
-export const NO_CATEGORY_LINK_COLUMNS = ['loanId', 'insurancePolicyId', 'sipId', ...ASSET_LINK_COLUMNS] as const;
+export const NO_CATEGORY_LINK_COLUMNS = ['loanId', 'insurancePolicyId', 'sipId', 'advanceTaxFy', ...ASSET_LINK_COLUMNS] as const;
 
 /** Prisma where: none of the no-category links is set (the "Needs a category" list). */
 export function noCategoryLinkNulls(): Prisma.TransactionWhereInput {

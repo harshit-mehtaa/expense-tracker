@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   fetchRecentTransactions, downloadTransactionsCsv, assignAccount, describeAssignResult,
   fetchTransactionSummary, fetchPayeeHistory, linkLoan, unlinkLoan, linkLoanBulk, describeLinkLoanResult,
-  fetchBulkAssetLinkOptions, linkAssetBulk, describeLinkAssetResult,
+  fetchBulkAssetLinkOptions, linkAssetBulk, describeLinkAssetResult, linkAdvanceTax, unlinkAdvanceTax,
 } from '@/api/transactions';
 import * as download from '@/lib/download';
 import { capture } from './captureRequest';
@@ -267,5 +267,17 @@ describe('describeLinkAssetResult', () => {
       'Skipped: 1 is already linked to it; 2 are not plain expenses (income, a transfer, a SIP, a loan, a premium, a subscription or a refund); '
       + '1 belongs to a member who doesn\'t hold this; 2 no longer exist.',
     );
+  });
+});
+
+describe('advance-tax link endpoints', () => {
+  it('PUTs and DELETEs /transactions/:id/advance-tax-link', async () => {
+    const put = capture('put', '/transactions/tx-9/advance-tax-link', { data: { id: 'tx-9', advanceTaxFy: '2026-27' } });
+    await expect(linkAdvanceTax('tx-9', '2026-27')).resolves.toEqual({ id: 'tx-9', advanceTaxFy: '2026-27' });
+    expect(put.seen?.body).toEqual({ fy: '2026-27' });
+
+    const del = capture('delete', '/transactions/tx-9/advance-tax-link', { data: { id: 'tx-9', advanceTaxFy: null } });
+    await expect(unlinkAdvanceTax('tx-9')).resolves.toEqual({ id: 'tx-9', advanceTaxFy: null });
+    expect(del.seen).not.toBeNull();
   });
 });

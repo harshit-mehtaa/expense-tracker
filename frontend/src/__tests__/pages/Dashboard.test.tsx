@@ -908,6 +908,56 @@ describe('Dashboard page — the FY card', () => {
     await waitFor(() => expect(fy).toHaveTextContent('No advance tax this year: tax beyond TDS is under ₹10,000.'));
     expect(within(fy).getAllByText('Not needed').length).toBeGreaterThan(0);
   });
+
+  it('shows advance tax paid on record from linked transactions even with no TaxProfile row', async () => {
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: [
+        http.get(url('/tax/summary'), ({ request }) => {
+          const target = new URL(request.url).searchParams.get('targetUserId');
+          return HttpResponse.json({
+            data: target
+              ? NO_SALARY
+              : { ...NO_SALARY, advanceTax: { manual: 0, linked: 50000, effective: 50000 } },
+          });
+        }),
+        http.get(url('/tax/profile'), () => HttpResponse.json({ data: null })),
+        ...dashboardHandlers(),
+      ],
+    });
+    await settled();
+    const fy = await card(/, April to March$/);
+    await waitFor(() => expect(fy).toHaveTextContent('Advance tax: ₹50,000 paid on record. Enter the expected tax in the Tax Centre to track quarterly instalments.'));
+  });
+
+  it('shows partial multi-member coverage when one owing member paid and another has not', async () => {
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: [
+        http.get(url('/tax/summary'), ({ request }) => {
+          const target = new URL(request.url).searchParams.get('targetUserId');
+          return HttpResponse.json({
+            data: target === 'u-member'
+              ? { ...OWED.taxSummary, advanceTax: { manual: 0, linked: 0, effective: 0 } }
+              : { ...OWED.taxSummary, advanceTax: { manual: 0, linked: 72000, effective: 72000 } },
+          });
+        }),
+        http.get(url('/tax/profile'), ({ request }) => {
+          const target = new URL(request.url).searchParams.get('targetUserId');
+          return HttpResponse.json({
+            data: target === 'u-member'
+              ? { ...OWED.taxProfile, taxPaidAdvance: '0' }
+              : OWED.taxProfile,
+          });
+        }),
+        ...dashboardHandlers(),
+      ],
+    });
+    await settled();
+    const fy = await card(/, April to March$/);
+    await waitFor(() => expect(fy).toHaveTextContent('Advance tax: ₹72,000 paid of ₹3,20,000 for the year.'));
+    expect(within(fy).getAllByText('1 of 2 paid').length).toBeGreaterThan(0);
+  });
 });
 
 /**

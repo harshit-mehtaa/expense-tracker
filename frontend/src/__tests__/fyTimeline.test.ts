@@ -103,6 +103,31 @@ describe('buildFYTimeline: advance tax', () => {
     const t = buildFYTimeline({ fy: '2026-27', today, plans: [], policies: [], anyOldRegime: false, unknownPeople: true });
     expect(t.advance.state).toBe('unknown');
   });
+
+  it('tracks unclamped paid, non-owing otherPaid, partial multi-member coverage, and paid-on-record when not owed', () => {
+    // Member A owes 1L and overpaid 1.2L; Member B owes 1L and paid 0; Member C does not owe and paid 15k.
+    const t = buildFYTimeline({
+      fy: '2026-27',
+      today,
+      plans: [plan(100_000, 120_000), plan(100_000, 0), plan(5_000, 15_000)],
+      policies: [],
+      anyOldRegime: false,
+    });
+    expect(t.advance).toMatchObject({ state: 'owed', paid: 120_000, otherPaid: 15_000, total: 200_000 });
+    expect(t.advance.quarters[0]).toMatchObject({ status: 'overdue', paidCount: 1, owingCount: 2 });
+
+    // Non-owing plan with advancePaid > 0 preserves paid on record.
+    const notNeeded = buildFYTimeline({ fy: '2026-27', today, plans: [plan(5_000, 25_000)], policies: [], anyOldRegime: false });
+    expect(notNeeded.advance).toMatchObject({ state: 'not-needed', paid: 25_000, otherPaid: 0 });
+
+    // Unknown plan with advancePaid > 0 preserves paid on record.
+    const unknown = buildFYTimeline({
+      fy: '2026-27', today,
+      plans: [advanceTaxPlan({ fy: '2026-27', tax: 0, tds: 0, advancePaid: 30_000, today, partial: true })],
+      policies: [], anyOldRegime: false,
+    });
+    expect(unknown.advance).toMatchObject({ state: 'unknown', paid: 30_000, otherPaid: 0 });
+  });
 });
 
 describe('buildFYTimeline: other dates', () => {

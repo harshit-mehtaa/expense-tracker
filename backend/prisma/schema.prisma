@@ -802,6 +802,10 @@ model Transaction {
   recurringDepositId     String?
   goldHoldingId          String?
   realEstateId           String?
+  // Linked advance tax payment for an Indian FY (e.g. "2026-27"): remains an EXPENSE,
+  // needs no category, mutually exclusive with other links (CHECK transaction_one_link
+  // + CHECK transaction_advance_tax_link).
+  advanceTaxFy           String?
   refundForTransactionId String? // INCOME refund linked back to the original EXPENSE
   sipTransactionId       String?         @unique // Optional generated SIP unit-allocation transaction
   createdAt              DateTime        @default(now())
@@ -848,6 +852,7 @@ model Transaction {
   @@index([recurringDepositId])
   @@index([goldHoldingId])
   @@index([realEstateId])
+  @@index([userId, advanceTaxFy])
   @@index([refundForTransactionId])
   @@index([sipTransactionId])
 }

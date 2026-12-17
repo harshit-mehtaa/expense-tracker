@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   budgetByCategory, budgetShade, savingsRate,
   elapsedMonths, topLevelId, categorySeries, topWithOther, monthlyBudget, budgetRunningTotal,
-  spendingByMember, thousands, tint, peakMonth, categoryMonthCsv, UNCATEGORISED,
+  spendingByMember, thousands, tint, peakMonth, categoryMonthCsv, UNCATEGORISED, ADVANCE_TAX,
   type MonthlySpendRow, type ReportCategory,
 } from '@/lib/reportMaths';
 import { setAmountsHidden } from '@/lib/indianFormat';
@@ -217,5 +217,15 @@ describe('savingsRate', () => {
     expect(savingsRate(100, 25)).toBe(75);
     expect(savingsRate(100, 150)).toBe(-50);
     expect(savingsRate(0, 10)).toBeNull();
+  });
+});
+
+describe('ADVANCE_TAX spending heading', () => {
+  it('files uncategorized advance-tax rows under Advance tax instead of Uncategorised', () => {
+    const rows: MonthlySpendRow[] = [
+      { userId: 'u1', categoryId: null, link: 'ADVANCE_TAX', months: m(0, 0, 24000) },
+    ];
+    const series = categorySeries(rows, CATS);
+    expect(series).toEqual([expect.objectContaining({ id: ADVANCE_TAX, name: 'Advance tax', total: 24000 })]);
   });
 });

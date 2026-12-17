@@ -286,4 +286,34 @@ describe('Postgres holding link constraints & cascades', () => {
       expect(kept[4].realEstateId).toBeNull();
     });
   });
+
+  describe('Transaction CHECK transaction_advance_tax_link & updated transaction_one_link', () => {
+    it('accepts a valid EXPENSE advanceTaxFy and rejects invalid format, non-EXPENSE, transfer/refund, and dual links', async () => {
+      const user = await createUser();
+      const fd = await createFixedDeposit(user.id);
+
+      const ok = await createTransaction(user.id, { advanceTaxFy: '2026-27', amount: 24000 });
+      expect(ok.advanceTaxFy).toBe('2026-27');
+
+      await expect(
+        createTransaction(user.id, { advanceTaxFy: 'bad-fy' }),
+      ).rejects.toThrow(/transaction_advance_tax_link/);
+
+      await expect(
+        createTransaction(user.id, { type: TransactionType.INCOME, advanceTaxFy: '2026-27' }),
+      ).rejects.toThrow(/transaction_advance_tax_link/);
+
+      await expect(
+        createTransaction(user.id, { transferPairId: 'pair-1', advanceTaxFy: '2026-27' }),
+      ).rejects.toThrow(/transaction_advance_tax_link/);
+
+      await expect(
+        createTransaction(user.id, { refundForTransactionId: ok.id, advanceTaxFy: '2026-27' }),
+      ).rejects.toThrow(/transaction_advance_tax_link/);
+
+      await expect(
+        createTransaction(user.id, { fixedDepositId: fd.id, advanceTaxFy: '2026-27' }),
+      ).rejects.toThrow(/transaction_one_link/);
+    });
+  });
 });

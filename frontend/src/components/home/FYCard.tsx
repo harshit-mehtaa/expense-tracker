@@ -33,6 +33,7 @@ const TODAY_LABEL_MIN = 0.12;
 const TODAY_LABEL_MAX = 0.88;
 
 const QUARTER_BOX: Partial<Record<QuarterStatus, string>> = {
+  paid: 'border-success/40 bg-success/[0.08]',
   due: 'border-caution/60 bg-caution/10',
   overdue: 'border-danger/50 bg-danger/[0.06]',
 };
@@ -67,21 +68,46 @@ function AdvanceLine({ t, loading, error }: { t: FYTimeline; loading: boolean; e
   let body;
   if (error) body = <>Advance tax could not be loaded.</>;
   else if (loading) body = <>Advance tax: working it out…</>;
-  else if (a.state === 'not-needed') body = <>No advance tax this year: tax beyond TDS is under ₹10,000.</>;
-  else if (a.state === 'unknown') body = <>Advance tax: the plan covers salary only. Enter the expected tax in the Tax Centre.</>;
-  else {
+  else if (a.state === 'not-needed') {
+    body = a.paid > 0
+      ? (
+        <>
+          Advance tax: <Amount v={a.paid} className="font-semibold text-foreground" /> paid on record (tax beyond TDS is under ₹10,000).
+        </>
+      )
+      : <>No advance tax this year: tax beyond TDS is under ₹10,000.</>;
+  } else if (a.state === 'unknown') {
+    body = a.paid > 0
+      ? (
+        <>
+          Advance tax: <Amount v={a.paid} className="font-semibold text-foreground" /> paid on record. Enter the expected tax in the Tax Centre to track quarterly instalments.
+        </>
+      )
+      : <>Advance tax: the plan covers salary only. Enter the expected tax in the Tax Centre.</>;
+  } else {
     body = (
       <>
         Advance tax: <Amount v={a.paid} className="font-semibold text-foreground" /> paid of{' '}
-        <Amount v={a.total} className="font-semibold text-foreground" /> for the year{a.partial ? ', salary only so far' : ''}.
+        <Amount v={a.total} className="font-semibold text-foreground" /> for the year{a.partial ? ', salary only so far' : ''}
+        {a.otherPaid > 0 && <> · plus <Amount v={a.otherPaid} className="font-semibold text-foreground" /> on record for another member</>}.
       </>
     );
   }
   return <p className="mt-3 text-[13.5px] text-muted-foreground">{body}</p>;
 }
 
+/** Partial multi-member coverage label when some (not all) owing members paid a quarter. */
+function partialPaidLabel(q: TimelineQuarter): string | null {
+  if (q.status === 'paid') return null;
+  if ((q.owingCount ?? 0) > 1 && (q.paidCount ?? 0) > 0 && (q.paidCount ?? 0) < (q.owingCount ?? 0)) {
+    return `${q.paidCount} of ${q.owingCount} paid`;
+  }
+  return null;
+}
+
 function QuarterCard({ q, showAmount, row }: { q: TimelineQuarter; showAmount: boolean; row: number }) {
   const note = quarterNote(q);
+  const partialPaid = partialPaidLabel(q);
   return (
     <div
       style={{ gridColumn: `${q.col + 1} / span 1`, gridRow: row }}
@@ -96,6 +122,7 @@ function QuarterCard({ q, showAmount, row }: { q: TimelineQuarter; showAmount: b
         {q.status === 'paid' && <Check className="h-3 w-3" strokeWidth={2.6} aria-hidden="true" />}
         {note.text}
       </p>
+      {partialPaid && <p className="mt-0.5 text-[11px] font-medium text-success-ink">{partialPaid}</p>}
     </div>
   );
 }
@@ -179,6 +206,7 @@ export function FYCard({ fy, now, people, viewUserId, peopleFailed = false }: {
         <ol className="mt-4 space-y-2">
           {listed.map((e) => {
             const note = e.q ? quarterNote(e.q) : null;
+            const partialPaid = e.q ? partialPaidLabel(e.q) : null;
             return (
               <li
                 key={e.key}
@@ -191,7 +219,12 @@ export function FYCard({ fy, now, people, viewUserId, peopleFailed = false }: {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px] font-medium">{e.title}</span>
                   {e.q
-                    ? showAmounts && <span className="block truncate text-[12px] text-muted-foreground"><Amount v={e.q.amount} /></span>
+                    ? showAmounts && (
+                      <span className="block truncate text-[12px] text-muted-foreground">
+                        <Amount v={e.q.amount} />
+                        {partialPaid && <> · <span className="text-success-ink">{partialPaid}</span></>}
+                      </span>
+                    )
                     : <span className="block truncate text-[12px] text-muted-foreground">{e.sub}</span>}
                 </span>
                 <span className={cn('shrink-0 text-[12px] font-semibold', note ? note.tone : 'text-muted-foreground')}>

@@ -292,6 +292,7 @@ describe('suggestLinksForTransaction', () => {
     ['an existing policy link', { insurancePolicyId: 'pol' }],
     ['a loan payment', { loanId: 'loan' }],
     ['a subscription charge', { subscriptionId: 'sub' }],
+    ['an advance tax payment', { advanceTaxFy: '2026-27' }],
     ['a payment into a holding', { fixedDepositId: 'fd' }],
   ])('offers nothing for %s, without reading history', async (_l, over) => {
     expect(await suggestLinksForTransaction(row(over as Partial<LinkableTransaction>))).toEqual(NONE);

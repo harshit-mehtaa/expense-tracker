@@ -14,6 +14,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../config/prisma', () => {
   const mockPrisma = {
     taxProfile: { findUnique: vi.fn(), upsert: vi.fn() },
+    transaction: { aggregate: vi.fn().mockResolvedValue({ _sum: { amount: null } }) },
     investment: { findMany: vi.fn().mockResolvedValue([]) },
     fixedDeposit: { findMany: vi.fn().mockResolvedValue([]) },
     insurancePolicy: { findMany: vi.fn().mockResolvedValue([]) },
@@ -106,6 +107,7 @@ beforeEach(() => {
   (prisma.insurancePolicy.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
   (prisma.loan.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
   (prisma as any).advanceTaxEvent.findMany.mockResolvedValue([]);
+  (prisma as any).transaction.aggregate.mockResolvedValue({ _sum: { amount: null } });
   (prisma.taxProfile as any).upsert.mockResolvedValue(null);
   (buildAmortizationSchedule as ReturnType<typeof vi.fn>).mockReturnValue([]);
   (calcCapitalGainsSummary as ReturnType<typeof vi.fn>).mockResolvedValue({

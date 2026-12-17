@@ -11,8 +11,8 @@ import { amountsHidden, HIDDEN_AMOUNT } from '@/lib/indianFormat';
 export interface MonthlySpendRow {
   userId: string;
   categoryId: string | null;
-  /** An uncategorized loan EMI or insurance premium: filed under its own heading. */
-  link?: 'LOAN' | 'INSURANCE';
+  /** An uncategorized loan EMI, insurance premium, or advance tax row: filed under its own heading. */
+  link?: 'LOAN' | 'INSURANCE' | 'ADVANCE_TAX';
   months: number[];
 }
 
@@ -39,19 +39,22 @@ export const FY_MONTHS_LONG = [
 
 /** Key for spending with no category, so it gets a row of its own rather than vanishing. */
 export const UNCATEGORISED = '__uncategorised__';
-/** Uncategorized loan EMIs and premiums: they need no category, so they aren't "Uncategorised". */
+/** Uncategorized loan EMIs, premiums, and advance tax: they need no category, so they aren't "Uncategorised". */
 export const LOAN_PAYMENTS = '__loan_payments__';
 export const INSURANCE_PREMIUMS = '__insurance_premiums__';
+export const ADVANCE_TAX = '__advance_tax__';
 const LINK_HEADINGS: Record<string, string> = {
   [UNCATEGORISED]: 'Uncategorised',
   [LOAN_PAYMENTS]: 'Loan payments',
   [INSURANCE_PREMIUMS]: 'Insurance premiums',
+  [ADVANCE_TAX]: 'Advance tax',
 };
 
 /** The report row a spending row is filed under: its top-level category, or a heading. */
 function rowKey(row: MonthlySpendRow, byId: Map<string, ReportCategory>): string {
   if (!row.categoryId && row.link === 'LOAN') return LOAN_PAYMENTS;
   if (!row.categoryId && row.link === 'INSURANCE') return INSURANCE_PREMIUMS;
+  if (!row.categoryId && row.link === 'ADVANCE_TAX') return ADVANCE_TAX;
   return topLevelId(row.categoryId, byId);
 }
 

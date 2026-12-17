@@ -9,7 +9,7 @@ import { StatTile } from '@/components/shared/StatTile';
 import { Rupees } from '@/components/investments/parts';
 import { MemberScopeSelect, StatusPill, TaxDialog, TaxFrame, tdClass, thClass, useTaxTabs } from '@/components/tax/parts';
 import { TaxProfileForm } from '@/components/tax/TaxProfileForm';
-import { num, profileKey, summaryKey, useTaxPeople, type TaxSummary } from '@/components/tax/useTaxPeople';
+import { effectiveAdvancePaid, num, profileKey, summaryKey, useTaxPeople, type TaxSummary } from '@/components/tax/useTaxPeople';
 import { taxApi } from '@/api/tax';
 import { useFY } from '@/contexts/FYContext';
 import { useHideAmounts } from '@/contexts/HideAmountsContext';
@@ -75,7 +75,7 @@ export default function ITR2Summary() {
   const elected = summary && (summary.electedRegime === 'NEW' ? summary.newRegime : summary.oldRegime);
   const regimeWord = summary?.electedRegime === 'NEW' ? 'New' : 'Old';
   const tds = num(profile?.taxPaidTds);
-  const advance = num(profile?.taxPaidAdvance);
+  const advance = effectiveAdvancePaid(summary, profile);
   const selfAssessment = num(profile?.taxPaidSelfAssessment);
   const gross = (summary?.grossSalary ?? 0) + (itr2?.scheduleOS.grossTotal ?? 0)
     + (itr2?.scheduleHP.taxableHPIncome ?? 0) + (itr2?.scheduleCG.totalTaxableGain ?? 0);

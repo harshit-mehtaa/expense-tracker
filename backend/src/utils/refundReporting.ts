@@ -69,18 +69,25 @@ export async function getNetExpenseTotal(
   return Number(expenses._sum.amount ?? 0) - Number(refunds._sum.amount ?? 0);
 }
 
-export type SpendingLink = 'LOAN' | 'INSURANCE';
+export type SpendingLink = 'LOAN' | 'INSURANCE' | 'ADVANCE_TAX';
 
-function spendingLink(row: { categoryId: string | null; loanId: string | null; insurancePolicyId: string | null }): SpendingLink | undefined {
+function spendingLink(row: {
+  categoryId: string | null;
+  loanId: string | null;
+  insurancePolicyId: string | null;
+  advanceTaxFy?: string | null;
+}): SpendingLink | undefined {
   if (row.categoryId) return undefined;
   if (row.loanId) return 'LOAN';
-  return row.insurancePolicyId ? 'INSURANCE' : undefined;
+  if (row.insurancePolicyId) return 'INSURANCE';
+  return row.advanceTaxFy ? 'ADVANCE_TAX' : undefined;
 }
 
-/** The heading an uncategorized loan EMI or premium is reported under: it needs no category. */
+/** The heading an uncategorized loan EMI, premium, or advance tax row is reported under: it needs no category. */
 export const SPENDING_LINK_NAMES: Record<SpendingLink, string> = {
   LOAN: 'Loan payments',
   INSURANCE: 'Insurance premiums',
+  ADVANCE_TAX: 'Advance tax',
 };
 
 /** Reads a getNetExpenseByUserCategory key back: `userId:categoryId`, plus `:link` for a linked uncategorized row. */
@@ -113,7 +120,7 @@ export async function getNetExpenseByUserCategory(
   const categoryFilter = categoryIds?.length ? { categoryId: { in: categoryIds } } : {};
   const [expenses, refunds] = await Promise.all([
     prisma.transaction.groupBy({
-      by: ['userId', 'categoryId', 'loanId', 'insurancePolicyId'],
+      by: ['userId', 'categoryId', 'loanId', 'insurancePolicyId', 'advanceTaxFy'],
       where: {
         ...reportingExpenseWhere(userFilter, date),
         ...categoryFilter,
@@ -130,7 +137,7 @@ export async function getNetExpenseByUserCategory(
       select: {
         amount: true,
         userId: true,
-        refundFor: { select: { userId: true, categoryId: true, loanId: true, insurancePolicyId: true } },
+        refundFor: { select: { userId: true, categoryId: true, loanId: true, insurancePolicyId: true, advanceTaxFy: true } },
       },
     }),
   ]);
@@ -199,7 +206,7 @@ async function getNetExpenseBuckets(
   const [expenses, refunds] = await Promise.all([
     prisma.transaction.findMany({
       where: reportingExpenseWhere(userFilter, date),
-      select: { amount: true, userId: true, categoryId: true, loanId: true, insurancePolicyId: true, date: true },
+      select: { amount: true, userId: true, categoryId: true, loanId: true, insurancePolicyId: true, advanceTaxFy: true, date: true },
     }),
     prisma.transaction.findMany({
       where: reportingRefundWhere(userFilter, date),
@@ -207,7 +214,7 @@ async function getNetExpenseBuckets(
         amount: true,
         userId: true,
         date: true,
-        refundFor: { select: { userId: true, categoryId: true, loanId: true, insurancePolicyId: true } },
+        refundFor: { select: { userId: true, categoryId: true, loanId: true, insurancePolicyId: true, advanceTaxFy: true } },
       },
     }),
   ]);

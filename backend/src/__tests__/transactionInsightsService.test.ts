@@ -113,7 +113,7 @@ describe('getTransactionSummary', () => {
     await getTransactionSummary('admin', 'ADMIN', { uncategorized: true });
     expect(tx.findMany.mock.calls[1][0].where.AND[0].refundFor).toEqual({
       is: {
-        categoryId: null, loanId: null, insurancePolicyId: null, sipId: null,
+        categoryId: null, loanId: null, insurancePolicyId: null, sipId: null, advanceTaxFy: null,
         investmentId: null, fixedDepositId: null, recurringDepositId: null, goldHoldingId: null, realEstateId: null,
       },
     });

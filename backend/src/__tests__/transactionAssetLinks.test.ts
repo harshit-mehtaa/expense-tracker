@@ -31,6 +31,7 @@ import prisma from '../config/prisma';
 import { renderRawSql } from './helpers/rawSql';
 import { resolveCategoryForTransaction } from '../services/categoryRuleService';
 import {
+  buildCsv,
   convertTransactionToSIP,
   convertTransactionToTransfer,
   countAssetLinkedPayments,
@@ -40,7 +41,9 @@ import {
   linkTransactionsToAsset,
   linkTransactionsToLoan,
   prepareTransaction,
+  removeTransactionAdvanceTaxLink,
   removeTransactionAssetLink,
+  updateTransactionAdvanceTaxLink,
   updateTransactionAssetLink,
   updateTransactionInsurancePolicyLink,
   updateTransactionLoanLink,
@@ -491,5 +494,109 @@ describe('prepareTransaction: category rules skip a linked payment', () => {
 
   it('applies rules to INCOME even when it names a loan (only an expense pays one)', async () => {
     await expect(prepareTransaction('u1', { ...base, type: 'INCOME', loanId: 'loan-1' })).resolves.toBe('rule-cat');
+  });
+});
+
+describe('advance tax links (update/remove + cross-link blockers + CSV)', () => {
+  it('links and unlinks an EXPENSE transaction as advance tax', async () => {
+    const out = await updateTransactionAdvanceTaxLink('tx-1', 'u1', 'MEMBER', { fy: '2026-27' });
+    expect(out.advanceTaxFy).toBe('2026-27');
+    expect(db.transaction.update).toHaveBeenCalledWith({
+      where: { id: 'tx-1' },
+      data: { advanceTaxFy: '2026-27', updatedAt: expect.any(Date) },
+    });
+
+    db.transaction.findUnique.mockResolvedValueOnce({ ...ROW, advanceTaxFy: '2026-27' });
+    const removed = await removeTransactionAdvanceTaxLink('tx-1', 'u1', 'MEMBER');
+    expect(removed.advanceTaxFy).toBeNull();
+  });
+
+  it('refuses missing/deleted/forbidden rows, invalid FY, and unlinking when not linked', async () => {
+    await expect(updateTransactionAdvanceTaxLink('tx-1', 'u1', 'MEMBER', { fy: '2026-28' })).rejects.toThrow(/Invalid financial year/);
+    db.transaction.findUnique.mockResolvedValueOnce(null);
+    await expect(updateTransactionAdvanceTaxLink('tx-x', 'u1', 'MEMBER', { fy: '2026-27' })).rejects.toThrow(/Transaction not found/);
+    db.transaction.findUnique.mockResolvedValueOnce({ ...ROW, deletedAt: new Date() });
+    await expect(updateTransactionAdvanceTaxLink('tx-1', 'u1', 'MEMBER', { fy: '2026-27' })).rejects.toThrow(/Transaction not found/);
+    db.transaction.findUnique.mockResolvedValueOnce({ ...ROW, userId: 'u2' });
+    await expect(updateTransactionAdvanceTaxLink('tx-1', 'u1', 'MEMBER', { fy: '2026-27' })).rejects.toMatchObject({ statusCode: 403 });
+
+    await expect(removeTransactionAdvanceTaxLink('tx-1', 'u1', 'MEMBER')).rejects.toThrow(/not linked to advance tax/);
+    db.transaction.findUnique.mockResolvedValueOnce(null);
+    await expect(removeTransactionAdvanceTaxLink('tx-x', 'u1', 'MEMBER')).rejects.toThrow(/Transaction not found/);
+    db.transaction.findUnique.mockResolvedValueOnce({ ...ROW, deletedAt: new Date() });
+    await expect(removeTransactionAdvanceTaxLink('tx-1', 'u1', 'MEMBER')).rejects.toThrow(/Transaction not found/);
+    db.transaction.findUnique.mockResolvedValueOnce({ ...ROW, userId: 'u2', advanceTaxFy: '2026-27' });
+    await expect(removeTransactionAdvanceTaxLink('tx-1', 'u1', 'MEMBER')).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it.each([
+    [{ transferPairId: 'p' }, 0, /Transfer transactions/],
+    [{ sipId: 'sip-1' }, 0, /SIP transactions/],
+    [{ sipTransactionId: 'st-1' }, 0, /SIP transactions/],
+    [{ loanId: 'loan-1' }, 0, /Loan-linked/],
+    [{ insurancePolicyId: 'pol-1' }, 0, /Policy-linked/],
+    [{ subscriptionId: 'sub-1' }, 0, /Subscription charges/],
+    [{ fixedDepositId: 'fd-1' }, 0, /Investment-linked/],
+    [{ refundForTransactionId: 'tx-0' }, 0, /Refund transactions/],
+    [{ type: 'INCOME' }, 0, /Only outgoing expense/],
+    [{}, 1, /with refunds/],
+  ])('refuses ineligible row for advance tax (%o, refunds %d)', async (patch, refunds, message) => {
+    db.transaction.findUnique.mockResolvedValue({ ...ROW, ...patch });
+    db.transaction.count.mockResolvedValue(refunds);
+    await expect(updateTransactionAdvanceTaxLink('tx-1', 'u1', 'MEMBER', { fy: '2026-27' })).rejects.toThrow(message);
+  });
+
+  it('sibling link paths and refunds refuse an advance-tax-linked row', async () => {
+    const adv = { ...ROW, advanceTaxFy: '2026-27' };
+    db.transaction.findUnique.mockResolvedValue(adv);
+    await expect(convertTransactionToTransfer('tx-1', 'u1', 'MEMBER', { transferToAccountId: 'acct-2' }))
+      .rejects.toThrow(/Advance tax transactions cannot be converted to transfers/);
+    await expect(convertTransactionToSIP('tx-1', 'u1', 'MEMBER', { sipId: 'sip-1' }))
+      .rejects.toThrow(/Advance tax transactions cannot be marked as SIP/);
+    await expect(updateTransactionInsurancePolicyLink('tx-1', 'u1', 'MEMBER', { insurancePolicyId: 'pol-1' }))
+      .rejects.toThrow(/Advance tax transactions cannot be linked to an insurance policy/);
+    await expect(updateTransactionLoanLink('tx-1', 'u1', 'MEMBER', { loanId: 'loan-1' }))
+      .rejects.toThrow(/Advance tax transactions cannot be linked to a loan/);
+    await expect(updateTransactionAssetLink('tx-1', 'u1', 'MEMBER', { kind: 'GOLD', id: 'g-1' }))
+      .rejects.toThrow(/Advance tax transactions cannot be linked to an investment/);
+
+    // Refunding an advance-tax expense is blocked
+    db.transaction.findUnique.mockResolvedValueOnce({ ...ROW, id: 'tx-r', type: 'INCOME', categoryId: null });
+    db.transaction.findFirst.mockResolvedValueOnce({
+      id: 'tx-1', transferPairId: null, sipId: null, sipTransactionId: null, advanceTaxFy: '2026-27', ...CLEARED,
+    });
+    await expect(updateTransactionRefundLink('tx-r', 'u1', 'MEMBER', { refundForTransactionId: 'tx-1' }))
+      .rejects.toThrow(/Advance tax transactions cannot be refunded/);
+  });
+
+  it('buildCsv labels advance-tax rows in the LinkedTo column', () => {
+    const csv = buildCsv([{
+      date: new Date('2026-06-15T00:00:00Z'),
+      description: 'ITNS 280 Challan',
+      remark: null,
+      type: 'EXPENSE',
+      amount: 24000,
+      category: null,
+      sip: null,
+      insurancePolicy: null,
+      refundFor: null,
+      bankAccount: null,
+      paymentMode: 'NETBANKING',
+      tags: [],
+      loan: null,
+      subscription: null,
+      investment: null,
+      fixedDeposit: null,
+      recurringDeposit: null,
+      goldHolding: null,
+      realEstate: null,
+      investmentId: null,
+      fixedDepositId: null,
+      recurringDepositId: null,
+      goldHoldingId: null,
+      realEstateId: null,
+      advanceTaxFy: '2026-27',
+    } as any]);
+    expect(csv).toContain('Advance tax · FY 2026-27');
   });
 });

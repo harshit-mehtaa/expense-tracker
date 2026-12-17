@@ -310,6 +310,17 @@ export async function unlinkAsset(transactionId: string) {
   return res.data.data;
 }
 
+/** Mark an expense as an advance tax payment for an Indian FY ("YYYY-YY"). */
+export async function linkAdvanceTax(transactionId: string, fy: string) {
+  const res = await api.put(`/transactions/${transactionId}/advance-tax-link`, { fy });
+  return res.data.data;
+}
+
+export async function unlinkAdvanceTax(transactionId: string) {
+  const res = await api.delete(`/transactions/${transactionId}/advance-tax-link`);
+  return res.data.data;
+}
+
 /** How many payments and recurring rules are linked to one holding (its delete confirmation warns about them). */
 export async function fetchAssetLinkCount(kind: AssetLinkKind, id: string): Promise<{ count: number; recurringRuleCount: number }> {
   const res = await api.get<{ data: { count: number; recurringRuleCount?: number } }>('/transactions/asset-link-count', { params: { kind, id } });

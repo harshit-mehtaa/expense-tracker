@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { Check, Info, ReceiptText } from 'lucide-react';
 import { Button, SmallButton } from '@/components/ui/button';
 import { CardHead } from '@/components/ui/card';
@@ -12,7 +13,7 @@ import { Rupees } from '@/components/investments/parts';
 import { Meter, TaxDialog, TaxFrame, useTaxTabs } from '@/components/tax/parts';
 import { TaxProfileForm } from '@/components/tax/TaxProfileForm';
 import {
-  advanceFor, num, profileKey, summaryKey, useAdvanceDueDates, usePeopleITR2, usePeopleTax, useTaxPeople,
+  advanceFor, effectiveAdvancePaid, num, profileKey, summaryKey, useAdvanceDueDates, usePeopleITR2, usePeopleTax, useTaxPeople,
   type TaxPerson, type TaxSummary,
 } from '@/components/tax/useTaxPeople';
 import { taxApi } from '@/api/tax';
@@ -43,10 +44,15 @@ interface Advance {
   plan: AdvanceTaxPlan;
   source: 'expected' | 'salary';
   otherIncome: string[];
+  hasSalary: boolean;
+  advanceTaxLinked: number;
+  advanceTaxManual: number;
 }
 
-/** Who the advance-tax card follows: whoever owes most, then anyone whose plan is unknown. */
-const advanceRank = (a: Advance) => (a.plan.needed ? a.plan.beyondTds : a.plan.partial ? -1 : -2);
+/** Order cards so whoever owes most leads, then unknown/partial, then paid-on-record, then not-needed. */
+const advanceRank = (a: Advance) => (
+  a.plan.needed ? a.plan.beyondTds : a.plan.partial ? -1 : a.plan.advancePaid > 0 ? -2 : -3
+);
 
 /** "your" for the signed-in user, "Ravi's" for anyone else. */
 const possessive = (p: TaxPerson) => (p.isSelf ? 'your' : `${p.firstName}’s`);
@@ -69,13 +75,14 @@ export default function OverviewTab() {
     .sort((a, b) => b.summary.grossSalary - a.summary.grossSalary);
   const nonEarners = rows.filter((r) => r.summary && r.summary.grossSalary <= 0).map((r) => r.person);
   const [top] = earners;
-  // Everyone with a plan — capital gains or rent alone can mean advance tax.
-  const advances: Advance[] = rows.flatMap((r, i) => {
-    const a = advanceFor({ fy, today, dueDates, summary: r.summary, profile: r.profile, itr2: itr2[i]?.data });
-    return a ? [{ person: r.person, profile: r.profile, ...a }] : [];
-  });
-  const advance = advances.reduce<Advance | undefined>((best, a) => (!best || advanceRank(a) > advanceRank(best) ? a : best), undefined);
-  const [paying, setPaying] = useState<AdvanceInstalment | null>(null);
+  // Everyone with a plan — capital gains, rent, or recorded advance tax alone can mean a card.
+  const advances: Advance[] = rows
+    .flatMap((r, i) => {
+      const a = advanceFor({ fy, today, dueDates, summary: r.summary, profile: r.profile, itr2: itr2[i]?.data });
+      return a ? [{ person: r.person, profile: r.profile, ...a }] : [];
+    })
+    .sort((a, b) => advanceRank(b) - advanceRank(a));
+  const [paying, setPaying] = useState<{ advance: Advance; instalment: AdvanceInstalment } | null>(null);
 
   const verdict = regimeVerdict(earners.map((e) => ({ oldTax: e.summary.oldRegime.tax, newTax: e.summary.newRegime.tax })));
   const who = earners.length > 1 ? 'your family' : top?.person.isSelf ? 'you' : top?.person.firstName ?? 'you';
@@ -88,6 +95,7 @@ export default function OverviewTab() {
   const invalidate = (person: TaxPerson) => {
     qc.invalidateQueries({ queryKey: summaryKey(fy, person.target) });
     qc.invalidateQueries({ queryKey: profileKey(fy, person.target) });
+    qc.invalidateQueries({ queryKey: ['dashboard'] });
   };
   const markPaid = useMutation({
     mutationFn: ({ person, total }: { person: TaxPerson; total: number }) =>
@@ -109,15 +117,21 @@ export default function OverviewTab() {
     onError: () => toast({ title: 'Expected tax not saved', description: 'Try again in a moment.', variant: 'error' }),
   });
 
-  const advanceCard = advance && (
-    <AdvanceTaxCard
-      advance={advance}
-      named={advances.length > 1 || !advance.person.isSelf}
-      pending={markPaid.isPending}
-      saving={saveExpected.isPending}
-      onMarkPaid={setPaying}
-      onSaveExpected={(value) => saveExpected.mutate({ person: advance.person, value })}
-    />
+  const advanceCard = advances.length > 0 && (
+    <div className="space-y-5">
+      {advances.map((a) => (
+        <AdvanceTaxCard
+          key={a.person.id}
+          fy={fy}
+          advance={a}
+          named={advances.length > 1 || !a.person.isSelf}
+          pending={markPaid.isPending}
+          saving={saveExpected.isPending}
+          onMarkPaid={(instalment) => setPaying({ advance: a, instalment })}
+          onSaveExpected={(value) => saveExpected.mutate({ person: a.person, value })}
+        />
+      ))}
+    </div>
   );
 
   return (
@@ -183,13 +197,13 @@ export default function OverviewTab() {
         </>
       )}
 
-      {paying && advance && (
+      {paying && (
         <MarkPaidDialog
-          instalment={paying}
-          advance={advance}
+          instalment={paying.instalment}
+          advance={paying.advance}
           pending={markPaid.isPending}
           onClose={() => setPaying(null)}
-          onSave={(amount) => markPaid.mutate({ person: advance.person, total: advance.plan.advancePaid + amount })}
+          onSave={(amount) => markPaid.mutate({ person: paying.advance.person, total: paying.advance.plan.advancePaid + amount })}
         />
       )}
 
@@ -215,7 +229,7 @@ function RegimeCard({ earner, onEdit }: { earner: Earner; onEdit: () => void }) 
   const better: 'OLD' | 'NEW' = diff > 0 ? 'NEW' : diff < 0 ? 'OLD' : s.electedRegime;
   const max = Math.max(s.oldRegime.tax, s.newRegime.tax, 1);
   const tds = num(profile?.taxPaidTds);
-  const advancePaid = num(profile?.taxPaidAdvance);
+  const advancePaid = effectiveAdvancePaid(s, profile);
   // What is owed follows the regime the person files under, as the advance-tax plan does,
   // not the cheaper one: that is only the comparison above.
   const due = Math.max((s.electedRegime === 'NEW' ? s.newRegime.tax : s.oldRegime.tax) - tds - advancePaid, 0);
@@ -268,7 +282,8 @@ function RegimeCard({ earner, onEdit }: { earner: Earner; onEdit: () => void }) 
 
 // ─── Advance tax ──────────────────────────────────────────────────────────────
 
-function AdvanceTaxCard({ advance, named, pending, saving, onMarkPaid, onSaveExpected }: {
+function AdvanceTaxCard({ fy, advance, named, pending, saving, onMarkPaid, onSaveExpected }: {
+  fy: string;
   advance: Advance;
   named: boolean;
   pending: boolean;
@@ -276,35 +291,53 @@ function AdvanceTaxCard({ advance, named, pending, saving, onMarkPaid, onSaveExp
   onMarkPaid: (inst: AdvanceInstalment) => void;
   onSaveExpected: (value: number | null) => void;
 }) {
-  const { plan, person, profile, source, otherIncome } = advance;
+  const { plan, person, profile, source, otherIncome, hasSalary, advanceTaxLinked } = advance;
   const stored = profile?.estimatedTaxLiability;
   const storedText = stored === null || stored === undefined || stored === '' ? '' : String(Math.round(num(stored)));
   const [expected, setExpected] = useState<string | null>(null);
   const shown = expected ?? storedText;
   const subject = person.isSelf ? 'You have' : `${person.firstName} has`;
+  const headingId = `tax-advance-${person.id}`;
 
   return (
-    <section data-card="" aria-labelledby="tax-advance" className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-6">
+    <section data-card="" aria-labelledby={headingId} className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-6">
       <CardHead
-        id="tax-advance"
+        id={headingId}
         title={named ? `${person.firstName}’s advance tax` : 'Advance tax'}
         sub={<>
-          <Rupees amount={plan.beyondTds} /> beyond TDS for the year.{' '}
-          {source === 'expected'
-            ? `Planned from the ${rupees(num(stored))} expected total tax on ${possessive(person)} profile.`
-            : plan.needed
-              ? `Tax on ${possessive(person)} salary that TDS doesn’t cover, paid in four instalments.`
-              : plan.partial
-                ? 'Tax on salary alone is under ₹10,000 beyond TDS.'
-                : 'Under ₹10,000 beyond TDS, so no advance tax is due.'}
+          {!hasSalary && source === 'salary' && plan.advancePaid > 0 ? (
+            <>{rupees(plan.advancePaid)} advance tax on record, with no salary or expected tax entered yet.</>
+          ) : (
+            <>
+              <Rupees amount={plan.beyondTds} /> beyond TDS for the year.{' '}
+              {source === 'expected'
+                ? `Planned from the ${rupees(num(stored))} expected total tax on ${possessive(person)} profile.`
+                : plan.needed
+                  ? `Tax on ${possessive(person)} salary that TDS doesn’t cover, paid in four instalments.`
+                  : plan.partial
+                    ? 'Tax on salary alone is under ₹10,000 beyond TDS.'
+                    : plan.advancePaid > 0
+                      ? `Under ₹10,000 beyond TDS, so no further advance tax is due (${rupees(plan.advancePaid)} on record).`
+                      : 'Under ₹10,000 beyond TDS, so no advance tax is due.'}
+            </>
+          )}
         </>}
       />
       {plan.partial && (
         <p role="status" className="mt-4 flex gap-2.5 rounded-2xl bg-caution/[0.12] p-4 text-sm">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-caution-ink" aria-hidden="true" />
           <span>
-            <strong>This plan covers salary only.</strong>{' '}
-            {subject} {listNames(otherIncome)} this year, which can bring advance tax due. Enter the expected total tax for the year below.
+            {otherIncome.length > 0 ? (
+              <>
+                <strong>This plan covers salary only.</strong>{' '}
+                {subject} {listNames(otherIncome)} this year, which can bring advance tax due. Enter the expected total tax for the year below.
+              </>
+            ) : (
+              <>
+                <strong>Expected total tax not entered yet.</strong>{' '}
+                {subject} {rupees(plan.advancePaid)} of advance tax on record. Enter the expected total tax for the year below to track quarterly instalments.
+              </>
+            )}
           </span>
         </p>
       )}
@@ -341,8 +374,9 @@ function AdvanceTaxCard({ advance, named, pending, saving, onMarkPaid, onSaveExp
             <li
               key={inst.key}
               className={cn('flex flex-col rounded-2xl border p-4',
-                inst.status === 'due' ? 'border-caution/60 bg-caution/10'
-                  : inst.status === 'overdue' ? 'border-danger/50 bg-danger/[0.06]' : 'border-border')}
+                inst.status === 'paid' ? 'border-success/40 bg-success/[0.08]'
+                  : inst.status === 'due' ? 'border-caution/60 bg-caution/10'
+                    : inst.status === 'overdue' ? 'border-danger/50 bg-danger/[0.06]' : 'border-border')}
             >
               <p className="text-[12.5px] text-muted-foreground">{inst.key}, by {dayMonth(inst.dueDate)} · {inst.cumulativePct}%</p>
               <p className="mt-1 font-display text-[20px] font-semibold">{plan.needed ? <Rupees amount={inst.amount} /> : '—'}</p>
@@ -362,7 +396,9 @@ function AdvanceTaxCard({ advance, named, pending, saving, onMarkPaid, onSaveExp
                   className="mt-3 self-start"
                   disabled={pending}
                   onClick={() => onMarkPaid(inst)}
-                  aria-label={`Mark ${dayMonth(inst.dueDate)} instalment paid`}
+                  aria-label={named
+                    ? `Mark ${person.firstName}’s ${dayMonth(inst.dueDate)} instalment paid`
+                    : `Mark ${dayMonth(inst.dueDate)} instalment paid`}
                 >
                   Mark paid
                 </SmallButton>
@@ -371,9 +407,17 @@ function AdvanceTaxCard({ advance, named, pending, saving, onMarkPaid, onSaveExp
           );
         })}
       </ol>
+      {advanceTaxLinked > 0 && (
+        <p className="mt-3 text-[13px] text-muted-foreground">
+          {rupees(advanceTaxLinked)} linked from bank transactions for FY {fy}.{' '}
+          <Link to={`/transactions?advanceTaxFy=${encodeURIComponent(fy)}`} className="font-semibold text-primary-text hover:underline">
+            View linked transactions
+          </Link>
+        </p>
+      )}
       {plan.needed && (
         <p className="mt-3 text-[13px] text-muted-foreground">
-          Paying an instalment late adds 1% interest a month under section 234C on the shortfall. Mark paid adds what was paid to the {rupees(plan.advancePaid)} of advance tax already on {possessive(person)} profile.
+          Paying an instalment late adds 1% interest a month under section 234C on the shortfall. Mark paid adds what was paid to the {rupees(plan.advancePaid)} of advance tax already on record for {person.isSelf ? 'you' : person.firstName}.
         </p>
       )}
     </section>
@@ -419,8 +463,9 @@ function MarkPaidDialog({ instalment, advance, pending, onClose, onSave }: {
           />
         </label>
         <p className="text-sm text-muted-foreground">
-          Adds to the {rupees(plan.advancePaid)} already recorded as advance tax on {possessive(person)} profile
+          Adds to the {rupees(plan.advancePaid)} already on record for {person.isSelf ? 'you' : person.firstName}
           {valid && `, making ${rupees(plan.advancePaid + Math.round(value))}`}.
+          {advance.advanceTaxLinked > 0 && ` Includes ${rupees(advance.advanceTaxLinked)} from linked bank transactions — you can also link a bank debit directly from Transactions.`}
         </p>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

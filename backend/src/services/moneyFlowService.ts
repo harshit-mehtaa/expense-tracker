@@ -2,6 +2,7 @@ import { Prisma, TransactionType } from '@prisma/client';
 import prisma from '../config/prisma';
 import { getFYRange, getISTMonthRange } from '../utils/financialYear';
 import { getNetExpenseByUserCategoryDay, roundPaise } from '../utils/refundReporting';
+import { getFamilyAdvanceTaxTotal } from '../utils/advanceTax';
 import { ASSET_LINK_COLUMNS, ASSET_LINK_KINDS, ASSET_LINKS, type AssetLinkKind } from '../utils/transactionLinks';
 import {
   fixedDepositName, goldName, investmentName, realEstateName, recurringDepositName, type HoldingName,
@@ -110,13 +111,10 @@ export async function getFlowBreakdown(
     sum(expenseWhere({ sipId: { not: null }, transferPairId: null })),
     // Paid into an investment, deposit, gold or property: invested, not spent.
     sum(expenseWhere({ OR: ASSET_LINK_COLUMNS.map((column) => ({ [column]: { not: null } })), transferPairId: null })),
-    // Advance tax is recorded per financial year, not per payment, so a month has none.
+    // Advance tax is reconciled per financial year (manual vs linked), so a month has none.
     monthRange
       ? Promise.resolve(null)
-      : prisma.taxProfile.aggregate({
-          where: { ...userFilter, fyYear: fy },
-          _sum: { taxPaidAdvance: true },
-        }).then((r) => Number(r._sum.taxPaidAdvance ?? 0)),
+      : getFamilyAdvanceTaxTotal(fy, effectiveUserId),
   ]);
 
   return {
@@ -133,7 +131,7 @@ export async function getFlowBreakdown(
   };
 }
 
-export type LinkedPaymentKind = 'LOAN' | 'SIP' | 'INSURANCE' | 'SUBSCRIPTION' | AssetLinkKind;
+export type LinkedPaymentKind = 'LOAN' | 'SIP' | 'INSURANCE' | 'ADVANCE_TAX' | 'SUBSCRIPTION' | AssetLinkKind;
 
 /** One loan, SIP, policy, subscription or holding, and what the rows linked to it paid. */
 export interface LinkedPaymentItem {
@@ -150,7 +148,7 @@ export interface LinkedPaymentItem {
   prepaid: number | null;
 }
 
-const KIND_ORDER: LinkedPaymentKind[] = ['LOAN', 'SIP', ...ASSET_LINK_KINDS, 'INSURANCE', 'SUBSCRIPTION'];
+const KIND_ORDER: LinkedPaymentKind[] = ['LOAN', 'SIP', ...ASSET_LINK_KINDS, 'INSURANCE', 'ADVANCE_TAX', 'SUBSCRIPTION'];
 
 /** Each holding kind's name lookup, by id (no owner filter: ids come only from rows in scope). */
 const HOLDING_NAMES: Record<AssetLinkKind, (ids: string[]) => Promise<Array<{ id: string } & HoldingName>>> = {
@@ -231,7 +229,7 @@ export async function getLinkedPayments(
     });
   })).then((lists) => lists.flat());
 
-  const [loans, paired, unpaired, sips, policies, subscriptions, holdings] = await Promise.all([
+  const [loans, paired, unpaired, sips, policies, advanceTaxRows, subscriptions, holdings] = await Promise.all([
     prisma.transaction.groupBy({ by: ['loanId'], where: { ...where, loanId: { not: null } }, ...totals }),
     prisma.transaction.groupBy({
       by: ['loanId'],
@@ -245,6 +243,7 @@ export async function getLinkedPayments(
     }),
     prisma.transaction.groupBy({ by: ['sipId'], where: { ...where, sipId: { not: null } }, ...totals }),
     prisma.transaction.groupBy({ by: ['insurancePolicyId'], where: { ...where, insurancePolicyId: { not: null } }, ...totals }),
+    prisma.transaction.groupBy({ by: ['advanceTaxFy'], where: { ...where, advanceTaxFy: { not: null } }, ...totals }),
     prisma.transaction.groupBy({ by: ['subscriptionId'], where: { ...where, subscriptionId: { not: null } }, ...totals }),
     holdingItems(),
   ]);
@@ -303,6 +302,9 @@ export async function getLinkedPayments(
       const policy = policyById.get(id);
       return { name: policy?.policyName ?? 'Deleted policy', detail: policy?.providerName ?? null };
     }),
+    ...grouped('ADVANCE_TAX', advanceTaxRows, 'advanceTaxFy', (advFy) => ({
+      name: `FY ${advFy}`, detail: null,
+    })),
     ...grouped('SUBSCRIPTION', subscriptions, 'subscriptionId', (id) => ({
       name: subscriptionById.get(id) ?? 'Deleted subscription', detail: null,
     })),
