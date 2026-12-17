@@ -1,11 +1,15 @@
-import { TransactionType } from '@prisma/client';
+import { TransactionType, type Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
+import { getFYRange } from './financialYear';
 import { roundPaise } from './refundReporting';
+import { notInvested } from './transactionLinks';
+
+export const ADVANCE_TAX_CATEGORY_NAME = 'Advance Tax';
 
 export interface AdvanceTaxTotals {
   /** Advance tax entered manually on TaxProfile.taxPaidAdvance. */
   manual: number;
-  /** Sum of live EXPENSE transactions linked to this FY via Transaction.advanceTaxFy. */
+  /** Sum of live EXPENSE transactions tagged or categorized as advance tax for this FY. */
   linked: number;
   /** Reconciled total: Math.max(manual, linked) — avoids double-counting (same rule as 80C). */
   effective: number;
@@ -19,9 +23,51 @@ export function reconcileAdvanceTax(manual: number, linked: number): AdvanceTaxT
 }
 
 /**
- * Sum of live EXPENSE transactions marked as advance tax for one `(userId, fy)`.
- * Keyed on `advanceTaxFy` (not transaction `date`), so a challan tagged for a given FY
- * counts against that FY regardless of which calendar date the debit settled.
+ * Unlinked EXPENSE rows categorized under "Advance Tax" (case-insensitive, directly or
+ * via parent category), excluding transfers, refunds/refunded rows, and rows already
+ * tied to another link — matching `advanceTaxLinkBlocker`.
+ */
+export function advanceTaxCategoryWhere(): Prisma.TransactionWhereInput {
+  return {
+    advanceTaxFy: null,
+    type: TransactionType.EXPENSE,
+    transferPairId: null,
+    loanId: null,
+    insurancePolicyId: null,
+    subscriptionId: null,
+    sipTransactionId: null,
+    ...notInvested(),
+    refunds: { none: { deletedAt: null } },
+    category: {
+      OR: [
+        { name: { equals: ADVANCE_TAX_CATEGORY_NAME, mode: 'insensitive' } },
+        { parent: { name: { equals: ADVANCE_TAX_CATEGORY_NAME, mode: 'insensitive' } } },
+      ],
+    },
+  };
+}
+
+/**
+ * Matches EXPENSE transactions that count as advance tax for `fy`:
+ * 1. Explicitly tagged (`advanceTaxFy = fy`) — supports uncategorized rows and cross-FY
+ *    overrides (e.g. a late payment belonging to the prior FY).
+ * 2. Otherwise (`advanceTaxFy: null`), dated inside `fy`'s IST range and categorized
+ *    under "Advance Tax". Requiring `advanceTaxFy: null` prevents double-counting when an
+ *    "Advance Tax"-categorized row is explicitly re-assigned to another FY.
+ */
+export function advanceTaxMatchClause(fy: string): Prisma.TransactionWhereInput {
+  const { start, end } = getFYRange(fy);
+  return {
+    OR: [
+      { advanceTaxFy: fy },
+      { ...advanceTaxCategoryWhere(), date: { gte: start, lte: end } },
+    ],
+  };
+}
+
+/**
+ * Sum of live EXPENSE transactions counting as advance tax for one `(userId, fy)` —
+ * both explicitly tagged rows and expenses categorized under "Advance Tax" in that FY.
  */
 export async function getLinkedAdvanceTaxForUser(userId: string, fy: string): Promise<number> {
   const agg = await prisma.transaction.aggregate({
@@ -30,7 +76,7 @@ export async function getLinkedAdvanceTaxForUser(userId: string, fy: string): Pr
       deletedAt: null,
       type: TransactionType.EXPENSE,
       transferPairId: null,
-      advanceTaxFy: fy,
+      ...advanceTaxMatchClause(fy),
     },
     _sum: { amount: true },
   });
@@ -40,7 +86,7 @@ export async function getLinkedAdvanceTaxForUser(userId: string, fy: string): Pr
 /**
  * Per-user advance tax totals for an Indian FY (`userId` omitted = whole family).
  * Reconciles `Math.max(manual, linked)` per user BEFORE any family sum, so one member's
- * manual figure and another member's linked debits always add cleanly.
+ * manual figure and another member's linked/categorized debits always add cleanly.
  */
 export async function getAdvanceTaxTotalsByUser(
   fy: string,
@@ -59,7 +105,7 @@ export async function getAdvanceTaxTotalsByUser(
         deletedAt: null,
         type: TransactionType.EXPENSE,
         transferPairId: null,
-        advanceTaxFy: fy,
+        ...advanceTaxMatchClause(fy),
       },
       _sum: { amount: true },
     }),

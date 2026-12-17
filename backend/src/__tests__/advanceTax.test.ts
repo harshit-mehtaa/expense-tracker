@@ -10,6 +10,7 @@ vi.mock('../config/prisma', () => {
 
 import prisma from '../config/prisma';
 import {
+  advanceTaxMatchClause,
   getAdvanceTaxTotalsByUser,
   getFamilyAdvanceTaxTotal,
   getLinkedAdvanceTaxForUser,
@@ -34,8 +35,33 @@ describe('reconcileAdvanceTax', () => {
   });
 });
 
+describe('advanceTaxMatchClause', () => {
+  it('matches explicit advanceTaxFy OR unlinked EXPENSE rows categorized under Advance Tax in FY bounds', () => {
+    const clause = advanceTaxMatchClause('2026-27');
+    expect(clause.OR).toEqual([
+      { advanceTaxFy: '2026-27' },
+      expect.objectContaining({
+        advanceTaxFy: null,
+        type: 'EXPENSE',
+        transferPairId: null,
+        loanId: null,
+        insurancePolicyId: null,
+        subscriptionId: null,
+        sipTransactionId: null,
+        refunds: { none: { deletedAt: null } },
+        category: {
+          OR: [
+            { name: { equals: 'Advance Tax', mode: 'insensitive' } },
+            { parent: { name: { equals: 'Advance Tax', mode: 'insensitive' } } },
+          ],
+        },
+      }),
+    ]);
+  });
+});
+
 describe('getLinkedAdvanceTaxForUser', () => {
-  it('sums live EXPENSE transactions tagged with advanceTaxFy for one user', async () => {
+  it('sums live EXPENSE transactions tagged or categorized as advance tax for one user', async () => {
     db.transaction.aggregate.mockResolvedValueOnce({ _sum: { amount: '48500.50' } });
     await expect(getLinkedAdvanceTaxForUser('u1', '2026-27')).resolves.toBe(48500.5);
     expect(db.transaction.aggregate).toHaveBeenCalledWith({
@@ -44,7 +70,7 @@ describe('getLinkedAdvanceTaxForUser', () => {
         deletedAt: null,
         type: 'EXPENSE',
         transferPairId: null,
-        advanceTaxFy: '2026-27',
+        ...advanceTaxMatchClause('2026-27'),
       },
       _sum: { amount: true },
     });

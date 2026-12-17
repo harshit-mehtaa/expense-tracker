@@ -31,7 +31,7 @@ const db = prisma as any;
 beforeEach(() => {
   vi.clearAllMocks();
   db.transaction.findMany.mockResolvedValue([]);
-  db.transaction.aggregate.mockResolvedValue({ _sum: { amount: null } });
+  db.transaction.aggregate.mockResolvedValue({ _sum: { amount: null }, _count: { _all: 0 } });
   db.budget.findMany.mockResolvedValue([]);
   db.loanPrepayment.aggregate.mockResolvedValue({ _sum: { amount: null } });
   db.taxProfile.aggregate.mockResolvedValue({ _sum: { taxPaidAdvance: null } });
@@ -358,11 +358,20 @@ describe('getLinkedPayments', () => {
     expect(db.realEstate.findMany).not.toHaveBeenCalled();
   });
 
-  it('includes ADVANCE_TAX linked payments grouped by advanceTaxFy', async () => {
+  it('includes ADVANCE_TAX linked payments grouped by advanceTaxFy and merges categorized Advance Tax rows', async () => {
     setup({ advanceTax: [g('advanceTaxFy', '2026-27', 72000, 2)] });
+    db.transaction.aggregate.mockResolvedValueOnce({ _sum: { amount: 24000 }, _count: { _all: 1 } });
     const out = await getLinkedPayments('m1', 'MEMBER', '2026-27', undefined);
     expect(out.items).toEqual([
-      { kind: 'ADVANCE_TAX', id: '2026-27', name: 'FY 2026-27', detail: null, count: 2, total: 72000, prepaid: null },
+      { kind: 'ADVANCE_TAX', id: '2026-27', name: 'FY 2026-27', detail: null, count: 3, total: 96000, prepaid: null },
+    ]);
+
+    // Categorized Advance Tax rows alone (no explicit advanceTaxFy rows) also show up for the FY
+    setup({});
+    db.transaction.aggregate.mockResolvedValueOnce({ _sum: { amount: null }, _count: { _all: 1 } });
+    const catOnly = await getLinkedPayments('m1', 'MEMBER', '2026-27', undefined);
+    expect(catOnly.items).toEqual([
+      { kind: 'ADVANCE_TAX', id: '2026-27', name: 'FY 2026-27', detail: null, count: 1, total: 0, prepaid: null },
     ]);
   });
 });

@@ -14,6 +14,7 @@ import {
   type AssetLinkFields, type AssetLinkKind,
 } from '../utils/transactionLinks';
 import { lockHoldingKeyShare, lockSharedHolding } from '../utils/holderLinks';
+import { advanceTaxMatchClause } from '../utils/advanceTax';
 import { ownerListWhere } from '../utils/resolveTargetUserId';
 import {
   fixedDepositName, goldName, investmentName, realEstateName, recurringDepositName,
@@ -307,7 +308,11 @@ export function buildTransactionWhere(
 
   // In AND, not as top-level keys: with "Needs a category" (loanId: null) the two must
   // both hold, so the list is empty rather than one filter silently replacing the other.
-  const links = LINK_FILTER_KEYS.flatMap((key) => (filters[key] ? [{ [key]: filters[key] }] : []));
+  const links = LINK_FILTER_KEYS.flatMap((key) => {
+    const val = filters[key];
+    if (!val) return [];
+    return [key === 'advanceTaxFy' ? advanceTaxMatchClause(val) : { [key]: val }];
+  });
   if (links.length > 0) where.AND = [...links, { transferPairId: null }];
   if (filters.refundable) where.AND = [...((where.AND as Prisma.TransactionWhereInput[] | undefined) ?? []), REFUNDABLE_WHERE[filters.refundable]];
 

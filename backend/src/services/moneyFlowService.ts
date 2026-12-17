@@ -2,7 +2,7 @@ import { Prisma, TransactionType } from '@prisma/client';
 import prisma from '../config/prisma';
 import { getFYRange, getISTMonthRange } from '../utils/financialYear';
 import { getNetExpenseByUserCategoryDay, roundPaise } from '../utils/refundReporting';
-import { getFamilyAdvanceTaxTotal } from '../utils/advanceTax';
+import { advanceTaxCategoryWhere, getFamilyAdvanceTaxTotal } from '../utils/advanceTax';
 import { ASSET_LINK_COLUMNS, ASSET_LINK_KINDS, ASSET_LINKS, type AssetLinkKind } from '../utils/transactionLinks';
 import {
   fixedDepositName, goldName, investmentName, realEstateName, recurringDepositName, type HoldingName,
@@ -229,7 +229,7 @@ export async function getLinkedPayments(
     });
   })).then((lists) => lists.flat());
 
-  const [loans, paired, unpaired, sips, policies, advanceTaxRows, subscriptions, holdings] = await Promise.all([
+  const [loans, paired, unpaired, sips, policies, advanceTaxRows, categorizedAdvanceTax, subscriptions, holdings] = await Promise.all([
     prisma.transaction.groupBy({ by: ['loanId'], where: { ...where, loanId: { not: null } }, ...totals }),
     prisma.transaction.groupBy({
       by: ['loanId'],
@@ -244,11 +244,27 @@ export async function getLinkedPayments(
     prisma.transaction.groupBy({ by: ['sipId'], where: { ...where, sipId: { not: null } }, ...totals }),
     prisma.transaction.groupBy({ by: ['insurancePolicyId'], where: { ...where, insurancePolicyId: { not: null } }, ...totals }),
     prisma.transaction.groupBy({ by: ['advanceTaxFy'], where: { ...where, advanceTaxFy: { not: null } }, ...totals }),
+    // Auto-detected "Advance Tax"-categorized expenses in this FY, so Linked Payments
+    // reconciles with getFlowBreakdown and the /transactions?advanceTaxFy= drill-down.
+    prisma.transaction.aggregate({ where: { ...where, ...advanceTaxCategoryWhere() }, ...totals }),
     prisma.transaction.groupBy({ by: ['subscriptionId'], where: { ...where, subscriptionId: { not: null } }, ...totals }),
     holdingItems(),
   ]);
 
   const amount = (sum: { amount: Prisma.Decimal | null } | undefined) => Number(sum?.amount ?? 0);
+  const advanceTaxByFy = new Map<string, { count: number; total: number }>();
+  for (const row of advanceTaxRows) {
+    const advFy = row.advanceTaxFy as string;
+    advanceTaxByFy.set(advFy, { count: row._count._all, total: amount(row._sum) });
+  }
+  if (categorizedAdvanceTax._count._all > 0) {
+    const existing = advanceTaxByFy.get(fy);
+    advanceTaxByFy.set(fy, {
+      count: (existing?.count ?? 0) + categorizedAdvanceTax._count._all,
+      total: (existing?.total ?? 0) + amount(categorizedAdvanceTax._sum),
+    });
+  }
+
   const prepaidBy = new Map<string, number>();
   for (const row of [...paired, ...unpaired]) {
     const id = row.loanId as string;
@@ -302,8 +318,14 @@ export async function getLinkedPayments(
       const policy = policyById.get(id);
       return { name: policy?.policyName ?? 'Deleted policy', detail: policy?.providerName ?? null };
     }),
-    ...grouped('ADVANCE_TAX', advanceTaxRows, 'advanceTaxFy', (advFy) => ({
-      name: `FY ${advFy}`, detail: null,
+    ...Array.from(advanceTaxByFy.entries()).map(([advFy, stats]): LinkedPaymentItem => ({
+      kind: 'ADVANCE_TAX',
+      id: advFy,
+      name: `FY ${advFy}`,
+      detail: null,
+      count: stats.count,
+      total: roundPaise(stats.total),
+      prepaid: null,
     })),
     ...grouped('SUBSCRIPTION', subscriptions, 'subscriptionId', (id) => ({
       name: subscriptionById.get(id) ?? 'Deleted subscription', detail: null,

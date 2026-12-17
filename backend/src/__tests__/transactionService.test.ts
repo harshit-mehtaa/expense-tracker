@@ -395,6 +395,19 @@ describe('getTransactions — uncategorized filter', () => {
     expect(where.AND).toEqual([{ loanId: 'loan-1' }, { transferPairId: null }]);
   });
 
+  it('advanceTaxFy filter matches both explicitly tagged and Advance Tax-categorized expenses for that FY', async () => {
+    const where = await getWhere('user-1', 'MEMBER', { advanceTaxFy: '2026-27' });
+    expect(where.AND).toEqual([
+      expect.objectContaining({
+        OR: [
+          { advanceTaxFy: '2026-27' },
+          expect.objectContaining({ advanceTaxFy: null, type: 'EXPENSE' }),
+        ],
+      }),
+      { transferPairId: null },
+    ]);
+  });
+
   it('refundable=original keeps only expenses a refund may be tied to, alongside a search', async () => {
     const where = await getWhere('user-1', 'MEMBER', { refundable: 'original', search: 'flight' });
     expect(where.OR).toHaveLength(2);

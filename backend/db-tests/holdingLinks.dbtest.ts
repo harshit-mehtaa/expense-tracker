@@ -315,5 +315,37 @@ describe('Postgres holding link constraints & cascades', () => {
         createTransaction(user.id, { fixedDepositId: fd.id, advanceTaxFy: '2026-27' }),
       ).rejects.toThrow(/transaction_one_link/);
     });
+
+    it('auto-detects expenses categorized under "Advance Tax" (case-insensitive & sub-categories) without double-counting cross-FY overrides', async () => {
+      const { getLinkedAdvanceTaxForUser, getAdvanceTaxTotalsByUser } = await import('../src/utils/advanceTax');
+      const user = await createUser();
+      const [topCat, taxesParent] = await withRealTenant(() => Promise.all([
+        prisma.category.create({ data: { name: 'Advance Tax', type: 'EXPENSE' } }),
+        prisma.category.create({ data: { name: 'Taxes', type: 'EXPENSE' } }),
+      ]));
+      const [childAdv, underAdv] = await withRealTenant(() => Promise.all([
+        prisma.category.create({ data: { name: 'advance tax', type: 'EXPENSE', parentId: taxesParent.id } }),
+        prisma.category.create({ data: { name: 'Q1 Challan', type: 'EXPENSE', parentId: topCat.id } }),
+      ]));
+
+      // 3 categorized rows + 1 explicitly tagged + 1 BOTH categorized & tagged for same FY (must count ONCE)
+      await Promise.all([
+        createTransaction(user.id, { categoryId: topCat.id, amount: 10000, date: new Date('2026-06-15T10:00:00Z') }),
+        createTransaction(user.id, { categoryId: childAdv.id, amount: 20000, date: new Date('2026-09-15T10:00:00Z') }),
+        createTransaction(user.id, { categoryId: underAdv.id, amount: 15000, date: new Date('2026-12-15T10:00:00Z') }),
+        createTransaction(user.id, { advanceTaxFy: '2026-27', amount: 5000, date: new Date('2026-06-10T10:00:00Z') }),
+        createTransaction(user.id, { categoryId: topCat.id, advanceTaxFy: '2026-27', amount: 7000, date: new Date('2026-06-12T10:00:00Z') }),
+        // Categorized as Advance Tax in Apr 2026, but explicitly tagged to prior FY 2025-26 -> must count ONLY in 2025-26
+        createTransaction(user.id, { categoryId: topCat.id, advanceTaxFy: '2025-26', amount: 12000, date: new Date('2026-04-05T10:00:00Z') }),
+        // Excluded: INCOME row & soft-deleted row
+        createTransaction(user.id, { type: TransactionType.INCOME, categoryId: topCat.id, amount: 99999, date: new Date('2026-07-01T10:00:00Z') }),
+        createTransaction(user.id, { categoryId: topCat.id, amount: 88888, date: new Date('2026-07-02T10:00:00Z'), deletedAt: new Date() }),
+      ]);
+
+      await expect(withRealTenant(() => getLinkedAdvanceTaxForUser(user.id, '2026-27'))).resolves.toBe(57000);
+      await expect(withRealTenant(() => getLinkedAdvanceTaxForUser(user.id, '2025-26'))).resolves.toBe(12000);
+      const totals = await withRealTenant(() => getAdvanceTaxTotalsByUser('2026-27', user.id));
+      expect(totals.get(user.id)).toEqual({ manual: 0, linked: 57000, effective: 57000 });
+    });
   });
 });

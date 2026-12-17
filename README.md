@@ -14,8 +14,9 @@ A production-grade, Docker-based, locally-hosted Family Finance Management Syste
   spending in categories with a monthly budget against those budgets; quarterly and yearly
   budgets and unbudgeted spending stay on the Budgets page
 - **Tax Centre** — 80C/80D tracker, HRA calculator, advance tax calendar, Old vs New Regime comparison.
-  Advance tax can be recorded on the Tax Profile ("Mark paid" / profile form) or by marking
-  bank expense transactions as **Advance tax** for an FY ("Mark as… → Advance tax"); both
+  Advance tax can be recorded on the Tax Profile ("Mark paid" / profile form), categorized
+  under **Advance Tax** (case-insensitive, including sub-categories), or explicitly tagged
+  via "Mark as… → Advance tax" for an FY (for uncategorized rows or cross-FY overrides); all
   paths reconcile per member via `max(manual, linked)` with no double-counting, and Home's
   FY timeline, Tax Centre, Reports, and upcoming reminders all reflect the reconciled total.
 - **Bank Statement Import** — CSV import for HDFC, SBI, ICICI, Axis, Kotak with duplicate detection
