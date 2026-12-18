@@ -47,6 +47,8 @@ export interface MerchantHabits {
   tags: Habit<string>[];
   /** The other account of a transfer: where the money went (EXPENSE) or came from (INCOME). */
   transferAccountId: Habit<string> | null;
+  /** True when a clear share of this merchant's rows are transfers (paired or one-sided). */
+  hasTransferHabit: boolean;
   sipId: Habit<string> | null;
   insurancePolicyId: Habit<string> | null;
   /** `KIND:id` of the holding this merchant's expenses usually pay into. */
@@ -160,6 +162,7 @@ export async function learnMerchantHabits(
     paymentMode: mode && mode.value !== 'CASH' ? mode : null,
     tags,
     transferAccountId,
+    hasTransferHabit: Boolean(leader(rows.map((r) => (r.transferPairId ? 'TRANSFER' : null)), total)),
     sipId: leader(rows.map((r) => r.sipId), total),
     insurancePolicyId: leader(rows.map((r) => r.insurancePolicyId), total),
     assetKey: leader(rows.map(holdingKey), total),
@@ -199,7 +202,7 @@ export async function suggestForNewTransaction(
   ]);
   let categoryId = ruleCategory ?? null;
   let categorySource: NewTransactionSuggestion['categorySource'] = categoryId ? 'rule' : null;
-  const linkedHabit = habits && (habits.transferAccountId || habits.sipId || habits.insurancePolicyId || habits.assetKey);
+  const linkedHabit = habits && (habits.hasTransferHabit || habits.sipId || habits.insurancePolicyId || habits.assetKey);
   if (!categoryId && !linkedHabit) {
     const key = merchantKey(tx.description);
     const learned = key ? (await learnMerchantCategories(userId)).get(`${tx.type}|${key}`) : undefined;

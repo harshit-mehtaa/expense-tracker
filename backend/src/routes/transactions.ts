@@ -46,15 +46,59 @@ const createTransactionSchema = z.object({
   isRecurring: z.boolean().default(false),
   gstAmount: z.number().nonnegative().optional(),
   transferToAccountId: z.string().cuid().optional(), // Double-entry destination for TRANSFER type
+  untrackedAccount: z.boolean().optional(), // One-sided transfer to/from an untracked account
+  transferExternalAccount: z.string().trim().max(120).optional().nullable(), // Optional external account name
   loanId: z.string().cuid().optional(), // Linked loan for EMI/payment tracking
   insurancePolicyId: z.string().cuid().optional(), // Linked insurance premium payment
   subscriptionId: z.string().cuid().optional(), // Linked subscription charge
   refundForTransactionId: z.string().cuid().optional(), // Linked refund for original expense
   assetLink: assetLinkSchema.optional(), // Linked holding (EXPENSE = invested, INCOME = capital returned)
-}).refine(
-  (d) => d.type !== 'TRANSFER' || !!d.transferToAccountId,
-  { message: 'transferToAccountId is required for TRANSFER transactions', path: ['transferToAccountId'] },
-);
+}).superRefine((d, ctx) => {
+  const hasExternal = Boolean(d.transferExternalAccount);
+  if (d.type === 'TRANSFER') {
+    if (d.untrackedAccount) {
+      const hasFrom = Boolean(d.bankAccountId);
+      const hasTo = Boolean(d.transferToAccountId);
+      if (hasFrom === hasTo) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'One-sided transfer requires either bankAccountId or transferToAccountId, not both',
+          path: [hasFrom ? 'transferToAccountId' : 'bankAccountId'],
+        });
+      }
+    } else {
+      if (!d.transferToAccountId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'transferToAccountId is required for TRANSFER transactions',
+          path: ['transferToAccountId'],
+        });
+      }
+      if (hasExternal) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'transferExternalAccount requires untrackedAccount: true',
+          path: ['transferExternalAccount'],
+        });
+      }
+    }
+  } else {
+    if (d.untrackedAccount) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'untrackedAccount is only valid for TRANSFER transactions',
+        path: ['untrackedAccount'],
+      });
+    }
+    if (hasExternal) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'transferExternalAccount is only valid for TRANSFER transactions',
+        path: ['transferExternalAccount'],
+      });
+    }
+  }
+});
 
 const TRANSACTION_TYPE = z.enum(['INCOME', 'EXPENSE', 'TRANSFER']);
 
@@ -310,6 +354,31 @@ const convertToTransferSchema = z.object({
   counterpartTransactionId: z.string().cuid().optional(),
   adjustDestinationBalance: z.boolean().default(false),
   adjustSourceBalance: z.boolean().default(false),
+  untrackedAccount: z.boolean().optional(),
+  transferExternalAccount: z.string().trim().max(120).optional().nullable(),
+}).superRefine((d, ctx) => {
+  if (d.untrackedAccount) {
+    if (d.transferToAccountId || d.transferFromAccountId || d.counterpartTransactionId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Untracked transfer cannot specify a tracked counterparty account or counterpart transaction',
+        path: ['untrackedAccount'],
+      });
+    }
+    if (d.adjustDestinationBalance || d.adjustSourceBalance) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Untracked transfer cannot adjust a counterparty balance',
+        path: ['untrackedAccount'],
+      });
+    }
+  } else if (d.transferExternalAccount) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'transferExternalAccount requires untrackedAccount: true',
+      path: ['transferExternalAccount'],
+    });
+  }
 });
 
 const convertToSIPSchema = z.object({
@@ -468,6 +537,31 @@ router.post(
       newValue: tx,
     });
     sendSuccess(res, tx, 'Transaction marked as transfer');
+  }),
+);
+
+router.delete(
+  '/:id/transfer-link',
+  asyncHandler(async (req: Request, res: Response) => {
+    const oldTx = await transactionService.getTransactionById(
+      req.params.id,
+      req.user!.userId,
+      req.user!.role,
+    );
+    const tx = await transactionService.unmarkOneSidedTransfer(
+      req.params.id,
+      req.user!.userId,
+      req.user!.role,
+    );
+    await recordAuditLog({
+      performedByUserId: req.user!.userId,
+      action: 'UPDATE',
+      entityType: 'Transaction',
+      entityId: tx.id,
+      oldValue: oldTx,
+      newValue: tx,
+    });
+    sendSuccess(res, tx, 'Transfer mark removed');
   }),
 );
 

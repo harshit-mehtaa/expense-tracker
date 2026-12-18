@@ -51,7 +51,9 @@ import {
   ASSIGN_ACCOUNT_LIMIT, assignAccount, describeAssignResult, downloadTransactionsCsv, fetchLinkSuggestion,
   LINK_LOAN_LIMIT, linkLoan, unlinkLoan, linkLoanBulk, describeLinkLoanResult,
   LINK_ASSET_LIMIT, fetchBulkAssetLinkOptions, linkAssetBulk, describeLinkAssetResult,
+  unmarkTransferLink,
 } from '@/api/transactions';
+import { Segmented } from '@/components/shared/Segmented';
 import type { Loan } from '@/api/loans';
 import { draftFromParams, type QuickAddDraft } from '@/lib/quickAdd';
 import { formatTagInput, parseTagInput } from '@/lib/tags';
@@ -89,6 +91,8 @@ interface Transaction extends AssetLinkFields {
   bankAccountName?: string;
   userId: string;
   transferPairId?: string | null;
+  transferExternalAccount?: string | null;
+  isOneSidedTransfer?: boolean;
   sipId?: string | null;
   sipTransactionId?: string | null;
   sipName?: string;
@@ -207,15 +211,16 @@ function formatTransactionAccount(account?: { bankName: string; accountNumberLas
   return `${account.bankName}${account.accountNumberLast4 ? ` ****${account.accountNumberLast4}` : ''}`;
 }
 
-/** True when either leg's own account (this one or its transfer counterparty) is the user's cash account. */
+/** True when either leg's own account (this one or its transfer counterparty) is the user's cash account (paired transfers only). */
 function isCashLegOf(tx: RawTransaction): boolean {
+  if (tx.isOneSidedTransfer) return false;
   return tx.bankAccount?.accountType === 'CASH' || tx.transferCounterpartyAccount?.accountType === 'CASH';
 }
 
 /**
  * True when the cash account is the DESTINATION of this transfer pair — a withdrawal
  * (money moving into cash). False when it is the SOURCE — a deposit (money moving out of
- * cash). Undefined when neither leg touches a cash account.
+ * cash). Undefined when neither leg touches a cash account, or for one-sided transfers.
  *
  * Both legs of one withdrawal must report the same direction: the EXPENSE leg's
  * destination is its counterparty (it is the debit/source side), while the INCOME leg's
@@ -223,6 +228,7 @@ function isCashLegOf(tx: RawTransaction): boolean {
  * with `tx.type`, not with `isDebitLeg` naively applied to "which label to show".
  */
 function isCashWithdrawalOf(tx: RawTransaction): boolean | undefined {
+  if (tx.isOneSidedTransfer) return undefined;
   const ownIsCash = tx.bankAccount?.accountType === 'CASH';
   const counterpartyIsCash = tx.transferCounterpartyAccount?.accountType === 'CASH';
   if (!ownIsCash && !counterpartyIsCash) return undefined;
@@ -360,6 +366,8 @@ function mapRawTransaction(tx: RawTransaction): Transaction {
     refundedAmount: tx.refunds?.reduce((sum, refund) => sum + Number(refund.amount), 0) ?? 0,
     creditCardAccountName: formatTransactionAccount(tx.creditCardAccount),
     transferCounterpartyAccountName: formatTransactionAccount(tx.transferCounterpartyAccount),
+    transferExternalAccount: tx.transferExternalAccount ?? null,
+    isOneSidedTransfer: Boolean(tx.isOneSidedTransfer),
     isCashLeg: isCashLegOf(tx),
     isCashWithdrawal: isCashWithdrawalOf(tx),
     memberName: tx.user?.name,
@@ -631,6 +639,9 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
   const targetUserId = user?.role === 'ADMIN' ? tx.userId : undefined;
   const { data: accounts = [], isSuccess: accountsLoaded } = useAccounts(targetUserId);
   const isIncomingPayment = tx.type === 'INCOME';
+  const [transferMode, setTransferMode] = useState<'tracked' | 'untracked'>('tracked');
+  const [modeTouched, setModeTouched] = useState(false);
+  const [externalAccountName, setExternalAccountName] = useState('');
   const [counterpartyAccountId, setCounterpartyAccountId] = useState('');
   const [counterpartTransactionId, setCounterpartTransactionId] = useState('');
   const [adjustCounterpartyBalance, setAdjustCounterpartyBalance] = useState(false);
@@ -664,6 +675,14 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
   });
 
   const destinationAccounts = accounts.filter((a: any) => a.id !== sourceAccountId);
+  // If the member has no other tracked account to pair with, start in Untracked mode
+  // until the user explicitly switches tabs.
+  useEffect(() => {
+    if (accountsLoaded && !modeTouched && destinationAccounts.length === 0) {
+      setTransferMode('untracked');
+    }
+  }, [accountsLoaded, modeTouched, destinationAccounts.length]);
+  const isUntracked = transferMode === 'untracked';
   const counterpartyAccount = accounts.find((a: any) => a.id === counterpartyAccountId);
   // An account deleted while the dialog is open leaves the list when it refetches: drop
   // it rather than keep saving to an account the select no longer shows (the server
@@ -709,7 +728,7 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
         params: { bankAccountId: counterpartyAccountId },
       })
       .then((r) => r.data.data),
-    enabled: !!counterpartyAccountId && !!sourceAccountId,
+    enabled: !isUntracked && !!counterpartyAccountId && !!sourceAccountId,
   });
   const requiresCounterpartChoice = counterpartCandidates.length > 1;
 
@@ -717,15 +736,17 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
   // server's assertNotBeforeAnchor, so the dialog says it before a failed save would.
   const counterpartyOpening: string | null = counterpartyAccount?.openingBalanceDate ?? null;
   const includedInOpening = !!counterpartyOpening && getISTDateKey(tx.date) <= getISTDateKey(counterpartyOpening);
-  const blockReason = !sourceAccountId
-    ? (isIncomingPayment ? 'Set which account this went into first.' : 'Set which account this came from first.')
-    : !counterpartyAccountId || counterpartyIsSource
-      ? 'Choose the account on the other side.'
-      : includedInOpening
-        ? `${counterpartyAccount.bankName}'s opening balance is dated ${formatDate(counterpartyOpening)}, so it already includes this transaction. Pick another account, or move that opening date earlier in Accounts.`
-        : !isLoadingCounterpartCandidates && requiresCounterpartChoice && !counterpartTransactionId
-          ? 'Choose which matching transaction to link.'
-          : null;
+  const blockReason = isUntracked
+    ? null
+    : !sourceAccountId
+      ? (isIncomingPayment ? 'Set which account this went into first.' : 'Set which account this came from first.')
+      : !counterpartyAccountId || counterpartyIsSource
+        ? 'Choose the account on the other side.'
+        : includedInOpening
+          ? `${counterpartyAccount.bankName}'s opening balance is dated ${formatDate(counterpartyOpening)}, so it already includes this transaction. Pick another account, or move that opening date earlier in Accounts.`
+          : !isLoadingCounterpartCandidates && requiresCounterpartChoice && !counterpartTransactionId
+            ? 'Choose which matching transaction to link.'
+            : null;
 
   useEffect(() => {
     setCounterpartTransactionId('');
@@ -733,9 +754,14 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
 
   const convertMutation = useMutation({
     mutationFn: () => {
-      const payload = isIncomingPayment
-        ? { transferFromAccountId: counterpartyAccountId, counterpartTransactionId: counterpartTransactionId || undefined, adjustSourceBalance: adjustCounterpartyBalance }
-        : { transferToAccountId: counterpartyAccountId, counterpartTransactionId: counterpartTransactionId || undefined, adjustDestinationBalance: adjustCounterpartyBalance };
+      const payload = isUntracked
+        ? {
+            untrackedAccount: true,
+            transferExternalAccount: externalAccountName.trim() || undefined,
+          }
+        : isIncomingPayment
+          ? { transferFromAccountId: counterpartyAccountId, counterpartTransactionId: counterpartTransactionId || undefined, adjustSourceBalance: adjustCounterpartyBalance }
+          : { transferToAccountId: counterpartyAccountId, counterpartTransactionId: counterpartTransactionId || undefined, adjustDestinationBalance: adjustCounterpartyBalance };
       return api.post(`/transactions/${tx.id}/convert-to-transfer`, payload);
     },
     onSuccess: (res) => {
@@ -768,9 +794,11 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
   return (
     <ModalScope onClose={onClose}>
       <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-        <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
+        <div role="dialog" aria-modal="true" aria-labelledby="convert-transfer-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-xl font-semibold">{isIncomingPayment ? 'Mark as Card Payment' : 'Mark as Transfer'}</h2>
+            <h2 id="convert-transfer-title" className="text-xl font-semibold">
+              {isUntracked ? 'Mark as Transfer' : isIncomingPayment ? 'Mark as Card Payment' : 'Mark as Transfer'}
+            </h2>
             <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
           </div>
 
@@ -784,7 +812,39 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
             </p>
           </div>
 
-          {!sourceAccountId && (
+          <Segmented<'tracked' | 'untracked'>
+            label="Transfer account type"
+            fullWidth
+            value={transferMode}
+            onChange={(mode) => {
+              setModeTouched(true);
+              setTransferMode(mode);
+            }}
+            options={[
+              { value: 'tracked', label: 'Tracked account' },
+              { value: 'untracked', label: 'Untracked account' },
+            ]}
+          />
+
+          {isUntracked && (
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <Label htmlFor="convert-external-account">External account name (optional)</Label>
+                <Input
+                  id="convert-external-account"
+                  value={externalAccountName}
+                  onChange={(e) => setExternalAccountName(e.target.value)}
+                  maxLength={120}
+                  placeholder="e.g. Zerodha, Foreign bank, Spouse's account"
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Marks this row as a one-sided transfer without creating a second leg or changing any account balance. It stays out of spending, income, and budgets.
+              </p>
+            </div>
+          )}
+
+          {!isUntracked && !sourceAccountId && (
             <div className="rounded-lg border border-warning/40 bg-warning/[0.08] p-3 text-sm space-y-2">
               <p>
                 This transaction isn't on an account yet, so there is nothing for the transfer to
@@ -809,9 +869,9 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
               {assignNote && <p className="text-xs text-warning-ink">{assignNote}</p>}
             </div>
           )}
-          {sourceAccountId && assignNote && <p className="text-xs text-muted-foreground">{assignNote}</p>}
+          {!isUntracked && sourceAccountId && assignNote && <p className="text-xs text-muted-foreground">{assignNote}</p>}
 
-          {sourceAccountId && (<>
+          {!isUntracked && sourceAccountId && (<>
 
           <div className="space-y-1">
             <Label required>{isIncomingPayment ? 'From Account' : 'To Account'}</Label>
@@ -904,9 +964,9 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
             <Button variant="outline" onClick={onClose}>Cancel</Button>
             <Button
               onClick={() => convertMutation.mutate()}
-              disabled={!!blockReason || isLoadingCounterpartCandidates || convertMutation.isPending}
+              disabled={!!blockReason || (!isUntracked && isLoadingCounterpartCandidates) || convertMutation.isPending}
             >
-              {convertMutation.isPending ? 'Saving…' : isIncomingPayment ? 'Mark as Card Payment' : 'Mark as Transfer'}
+              {convertMutation.isPending ? 'Saving…' : isUntracked ? 'Mark as Transfer' : isIncomingPayment ? 'Mark as Card Payment' : 'Mark as Transfer'}
             </Button>
           </div>
         </div>
@@ -1745,18 +1805,23 @@ function isTab(v: string): v is TxTab {
   return (TABS as readonly string[]).includes(v);
 }
 
-/** What a transfer leg is: a card bill, cash in or out, or a plain transfer. */
+/** What a transfer leg is: a card bill, cash in or out, an external transfer, or a plain transfer. */
 function transferLabel(tx: Transaction): string {
   const debit = tx.type === 'EXPENSE';
   if (tx.isCreditCardBillPayment) return `CC Bill Payment ${debit ? 'Debit' : 'Credit'}`;
-  if (tx.isCashLeg) return tx.isCashWithdrawal ? 'Cash Withdrawal' : 'Cash Deposit';
+  if (!tx.isOneSidedTransfer && tx.isCashLeg) return tx.isCashWithdrawal ? 'Cash Withdrawal' : 'Cash Deposit';
+  if (tx.isOneSidedTransfer && tx.transferExternalAccount) {
+    return `${debit ? 'Transfer to' : 'Transfer from'} ${tx.transferExternalAccount}`;
+  }
   return `Transfer ${debit ? 'Debit' : 'Credit'}`;
 }
 
 /** "From HDFC ****4021 · To SBI ****1188", from this leg's point of view. */
 function transferRoute(tx: Transaction): string | null {
   const debit = tx.type === 'EXPENSE';
-  const other = debit && tx.isCreditCardBillPayment ? tx.creditCardAccountName : tx.transferCounterpartyAccountName;
+  const other = tx.isOneSidedTransfer
+    ? (tx.transferExternalAccount?.trim() || 'External account')
+    : (debit && tx.isCreditCardBillPayment ? tx.creditCardAccountName : tx.transferCounterpartyAccountName);
   if (!tx.bankAccountName && !other) return null;
   return debit
     ? `From ${tx.bankAccountName ?? '—'} · To ${other ?? '—'}`
@@ -2295,11 +2360,40 @@ export default function TransactionsPage() {
     );
   }
 
+  const unmarkTransferMutation = useMutation({
+    mutationFn: (id: string) => unmarkTransferLink(id),
+    onSuccess: () => {
+      invalidateTransactionMutationCaches(qc, { includeAccountsAndLoans: false });
+      toast({ title: 'Transfer mark removed', variant: 'success' });
+    },
+    onError: (err: any) => {
+      toast({
+        title: 'Could not remove transfer mark',
+        description: err?.response?.data?.message ?? 'Something went wrong',
+        variant: 'error',
+      });
+    },
+  });
+
   function markAsFor(tx: Transaction): MarkAsAction[] {
     const out: MarkAsAction[] = [];
     if (canConvertToTransfer(tx)) {
       out.push({ key: 'transfer', title: 'Transfer between my accounts', hint: 'Not spending; hidden from budgets', icon: <Repeat className="h-4 w-4" />, tone: 'bg-primary/[0.08] text-primary-text', onSelect: () => setConvertingTx(tx) });
       out.push({ key: 'card', title: 'Credit card payment', hint: 'Settles a card bill', icon: <CreditCard className="h-4 w-4" />, tone: 'bg-violet/[0.12] text-violet-ink', onSelect: () => setConvertingTx(tx) });
+    }
+    if (canEdit(tx) && tx.isOneSidedTransfer) {
+      out.push({
+        key: 'unmark-transfer',
+        title: unmarkTransferMutation.isPending ? 'Removing…' : 'Remove transfer mark',
+        hint: 'Return this row to a normal expense or income without changing balances',
+        icon: <Undo2 className="h-4 w-4" />,
+        tone: 'bg-caution/[0.12] text-caution-ink',
+        disabled: unmarkTransferMutation.isPending,
+        onSelect: () => {
+          if (unmarkTransferMutation.isPending) return;
+          unmarkTransferMutation.mutate(tx.id);
+        },
+      });
     }
     if (canConvertToSIP(tx)) out.push({ key: 'sip', title: 'SIP investment', hint: 'Links to a fund; updates units', icon: <TrendingUp className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setConvertingSIPTx(tx) });
     if (canManageSIPLink(tx)) out.push({ key: 'sip', title: 'Change SIP link', hint: 'Move it to another SIP', icon: <TrendingUp className="h-4 w-4" />, tone: 'bg-success/[0.12] text-success-ink', onSelect: () => setConvertingSIPTx(tx) });

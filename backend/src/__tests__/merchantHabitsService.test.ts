@@ -722,3 +722,20 @@ describe('learned tags abstain from the vote', () => {
     }));
   });
 });
+
+describe('one-sided transfer merchant habit suppresses stale category memory', () => {
+  it('sets hasTransferHabit when a merchant is predominantly one-sided transfers and skips category memory', async () => {
+    findMany
+      .mockResolvedValueOnce([
+        past({ id: 't1', transferPairId: 'p1' }),
+        past({ id: 't2', transferPairId: 'p2' }),
+        past({ id: 't3', transferPairId: 'p3' }),
+      ])
+      .mockResolvedValueOnce([]); // 0 sibling legs (one-sided transfers)
+
+    const out = await suggestForNewTransaction('u1', { type: 'EXPENSE', description: SWIGGY });
+    expect(out.categoryId).toBeNull();
+    expect(out.categorySource).toBeNull();
+    expect(learnMerchantCategories).not.toHaveBeenCalled();
+  });
+});

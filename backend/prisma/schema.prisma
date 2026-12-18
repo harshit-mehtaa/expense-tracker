@@ -789,7 +789,10 @@ model Transaction {
   balanceSupersededByAnchor Boolean      @default(false)
   importHash             String? // SHA-256(date+amount+description+accountId) — null for manual
   importId               String? // The BankStatementImport that created this row; lets the import be undone as one batch
-  transferPairId         String? // Links both legs of a double-entry TRANSFER for cascade delete
+  transferPairId         String? // Links both legs of a double-entry TRANSFER for cascade delete (or marks a one-sided transfer when no sibling leg exists)
+  // Optional name of an untracked external account on a one-sided transfer (max 120 chars;
+  // CHECK transaction_external_transfer requires transferPairId IS NOT NULL and non-blank text).
+  transferExternalAccount String?
   loanId                 String? // Linked loan: records an EMI/payment; never moves Loan.outstandingBalance (only a prepayment does — LoanPrepayment.transactionId)
   sipId                  String? // Linked SIP debit; excluded from expense reporting
   insurancePolicyId      String? // Linked insurance premium payment; remains an expense

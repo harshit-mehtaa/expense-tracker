@@ -190,6 +190,9 @@ export interface TransactionDTO {
   isRecurring: boolean;
   gstAmount?: number;
   advanceTaxFy?: string | null;
+  transferPairId?: string | null;
+  transferExternalAccount?: string | null;
+  isOneSidedTransfer?: boolean;
   createdAt: string;
 }
 
@@ -206,6 +209,9 @@ export interface CreateTransactionRequest {
   isRecurring?: boolean;
   recurringFrequency?: string;
   gstAmount?: number;
+  transferToAccountId?: string;
+  untrackedAccount?: boolean;
+  transferExternalAccount?: string | null;
 }
 
 /** GET /transactions/summary: totals for the list as filtered. */

@@ -48,6 +48,7 @@ export interface MarkAsAction {
   hint: string;
   icon: ReactNode;
   tone: string;
+  disabled?: boolean;
   onSelect: () => void;
 }
 
@@ -146,7 +147,7 @@ export function TransactionDetailPane({
     // Under 'transactions' so a recategorised or deleted row refreshes it.
     queryKey: ['transactions', 'payee-history', tx.id],
     queryFn: () => fetchPayeeHistory(tx.id),
-    enabled: tx.type !== 'TRANSFER',
+    enabled: !isTransfer,
   });
 
   const added = tx.createdAt ? `Added ${dateTimeLabel(tx.createdAt)}${tx.importHash ? ' from a statement import' : ''}` : null;
@@ -208,11 +209,12 @@ export function TransactionDetailPane({
           <div className="mt-2 flex flex-wrap gap-2">
             {markAs.map((a) => (
               <button
-                key={`${a.key}-${a.title}`}
+                key={a.key}
                 type="button"
+                disabled={a.disabled}
                 onClick={a.onSelect}
                 title={a.hint}
-                className="inline-flex h-10 items-center gap-2 rounded-full border border-border bg-card px-3.5 text-[13.5px] font-medium transition-colors hover:bg-muted sm:h-9"
+                className="inline-flex h-10 items-center gap-2 rounded-full border border-border bg-card px-3.5 text-[13.5px] font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 sm:h-9"
               >
                 <span aria-hidden="true" className={cn('flex h-6 w-6 items-center justify-center rounded-full [&>svg]:h-3.5 [&>svg]:w-3.5', a.tone)}>{a.icon}</span>
                 {a.title}
@@ -226,7 +228,7 @@ export function TransactionDetailPane({
       <div className="mt-6 grid gap-x-3 gap-y-4 sm:grid-cols-2">
         <label className="block min-w-0">
           <span className="text-[13px] font-semibold">Category</span>
-          {tx.type === 'TRANSFER' ? (
+          {isTransfer ? (
             <span className={cn(FIELD, 'mt-1.5 text-muted-foreground')}>Transfer · no category</span>
           ) : assetLinkOf(tx) && !tx.categoryId ? (
             // Invested or capital returned: never reaches a budget or income total, so no category.

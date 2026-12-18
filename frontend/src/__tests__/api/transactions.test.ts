@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   fetchRecentTransactions, downloadTransactionsCsv, assignAccount, describeAssignResult,
   fetchTransactionSummary, fetchPayeeHistory, linkLoan, unlinkLoan, linkLoanBulk, describeLinkLoanResult,
-  fetchBulkAssetLinkOptions, linkAssetBulk, describeLinkAssetResult, linkAdvanceTax, unlinkAdvanceTax,
+  fetchBulkAssetLinkOptions, linkAssetBulk, describeLinkAssetResult, linkAdvanceTax, unlinkAdvanceTax, unmarkTransferLink,
 } from '@/api/transactions';
 import * as download from '@/lib/download';
 import { capture } from './captureRequest';
@@ -305,5 +305,39 @@ describe('advance-tax link endpoints', () => {
     const del = capture('delete', '/transactions/tx-9/advance-tax-link', { data: { id: 'tx-9', advanceTaxFy: null } });
     await expect(unlinkAdvanceTax('tx-9')).resolves.toEqual({ id: 'tx-9', advanceTaxFy: null });
     expect(del.seen).not.toBeNull();
+  });
+});
+
+describe('one-sided transfer helpers & badges', () => {
+  it('DELETEs /transactions/:id/transfer-link', async () => {
+    const del = capture('delete', '/transactions/tx-9/transfer-link', { data: { id: 'tx-9', transferPairId: null, transferExternalAccount: null } });
+    await expect(unmarkTransferLink('tx-9')).resolves.toEqual({ id: 'tx-9', transferPairId: null, transferExternalAccount: null });
+    expect(del.seen?.method).toBe('DELETE');
+  });
+
+  it('labels one-sided transfers with external account name and avoids cash withdrawal/deposit mislabeling', async () => {
+    capture('get', '/transactions', {
+      data: [
+        {
+          id: 't-ext-out', description: 'To broker', amount: '5000', type: 'EXPENSE', date: '2026-12-10',
+          transferPairId: 'p-1', isOneSidedTransfer: true, transferExternalAccount: 'Zerodha',
+          bankAccount: { bankName: 'HDFC', accountNumberLast4: '4021', accountType: 'SAVINGS' },
+        },
+        {
+          id: 't-ext-in', description: 'From foreign', amount: '8000', type: 'INCOME', date: '2026-12-09',
+          transferPairId: 'p-2', isOneSidedTransfer: true, transferExternalAccount: 'Wise USD',
+          bankAccount: { bankName: 'HDFC', accountNumberLast4: '4021', accountType: 'SAVINGS' },
+        },
+        {
+          id: 't-cash-one-sided', description: 'Cash to external', amount: '1000', type: 'EXPENSE', date: '2026-12-08',
+          transferPairId: 'p-3', isOneSidedTransfer: true, transferExternalAccount: null,
+          bankAccount: { bankName: 'Cash', accountNumberLast4: null, accountType: 'CASH' },
+        },
+      ],
+    });
+    const rows = await fetchRecentTransactions('2026-27');
+    expect(rows[0].badge).toEqual({ label: 'Transfer to Zerodha', tone: 'muted' });
+    expect(rows[1].badge).toEqual({ label: 'Transfer from Wise USD', tone: 'muted' });
+    expect(rows[2].badge).toEqual({ label: 'Transfer Debit', tone: 'muted' });
   });
 });

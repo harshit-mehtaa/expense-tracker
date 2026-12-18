@@ -97,6 +97,7 @@ import {
   prepareTransaction,
   writeTransactionTx,
   convertTransactionToTransfer,
+  unmarkOneSidedTransfer,
   convertTransactionToSIP,
   updateTransactionSIPLink,
   removeTransactionSIPLink,
@@ -3930,5 +3931,330 @@ describe('a loan prepayment\'s own payment is locked', () => {
   it('an ordinary EMI on the same loan can still be deleted', async () => {
     prepaymentMock.findUnique.mockResolvedValue(null);
     await expect(softDeleteTransaction('tx-1', 'u1', 'MEMBER')).resolves.toBeDefined();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// One-sided transfers (to/from an untracked external account)
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('one-sided transfers (untrackedAccount)', () => {
+  beforeEach(() => {
+    (prisma as any).$queryRaw.mockResolvedValue([]);
+    acctMock.findFirst.mockResolvedValue({ id: 'acct-1', userId: 'u1', isActive: true });
+    acctMock.findUnique.mockResolvedValue({ openingBalanceDate: null, statementBalanceDate: null });
+    acctMock.update.mockResolvedValue({});
+    txMock.create.mockImplementation(async ({ data }: any) => ({ id: 'tx-created', ...data }));
+    txMock.update.mockImplementation(async ({ where, data }: any) => ({ id: where.id, ...data }));
+  });
+
+  it('attachTransferMetadata sets isOneSidedTransfer true only when transferPairId has no live sibling leg', async () => {
+    txMock.count.mockResolvedValue(3);
+    txMock.findMany
+      .mockResolvedValueOnce([
+        { ...MOCK_TX, id: 'tx-onesided', type: 'EXPENSE', transferPairId: 'pair-ext', transferExternalAccount: 'Zerodha' },
+        { ...MOCK_TX, id: 'tx-paired', type: 'EXPENSE', transferPairId: 'pair-two' },
+        { ...MOCK_TX, id: 'tx-plain', type: 'EXPENSE', transferPairId: null },
+      ])
+      .mockResolvedValueOnce([
+        { id: 'tx-onesided', type: 'EXPENSE', transferPairId: 'pair-ext', bankAccount: { bankName: 'HDFC', accountNumberLast4: '1111', accountType: 'SAVINGS' } },
+        { id: 'tx-paired', type: 'EXPENSE', transferPairId: 'pair-two', bankAccount: { bankName: 'HDFC', accountNumberLast4: '1111', accountType: 'SAVINGS' } },
+        { id: 'tx-paired-2', type: 'INCOME', transferPairId: 'pair-two', bankAccount: { bankName: 'SBI', accountNumberLast4: '2222', accountType: 'SAVINGS' } },
+      ]);
+
+    const result = await getTransactions('u1', 'MEMBER', {});
+    expect(result.items[0].isOneSidedTransfer).toBe(true);
+    expect(result.items[1].isOneSidedTransfer).toBe(false);
+    expect(result.items[2].isOneSidedTransfer).toBe(false);
+  });
+
+  it('attachTransferMetadata does not mark an incoming one-sided transfer into a credit card as a paired CC bill payment', async () => {
+    txMock.count.mockResolvedValue(1);
+    txMock.findMany
+      .mockResolvedValueOnce([{
+        ...MOCK_TX,
+        id: 'tx-ext-cc',
+        type: 'INCOME',
+        transferPairId: 'pair-ext-cc',
+        transferExternalAccount: 'Spouse HDFC',
+        bankAccount: { bankName: 'HDFC Regalia', accountNumberLast4: '4417', accountType: 'CREDIT_CARD' },
+      }])
+      .mockResolvedValueOnce([{
+        id: 'tx-ext-cc',
+        type: 'INCOME',
+        transferPairId: 'pair-ext-cc',
+        bankAccount: { bankName: 'HDFC Regalia', accountNumberLast4: '4417', accountType: 'CREDIT_CARD' },
+      }]);
+
+    const result = await getTransactions('u1', 'MEMBER', {});
+    expect(result.items[0]).toMatchObject({
+      isOneSidedTransfer: true,
+      isCreditCardBillPayment: false,
+      creditCardAccount: null,
+      transferCounterpartyAccount: null,
+    });
+  });
+
+  it('updateTransaction does not auto-link an unlinked one-sided transfer to Cash when paymentMode becomes CASH', async () => {
+    txMock.findUnique.mockResolvedValueOnce({
+      ...MOCK_TX,
+      id: 'tx-unlinked-ext',
+      bankAccountId: null,
+      transferPairId: 'pair-ext',
+      transferExternalAccount: 'External',
+      paymentMode: 'UPI',
+      balanceSupersededByAnchor: false,
+      balanceImpactApplied: true,
+    });
+    txMock.findUniqueOrThrow.mockResolvedValueOnce({ balanceSupersededByAnchor: false, balanceImpactApplied: true });
+
+    await updateTransaction('tx-unlinked-ext', 'u1', 'MEMBER', { paymentMode: 'CASH' });
+    expect(acctMock.create).not.toHaveBeenCalled();
+    expect(acctMock.update).not.toHaveBeenCalled();
+    expect(txMock.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'tx-unlinked-ext' },
+      data: expect.objectContaining({ bankAccountId: undefined }),
+    }));
+  });
+
+  it('rejects transferExternalAccount longer than 120 characters in service', async () => {
+    await expect(createTransaction('u1', {
+      type: 'TRANSFER',
+      untrackedAccount: true,
+      bankAccountId: 'acct-1',
+      transferExternalAccount: 'x'.repeat(121),
+      amount: 1000,
+      description: 'Too long',
+      date: '2026-06-15',
+    })).rejects.toThrow(/120 characters or fewer/);
+  });
+
+  it('createTransaction creates an outgoing one-sided EXPENSE leg, saves paymentMode, decrements balance, and reapplies statement balances', async () => {
+    const res = await createTransaction('u1', {
+      type: 'TRANSFER',
+      untrackedAccount: true,
+      bankAccountId: 'acct-1',
+      transferExternalAccount: '  Zerodha Demat  ',
+      amount: 25000,
+      paymentMode: 'IMPS',
+      description: 'Fund trading account',
+      date: '2026-06-15',
+    });
+
+    expect(txMock.create).toHaveBeenCalledTimes(1);
+    const createdData = txMock.create.mock.calls[0][0].data;
+    expect(createdData).toMatchObject({
+      userId: 'u1',
+      bankAccountId: 'acct-1',
+      type: 'EXPENSE',
+      amount: 25000,
+      paymentMode: 'IMPS',
+      transferExternalAccount: 'Zerodha Demat',
+      balanceImpactApplied: true,
+    });
+    expect(createdData.transferPairId).toBeTruthy();
+    expect(acctMock.update).toHaveBeenCalledWith({
+      where: { id: 'acct-1' },
+      data: { currentBalance: { increment: -25000 } },
+    });
+    expect(reapplyStatementBalances).toHaveBeenCalledWith(expect.anything(), [
+      { accountId: 'acct-1', date: new Date('2026-06-15') },
+    ]);
+    expect(res.transferExternalAccount).toBe('Zerodha Demat');
+  });
+
+  it('createTransaction creates an incoming one-sided INCOME leg, trims blank external label to null, and increments destination balance', async () => {
+    acctMock.findFirst.mockResolvedValue({ id: 'acct-dest', userId: 'u1', isActive: true });
+
+    const res = await createTransaction('u1', {
+      type: 'TRANSFER',
+      untrackedAccount: true,
+      transferToAccountId: 'acct-dest',
+      transferExternalAccount: '   ',
+      amount: 15000,
+      paymentMode: 'NEFT',
+      description: 'Received from external account',
+      date: '2026-06-20',
+    });
+
+    expect(txMock.create).toHaveBeenCalledTimes(1);
+    expect(txMock.create.mock.calls[0][0].data).toMatchObject({
+      bankAccountId: 'acct-dest',
+      type: 'INCOME',
+      amount: 15000,
+      paymentMode: 'NEFT',
+      transferExternalAccount: null,
+    });
+    expect(acctMock.update).toHaveBeenCalledWith({
+      where: { id: 'acct-dest' },
+      data: { currentBalance: { increment: 15000 } },
+    });
+    expect(res.type).toBe('INCOME');
+  });
+
+  it('createTransaction rejects missing destination account or pre-anchor date on incoming one-sided transfer', async () => {
+    acctMock.findFirst.mockResolvedValueOnce(null);
+    await expect(createTransaction('u1', {
+      type: 'TRANSFER',
+      untrackedAccount: true,
+      transferToAccountId: 'acct-missing',
+      amount: 5000,
+      description: 'Incoming',
+      date: '2026-06-20',
+    })).rejects.toThrow(/Destination bank account not found/);
+
+    acctMock.findFirst.mockResolvedValueOnce({ id: 'acct-dest', userId: 'u1', isActive: true });
+    acctMock.findUnique.mockResolvedValueOnce({ openingBalanceDate: new Date('2026-06-30'), statementBalanceDate: null });
+    await expect(createTransaction('u1', {
+      type: 'TRANSFER',
+      untrackedAccount: true,
+      transferToAccountId: 'acct-dest',
+      amount: 5000,
+      description: 'Pre-anchor incoming',
+      date: '2026-06-20',
+    })).rejects.toThrow(/opening-balance date/);
+  });
+
+  it('prepareTransaction rejects invalid untracked transfer combinations', async () => {
+    await expect(prepareTransaction('u1', {
+      type: 'TRANSFER', untrackedAccount: true, amount: 100, description: 'Neither', date: '2026-06-15',
+    })).rejects.toThrow(/exactly one tracked account/);
+
+    await expect(prepareTransaction('u1', {
+      type: 'TRANSFER', untrackedAccount: true, bankAccountId: 'acct-1', transferToAccountId: 'acct-2', amount: 100, description: 'Both', date: '2026-06-15',
+    })).rejects.toThrow(/exactly one tracked account/);
+
+    await expect(prepareTransaction('u1', {
+      type: 'TRANSFER', transferToAccountId: 'acct-2', transferExternalAccount: 'Ext', amount: 100, description: 'Tracked with ext', date: '2026-06-15',
+    })).rejects.toThrow(/untrackedAccount: true/);
+
+    await expect(prepareTransaction('u1', {
+      type: 'EXPENSE', untrackedAccount: true, amount: 100, description: 'Non-transfer', date: '2026-06-15',
+    })).rejects.toThrow(/only valid for TRANSFER/);
+
+    await expect(prepareTransaction('u1', {
+      type: 'INCOME', transferExternalAccount: 'Ext', amount: 100, description: 'Non-transfer ext', date: '2026-06-15',
+    })).rejects.toThrow(/only valid for TRANSFER/);
+  });
+
+  it('convertTransactionToTransfer converts EXPENSE (even with bankAccountId: null) and INCOME to one-sided transfer without touching balances', async () => {
+    txMock.count.mockResolvedValue(0);
+    txMock.findUnique.mockResolvedValueOnce({ ...MOCK_TX, id: 'tx-null-acct', bankAccountId: null, type: 'EXPENSE', categoryId: 'cat-1' });
+    const out = await convertTransactionToTransfer('tx-null-acct', 'u1', 'MEMBER', {
+      untrackedAccount: true,
+      transferExternalAccount: '  ICICI External  ',
+    });
+    expect(out.transferPairId).toBeTruthy();
+    expect(out.transferExternalAccount).toBe('ICICI External');
+    expect(out.statementBalancesKept).toEqual([]);
+    expect(txMock.create).not.toHaveBeenCalled();
+    expect(acctMock.update).not.toHaveBeenCalled();
+    expect(txMock.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'tx-null-acct' },
+      data: expect.objectContaining({
+        transferExternalAccount: 'ICICI External',
+        categoryId: null,
+        categoryLearned: false,
+        loanId: null,
+        insurancePolicyId: null,
+        refundForTransactionId: null,
+      }),
+    }));
+
+    txMock.findUnique.mockResolvedValueOnce({ ...MOCK_TX, id: 'tx-in', type: 'INCOME' });
+    const inc = await convertTransactionToTransfer('tx-in', 'u1', 'MEMBER', {
+      untrackedAccount: true,
+      transferExternalAccount: '   ',
+    });
+    expect(inc.transferExternalAccount).toBeNull();
+    expect(acctMock.update).not.toHaveBeenCalled();
+  });
+
+  it('convertTransactionToTransfer rejects mutually exclusive tracked/adjust flags with untrackedAccount or stray transferExternalAccount', async () => {
+    txMock.count.mockResolvedValue(0);
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, type: 'EXPENSE' });
+
+    await expect(convertTransactionToTransfer('tx-1', 'u1', 'MEMBER', {
+      untrackedAccount: true, transferToAccountId: 'acct-2',
+    })).rejects.toThrow(/cannot specify a tracked counterparty/);
+
+    await expect(convertTransactionToTransfer('tx-1', 'u1', 'MEMBER', {
+      untrackedAccount: true, adjustDestinationBalance: true,
+    })).rejects.toThrow(/cannot specify a tracked counterparty/);
+
+    await expect(convertTransactionToTransfer('tx-1', 'u1', 'MEMBER', {
+      transferToAccountId: 'acct-2', transferExternalAccount: 'Stray',
+    })).rejects.toThrow(/untrackedAccount: true/);
+  });
+
+  it('unmarkOneSidedTransfer locks FOR UPDATE, verifies 0 siblings, and clears transferPairId + transferExternalAccount without moving balances', async () => {
+    txMock.findUnique.mockResolvedValueOnce({
+      ...MOCK_TX,
+      id: 'tx-one',
+      transferPairId: 'pair-one',
+      transferExternalAccount: 'Zerodha',
+    });
+    txMock.count.mockResolvedValueOnce(0);
+
+    const unmarked = await unmarkOneSidedTransfer('tx-one', 'u1', 'MEMBER');
+    expect(rawSqls()[0]).toBe('SELECT id FROM "Transaction" WHERE id = $1 FOR UPDATE');
+    expect(txMock.count).toHaveBeenCalledWith({
+      where: { transferPairId: 'pair-one', id: { not: 'tx-one' }, deletedAt: null },
+    });
+    expect(txMock.update).toHaveBeenCalledWith({
+      where: { id: 'tx-one' },
+      data: { transferPairId: null, transferExternalAccount: null, updatedAt: expect.any(Date) },
+    });
+    expect(unmarked.transferPairId).toBeNull();
+    expect(unmarked.transferExternalAccount).toBeNull();
+    expect(acctMock.update).not.toHaveBeenCalled();
+  });
+
+  it('unmarkOneSidedTransfer rejects missing, deleted, forbidden, non-transfer, and paired transfers', async () => {
+    txMock.findUnique.mockResolvedValueOnce(null);
+    await expect(unmarkOneSidedTransfer('tx-x', 'u1', 'MEMBER')).rejects.toThrow(/Transaction not found/);
+
+    txMock.findUnique.mockResolvedValueOnce({ ...MOCK_TX, deletedAt: new Date(), transferPairId: 'p1' });
+    await expect(unmarkOneSidedTransfer('tx-1', 'u1', 'MEMBER')).rejects.toThrow(/Transaction not found/);
+
+    txMock.findUnique.mockResolvedValueOnce({ ...MOCK_TX, userId: 'u2', transferPairId: 'p1' });
+    await expect(unmarkOneSidedTransfer('tx-1', 'u1', 'MEMBER')).rejects.toThrow(/forbidden|access denied/i);
+
+    txMock.findUnique.mockResolvedValueOnce({ ...MOCK_TX, transferPairId: null });
+    await expect(unmarkOneSidedTransfer('tx-1', 'u1', 'MEMBER')).rejects.toThrow(/not marked as a transfer/);
+
+    txMock.findUnique.mockResolvedValueOnce({ ...MOCK_TX, transferPairId: 'p-paired' });
+    txMock.count.mockResolvedValueOnce(1);
+    await expect(unmarkOneSidedTransfer('tx-1', 'admin-1', 'ADMIN')).rejects.toThrow(/Paired transfers cannot be unmarked/);
+    expect(txMock.update).not.toHaveBeenCalled();
+  });
+
+  it('buildCsv outputs "Transfer · <externalAccount>" in LinkedTo when transferExternalAccount is set', () => {
+    const csv = buildCsv([
+      {
+        date: new Date('2026-06-15T00:00:00.000Z'),
+        description: 'To external brokerage',
+        remark: null,
+        type: 'EXPENSE',
+        amount: 50000 as any,
+        category: null,
+        sip: null,
+        insurancePolicy: null,
+        refundFor: null,
+        bankAccount: { bankName: 'HDFC Bank', accountNumberLast4: '1234' },
+        paymentMode: 'IMPS',
+        tags: [],
+        loan: null,
+        subscription: null,
+        investment: null,
+        fixedDeposit: null,
+        recurringDeposit: null,
+        goldHolding: null,
+        realEstate: null,
+        advanceTaxFy: null,
+        transferExternalAccount: 'Zerodha',
+      } as any,
+    ]);
+    expect(csv).toContain('Transfer · Zerodha');
   });
 });

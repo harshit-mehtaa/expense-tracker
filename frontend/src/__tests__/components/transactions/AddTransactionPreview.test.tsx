@@ -93,4 +93,39 @@ describe('AddTransactionPreview — transfer and income', () => {
     expect(row('Cash in hand balance')).toHaveTextContent(/₹20,000.*₹23,000/);
     expect(screen.getByText('Counted as money in for December.')).toBeInTheDocument();
   });
+
+  it('one-sided outgoing transfer to an untracked account shows accurate net-worth footnote', () => {
+    render(
+      <AddTransactionPreview
+        kind="TRANSFER"
+        amount={5000}
+        date="2026-12-13"
+        categoryId=""
+        account={BANK}
+        toUntracked
+        externalAccountName="Zerodha"
+        budgets={[]}
+      />,
+    );
+    expect(row('HDFC Bank ····5521 balance')).toHaveTextContent(/₹20,000.*₹15,000/);
+    expect(screen.getByText(/Zerodha \(untracked — no balance updated here\)/)).toBeInTheDocument();
+    expect(screen.getByText(/tracked net worth decreases/i)).toBeInTheDocument();
+  });
+
+  it('one-sided incoming transfer from an untracked account shows accurate net-worth footnote', () => {
+    render(
+      <AddTransactionPreview
+        kind="TRANSFER"
+        amount={5000}
+        date="2026-12-13"
+        categoryId=""
+        toAccount={BANK}
+        fromUntracked
+        budgets={[]}
+      />,
+    );
+    expect(screen.getByText(/Untracked account \(untracked — no balance updated here\)/)).toBeInTheDocument();
+    expect(row('HDFC Bank ····5521 balance')).toHaveTextContent(/₹20,000.*₹25,000/);
+    expect(screen.getByText(/tracked net worth increases/i)).toBeInTheDocument();
+  });
 });

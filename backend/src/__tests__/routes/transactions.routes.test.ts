@@ -28,6 +28,7 @@ vi.mock('../../services/transactionService', () => ({
   createTransaction: vi.fn(),
   updateTransaction: vi.fn(),
   convertTransactionToTransfer: vi.fn(),
+  unmarkOneSidedTransfer: vi.fn(),
   convertTransactionToSIP: vi.fn(),
   updateTransactionSIPLink: vi.fn(),
   removeTransactionSIPLink: vi.fn(),
@@ -86,6 +87,7 @@ const getByIdMock = txSvc.getTransactionById as ReturnType<typeof vi.fn>;
 const createMock = txSvc.createTransaction as ReturnType<typeof vi.fn>;
 const updateMock = txSvc.updateTransaction as ReturnType<typeof vi.fn>;
 const convertMock = txSvc.convertTransactionToTransfer as ReturnType<typeof vi.fn>;
+const unmarkTransferMock = txSvc.unmarkOneSidedTransfer as ReturnType<typeof vi.fn>;
 const convertToSIPMock = txSvc.convertTransactionToSIP as ReturnType<typeof vi.fn>;
 const updateSIPLinkMock = txSvc.updateTransactionSIPLink as ReturnType<typeof vi.fn>;
 const removeSIPLinkMock = txSvc.removeTransactionSIPLink as ReturnType<typeof vi.fn>;
@@ -145,6 +147,7 @@ beforeEach(() => {
   createMock.mockResolvedValue({ ...MOCK_TX, id: 'tx-new' });
   updateMock.mockResolvedValue(MOCK_TX);
   convertMock.mockResolvedValue({ ...MOCK_TX, transferPairId: 'pair-1' });
+  unmarkTransferMock.mockResolvedValue({ ...MOCK_TX, transferPairId: null, transferExternalAccount: null });
   convertToSIPMock.mockResolvedValue({ ...MOCK_TX, sipId: 'clm1234567890abcdefghij' });
   updateSIPLinkMock.mockResolvedValue({ ...MOCK_TX, sipId: 'clm1234567890abcdefghij' });
   removeSIPLinkMock.mockResolvedValue({ ...MOCK_TX, sipId: null, sipTransactionId: null });
@@ -1117,5 +1120,107 @@ describe('GET /api/transactions/:id/payee-history', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.merchant).toBe('swiggy');
     expect(payeeHistoryMock).toHaveBeenCalledWith('tx-1', 'member-id', 'MEMBER');
+  });
+});
+
+// ─── One-sided transfers (untracked account) ──────────────────────────────────
+
+describe('one-sided transfer routes', () => {
+  const ACCT_A = 'clm1234567890abcdefghij';
+  const ACCT_B = 'clm0987654321jihgfedcba';
+
+  it('POST /api/transactions accepts outgoing and incoming untracked transfers and rejects invalid combinations', async () => {
+    const outRes = await request(makeApp()).post('/api/transactions').send({
+      type: 'TRANSFER',
+      untrackedAccount: true,
+      bankAccountId: ACCT_A,
+      transferExternalAccount: '  Zerodha  ',
+      amount: 10000,
+      description: 'To Zerodha',
+      date: '2026-06-15',
+    });
+    expect(outRes.status).toBe(201);
+    expect(createMock).toHaveBeenCalledWith('admin-id', expect.objectContaining({
+      type: 'TRANSFER',
+      untrackedAccount: true,
+      bankAccountId: ACCT_A,
+      transferExternalAccount: 'Zerodha',
+    }));
+
+    const inRes = await request(makeApp()).post('/api/transactions').send({
+      type: 'TRANSFER',
+      untrackedAccount: true,
+      transferToAccountId: ACCT_B,
+      amount: 5000,
+      description: 'From external',
+      date: '2026-06-15',
+    });
+    expect(inRes.status).toBe(201);
+
+    // Neither account
+    expect((await request(makeApp()).post('/api/transactions').send({
+      type: 'TRANSFER', untrackedAccount: true, amount: 1000, description: 'Bad', date: '2026-06-15',
+    })).status).toBe(422);
+
+    // Both accounts
+    expect((await request(makeApp()).post('/api/transactions').send({
+      type: 'TRANSFER', untrackedAccount: true, bankAccountId: ACCT_A, transferToAccountId: ACCT_B, amount: 1000, description: 'Bad', date: '2026-06-15',
+    })).status).toBe(422);
+
+    // transferExternalAccount without untrackedAccount
+    expect((await request(makeApp()).post('/api/transactions').send({
+      type: 'TRANSFER', transferToAccountId: ACCT_B, transferExternalAccount: 'Ext', amount: 1000, description: 'Bad', date: '2026-06-15',
+    })).status).toBe(422);
+
+    // untrackedAccount / transferExternalAccount on EXPENSE
+    expect((await request(makeApp()).post('/api/transactions').send({
+      type: 'EXPENSE', untrackedAccount: true, amount: 1000, description: 'Bad', date: '2026-06-15',
+    })).status).toBe(422);
+    expect((await request(makeApp()).post('/api/transactions').send({
+      type: 'EXPENSE', transferExternalAccount: 'Ext', amount: 1000, description: 'Bad', date: '2026-06-15',
+    })).status).toBe(422);
+
+    // Over 120 chars
+    expect((await request(makeApp()).post('/api/transactions').send({
+      type: 'TRANSFER', untrackedAccount: true, bankAccountId: ACCT_A, transferExternalAccount: 'a'.repeat(121), amount: 1000, description: 'Bad', date: '2026-06-15',
+    })).status).toBe(422);
+  });
+
+  it('POST /api/transactions/:id/convert-to-transfer accepts untrackedAccount and rejects mutually exclusive fields', async () => {
+    const ok = await request(makeMemberApp()).post('/api/transactions/tx-1/convert-to-transfer').send({
+      untrackedAccount: true,
+      transferExternalAccount: '  External Bank  ',
+    });
+    expect(ok.status).toBe(200);
+    expect(convertMock).toHaveBeenCalledWith('tx-1', 'member-id', 'MEMBER', expect.objectContaining({
+      untrackedAccount: true,
+      transferExternalAccount: 'External Bank',
+    }));
+
+    expect((await request(makeMemberApp()).post('/api/transactions/tx-1/convert-to-transfer').send({
+      untrackedAccount: true, transferToAccountId: ACCT_A,
+    })).status).toBe(422);
+
+    expect((await request(makeMemberApp()).post('/api/transactions/tx-1/convert-to-transfer').send({
+      untrackedAccount: true, adjustDestinationBalance: true,
+    })).status).toBe(422);
+
+    expect((await request(makeMemberApp()).post('/api/transactions/tx-1/convert-to-transfer').send({
+      transferToAccountId: ACCT_A, transferExternalAccount: 'Ext',
+    })).status).toBe(422);
+  });
+
+  it('DELETE /api/transactions/:id/transfer-link unmarks a one-sided transfer and writes an audit log', async () => {
+    const res = await request(makeMemberApp()).delete('/api/transactions/tx-1/transfer-link');
+    expect(res.status).toBe(200);
+    expect(res.body.message).toBe('Transfer mark removed');
+    expect(getByIdMock).toHaveBeenCalledWith('tx-1', 'member-id', 'MEMBER');
+    expect(unmarkTransferMock).toHaveBeenCalledWith('tx-1', 'member-id', 'MEMBER');
+    expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
+      performedByUserId: 'member-id',
+      action: 'UPDATE',
+      entityType: 'Transaction',
+      entityId: 'tx-1',
+    }));
   });
 });

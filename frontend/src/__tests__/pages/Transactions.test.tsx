@@ -4030,4 +4030,119 @@ describe('Transactions page — stat tiles', () => {
     await waitFor(() => expect(deleteCalled).toBe(true));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /change advance tax financial year/i })).toBeNull());
   });
+
+  it('displays one-sided transfer route, fixes "Transfer · no category", guards cash labels, and unmarks via DELETE /transfer-link', async () => {
+    const user = userEvent.setup();
+    let deleteCount = 0;
+    const oneSided = {
+      ...TX,
+      id: 'tx-ext-1',
+      description: 'Transfer to Zerodha',
+      amount: '15000.00',
+      categoryId: null,
+      category: null,
+      transferPairId: 'pair-ext-1',
+      transferExternalAccount: 'Zerodha',
+      isOneSidedTransfer: true,
+      bankAccount: { bankName: 'HDFC Bank', accountNumberLast4: '1234', accountType: 'SAVINGS' },
+    };
+    const cashOneSided = {
+      ...TX,
+      id: 'tx-cash-ext',
+      description: 'Cash to external',
+      amount: '500.00',
+      categoryId: null,
+      category: null,
+      transferPairId: 'pair-ext-2',
+      transferExternalAccount: null,
+      isOneSidedTransfer: true,
+      bankAccount: { bankName: 'Cash', accountNumberLast4: null, accountType: 'CASH' },
+    };
+
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        http.get(url('/transactions'), () => HttpResponse.json({ data: [oneSided, cashOneSided], pagination: PAGINATION })),
+        http.delete(url('/transactions/tx-ext-1/transfer-link'), () => {
+          deleteCount += 1;
+          return HttpResponse.json({ data: { ...oneSided, transferPairId: null, transferExternalAccount: null, isOneSidedTransfer: false } });
+        }),
+        ...txHandlers().slice(1),
+      ],
+    });
+
+    await screen.findAllByText('Transfer to Zerodha');
+    // Cash one-sided transfer must NOT be mislabeled as Cash Deposit / Cash Withdrawal.
+    expect(screen.queryByText('Cash Deposit')).toBeNull();
+    expect(screen.queryByText('Cash Withdrawal')).toBeNull();
+    expect(screen.getAllByText('Transfer Debit').length).toBeGreaterThan(0);
+
+    await user.click(screen.getAllByText('Transfer to Zerodha')[0]);
+    expect(await screen.findByText('From HDFC Bank ****1234 · To Zerodha')).toBeInTheDocument();
+    expect(screen.getByText('Transfer · no category')).toBeInTheDocument();
+
+    const unmarkBtn = screen.getByRole('button', { name: 'Remove transfer mark' });
+    await user.click(unmarkBtn);
+    await waitFor(() => expect(deleteCount).toBe(1));
+  });
+
+  it('ConvertToTransferModal defaults to Untracked when user has only 1 account and converts unlinked rows without assigning an account', async () => {
+    const user = userEvent.setup();
+    const posted: unknown[] = [];
+    const onlyAccount = { id: 'acc-only', bankName: 'HDFC Bank', accountNumberLast4: '1234', accountType: 'SAVINGS', isActive: true, isCashAccount: false };
+    const singleAccountTx = {
+      ...TX,
+      id: 'tx-single',
+      description: 'To external broker',
+      bankAccountId: 'acc-only',
+      bankAccount: onlyAccount,
+    };
+    const unlinkedTx = {
+      ...TX,
+      id: 'tx-unlinked',
+      description: 'Unlinked transfer row',
+      bankAccountId: null,
+      bankAccount: null,
+    };
+
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        http.get(url('/transactions'), () => HttpResponse.json({ data: [singleAccountTx, unlinkedTx], pagination: PAGINATION })),
+        http.get(url('/accounts'), () => HttpResponse.json({ data: [onlyAccount] })),
+        http.post(url('/transactions/tx-single/convert-to-transfer'), async ({ request }) => {
+          posted.push(await request.json());
+          return HttpResponse.json({ data: { ...singleAccountTx, transferPairId: 'pair-new', transferExternalAccount: 'Zerodha' } });
+        }),
+        http.post(url('/transactions/tx-unlinked/convert-to-transfer'), async ({ request }) => {
+          posted.push(await request.json());
+          return HttpResponse.json({ data: { ...unlinkedTx, transferPairId: 'pair-new-2', transferExternalAccount: null } });
+        }),
+        ...txHandlers().slice(1).filter((h) => !String((h as any).info?.path ?? '').endsWith('/accounts')),
+      ],
+    });
+
+    await user.click((await screen.findAllByText('To external broker'))[0]);
+    await user.click(await screen.findByRole('button', { name: 'Transfer between my accounts' }));
+    const dialog = await screen.findByRole('dialog', { name: /mark as transfer/i });
+
+    // Auto-defaults to Untracked account when destinationAccounts is empty.
+    const untrackedBtn = within(dialog).getByRole('button', { name: 'Untracked account' });
+    await waitFor(() => expect(untrackedBtn).toHaveAttribute('aria-pressed', 'true'));
+    await user.type(within(dialog).getByLabelText(/External account name/i), 'Zerodha');
+    await user.click(within(dialog).getByRole('button', { name: 'Mark as Transfer' }));
+
+    await waitFor(() => expect(posted).toEqual([{ untrackedAccount: true, transferExternalAccount: 'Zerodha' }]));
+
+    // Unlinked row (bankAccountId: null) can switch to Untracked account above the warning and submit directly.
+    await user.click((await screen.findAllByText('Unlinked transfer row'))[0]);
+    await user.click(await screen.findByRole('button', { name: 'Transfer between my accounts' }));
+    const dialog2 = await screen.findByRole('dialog', { name: /mark as transfer/i });
+    await user.click(within(dialog2).getByRole('button', { name: 'Untracked account' }));
+    expect(within(dialog2).queryByText(/isn't on an account yet/i)).toBeNull();
+    await user.click(within(dialog2).getByRole('button', { name: 'Mark as Transfer' }));
+
+    await waitFor(() => expect(posted).toHaveLength(2));
+    expect(posted[1]).toEqual({ untrackedAccount: true });
+  });
 });

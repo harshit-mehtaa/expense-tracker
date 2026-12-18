@@ -136,6 +136,21 @@ describe('Postgres raw-SQL reporting (getCashflow & getProfitAndLoss)', () => {
         date: juneDate,
         transferPairId: 'pair-1',
       }),
+      // One-sided transfers (outgoing & incoming to/from untracked external accounts) -> both excluded
+      createTransaction(user.id, {
+        type: TransactionType.EXPENSE,
+        amount: 6666,
+        date: juneDate,
+        transferPairId: 'pair-one-sided-out',
+        transferExternalAccount: 'External Brokerage',
+      }),
+      createTransaction(user.id, {
+        type: TransactionType.INCOME,
+        amount: 5555,
+        date: juneDate,
+        transferPairId: 'pair-one-sided-in',
+        transferExternalAccount: 'Foreign Bank',
+      }),
     ]);
 
     const [cashflow, pnl] = await withRealTenant(() =>

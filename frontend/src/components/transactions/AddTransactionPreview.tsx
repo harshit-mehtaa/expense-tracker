@@ -42,7 +42,9 @@ function AccountChange({ account, delta }: { account: any; delta: number }) {
  * Nothing here is new money maths; budgets and balances are shown before and after adding
  * the amount typed.
  */
-export function AddTransactionPreview({ kind, amount, date, categoryId, categoryName, account, toAccount, budgets }: {
+export function AddTransactionPreview({
+  kind, amount, date, categoryId, categoryName, account, toAccount, fromUntracked, toUntracked, externalAccountName, budgets,
+}: {
   kind: Kind;
   amount: number;
   /** yyyy-mm-dd */
@@ -53,6 +55,12 @@ export function AddTransactionPreview({ kind, amount, date, categoryId, category
   account?: any;
   /** The transfer's other side. */
   toAccount?: any;
+  /** Source is an untracked external account (one-sided incoming transfer). */
+  fromUntracked?: boolean;
+  /** Destination is an untracked external account (one-sided outgoing transfer). */
+  toUntracked?: boolean;
+  /** Optional label for the untracked external account. */
+  externalAccountName?: string;
   /** The owner's budgets, current period, from vs-actuals. */
   budgets: BudgetActualItem[];
 }) {
@@ -66,16 +74,36 @@ export function AddTransactionPreview({ kind, amount, date, categoryId, category
 
   if (kind === 'TRANSFER') {
     const card = toAccount?.accountType === 'CREDIT_CARD';
+    const isUntracked = Boolean(fromUntracked || toUntracked);
+    const extLabel = externalAccountName?.trim() || 'Untracked account';
     return (
       <>
-        {accountBlock('Money leaves', -amt)}
+        <PreviewBlock title="Money leaves">
+          {fromUntracked ? (
+            <Note>{extLabel} (untracked — no balance updated here).</Note>
+          ) : account ? (
+            <AccountChange account={account} delta={-amt} />
+          ) : (
+            <Note>Choose an account to see its balance change.</Note>
+          )}
+        </PreviewBlock>
         <PreviewBlock title={card ? 'Card bill' : 'Money arrives'}>
-          {toAccount ? <AccountChange account={toAccount} delta={amt} /> : <Note>Choose where it went.</Note>}
+          {toUntracked ? (
+            <Note>{extLabel} (untracked — no balance updated here).</Note>
+          ) : toAccount ? (
+            <AccountChange account={toAccount} delta={amt} />
+          ) : (
+            <Note>Choose where it went.</Note>
+          )}
         </PreviewBlock>
         <Note>
-          {card
-            ? 'Card payments are transfers, so they don’t count as spending twice.'
-            : 'Moving money between your own accounts leaves net worth unchanged.'}
+          {isUntracked
+            ? toUntracked
+              ? 'This won’t count as spending, but tracked net worth decreases because the destination account isn’t tracked here.'
+              : 'This won’t count as income, but tracked net worth increases because the source account isn’t tracked here.'
+            : card
+              ? 'Card payments are transfers, so they don’t count as spending twice.'
+              : 'Moving money between your own accounts leaves net worth unchanged.'}
         </Note>
       </>
     );

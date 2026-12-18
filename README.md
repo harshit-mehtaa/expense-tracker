@@ -20,6 +20,13 @@ A production-grade, Docker-based, locally-hosted Family Finance Management Syste
   paths reconcile per member via `max(manual, linked)` with no double-counting, and Home's
   FY timeline, Tax Centre, Reports, and upcoming reminders all reflect the reconciled total.
 - **Bank Statement Import** — CSV import for HDFC, SBI, ICICI, Axis, Kotak with duplicate detection
+- **Transfers (tracked & untracked accounts)** — Record transfers between two tracked accounts
+  (double-entry) or one-sided transfers to/from an untracked external account (e.g. brokerage,
+  foreign bank, or spouse's account) with an optional external account name. Existing expenses
+  or income can also be marked as one-sided transfers (even with a single tracked account or an
+  unlinked row) and unmarked later without changing balances. Both paired and one-sided
+  transfers stay out of spending, income, budgets, cash flow and P&L, and CSV export records
+  `Transfer · <external account>` in the "LinkedTo" column.
 - **FD/RD Management** — Fixed and Recurring Deposits with maturity calculators
 - **SIP Tracker** — Mutual Fund SIPs with XIRR calculation
 - **Foreign Equity** — Track US/UK stocks with live INR conversion

@@ -348,4 +348,43 @@ describe('Postgres holding link constraints & cascades', () => {
       expect(totals.get(user.id)).toEqual({ manual: 0, linked: 57000, effective: 57000 });
     });
   });
+
+  describe('Transaction CHECK transaction_external_transfer', () => {
+    it('accepts transferExternalAccount only when transferPairId is set and non-blank, and allows null', async () => {
+      const user = await createUser();
+
+      const withName = await createTransaction(user.id, {
+        transferPairId: 'pair-ext-1',
+        transferExternalAccount: 'Zerodha Demat',
+      });
+      expect(withName.transferExternalAccount).toBe('Zerodha Demat');
+
+      const withoutName = await createTransaction(user.id, {
+        transferPairId: 'pair-ext-2',
+        transferExternalAccount: null,
+      });
+      expect(withoutName.transferExternalAccount).toBeNull();
+
+      await expect(
+        createTransaction(user.id, {
+          transferPairId: null,
+          transferExternalAccount: 'Orphan External',
+        }),
+      ).rejects.toThrow(/transaction_external_transfer/);
+
+      await expect(
+        createTransaction(user.id, {
+          transferPairId: 'pair-ext-blank',
+          transferExternalAccount: '   ',
+        }),
+      ).rejects.toThrow(/transaction_external_transfer/);
+
+      await expect(
+        createTransaction(user.id, {
+          transferPairId: 'pair-ext-long',
+          transferExternalAccount: 'x'.repeat(121),
+        }),
+      ).rejects.toThrow(/transaction_external_transfer/);
+    });
+  });
 });

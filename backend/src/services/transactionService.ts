@@ -97,6 +97,17 @@ function buildDateFilter(filters: { fy?: string; startDate?: string; endDate?: s
   return Object.keys(date).length ? date : undefined;
 }
 
+const MAX_EXTERNAL_ACCOUNT_LENGTH = 120;
+
+function normalizeExternalAccount(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > MAX_EXTERNAL_ACCOUNT_LENGTH) {
+    throw AppError.badRequest(`External account name must be ${MAX_EXTERNAL_ACCOUNT_LENGTH} characters or fewer`);
+  }
+  return trimmed;
+}
+
 async function attachTransferMetadata<T extends {
   id: string;
   transferPairId?: string | null;
@@ -106,6 +117,7 @@ async function attachTransferMetadata<T extends {
   isCreditCardBillPayment: boolean;
   creditCardAccount: TransferAccountSummary | null;
   transferCounterpartyAccount: TransferAccountSummary | null;
+  isOneSidedTransfer: boolean;
 }>> {
   const pairIds = [...new Set(items.map((item) => item.transferPairId).filter((id): id is string => Boolean(id)))];
   if (pairIds.length === 0) {
@@ -114,6 +126,7 @@ async function attachTransferMetadata<T extends {
       isCreditCardBillPayment: false,
       creditCardAccount: null,
       transferCounterpartyAccount: null,
+      isOneSidedTransfer: false,
     }));
   }
 
@@ -137,14 +150,19 @@ async function attachTransferMetadata<T extends {
 
   return items.map((item) => {
     const legs = item.transferPairId ? (legsByPair.get(item.transferPairId) ?? []) : [];
-    const counterparty = legs.find((leg) => leg.id !== item.id)?.bankAccount ?? null;
-    const creditCardPaymentLeg = legs.find((leg) => leg.type === 'INCOME' && leg.bankAccount?.accountType === 'CREDIT_CARD');
+    const pairedLeg = legs.find((leg) => leg.id !== item.id) ?? null;
+    const isOneSidedTransfer = Boolean(item.transferPairId && !pairedLeg);
+    const counterparty = pairedLeg?.bankAccount ?? null;
+    const creditCardPaymentLeg = isOneSidedTransfer
+      ? undefined
+      : legs.find((leg) => leg.type === 'INCOME' && leg.bankAccount?.accountType === 'CREDIT_CARD');
 
     return {
       ...item,
       isCreditCardBillPayment: Boolean(creditCardPaymentLeg),
       creditCardAccount: creditCardPaymentLeg?.bankAccount ?? null,
       transferCounterpartyAccount: counterparty,
+      isOneSidedTransfer,
     };
   });
 }
@@ -445,6 +463,8 @@ export type NewTransactionInput = {
   isRecurring?: boolean;
   gstAmount?: number;
   transferToAccountId?: string; // Double-entry: destination account for TRANSFER type
+  untrackedAccount?: boolean; // One-sided transfer to/from an untracked external account
+  transferExternalAccount?: string | null; // Optional label for the untracked external account
   loanId?: string; // Linked loan (EXPENSE only): records the payment, never moves outstandingBalance
   insurancePolicyId?: string; // Linked policy premium payment; remains an EXPENSE
   subscriptionId?: string; // Linked subscription charge; remains an EXPENSE
@@ -491,8 +511,23 @@ async function assertNotPrepaymentPayment(
  * be spent holding account row locks. Returns the category to save.
  */
 export async function prepareTransaction(userId: string, data: NewTransactionInput): Promise<string | undefined> {
-  if (data.type === 'TRANSFER' && !data.transferToAccountId) {
-    throw AppError.badRequest('transferToAccountId is required for TRANSFER transactions');
+  if (data.type === 'TRANSFER') {
+    if (data.untrackedAccount) {
+      const hasFrom = Boolean(data.bankAccountId);
+      const hasTo = Boolean(data.transferToAccountId);
+      if (hasFrom === hasTo) {
+        throw AppError.badRequest('One-sided transfer requires exactly one tracked account (bankAccountId or transferToAccountId)');
+      }
+    } else {
+      if (!data.transferToAccountId) {
+        throw AppError.badRequest('transferToAccountId is required for TRANSFER transactions');
+      }
+      if (normalizeExternalAccount(data.transferExternalAccount)) {
+        throw AppError.badRequest('transferExternalAccount requires untrackedAccount: true');
+      }
+    }
+  } else if (data.untrackedAccount || normalizeExternalAccount(data.transferExternalAccount)) {
+    throw AppError.badRequest('Untracked transfer options are only valid for TRANSFER transactions');
   }
   assertValidAssetLinkInput(data);
   if (data.assetLink) return undefined;
@@ -554,6 +589,51 @@ export async function writeTransactionTx(
   if (!cashResolvedBankAccountId && data.paymentMode === PaymentMode.CASH && data.type !== 'TRANSFER') {
     const cashAccount = await ensureCashAccount(tx, userId);
     cashResolvedBankAccountId = cashAccount.id;
+  }
+
+  // One-sided TRANSFER to/from an untracked external account: single leg with transferPairId
+  if (data.type === 'TRANSFER' && data.untrackedAccount) {
+    const isOutgoing = Boolean(data.bankAccountId);
+    const trackedAccountId = (isOutgoing ? data.bankAccountId : data.transferToAccountId)!;
+    if (!isOutgoing) {
+      const destAccount = await tx.bankAccount.findFirst({ where: { id: trackedAccountId, userId, isActive: true } });
+      if (!destAccount) throw AppError.notFound('Destination bank account');
+    }
+    await lockAccountsForBalanceWrite(tx, [trackedAccountId]);
+    await assertNotBeforeAnchor(tx, trackedAccountId, txDate);
+
+    const pairId = crypto.randomUUID();
+    const externalAccount = normalizeExternalAccount(data.transferExternalAccount);
+    const legTx = await tx.transaction.create({
+      data: {
+        userId,
+        bankAccountId: trackedAccountId,
+        amount: data.amount,
+        type: isOutgoing ? 'EXPENSE' : 'INCOME',
+        paymentMode: data.paymentMode as PaymentMode | undefined,
+        upiIdUsed: data.upiIdUsed,
+        description: data.description,
+        remark: data.remark,
+        date: txDate,
+        tags: data.tags ?? [],
+        isRecurring: data.isRecurring ?? false,
+        gstAmount: data.gstAmount,
+        balanceImpactApplied: true,
+        transferPairId: pairId,
+        transferExternalAccount: externalAccount,
+      },
+    });
+
+    const delta = isOutgoing ? -data.amount : data.amount;
+    await tx.bankAccount.update({
+      where: { id: trackedAccountId },
+      data: { currentBalance: { increment: delta } },
+    });
+
+    const statementBalancesKept = await reapplyStatementBalances(tx, [
+      { accountId: trackedAccountId, date: txDate },
+    ]);
+    return { ...legTx, statementBalancesKept };
   }
 
   // TRANSFER double-entry: create debit on source + credit on destination
@@ -899,7 +979,7 @@ export async function updateTransaction(
     let cashResolvedBankAccountId: string | null = original.bankAccountId;
     let cashAccountNewlyLinked = false;
     let cashAccountUnlinking = false;
-    if (!original.bankAccountId && effectivePaymentMode === PaymentMode.CASH && effectiveType !== 'TRANSFER') {
+    if (!original.bankAccountId && !original.transferPairId && effectivePaymentMode === PaymentMode.CASH && effectiveType !== 'TRANSFER') {
       // original.userId, not the requester's userId — an ADMIN editing a member's
       // transaction must resolve to the MEMBER's cash account, not their own.
       const cashAccount = await ensureCashAccount(ptx, original.userId);
@@ -1208,6 +1288,8 @@ export async function convertTransactionToTransfer(
     counterpartTransactionId?: string;
     adjustDestinationBalance?: boolean;
     adjustSourceBalance?: boolean;
+    untrackedAccount?: boolean;
+    transferExternalAccount?: string | null;
   },
 ) {
   return prisma.$transaction(async (ptx) => {
@@ -1228,6 +1310,37 @@ export async function convertTransactionToTransfer(
     }
     const refundCount = await ptx.transaction.count({ where: { refundForTransactionId: original.id, deletedAt: null } });
     if (refundCount > 0) throw AppError.badRequest('Transactions with refunds cannot be converted to transfers');
+
+    const externalAccount = normalizeExternalAccount(data.transferExternalAccount);
+    if (data.untrackedAccount) {
+      if (
+        data.transferToAccountId
+        || data.transferFromAccountId
+        || data.counterpartTransactionId
+        || data.adjustDestinationBalance
+        || data.adjustSourceBalance
+      ) {
+        throw AppError.badRequest('Untracked transfers cannot specify a tracked counterparty account or balance adjustment');
+      }
+      const pairId = crypto.randomUUID();
+      const updated = await ptx.transaction.update({
+        where: { id: original.id },
+        data: {
+          transferPairId: pairId,
+          transferExternalAccount: externalAccount,
+          categoryId: null,
+          categoryLearned: false,
+          loanId: null,
+          insurancePolicyId: null,
+          refundForTransactionId: null,
+          updatedAt: new Date(),
+        },
+      });
+      return { ...updated, statementBalancesKept: [] as StatementBalanceKept[] };
+    }
+    if (externalAccount) {
+      throw AppError.badRequest('transferExternalAccount requires untrackedAccount: true');
+    }
 
     if (original.type === 'EXPENSE') {
       if (!data.transferToAccountId) throw AppError.badRequest('Destination account is required');
@@ -1402,6 +1515,45 @@ export async function convertTransactionToTransfer(
       { accountId: data.transferFromAccountId, date: original.date },
     ]);
     return { ...updatedDestination, statementBalancesKept };
+  });
+}
+
+/**
+ * Removes the transfer mark from a one-sided (untracked) transfer without touching any
+ * account balance. Paired two-leg transfers cannot be unmarked here because the two
+ * legs are coupled; delete and re-create them instead.
+ */
+export async function unmarkOneSidedTransfer(
+  transactionId: string,
+  requesterId: string,
+  requesterRole: string,
+) {
+  return prisma.$transaction(async (ptx) => {
+    await ptx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${transactionId} FOR UPDATE`;
+    const original = await ptx.transaction.findUnique({ where: { id: transactionId } });
+    if (!original || original.deletedAt) throw AppError.notFound('Transaction');
+    if (requesterRole !== 'ADMIN' && original.userId !== requesterId) throw AppError.forbidden();
+    if (!original.transferPairId) throw AppError.badRequest('Transaction is not marked as a transfer');
+
+    const siblingCount = await ptx.transaction.count({
+      where: {
+        transferPairId: original.transferPairId,
+        id: { not: original.id },
+        deletedAt: null,
+      },
+    });
+    if (siblingCount > 0) {
+      throw AppError.badRequest('Paired transfers cannot be unmarked; delete the transfer instead');
+    }
+
+    return ptx.transaction.update({
+      where: { id: original.id },
+      data: {
+        transferPairId: null,
+        transferExternalAccount: null,
+        updatedAt: new Date(),
+      },
+    });
   });
 }
 
@@ -2595,6 +2747,7 @@ const EXPORT_HOLDING_NAME: Record<AssetLinkKind, (r: ExportRow) => string> = {
  * (the database allows at most one). A subscription has its own column: it isn't exclusive.
  */
 function linkedToCell(r: ExportRow): string {
+  if (r.transferExternalAccount) return `Transfer · ${r.transferExternalAccount}`;
   if (r.loan) return `Loan · ${r.loan.lenderName}`;
   if (r.sip) return `SIP · ${r.sip.fundName}`;
   if (r.insurancePolicy) return `Policy · ${r.insurancePolicy.providerName} · ${r.insurancePolicy.policyName}`;

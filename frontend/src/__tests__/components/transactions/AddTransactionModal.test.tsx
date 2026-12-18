@@ -10,7 +10,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { act, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { AddTransactionModal } from '@/components/transactions/AddTransactionModal';
+import { AddTransactionModal, UNTRACKED } from '@/components/transactions/AddTransactionModal';
 import api from '@/lib/api';
 import { renderPage, failOnConsoleError } from '../../support/renderPage';
 import { url } from '../../support/handlers';
@@ -351,7 +351,7 @@ describe('AddTransactionModal — transfers', () => {
     await user.selectOptions(to, 'acc-1');
     await user.selectOptions(from, 'acc-1'); // the same account clears To
     expect(to).toHaveValue('');
-    expect(Array.from(to.options).map((o) => o.value)).toEqual(['', 'acc-cash', 'acc-2']);
+    expect(Array.from(to.options).map((o) => o.value)).toEqual(['', UNTRACKED, 'acc-cash', 'acc-2']);
     await user.selectOptions(to, 'acc-2');
     await user.click(save());
     await waitFor(() => expect(seen.body).toMatchObject({
@@ -898,5 +898,67 @@ describe('AddTransactionModal — fills in from the merchant\'s history', () => 
     const f = fields(document.body);
     await waitFor(() => expect(f.mode).toHaveValue('UPI'));
     expect(f.category).toHaveValue('cat-rent');
+  });
+});
+
+describe('AddTransactionModal — one-sided untracked transfers', () => {
+  it('submits an outgoing one-sided transfer to an untracked account with external name', async () => {
+    const user = userEvent.setup();
+    const { seen } = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />);
+    await screen.findByRole('option', { name: /HDFC Bank/ });
+    await user.click(kind('Transfer'));
+    await user.type(amount(), '15000');
+    await user.selectOptions(screen.getByLabelText(/^From/), 'acc-1');
+    await user.selectOptions(screen.getByLabelText(/^To/), UNTRACKED);
+    await user.type(screen.getByLabelText(/External account name/i), '  Zerodha Demat  ');
+    await user.click(save());
+
+    await waitFor(() => expect(seen.body).toBeDefined());
+    expect(seen.body).toMatchObject({
+      type: 'TRANSFER',
+      amount: 15000,
+      bankAccountId: 'acc-1',
+      untrackedAccount: true,
+      transferExternalAccount: 'Zerodha Demat',
+      description: 'Transfer to Zerodha Demat',
+    });
+    expect(seen.body.transferToAccountId).toBeUndefined();
+  });
+
+  it('submits an incoming one-sided transfer from an untracked account without storing UNTRACKED in localStorage', async () => {
+    localStorage.clear();
+    const user = userEvent.setup();
+    const { seen } = renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />);
+    await screen.findByRole('option', { name: /HDFC Bank/ });
+    await user.click(kind('Transfer'));
+    await user.type(amount(), '8000');
+    await user.selectOptions(screen.getByLabelText(/^From/), UNTRACKED);
+    // To dropdown must not offer UNTRACKED when From is already UNTRACKED.
+    expect(within(screen.getByLabelText(/^To/)).queryByRole('option', { name: /Untracked/i })).toBeNull();
+    await user.selectOptions(screen.getByLabelText(/^To/), 'acc-1');
+    await user.click(save());
+
+    await waitFor(() => expect(seen.body).toBeDefined());
+    expect(seen.body).toMatchObject({
+      type: 'TRANSFER',
+      amount: 8000,
+      transferToAccountId: 'acc-1',
+      untrackedAccount: true,
+      description: 'Transfer from external account',
+    });
+    expect(seen.body.bankAccountId).toBeUndefined();
+    expect(localStorage.getItem('add-transaction:last-account:u-admin')).toBeNull();
+  });
+
+  it('scrubs UNTRACKED sentinel when switching away from Transfer to Expense', async () => {
+    const user = userEvent.setup();
+    renderCapturing(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />);
+    await screen.findByRole('option', { name: /HDFC Bank/ });
+    await user.click(kind('Transfer'));
+    await user.selectOptions(screen.getByLabelText(/^From/), UNTRACKED);
+    await user.type(screen.getByLabelText(/External account name/i), 'External');
+
+    await user.click(kind('Expense'));
+    expect(paidFrom()).toHaveValue('');
   });
 });

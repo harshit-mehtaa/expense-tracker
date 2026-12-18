@@ -49,6 +49,8 @@ interface RawRecent extends AssetLinkFields, RawHoldingLinks {
   user?: { name: string; colorTag?: string | null } | null;
   paymentMode?: string | null;
   transferPairId?: string | null;
+  transferExternalAccount?: string | null;
+  isOneSidedTransfer?: boolean;
   refundForTransactionId?: string | null;
   sipId?: string | null;
   sipTransactionId?: string | null;
@@ -70,9 +72,12 @@ function recentBadge(tx: RawRecent): RecentBadge | undefined {
     }
     const ownIsCash = tx.bankAccount?.accountType === 'CASH';
     const counterpartyIsCash = tx.transferCounterpartyAccount?.accountType === 'CASH';
-    if (ownIsCash || counterpartyIsCash) {
+    if (!tx.isOneSidedTransfer && (ownIsCash || counterpartyIsCash)) {
       const withdrawal = debit ? counterpartyIsCash : ownIsCash;
       return { label: withdrawal ? 'Cash Withdrawal' : 'Cash Deposit', tone: 'success' };
+    }
+    if (tx.isOneSidedTransfer && tx.transferExternalAccount) {
+      return { label: `${debit ? 'Transfer to' : 'Transfer from'} ${tx.transferExternalAccount}`, tone: 'muted' };
     }
     return { label: tx.type === 'TRANSFER' ? 'Transfer' : `Transfer ${debit ? 'Debit' : 'Credit'}`, tone: 'muted' };
   }
@@ -380,6 +385,12 @@ export async function linkAdvanceTax(transactionId: string, fy: string) {
 
 export async function unlinkAdvanceTax(transactionId: string) {
   const res = await api.delete(`/transactions/${transactionId}/advance-tax-link`);
+  return res.data.data;
+}
+
+/** Removes the transfer mark from a one-sided (untracked) transfer; balances stay unchanged. */
+export async function unmarkTransferLink(transactionId: string) {
+  const res = await api.delete(`/transactions/${transactionId}/transfer-link`);
   return res.data.data;
 }
 

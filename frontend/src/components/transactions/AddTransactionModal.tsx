@@ -40,6 +40,12 @@ type Kind = 'EXPENSE' | 'INCOME' | 'TRANSFER';
  */
 export const CASH = '__cash__';
 
+/**
+ * "Untracked / external account" in Transfer From or To: sends `untrackedAccount: true`
+ * with only the tracked side's account id so the server creates a single transfer leg.
+ */
+export const UNTRACKED = '__untracked__';
+
 const KINDS = [
   { value: 'EXPENSE', label: 'Expense' },
   { value: 'INCOME', label: 'Income' },
@@ -57,6 +63,7 @@ const txSchema = z.object({
   categoryId: z.string().optional(),
   bankAccountId: z.string().optional(),
   transferToAccountId: z.string().optional(),
+  transferExternalAccount: z.string().max(120, 'Keep it under 120 characters').optional(),
   loanId: z.string().optional(),
   tags: z.string().optional(),
   repeat: z.boolean().optional(),
@@ -64,12 +71,20 @@ const txSchema = z.object({
   if (v.type === 'TRANSFER') {
     if (!v.bankAccountId) ctx.addIssue({ code: 'custom', path: ['bankAccountId'], message: 'Pick the account it left' });
     if (!v.transferToAccountId) ctx.addIssue({ code: 'custom', path: ['transferToAccountId'], message: 'Pick the account it went to' });
+    if (v.bankAccountId === UNTRACKED && v.transferToAccountId === UNTRACKED) {
+      ctx.addIssue({ code: 'custom', path: ['transferToAccountId'], message: 'At least one side must be a tracked account' });
+    }
+    if (v.bankAccountId && v.bankAccountId === v.transferToAccountId && v.bankAccountId !== UNTRACKED) {
+      ctx.addIssue({ code: 'custom', path: ['transferToAccountId'], message: 'Pick two different accounts' });
+    }
     return;
   }
   // A loan EMI is labelled by its loan, so it needs no category (one can still be picked).
   const loanPayment = v.type === 'EXPENSE' && !!v.loanId;
   if (!v.categoryId && !loanPayment) ctx.addIssue({ code: 'custom', path: ['categoryId'], message: 'Pick a category' });
-  if (!v.bankAccountId) ctx.addIssue({ code: 'custom', path: ['bankAccountId'], message: 'Pick an account, or Cash in hand' });
+  if (!v.bankAccountId || v.bankAccountId === UNTRACKED) {
+    ctx.addIssue({ code: 'custom', path: ['bankAccountId'], message: 'Pick an account, or Cash in hand' });
+  }
 });
 
 type TxForm = z.infer<typeof txSchema>;
@@ -131,6 +146,7 @@ export function AddTransactionModal({
       bankAccountId: prefill?.bankAccountId ?? '',
       paymentMode: prefill?.paymentMode ?? '',
       transferToAccountId: '',
+      transferExternalAccount: '',
       loanId: '',
       tags: '',
       repeat: false,
@@ -145,10 +161,14 @@ export function AddTransactionModal({
   const categoryId = watch('categoryId') ?? '';
   const bankAccountId = watch('bankAccountId') ?? '';
   const transferToAccountId = watch('transferToAccountId') ?? '';
+  const transferExternalAccount = watch('transferExternalAccount') ?? '';
   const paymentMode = watch('paymentMode') ?? '';
   const loanId = watch('loanId') ?? '';
   const repeat = watch('repeat');
   const isTransfer = selectedType === 'TRANSFER';
+  const fromUntracked = isTransfer && bankAccountId === UNTRACKED;
+  const toUntracked = isTransfer && transferToAccountId === UNTRACKED;
+  const isUntrackedTransfer = fromUntracked || toUntracked;
   const loanPayment = selectedType === 'EXPENSE' && !!loanId;
 
   const [attach, setAttach] = useState(false);
@@ -196,6 +216,12 @@ export function AddTransactionModal({
     setFilled({ ...filledRef.current, categoryId: undefined });
     // Cash in hand is not an account a transfer can name.
     if (selectedType === 'TRANSFER' && watch('bankAccountId') === CASH) setValue('bankAccountId', '');
+    // Scrub untracked transfer sentinel/label whenever switching away from TRANSFER.
+    if (selectedType !== 'TRANSFER') {
+      if (watch('bankAccountId') === UNTRACKED) setValue('bankAccountId', '');
+      if (watch('transferToAccountId') === UNTRACKED) setValue('transferToAccountId', '');
+      setValue('transferExternalAccount', '');
+    }
     // The other kind asks for other fields: its messages go, and once the user has tried
     // to save, this kind's own are shown straight away.
     clearErrors();
@@ -286,16 +312,27 @@ export function AddTransactionModal({
     setChosenFor(id);
     setValue('bankAccountId', '');
     setValue('transferToAccountId', '');
+    setValue('transferExternalAccount', '');
     setValue('loanId', '');
   };
 
   const createMutation = useMutation({
     mutationFn: async (data: TxForm) => {
       const cash = data.bankAccountId === CASH;
+      const isFromUntracked = data.type === 'TRANSFER' && data.bankAccountId === UNTRACKED;
+      const isToUntracked = data.type === 'TRANSFER' && data.transferToAccountId === UNTRACKED;
+      const untrackedTransfer = isFromUntracked || isToUntracked;
+      const externalName = untrackedTransfer ? data.transferExternalAccount?.trim() || undefined : undefined;
       const categoryName = categories.find((c: any) => c.id === data.categoryId)?.name as string | undefined;
-      const toAccount = accounts.find((a: any) => a.id === data.transferToAccountId);
+      const toAccount = !isToUntracked ? accounts.find((a: any) => a.id === data.transferToAccountId) : undefined;
       const payee = data.description?.trim()
-        || (data.type === 'TRANSFER' ? `Transfer to ${toAccount?.bankName ?? 'account'}` : categoryName ?? 'Transaction');
+        || (data.type === 'TRANSFER'
+          ? isFromUntracked
+            ? `Transfer from ${externalName ?? 'external account'}`
+            : isToUntracked
+              ? `Transfer to ${externalName ?? 'external account'}`
+              : `Transfer to ${toAccount?.bankName ?? 'account'}`
+          : categoryName ?? 'Transaction');
       const paymentModeSent = cash ? 'CASH' : data.paymentMode || undefined;
       const tags = parseTagInput(data.tags);
       const res = await api.post<{
@@ -315,8 +352,10 @@ export function AddTransactionModal({
         // undefined, never an empty string.
         loanId: data.type === 'EXPENSE' && data.loanId ? data.loanId : undefined,
         categoryId: data.type === 'TRANSFER' ? undefined : data.categoryId || undefined,
-        bankAccountId: cash ? undefined : data.bankAccountId || undefined,
-        transferToAccountId: data.type === 'TRANSFER' ? data.transferToAccountId || undefined : undefined,
+        bankAccountId: cash || isFromUntracked ? undefined : data.bankAccountId || undefined,
+        transferToAccountId: data.type === 'TRANSFER' && !isToUntracked ? data.transferToAccountId || undefined : undefined,
+        untrackedAccount: untrackedTransfer ? true : undefined,
+        transferExternalAccount: externalName,
         paymentMode: paymentModeSent,
       }, { params: writeFor ? { targetUserId: writeFor } : {} });
       const created = res.data?.data ?? {};
@@ -358,7 +397,9 @@ export function AddTransactionModal({
       return { created, ruleFailed, receiptFailed };
     },
     onSuccess: ({ created, ruleFailed, receiptFailed }, submittedData) => {
-      if (owner && submittedData.bankAccountId) writeLastAccount(owner, submittedData.bankAccountId);
+      if (owner && submittedData.bankAccountId && submittedData.bankAccountId !== UNTRACKED) {
+        writeLastAccount(owner, submittedData.bankAccountId);
+      }
       // Shared with every other transaction-mutating call site — see queryInvalidation.ts.
       invalidateTransactionMutationCaches(qc);
       if (submittedData.repeat) qc.invalidateQueries({ queryKey: ['recurring'] });
@@ -461,8 +502,11 @@ export function AddTransactionModal({
           date={previewDate}
           categoryId={categoryId}
           categoryName={categories.find((c: any) => c.id === categoryId)?.name}
-          account={bankAccountId ? findAccount(bankAccountId) : undefined}
-          toAccount={transferToAccountId ? findAccount(transferToAccountId) : undefined}
+          account={bankAccountId && bankAccountId !== UNTRACKED ? findAccount(bankAccountId) : undefined}
+          toAccount={transferToAccountId && transferToAccountId !== UNTRACKED ? findAccount(transferToAccountId) : undefined}
+          fromUntracked={fromUntracked}
+          toUntracked={toUntracked}
+          externalAccountName={transferExternalAccount}
           budgets={ownerBudgets}
         />
       )}
@@ -548,6 +592,7 @@ export function AddTransactionModal({
                 className={FIELD}
               >
                 <option value="">Choose…</option>
+                <option value={UNTRACKED}>Untracked / external account</option>
                 {accounts.map((a: any) => <option key={a.id} value={a.id}>{a.isCashAccount ? 'Cash in hand' : accountLabel(a)}</option>)}
               </select>
             </Field>
@@ -560,13 +605,32 @@ export function AddTransactionModal({
                 className={FIELD}
               >
                 <option value="">Choose…</option>
+                {bankAccountId !== UNTRACKED && (
+                  <option value={UNTRACKED}>Untracked / external account</option>
+                )}
                 {accounts.filter((a: any) => a.id !== bankAccountId).map((a: any) => (
                   <option key={a.id} value={a.id}>{a.isCashAccount ? 'Cash in hand' : accountLabel(a)}</option>
                 ))}
               </select>
             </Field>
           </div>
-          <p className="text-xs text-muted-foreground">Transfers between your own accounts don’t count as spending or income.</p>
+          {isUntrackedTransfer && (
+            <Field id="tx-external-account" label="External account name" optional error={errors.transferExternalAccount?.message}>
+              <input
+                id="tx-external-account"
+                {...register('transferExternalAccount')}
+                maxLength={120}
+                placeholder="e.g. Zerodha, Foreign bank, Spouse's account"
+                autoComplete="off"
+                className={FIELD}
+              />
+            </Field>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {isUntrackedTransfer
+              ? 'One-sided transfer: updates only your tracked account and stays out of spending and income.'
+              : 'Transfers between your own accounts don’t count as spending or income.'}
+          </p>
           {isAdmin && (
             <Field id="tx-for" label="For" className="sm:w-1/2 sm:pr-2">
               <select id="tx-for" value={forUserId ?? ''} onChange={(e) => changeFor(e.target.value)} className={FIELD}>
