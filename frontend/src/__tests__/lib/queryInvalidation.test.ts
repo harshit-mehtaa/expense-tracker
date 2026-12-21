@@ -15,7 +15,7 @@ describe('invalidateTransactionMutationCaches', () => {
     expect(keysInvalidated()).toEqual(expect.arrayContaining([
       ['transactions'], ['budgets'], ['budgets-actuals'], ['dashboard'], ['tax-summary'],
       ['learned-categories'], ['transaction-suggest'], ['transaction-link-suggestion'], IMPORT_HISTORY_KEY,
-      ['profit-and-loss'], ['report-spending'], ['accounts'], ['loans'], ['report-networth'],
+      ['profit-and-loss'], ['report-spending'], ['trial-balance'], ['accounts'], ['loans'], ['report-networth'],
     ]));
   });
 

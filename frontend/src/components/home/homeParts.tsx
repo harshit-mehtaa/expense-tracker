@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { formatINR, formatINRHeadline, formatINRWhole } from '@/lib/indianFormat';
 import { cn } from '@/lib/utils';
@@ -47,5 +47,29 @@ export function Amount({ v, short, signed, tone, className }: {
     <span className={cn('whitespace-nowrap tabular-nums', toneKey && TONES[toneKey], className)} title={formatINR(v)}>
       {sign}{body}
     </span>
+  );
+}
+
+/** Inline error state for a Home card, replacing misleading ₹0 or empty-state copy. */
+export function CardError({ message, onRetry, className }: {
+  message: string;
+  onRetry?: () => void;
+  className?: string;
+}) {
+  const msgId = useId();
+  return (
+    <div role="alert" className={cn('mt-4 rounded-2xl border border-danger/30 bg-danger/5 px-4 py-3.5 text-sm', className)}>
+      <p id={msgId} className="font-medium text-danger-ink">{message}</p>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          aria-describedby={msgId}
+          className="mt-2.5 inline-flex min-h-9 items-center rounded-xl bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+        >
+          Retry
+        </button>
+      )}
+    </div>
   );
 }

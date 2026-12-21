@@ -32,7 +32,7 @@ import { InvestTrend } from '@/components/investments/InvestTrend';
 import { AddInvestmentDialog } from '@/components/investments/AddInvestmentDialog';
 import { ModalScope } from '@/hooks/useModal';
 import { useHoldingDelete } from '@/components/shared/DeleteHoldingDialog';
-import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
+import { invalidateNetWorth, invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 
 /** Form labels (the add/edit dialog's Type select). */
 const INV_TYPES: Record<string, string> = {
@@ -214,8 +214,8 @@ export default function InvestmentsPage() {
     qc.invalidateQueries({ queryKey: ['investments'] });
     qc.invalidateQueries({ queryKey: ['investments-all'] });
     qc.invalidateQueries({ queryKey: ['portfolio'] });
-    // Home's net-worth bar and Reports split net worth by class, investments included.
-    qc.invalidateQueries({ queryKey: ['report-networth'] });
+    // Home's net-worth bar, summary and Reports split net worth by class, investments included.
+    invalidateNetWorth(qc);
   }, [qc]);
 
   const createSIPMutation = useMutation({
@@ -238,7 +238,13 @@ export default function InvestmentsPage() {
 
   const deleteSIPMutation = useMutation({
     mutationFn: (id: string) => investmentsApi.deleteSIP(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['sips'] }),
+    // Deleting a SIP removes its upcoming alert and SET NULLs Transaction.sipId so linked
+    // debits count as regular expenses again.
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['sips'] });
+      invalidateInvestments();
+      invalidateTransactionMutationCaches(qc, { includeAccountsAndLoans: false });
+    },
   });
 
   const updateInvMutation = useMutation({

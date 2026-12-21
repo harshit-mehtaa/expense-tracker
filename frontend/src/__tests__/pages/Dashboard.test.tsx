@@ -1197,3 +1197,134 @@ describe('Dashboard — Welcome, for an admin whose family is empty', () => {
     expect(screen.queryByRole('list', { name: 'Setup steps' })).toBeNull();
   });
 });
+
+describe('Dashboard page — card error states and retry', () => {
+  it('AdminHome shows explicit error + Retry instead of ₹0 or empty copy when summary, cashflow, alerts, budgets or loans fail', async () => {
+    const user = userEvent.setup();
+    let failSummary = true;
+    let failCashflow = true;
+    let failAlerts = true;
+    let failBudgets = true;
+    let failLoans = true;
+
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: [
+        http.get(url('/dashboard/summary'), () => (failSummary
+          ? HttpResponse.json({ message: 'summary down' }, { status: 500 })
+          : HttpResponse.json({ data: { ...SUMMARY, netWorth: 500000, totalAssets: 515000, totalLiabilities: 15000, totalIncome: 100000, totalExpense: 40000 } }))),
+        http.get(url('/reports/net-worth-statement'), () => HttpResponse.json({
+          data: {
+            netWorth: 500000,
+            totalAssets: 515000,
+            totalLiabilities: 15000,
+            creditCardDebt: 15000,
+            creditCardAccounts: [{ bankName: 'HDFC', currentBalance: -15000 }],
+            assets: { bankBalances: 515000, fdValue: 0, rdValue: 0, investmentValue: 0, goldValue: 0, realEstateValue: 0 },
+            liabilities: {},
+          },
+        })),
+        http.get(url('/dashboard/cashflow'), () => (failCashflow
+          ? HttpResponse.json({ message: 'cashflow down' }, { status: 500 })
+          : HttpResponse.json({ data: [{ month: 'Apr', monthIndex: 4, year: Number(getCurrentFY().slice(0, 4)), income: 100000, expense: 40000 }] }))),
+        http.get(url('/dashboard/upcoming-alerts'), () => (failAlerts
+          ? HttpResponse.json({ message: 'alerts down' }, { status: 500 })
+          : HttpResponse.json({ data: [] }))),
+        http.get(url('/budgets/vs-actuals'), () => (failBudgets
+          ? HttpResponse.json({ message: 'budgets down' }, { status: 500 })
+          : HttpResponse.json({ data: [] }))),
+        http.get(url('/loans'), () => (failLoans
+          ? HttpResponse.json({ message: 'loans down' }, { status: 500 })
+          : HttpResponse.json({ data: [] }))),
+        ...dashboardHandlers(),
+      ],
+    });
+
+    await settled();
+    const nw = await card('Family net worth');
+    expect(within(nw).getByText('Unable to load net worth.')).toBeInTheDocument();
+    expect(within(nw).queryByText('Nothing owed.')).toBeNull();
+
+    const monthCard = await card(/so far$|This month/);
+    expect(within(monthCard).getByText('Unable to load budgets.')).toBeInTheDocument();
+    expect(within(monthCard).queryByText(/Set a budget/i)).toBeNull();
+
+    const cf = await card('Cash flow');
+    expect(within(cf).getByText('Unable to load cash flow.')).toBeInTheDocument();
+    expect(within(cf).queryByText('Nothing in or out this financial year yet.')).toBeNull();
+
+    const upcoming = await card(/^Next 30 days$/);
+    expect(within(upcoming).getByText('Unable to load upcoming reminders.')).toBeInTheDocument();
+    expect(within(upcoming).queryByText('Nothing due in the next 30 days.')).toBeNull();
+
+    // Retry summary while loans still fail AND credit card debt is present:
+    // NetWorthCard must still surface the loans error alongside Credit cards (never swallow it).
+    failSummary = false;
+    await user.click(within(nw).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(within(nw).getByText('₹5,00,000')).toBeInTheDocument());
+    expect(within(nw).getByText('Credit cards')).toBeInTheDocument();
+    expect(within(nw).getByRole('alert')).toHaveTextContent('Unable to load loan breakdown.');
+    expect(within(nw).queryByText('Nothing owed.')).toBeNull();
+
+    // Retry budgets while cashflow still fails: month card shows cashflow error instead of ₹0 spent
+    failBudgets = false;
+    await user.click(within(monthCard).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(within(monthCard).getByRole('alert')).toHaveTextContent(/Unable to load this month/));
+
+    // Retry cashflow, alerts, and loans to recover cleanly
+    failCashflow = false;
+    failAlerts = false;
+    failLoans = false;
+    await user.click(within(cf).getByRole('button', { name: 'Retry' }));
+    await user.click(within(upcoming).getByRole('button', { name: 'Retry' }));
+    await user.click(within(nw).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(within(upcoming).getByText('Nothing due in the next 30 days.')).toBeInTheDocument());
+    await waitFor(() => expect(within(nw).queryByRole('alert')).toBeNull());
+    expect(within(nw).getByText('Credit cards')).toBeInTheDocument();
+  });
+
+  it('MemberHome shows explicit error + Retry instead of ₹0 or empty copy when statement, cashflow or alerts fail', async () => {
+    const user = userEvent.setup();
+    let failStatement = true;
+    let failCashflow = true;
+    let failAlerts = true;
+
+    renderPage(<DashboardPage />, {
+      route: '/',
+      user: MEMBER_USER,
+      handlers: [
+        http.get(url('/reports/net-worth-statement'), () => (failStatement
+          ? HttpResponse.json({ message: 'nw down' }, { status: 500 })
+          : HttpResponse.json({ data: { netWorth: 150000, totalAssets: 150000, totalLiabilities: 0, assets: { bankBalances: 150000, fdValue: 0, rdValue: 0, investmentValue: 0, goldValue: 0, realEstateValue: 0 }, liabilities: {} } }))),
+        http.get(url('/dashboard/cashflow'), () => (failCashflow
+          ? HttpResponse.json({ message: 'cf down' }, { status: 500 })
+          : HttpResponse.json({ data: [] }))),
+        http.get(url('/dashboard/upcoming-alerts'), () => (failAlerts
+          ? HttpResponse.json({ message: 'alerts down' }, { status: 500 })
+          : HttpResponse.json({ data: [] }))),
+        ...dashboardHandlers(),
+      ],
+    });
+
+    const myNw = await card('My net worth');
+    expect(within(myNw).getByText('Unable to load your net worth.')).toBeInTheDocument();
+    expect(within(myNw).queryByText(/Nothing in your name yet/i)).toBeNull();
+
+    const monthCard = await card(/so far$|This month/);
+    expect(within(monthCard).getByText(/Unable to load this month/)).toBeInTheDocument();
+
+    const upcoming = await card('Coming up for you');
+    expect(within(upcoming).getByText('Unable to load upcoming reminders.')).toBeInTheDocument();
+    expect(within(upcoming).queryByText('Nothing due in the next 30 days.')).toBeNull();
+
+    failStatement = false;
+    failCashflow = false;
+    failAlerts = false;
+    await user.click(within(myNw).getByRole('button', { name: 'Retry' }));
+    await user.click(within(monthCard).getByRole('button', { name: 'Retry' }));
+    await user.click(within(upcoming).getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => expect(within(myNw).getByText('₹1,50,000')).toBeInTheDocument());
+    await waitFor(() => expect(within(upcoming).getByText('Nothing due in the next 30 days.')).toBeInTheDocument());
+  });
+});

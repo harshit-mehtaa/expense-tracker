@@ -4,6 +4,7 @@
  * It sat unused with zero importers until it was wired into AppShell, which is why a
  * single component crash previously blanked the entire page.
  */
+import { useEffect } from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -84,6 +85,59 @@ describe('ErrorBoundary', () => {
 
     expect(await screen.findByText('recovered content')).toBeInTheDocument();
   });
+  it('resets a crashed boundary when resetKey changes, without remounting healthy children', async () => {
+    silenceReactErrorLog();
+    let mounts = 0;
+    function Counter({ crash }: { crash: boolean }) {
+      useEffect(() => {
+        mounts += 1;
+      }, []);
+      if (crash) throw new Error('tab boom');
+      return <p>healthy tab</p>;
+    }
+
+    const { rerender } = render(
+      <ErrorBoundary resetKey="/transactions:transactions">
+        <Counter crash={false} />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText('healthy tab')).toBeInTheDocument();
+    expect(mounts).toBe(1);
+
+    // Changing resetKey while healthy must NOT remount the child (mount effect stays at 1).
+    rerender(
+      <ErrorBoundary resetKey="/transactions:import">
+        <Counter crash={false} />
+      </ErrorBoundary>,
+    );
+    expect(mounts).toBe(1);
+
+    // Crash on ?tab=import
+    rerender(
+      <ErrorBoundary resetKey="/transactions:import">
+        <Counter crash />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText(/Something went wrong/i)).toBeInTheDocument();
+
+    // Same resetKey stays in fallback
+    rerender(
+      <ErrorBoundary resetKey="/transactions:import">
+        <Counter crash={false} />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText(/Something went wrong/i)).toBeInTheDocument();
+
+    // Switching resetKey (?tab=recurring) clears the boundary and mounts the new tab
+    rerender(
+      <ErrorBoundary resetKey="/transactions:recurring">
+        <Counter crash={false} />
+      </ErrorBoundary>,
+    );
+    expect(await screen.findByText('healthy tab')).toBeInTheDocument();
+    expect(mounts).toBe(2);
+  });
+
   it('with pageHeader, puts the fallback under a page header and says it only once', async () => {
     silenceReactErrorLog();
     renderPage(<ErrorBoundary pageHeader><Boom throwNow /></ErrorBoundary>);

@@ -106,7 +106,11 @@ export function AppShell() {
               switch, not something pressed mid-edit, so that trade is accepted; state worth
               keeping across it belongs in the URL.
             */}
-            <ErrorBoundary key={location.pathname} pageHeader>
+            <ErrorBoundary
+              key={location.pathname}
+              resetKey={`${location.pathname}:${new URLSearchParams(location.search).get('tab') ?? ''}`}
+              pageHeader
+            >
               <Outlet key={hidden ? 'amounts-hidden' : 'amounts-shown'} />
             </ErrorBoundary>
           </div>

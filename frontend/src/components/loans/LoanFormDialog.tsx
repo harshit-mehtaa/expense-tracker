@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { noteUnlinkedPayments } from '@/lib/holderLinks';
+import { invalidateNetWorth } from '@/lib/queryInvalidation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -354,7 +355,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
     },
     onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ['loans'] });
-      qc.invalidateQueries({ queryKey: ['report-networth'] });
+      invalidateNetWorth(qc);
       if (loan) qc.invalidateQueries({ queryKey: ['loan-amort', loan.id] });
       const unlinked = noteUnlinkedPayments(qc, saved?.unlinkedPayments);
       toast({ title: editing ? 'Loan updated' : 'Loan added', ...(unlinked ? { description: unlinked } : {}), variant: 'success' });

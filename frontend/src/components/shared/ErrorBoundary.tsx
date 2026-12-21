@@ -10,6 +10,11 @@ interface Props {
    * page that crashed would have drawn one, and the header carries the app's tools.
    */
   pageHeader?: boolean;
+  /**
+   * Clears an active error state when this value changes (e.g. `?tab=` navigation on the
+   * same route), without remounting healthy children on every change.
+   */
+  resetKey?: string;
 }
 
 interface State {
@@ -25,6 +30,12 @@ export class ErrorBoundary extends Component<Props, State> {
 
   static getDerivedStateFromError(error: Error): State {
     return { hasError: true, error };
+  }
+
+  componentDidUpdate(prevProps: Props) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: undefined });
+    }
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
@@ -43,7 +54,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <p className="mt-1 text-sm text-muted-foreground max-w-sm">
             An unexpected error occurred. Please try refreshing the page.
           </p>
-          <Button className="mt-4" onClick={() => this.setState({ hasError: false })}>
+          <Button className="mt-4" onClick={() => this.setState({ hasError: false, error: undefined })}>
             Try again
           </Button>
         </div>

@@ -60,6 +60,10 @@ export default function ReportsPage() {
   const targetUserId = isAdmin ? viewUserId : undefined;
 
   const [compareFY, setCompareFY] = useState('');
+  const effectiveCompareFY = compareFY === selectedFY ? '' : compareFY;
+  useEffect(() => {
+    if (compareFY === selectedFY) setCompareFY('');
+  }, [compareFY, selectedFY]);
   const [openStatement, setOpenStatement] = useState<StatementId | null>(null);
   const [scrollToSpending, setScrollToSpending] = useState(false);
   const [busyExport, setBusyExport] = useState(false);
@@ -100,9 +104,9 @@ export default function ReportsPage() {
     placeholderData: keepPreviousFYOf(viewUserId),
   });
   const { data: comparePnl } = useQuery({
-    queryKey: ['profit-and-loss', compareFY, viewUserId],
-    queryFn: () => fetchProfitAndLoss(compareFY, targetUserId),
-    enabled: compareFY !== '',
+    queryKey: ['profit-and-loss', effectiveCompareFY, viewUserId],
+    queryFn: () => fetchProfitAndLoss(effectiveCompareFY, targetUserId),
+    enabled: effectiveCompareFY !== '',
   });
   // Under the 'report-spending' prefix so invalidateFinancialReports refreshes it with the rest.
   const {
@@ -120,19 +124,19 @@ export default function ReportsPage() {
     queryKey: ['dashboard', 'summary', selectedFY, viewUserId],
     queryFn: () => fetchDashboardSummary(selectedFY, targetUserId),
   });
-  const { data: budgets = [] } = useQuery({
+  const { data: budgets = [], isError: isBudgetsError, refetch: refetchBudgets } = useQuery({
     queryKey: ['budgets', 'list', viewUserId],
     queryFn: () => fetchBudgets(targetUserId),
   });
   // Snapshots are kept per signed-in person (GET /snapshots/net-worth has no scope), so
   // the history line is only honest when the page shows that person's own money.
   const ownScope = !isAdmin || (!!viewUserId && viewUserId === user?.id);
-  const { data: history = [] } = useQuery({
+  const { data: history = [], isError: isHistoryError, refetch: refetchHistory } = useQuery({
     queryKey: ['net-worth-history'],
     queryFn: fetchNetWorthHistory,
     enabled: ownScope,
   });
-  const { data: statement } = useQuery({
+  const { data: statement, isError: isStatementError, refetch: refetchStatement } = useQuery({
     queryKey: ['report-networth', viewUserId],
     queryFn: () => fetchNetWorthStatement(targetUserId),
     enabled: !ownScope,
@@ -176,8 +180,8 @@ export default function ReportsPage() {
   const saved = totals?.netSavings ?? 0;
   const monthsForAverage = Math.max(months, 1);
   const compareTotals = comparePnl?.summary;
-  const compareNote = (value: number | undefined) => (compareFY && value !== undefined
-    ? <>{fyShortLabel(compareFY)}: <Rupees amount={value} /></>
+  const compareNote = (value: number | undefined) => (effectiveCompareFY && value !== undefined
+    ? <>{fyShortLabel(effectiveCompareFY)}: <Rupees amount={value} /></>
     : null);
   const topIncome = [...(pnl?.incomeCategories ?? [])].sort((a, b) => b.total - a.total)[0];
 
@@ -233,7 +237,7 @@ export default function ReportsPage() {
             <label className="relative flex h-11 items-center rounded-xl border border-border bg-card px-3.5 text-sm">
               <span className="text-muted-foreground">Compare with</span>
               <select
-                value={compareFY}
+                value={effectiveCompareFY}
                 onChange={(e) => setCompareFY(e.target.value)}
                 className="cursor-pointer appearance-none bg-transparent pl-2 pr-6 font-semibold focus:outline-none"
               >
@@ -342,7 +346,7 @@ export default function ReportsPage() {
               />
               <div className="mt-4">
                 {isSpendError ? (
-                  <SpendRetry onRetry={() => refetchSpend()} />
+                  <SectionRetry title="Failed to load spending" onRetry={() => refetchSpend()} />
                 ) : isSpendLoading ? (
                   <p className="py-10 text-center text-sm text-muted-foreground">Loading spending…</p>
                 ) : bars.length === 0 ? (
@@ -358,7 +362,7 @@ export default function ReportsPage() {
                 id="report-networth"
                 title="Net worth"
                 sub={ownScope ? 'Month ends this financial year' : 'Today'}
-                action={ownScope && historyChange !== null ? (
+                action={ownScope && !isHistoryError && historyChange !== null ? (
                   <span className={cn('text-sm font-semibold', historyChange >= 0 ? 'text-success-ink' : 'text-danger-ink')}>
                     <Rupees amount={historyChange} signed /> this FY
                   </span>
@@ -366,7 +370,9 @@ export default function ReportsPage() {
               />
               <div className="mt-5">
                 {ownScope ? (
-                  fyHistory.length > 1 ? (
+                  isHistoryError ? (
+                    <SectionRetry title="Failed to load net worth history" onRetry={() => refetchHistory()} />
+                  ) : fyHistory.length > 1 ? (
                     <NetWorthLine
                       points={fyHistory}
                       summary={`Net worth by month this financial year, from ${formatINRShort(fyHistory[0].value)} to ${formatINRShort(fyHistory[fyHistory.length - 1].value)}.`}
@@ -376,6 +382,8 @@ export default function ReportsPage() {
                       A point is saved each month you open Home. The line appears once this year has two.
                     </p>
                   )
+                ) : isStatementError ? (
+                  <SectionRetry title="Failed to load net worth" onRetry={() => refetchStatement()} />
                 ) : (
                   <div className="space-y-2 py-4">
                     <p className="font-display text-3xl font-bold">{statement ? <Rupees amount={statement.netWorth} /> : '—'}</p>
@@ -426,7 +434,7 @@ export default function ReportsPage() {
         {envelopes.size > 0 && <div className="mt-3"><ShadeLegend /></div>}
         <div className="mt-4">
           {isSpendError ? (
-            <SpendRetry onRetry={() => refetchSpend()} />
+            <SectionRetry title="Failed to load spending" onRetry={() => refetchSpend()} />
           ) : isSpendLoading ? (
             <p className="py-10 text-center text-sm text-muted-foreground">Loading spending…</p>
           ) : series.length === 0 || months === 0 ? (
@@ -442,7 +450,7 @@ export default function ReportsPage() {
           <CardHead
             id="report-budget"
             title="Spending vs budget, running total"
-            action={running ? (
+            action={!isSpendError && !isBudgetsError && running ? (
             <span className="flex flex-wrap gap-4">
               <LegendKey color={CHART_PALETTE.expense} label="Spent" line />
               <LegendKey color="hsl(var(--muted-foreground))" label="Budget pace" line dashed />
@@ -450,7 +458,15 @@ export default function ReportsPage() {
             ) : undefined}
           />
           <div className="mt-5">
-            {running ? (
+            {isSpendError || isBudgetsError ? (
+              <SectionRetry
+                title="Failed to load spending vs budget"
+                onRetry={() => {
+                  if (isSpendError) void refetchSpend();
+                  if (isBudgetsError) void refetchBudgets();
+                }}
+              />
+            ) : running ? (
               <BudgetVsPace spent={running.spent} pace={running.pace} />
             ) : (
               <EmptyState
@@ -557,10 +573,10 @@ export default function ReportsPage() {
   );
 }
 
-function SpendRetry({ onRetry }: { onRetry: () => void }) {
+function SectionRetry({ title, onRetry }: { title: string; onRetry: () => void }) {
   return (
     <div role="alert" className="rounded-2xl border border-danger/30 bg-danger/5 p-6 text-center space-y-3">
-      <p className="text-sm font-medium text-danger-ink">Failed to load spending</p>
+      <p className="text-sm font-medium text-danger-ink">{title}</p>
       <p className="text-xs text-muted-foreground">Check that the backend is running and try again.</p>
       <button type="button" onClick={onRetry} className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
         Retry

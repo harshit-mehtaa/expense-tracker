@@ -34,7 +34,7 @@ import { WelcomeHome } from '@/components/home/WelcomeHome';
 import { MemberHome } from '@/components/home/MemberHome';
 import { alertsQueryKey } from '@/lib/alertMeta';
 import { CardHead } from '@/components/ui/card';
-import { HomeCard, CardLink } from '@/components/home/homeParts';
+import { HomeCard, CardError, CardLink } from '@/components/home/homeParts';
 import { NetWorthCard, owedLines } from '@/components/home/NetWorthCard';
 import { BudgetCard, budgetedSpendBy, envelopeTotals, monthlyEnvelopes } from '@/components/home/BudgetCard';
 import { CashFlowCard } from '@/components/home/CashFlowCard';
@@ -137,23 +137,23 @@ function AdminHome() {
   // Changing the FY must not drop back to the full-page loader, which would unmount the
   // FY select mid-use and lose keyboard focus: keep the last FY's figures meanwhile.
   // Only across FYs of the same member, so one member's numbers never show under another.
-  const { data: summary, isLoading: summaryLoading, isPlaceholderData: summaryStale } = useQuery({
+  const { data: summary, isLoading: summaryLoading, isError: summaryError, refetch: refetchSummary, isPlaceholderData: summaryStale } = useQuery({
     queryKey: ['dashboard', 'summary', selectedFY, viewUserId],
     queryFn: () => fetchDashboardSummary(selectedFY, viewUserId),
     placeholderData: keepPreviousFYOf(viewUserId),
   });
 
-  const { data: cashflow, isLoading: cashflowLoading } = useQuery({
+  const { data: cashflow, isLoading: cashflowLoading, isError: cashflowError, refetch: refetchCashflow } = useQuery({
     queryKey: ['dashboard', 'cashflow', selectedFY, viewUserId],
     queryFn: () => fetchCashflow(selectedFY, viewUserId),
   });
 
-  const { data: alerts } = useQuery({
+  const { data: alerts, isError: alertsError, refetch: refetchAlerts } = useQuery({
     queryKey: alertsQueryKey(viewUserId),
     queryFn: () => fetchUpcomingAlerts(viewUserId),
   });
 
-  const { data: budgetActuals } = useBudgetsVsActuals(selectedFY, viewUserId);
+  const { data: budgetActuals, isError: budgetsError, refetch: refetchBudgets } = useBudgetsVsActuals(selectedFY, viewUserId);
 
   // What the family owns, by class, for the net-worth bar. Shared with Reports' Net worth tab.
   const { data: statement } = useQuery({
@@ -168,7 +168,7 @@ function AdminHome() {
   });
 
   // Each loan for "What you owe": the Loans page's key, so the two share one fetch.
-  const { data: loans } = useQuery({
+  const { data: loans, isError: loansError, refetch: refetchLoans } = useQuery({
     queryKey: ['loans', viewUserId],
     queryFn: () => loansApi.getAll(viewUserId),
   });
@@ -188,7 +188,7 @@ function AdminHome() {
     enabled: !!lastMonthParam,
   });
 
-  const { data: recent, isError: recentError } = useQuery({
+  const { data: recent, isError: recentError, refetch: refetchRecent } = useQuery({
     queryKey: ['dashboard', 'recent', selectedFY, viewUserId],
     queryFn: () => fetchRecentTransactions(selectedFY, viewUserId, 8),
   });
@@ -260,8 +260,12 @@ function AdminHome() {
             totalOwed={summary?.totalLiabilities ?? 0}
             owed={owed}
             trend={trend}
+            isError={summaryError}
+            onRetry={() => { void refetchSummary(); }}
+            loansError={loansError}
+            onRetryLoans={() => { void refetchLoans(); }}
           />
-          {currentMonth && ring.budget > 0 ? (
+          {currentMonth && !budgetsError && ring.budget > 0 ? (
             <BudgetCard
               monthIndex={currentMonth.monthIndex}
               spent={ring.spent}
@@ -287,6 +291,10 @@ function AdminHome() {
                 <p className="mt-4 text-sm text-muted-foreground">
                   FY {selectedFY} is not the current financial year. Switch to the current one to see how this month is pacing.
                 </p>
+              ) : budgetsError ? (
+                <CardError message="Unable to load budgets." onRetry={() => { void refetchBudgets(); }} />
+              ) : cashflowError ? (
+                <CardError message="Unable to load this month’s spending." onRetry={() => { void refetchCashflow(); }} />
               ) : (
                 <>
                   <p className="figure mt-5 text-[2rem] leading-none"><INRDisplay amount={monthSpent} headline /></p>
@@ -317,11 +325,25 @@ function AdminHome() {
           totalOut={summary?.totalExpense ?? 0}
           sub={`${isCurrentFY ? `April to ${currentMonth ? monthName(currentMonth.monthIndex) : 'March'}` : `FY ${selectedFY}`}, ${isViewingFamilyWide ? 'whole family' : 'this member'}`}
           loading={cashflowLoading}
+          isError={cashflowError}
+          onRetry={() => { void refetchCashflow(); }}
+          summaryError={summaryError}
           currentKey={currentMonth ? `${currentMonth.year}-${currentMonth.monthIndex}` : null}
           onShowMonth={(m) => handleCashflowClick({ activePayload: [{ payload: m }] }, navigate)}
         />
-        <Next30Card alerts={alerts} kind={ALERT_KIND} now={now} />
-        <RecentCard rows={recent} isError={recentError} sub={isViewingFamilyWide ? 'Everyone, newest first' : 'Newest first'} />
+        <Next30Card
+          alerts={alerts}
+          kind={ALERT_KIND}
+          now={now}
+          isError={alertsError}
+          onRetry={() => { void refetchAlerts(); }}
+        />
+        <RecentCard
+          rows={recent}
+          isError={recentError}
+          onRetry={() => { void refetchRecent(); }}
+          sub={isViewingFamilyWide ? 'Everyone, newest first' : 'Newest first'}
+        />
       </div>
     </div>
   );

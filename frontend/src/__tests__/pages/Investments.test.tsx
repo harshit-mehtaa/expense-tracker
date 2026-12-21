@@ -495,4 +495,25 @@ describe('Investments page — deleting a holding payments are linked to', () =>
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(deleted()).toBe('');
   });
+
+  it('invalidates dashboard, net-worth-history and transaction/report caches on SIP delete', async () => {
+    const user = userEvent.setup();
+    let sipDeleted = false;
+    const { queryClient } = renderPage(<InvestmentsPage />, {
+      route: '/investments?tab=sip',
+      handlers: [
+        http.delete(url('/investments/sip/:id'), () => { sipDeleted = true; return new HttpResponse(null, { status: 204 }); }),
+        ...investmentHandlers(),
+      ],
+    });
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    const delBtn = await screen.findByRole('button', { name: /^Delete SIP /i });
+    await user.click(delBtn);
+    await waitFor(() => expect(sipDeleted).toBe(true));
+    const keys = spy.mock.calls.map(([f]) => (f as { queryKey?: readonly unknown[] })?.queryKey);
+    expect(keys).toEqual(expect.arrayContaining([
+      ['sips'], ['dashboard'], ['report-networth'], ['net-worth-history'],
+      ['transactions'], ['profit-and-loss'], ['report-spending'], ['trial-balance'],
+    ]));
+  });
 });

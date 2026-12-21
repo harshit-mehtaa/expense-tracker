@@ -10,7 +10,7 @@ import {
   upcomingEmiDates, type PrepaymentMode,
 } from '@/lib/loanMaths';
 import { cn } from '@/lib/utils';
-import { invalidateNetWorth } from '@/lib/queryInvalidation';
+import { invalidateNetWorth, invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -451,9 +451,13 @@ export default function LoansPage() {
 
   const deleteMutation = useMutation({
     mutationFn: loansApi.delete,
+    // Deleting a loan SET NULLs Transaction.loanId (linked EMI payments revert to expenses)
+    // and updates any secured Asset card's linked-loan display.
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['loans'] });
-      qc.invalidateQueries({ queryKey: ['report-networth'] });
+      qc.invalidateQueries({ queryKey: ['assets'] });
+      invalidateNetWorth(qc);
+      invalidateTransactionMutationCaches(qc, { includeAccountsAndLoans: false });
     },
   });
 

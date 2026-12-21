@@ -9,7 +9,7 @@ import { istDayKey } from '@/lib/homeMetrics';
 import { firstName, softAvatarStyle } from '@/lib/memberAvatar';
 import { paymentModeLabel } from '@/lib/paymentModes';
 import { cn } from '@/lib/utils';
-import { Amount, CardLink, HomeCard } from './homeParts';
+import { Amount, CardError, CardLink, HomeCard } from './homeParts';
 
 /** The transactions list on that IST day, where the row can be opened. */
 function dayLink(date: string): string {
@@ -70,7 +70,7 @@ function CategoryChip({ tx }: { tx: RecentTransaction }) {
   );
 }
 
-export function RecentCard({ rows, isError, sub }: { rows: RecentTransaction[] | undefined; isError: boolean; sub: string }) {
+export function RecentCard({ rows, isError, onRetry, sub }: { rows: RecentTransaction[] | undefined; isError: boolean; onRetry?: () => void; sub: string }) {
   return (
     <HomeCard labelledBy="home-recent" className="xl:col-span-12">
       <div className="flex items-start justify-between gap-4">
@@ -81,7 +81,7 @@ export function RecentCard({ rows, isError, sub }: { rows: RecentTransaction[] |
         <CardLink to="/transactions">View all</CardLink>
       </div>
       {isError ? (
-        <p className="mt-4 text-sm text-muted-foreground">Unable to load recent transactions.</p>
+        <CardError message="Unable to load recent transactions." onRetry={onRetry} />
       ) : !rows ? null : rows.length === 0 ? (
         <p className="mt-4 text-sm text-muted-foreground">No transactions in this financial year yet.</p>
       ) : (

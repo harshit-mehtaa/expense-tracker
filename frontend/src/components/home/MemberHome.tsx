@@ -13,6 +13,7 @@ import { formatINR, formatINRWhole } from '@/lib/indianFormat';
 import { netWorthLines } from '@/lib/memberNetWorth';
 import { cn } from '@/lib/utils';
 import { useNetWorthSnapshots } from './useNetWorthSnapshots';
+import { CardError } from './homeParts';
 
 /**
  * What the server refuses a Member, so the list can't promise more than it does:
@@ -47,20 +48,20 @@ export function MemberHome() {
   const monthParam = thisMonth ? `${thisMonth.year}-${String(thisMonth.monthIndex).padStart(2, '0')}` : undefined;
 
   useNetWorthSnapshots();
-  const { data: statement, isLoading } = useQuery({
+  const { data: statement, isLoading, isError: statementError, refetch: refetchStatement } = useQuery({
     queryKey: ['report-networth', undefined],
     queryFn: () => fetchNetWorthStatement(),
   });
-  const { data: cashflow } = useQuery({
+  const { data: cashflow, isError: cashflowError, refetch: refetchCashflow } = useQuery({
     queryKey: ['dashboard', 'cashflow', fy, undefined],
     queryFn: () => fetchCashflow(fy),
   });
-  const { data: spending = [], isError: spendingError } = useQuery({
+  const { data: spending = [], isError: spendingError, refetch: refetchSpending } = useQuery({
     queryKey: ['report-spending', fy, undefined, monthParam],
     queryFn: () => fetchSpendingByCategory(fy, undefined, monthParam),
     enabled: !!monthParam,
   });
-  const { data: alerts } = useQuery({
+  const { data: alerts, isError: alertsError, refetch: refetchAlerts } = useQuery({
     queryKey: alertsQueryKey(undefined),
     queryFn: () => fetchUpcomingAlerts(),
   });
@@ -99,35 +100,47 @@ export function MemberHome() {
             <h2 id="member-net-worth" className="card-title">My net worth</h2>
             <Link to="/reports" className="text-sm font-semibold text-primary-text hover:underline">Details</Link>
           </div>
-          <p className="mt-4 font-display text-[2.25rem] font-semibold leading-none tracking-[-0.045em] sm:text-[3rem]">
-            <WholeINR amount={netWorth} />
-          </p>
-          <p className="mt-4 text-sm text-muted-foreground">
-            Your accounts, deposits, investments and assets, less what you owe. Co-owned property and loans count at your share.
-          </p>
-          {lines.length === 0 ? (
-            <p className="mt-5 text-sm text-muted-foreground">
-              Nothing in your name yet. <Link to="/accounts" className="font-semibold text-primary-text hover:underline">Add an account</Link> to start.
-            </p>
+          {statementError ? (
+            <CardError message="Unable to load your net worth." onRetry={() => { void refetchStatement(); }} />
           ) : (
-            <ul aria-label="What makes up your net worth" className="mt-5 divide-y divide-border border-t border-border">
-              {lines.map((l) => (
-                <li key={l.key} className="flex items-center justify-between gap-4 py-3.5 text-sm">
-                  <span className="min-w-0 truncate">{l.label}</span>
-                  <WholeINR amount={l.amount} className={cn('shrink-0 font-bold tabular-nums', l.amount < 0 && 'text-danger-ink')} />
-                </li>
-              ))}
-            </ul>
+            <>
+              <p className="mt-4 font-display text-[2.25rem] font-semibold leading-none tracking-[-0.045em] sm:text-[3rem]">
+                <WholeINR amount={netWorth} />
+              </p>
+              <p className="mt-4 text-sm text-muted-foreground">
+                Your accounts, deposits, investments and assets, less what you owe. Co-owned property and loans count at your share.
+              </p>
+              {lines.length === 0 ? (
+                <p className="mt-5 text-sm text-muted-foreground">
+                  Nothing in your name yet. <Link to="/accounts" className="font-semibold text-primary-text hover:underline">Add an account</Link> to start.
+                </p>
+              ) : (
+                <ul aria-label="What makes up your net worth" className="mt-5 divide-y divide-border border-t border-border">
+                  {lines.map((l) => (
+                    <li key={l.key} className="flex items-center justify-between gap-4 py-3.5 text-sm">
+                      <span className="min-w-0 truncate">{l.label}</span>
+                      <WholeINR amount={l.amount} className={cn('shrink-0 font-bold tabular-nums', l.amount < 0 && 'text-danger-ink')} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
         </section>
 
         <section data-card="" aria-labelledby="member-month" className="min-w-0 rounded-3xl border border-border bg-card p-6 md:p-7">
           <h2 id="member-month" className="card-title">{thisMonth ? `${monthName(thisMonth.monthIndex)} so far` : 'This month'}</h2>
-          <p className="figure mt-4 text-[2rem] leading-none"><INRDisplay amount={monthSpent} headline /></p>
-          <p className="mt-2 text-sm text-muted-foreground">spent by you this month</p>
+          {cashflowError ? (
+            <CardError message="Unable to load this month’s spending." onRetry={() => { void refetchCashflow(); }} />
+          ) : (
+            <>
+              <p className="figure mt-4 text-[2rem] leading-none"><INRDisplay amount={monthSpent} headline /></p>
+              <p className="mt-2 text-sm text-muted-foreground">spent by you this month</p>
+            </>
+          )}
           <div className="mt-5">
             {spendingError ? (
-              <p className="text-sm text-muted-foreground">Unable to load spending data.</p>
+              <CardError message="Unable to load spending data." onRetry={() => { void refetchSpending(); }} className="mt-0" />
             ) : topCategories.length === 0 ? (
               <p className="text-sm text-muted-foreground">No spending recorded this month yet.</p>
             ) : (
@@ -162,7 +175,9 @@ export function MemberHome() {
             <h2 id="member-upcoming" className="card-title">Coming up for you</h2>
             <Link to="/reminders" className="text-sm font-semibold text-primary-text hover:underline">View all</Link>
           </div>
-          {!alerts || alerts.length === 0 ? (
+          {alertsError ? (
+            <CardError message="Unable to load upcoming reminders." onRetry={() => { void refetchAlerts(); }} />
+          ) : !alerts || alerts.length === 0 ? (
             <p className="mt-4 text-sm text-muted-foreground">Nothing due in the next 30 days.</p>
           ) : (
             <ul className="mt-4 divide-y divide-border border-t border-border">

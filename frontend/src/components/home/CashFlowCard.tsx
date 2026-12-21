@@ -3,7 +3,7 @@ import type { CashflowMonth } from '@/api/dashboard';
 import { amountsHidden } from '@/lib/indianFormat';
 import { monthName } from '@/lib/homeMetrics';
 import { cn } from '@/lib/utils';
-import { Amount, HomeCard } from './homeParts';
+import { Amount, CardError, HomeCard } from './homeParts';
 
 /** A round axis top and step for `max`: 3 or 4 steps of 1, 2, 2.5 or 5 × 10^k. */
 export function axisTicks(max: number): number[] {
@@ -26,13 +26,16 @@ export function tickLabel(v: number): string {
   return `₹${v}`;
 }
 
-export function CashFlowCard({ months, totalIn, totalOut, sub, loading, currentKey, onShowMonth }: {
+export function CashFlowCard({ months, totalIn, totalOut, sub, loading, isError, onRetry, summaryError, currentKey, onShowMonth }: {
   /** Months so far in the FY, oldest first. */
   months: CashflowMonth[];
   totalIn: number;
   totalOut: number;
   sub: string;
   loading: boolean;
+  isError?: boolean;
+  onRetry?: () => void;
+  summaryError?: boolean;
   /** `${year}-${monthIndex}` of this month, when the FY is the current one. */
   currentKey: string | null;
   onShowMonth: (m: CashflowMonth) => void;
@@ -59,19 +62,37 @@ export function CashFlowCard({ months, totalIn, totalOut, sub, loading, currentK
         </div>
       </div>
       <dl className="mt-4 grid grid-cols-3 gap-3">
-        <div><dt className="text-[12.5px] text-muted-foreground">In this FY</dt><dd className="font-display text-[20px] font-semibold tracking-[-0.01em]"><Amount v={totalIn} short tone="in" /></dd></div>
-        <div><dt className="text-[12.5px] text-muted-foreground">Out this FY</dt><dd className="font-display text-[20px] font-semibold tracking-[-0.01em]"><Amount v={totalOut} short tone="out" /></dd></div>
+        <div>
+          <dt className="text-[12.5px] text-muted-foreground">In this FY</dt>
+          <dd className="font-display text-[20px] font-semibold tracking-[-0.01em]">
+            {summaryError ? <span className="text-muted-foreground">—</span> : <Amount v={totalIn} short tone="in" />}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[12.5px] text-muted-foreground">Out this FY</dt>
+          <dd className="font-display text-[20px] font-semibold tracking-[-0.01em]">
+            {summaryError ? <span className="text-muted-foreground">—</span> : <Amount v={totalOut} short tone="out" />}
+          </dd>
+        </div>
         <div>
           <dt className="text-[12.5px] text-muted-foreground">Kept</dt>
           <dd className="font-display text-[20px] font-semibold tracking-[-0.01em]">
-            <Amount v={kept} short />{' '}
-            {totalIn > 0 && <span className="font-sans text-[12.5px] font-medium text-muted-foreground">{((kept / totalIn) * 100).toFixed(1)}%</span>}
+            {summaryError ? (
+              <span className="text-muted-foreground">—</span>
+            ) : (
+              <>
+                <Amount v={kept} short />{' '}
+                {totalIn > 0 && <span className="font-sans text-[12.5px] font-medium text-muted-foreground">{((kept / totalIn) * 100).toFixed(1)}%</span>}
+              </>
+            )}
           </dd>
         </div>
       </dl>
 
       {loading ? (
         <div className="flex h-[196px] items-center justify-center"><div className="animate-pulse text-muted-foreground">Loading chart...</div></div>
+      ) : isError ? (
+        <CardError message="Unable to load cash flow." onRetry={onRetry} className="mt-6" />
       ) : months.length === 0 ? (
         <p className="mt-6 text-sm text-muted-foreground">Nothing in or out this financial year yet.</p>
       ) : (

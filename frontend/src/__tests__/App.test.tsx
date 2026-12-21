@@ -13,8 +13,9 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen } from '@testing-library/react';
-import React from 'react';
-import { Route, Routes, useLocation } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import userEvent from '@testing-library/user-event';
 import { AppShell } from '@/components/layout/AppShell';
 import { http, HttpResponse } from 'msw';
 import { url } from './support/handlers';
@@ -306,6 +307,69 @@ describe('AppShell error containment', () => {
     expect(document.querySelectorAll('[data-page-header]')).toHaveLength(1);
     // ...and the shell's own navigation is still mounted and usable.
     expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
+
+    spy.mockRestore();
+  });
+
+  it('resets a crashed tab when ?tab= changes, without remounting healthy tabs on non-tab query params', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    authState.user = ADMIN_USER;
+    authState.isAuthenticated = true;
+    authState.isLoading = false;
+
+    function TabbedPage() {
+      const [searchParams, setSearchParams] = useSearchParams();
+      const [localCount, setLocalCount] = useState(0);
+      const tab = searchParams.get('tab') ?? 'main';
+      if (tab === 'broken') throw new Error('tab exploded');
+      return (
+        <div>
+          <p data-testid="tab-name">{tab}</p>
+          <p data-testid="local-count">{localCount}</p>
+          <button type="button" onClick={() => setLocalCount((c) => c + 1)}>Increment</button>
+          <button type="button" onClick={() => setSearchParams({ tab: 'main', page: '2' })}>Next page</button>
+          <button type="button" onClick={() => setSearchParams({ tab: 'other' })}>Healthy tab switch</button>
+          <button type="button" onClick={() => setSearchParams({ tab: 'broken' })}>Open broken tab</button>
+        </div>
+      );
+    }
+
+    function TabNavTrigger() {
+      const navigate = useNavigate();
+      return <button type="button" onClick={() => navigate('/tabbed?tab=recovered')}>Switch to recovered tab</button>;
+    }
+
+    renderPage(
+      <>
+        <TabNavTrigger />
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="/tabbed" element={<TabbedPage />} />
+          </Route>
+        </Routes>
+      </>,
+      { route: '/tabbed?tab=main', handlers: shellHandlers() },
+    );
+
+    expect(await screen.findByTestId('tab-name')).toHaveTextContent('main');
+    await user.click(screen.getByRole('button', { name: 'Increment' }));
+    expect(screen.getByTestId('local-count')).toHaveTextContent('1');
+
+    // Non-tab query param (?page=2) AND healthy ?tab= switch preserve component state (no remount).
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.getByTestId('local-count')).toHaveTextContent('1');
+    await user.click(screen.getByRole('button', { name: 'Healthy tab switch' }));
+    expect(screen.getByTestId('tab-name')).toHaveTextContent('other');
+    expect(screen.getByTestId('local-count')).toHaveTextContent('1');
+
+    // Crash inside ?tab=broken shows ErrorBoundary fallback.
+    await user.click(screen.getByRole('button', { name: 'Open broken tab' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Something went wrong' })).toBeInTheDocument();
+
+    // Navigating to another ?tab= on the same pathname clears the boundary via resetKey.
+    await user.click(screen.getByRole('button', { name: 'Switch to recovered tab' }));
+    expect(await screen.findByTestId('tab-name')).toHaveTextContent('recovered');
 
     spy.mockRestore();
   });

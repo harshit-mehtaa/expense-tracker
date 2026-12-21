@@ -3,13 +3,14 @@ import { IMPORT_HISTORY_KEY } from '@/api/imports';
 
 /**
  * Call this from every mutation that changes a transaction's amount, category, or
- * FY-relevance, so both financial-report widgets invalidate together — Dashboard's
- * Spend by Category card and Reports.tsx's spending tab share this pair of query keys,
- * and a mutation that only invalidates one leaves the other silently stale.
+ * FY-relevance, so all financial-report widgets invalidate together — P&L, spending
+ * breakdowns, and the Trial Balance panel (`['profit-and-loss']`, `['report-spending']`,
+ * `['trial-balance']`) stay in sync instead of leaving one silently stale.
  */
 export function invalidateFinancialReports(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['profit-and-loss'] });
   qc.invalidateQueries({ queryKey: ['report-spending'] });
+  qc.invalidateQueries({ queryKey: ['trial-balance'] });
 }
 
 /**

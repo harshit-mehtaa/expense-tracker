@@ -151,9 +151,8 @@ describe('Family Members page — smoke', () => {
 });
 
 // ─── Behaviour: every mutation, asserted on what the admin sees and what is sent ─
-// Assertions are on the request body and the visible result, not on React Query
-// cache keys, so these do not pin the known ['family-members'] vs ['admin-users']
-// key mismatch (vision.md tech debt).
+// Assertions are on the request body and the visible result; FamilyMembers.tsx
+// invalidates both ['admin-users'] and ['family-members'] on mutation success.
 
 type Captured = { method: string; path: string; body: unknown };
 

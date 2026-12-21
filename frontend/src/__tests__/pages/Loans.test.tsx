@@ -986,4 +986,26 @@ describe('Loans — the balance the schedule expects today', () => {
     await screen.findAllByText('HDFC Home Loan');
     expect(screen.queryByText(/By its repayment schedule/)).toBeNull();
   });
+
+  it('invalidates dashboard, report-networth and net-worth-history when deleting a loan', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderPage(<LoansPage />, {
+      route: '/loans',
+      user: MEMBER_USER,
+      handlers: [
+        http.delete(url('/loans/l-1'), () => new HttpResponse(null, { status: 204 })),
+        ...loanHandlers([LOAN]),
+      ],
+    });
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    await screen.findAllByText('HDFC Home Loan');
+    await user.click(screen.getByRole('button', { name: 'Delete loan' }));
+    await waitFor(() => {
+      const keys = spy.mock.calls.map(([f]) => (f as { queryKey?: readonly unknown[] })?.queryKey);
+      expect(keys).toEqual(expect.arrayContaining([
+        ['loans'], ['assets'], ['dashboard'], ['report-networth'], ['net-worth-history'],
+        ['transactions'], ['profit-and-loss'], ['report-spending'], ['trial-balance'],
+      ]));
+    });
+  });
 });

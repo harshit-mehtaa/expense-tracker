@@ -462,4 +462,78 @@ describe('Reports page — deep links', () => {
     await user.click(sw);
     expect(screen.getByRole('option', { name: 'Ravi' })).toHaveAttribute('aria-selected', 'true');
   });
+
+  it('shows error + Retry in the Net worth card when history (own scope) or statement (family scope) fails', async () => {
+    const user = userEvent.setup();
+    let failHistory = true;
+    const { unmount } = renderPage(<ReportsPage />, {
+      route: '/reports',
+      user: MEMBER_USER,
+      handlers: [
+        http.get(url('/snapshots/net-worth'), () => (failHistory
+          ? HttpResponse.json({ message: 'history down' }, { status: 500 })
+          : HttpResponse.json({ data: [] }))),
+        ...reportHandlers(),
+      ],
+    });
+    await ready();
+    const nwRegion = screen.getByRole('region', { name: 'Net worth' });
+    expect(await within(nwRegion).findByText('Failed to load net worth history')).toBeInTheDocument();
+    failHistory = false;
+    await user.click(within(nwRegion).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(within(nwRegion).queryByText('Failed to load net worth history')).toBeNull());
+    unmount();
+
+    let failStatement = true;
+    renderPage(<ReportsPage />, {
+      route: '/reports',
+      handlers: [
+        http.get(url('/reports/net-worth-statement'), () => (failStatement
+          ? HttpResponse.json({ message: 'stmt down' }, { status: 500 })
+          : HttpResponse.json({ data: { netWorth: 420000, totalAssets: 420000, totalLiabilities: 0, assets: {}, liabilities: {} } }))),
+        ...reportHandlers(),
+      ],
+    });
+    await ready();
+    const familyNw = screen.getByRole('region', { name: 'Net worth' });
+    expect(await within(familyNw).findByText('Failed to load net worth')).toBeInTheDocument();
+    failStatement = false;
+    await user.click(within(familyNw).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(within(familyNw).queryByText('Failed to load net worth')).toBeNull());
+  });
+
+  it('clears Compare with when the primary Financial Year is switched to match it', async () => {
+    const user = userEvent.setup();
+    renderPage(<ReportsPage />, { route: '/reports', handlers: reportHandlers() });
+    await ready();
+
+    const compareSelect = screen.getByLabelText(/Compare with/i) as HTMLSelectElement;
+    const prevFY = Array.from(compareSelect.options).find((o) => o.value !== '')!.value;
+    await user.selectOptions(compareSelect, prevFY);
+    expect(compareSelect.value).toBe(prevFY);
+
+    const fySelect = screen.getByLabelText(/Financial Year/i);
+    await user.selectOptions(fySelect, prevFY);
+    await waitFor(() => expect(compareSelect.value).toBe(''));
+  });
+
+  it('shows error + Retry in Spending vs budget when budgets fail instead of empty state', async () => {
+    const user = userEvent.setup();
+    let failBudgets = true;
+    renderPage(<ReportsPage />, {
+      route: '/reports',
+      handlers: [
+        http.get(url('/budgets'), () => (failBudgets
+          ? HttpResponse.json({ message: 'budgets down' }, { status: 500 })
+          : HttpResponse.json({ data: [] }))),
+        ...reportHandlers(),
+      ],
+    });
+    await ready();
+    const budgetRegion = screen.getByRole('region', { name: 'Spending vs budget, running total' });
+    expect(await within(budgetRegion).findByText('Failed to load spending vs budget')).toBeInTheDocument();
+    failBudgets = false;
+    await user.click(within(budgetRegion).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(within(budgetRegion).queryByText('Failed to load spending vs budget')).toBeNull());
+  });
 });

@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { assetsApi, ASSET_TYPES, VEHICLE_TYPES, FUEL_TYPES, type AssetType } from '@/api/assets';
 import { investmentsApi } from '@/api/investments';
 import { insuranceApi } from '@/api/insurance';
+import { invalidateNetWorth } from '@/lib/queryInvalidation';
 
 /** The asset kind a secured loan is normally held against, used to pre-select the type.
  *  A guess, not a constraint — the user can change it. */
@@ -80,7 +81,7 @@ export function NewAssetForm({ loanType, targetUserId, insuranceOwnerId, onCreat
     }, targetUserId ? { targetUserId } : undefined),
     onSuccess: (created) => {
       qc.invalidateQueries({ queryKey: ['assets'] });
-      qc.invalidateQueries({ queryKey: ['report-networth'] });
+      invalidateNetWorth(qc);
       // A create here can change what a linked policy's "Covers:" list shows.
       qc.invalidateQueries({ queryKey: ['insurance'] });
       onCreated(created.id);
