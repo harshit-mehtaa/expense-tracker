@@ -241,7 +241,7 @@ transactions cannot be created without it.
 | `make seed` | Re-run the seed |
 | `make seed-demo` / `make remove-demo` | Build (or rebuild) or empty the read-only demo family, in its own database |
 | `make backup-db` | Dump the database to `backups/` (gitignored) |
-| `make test-db` | Run backend DB integration tests against a throwaway Postgres 16 container |
+| `make test-db` | Run backend DB integration tests and Prisma schema drift check against a throwaway Postgres 16 container |
 | `make reset-db` | **Destroys all data** and starts clean |
 | `make build` | Rebuild images from scratch (after dependency changes) |
 
@@ -347,7 +347,7 @@ make logs           # Tail all container logs
 make logs-backend   # Tail backend logs only
 make shell-backend  # Open shell in backend container
 make shell-db       # Open psql in database container
-make test-db        # Run backend DB tests against a throwaway Postgres 16 container (tmpfs, 127.0.0.1:55432)
+make test-db        # Run backend DB tests + Prisma schema drift check (tmpfs PG 16, 127.0.0.1:55432)
 make build-prod     # Build the production images from this checkout
 make start-prod     # Run them as a deploy would (own project, own database)
 make stop-prod      # Stop that stack
@@ -476,9 +476,10 @@ cd frontend && npm run lint && npx tsc --noEmit && npm run typecheck:tests && np
 ```
 
 `make test-db` spins up an ephemeral `postgres:16-alpine` tmpfs container on `127.0.0.1:55432`
-(override with `DBTEST_PORT=<port>`), applies migrations, runs `backend/db-tests/**/*.dbtest.ts`,
-and always removes the container afterwards — it never touches the Compose `db` service or the
-family/demo databases.
+(override with `DBTEST_PORT=<port>`), applies migrations, runs `backend/db-tests/**/*.dbtest.ts`
+(including the `prisma migrate diff --exit-code` schema drift check, also runnable standalone
+via `DATABASE_URL=... npm run prisma:check-drift`), and always removes the container afterwards
+— it never touches the Compose `db` service or the family/demo databases.
 
 Frontend lint is not cosmetic here — `react-hooks/rules-of-hooks` has already caught a
 conditional hook that `tsc` and a green test suite both missed, and which would have

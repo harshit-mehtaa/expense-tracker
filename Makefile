@@ -93,8 +93,9 @@ shell-db:
 
 # ── Testing ────────────────────────────────────────────────────────────────
 
-# Runs backend real-Postgres integration tests against an ephemeral tmpfs container
-# bound to loopback only — never touches the compose `db` service or real/demo DBs.
+# Runs backend real-Postgres integration tests and the Prisma schema drift check against
+# an ephemeral tmpfs container bound to loopback only — never touches the compose `db`
+# service or real/demo DBs.
 test-db:
 	@set -eu; \
 	name="ff-dbtest-$$$$"; \
