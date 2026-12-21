@@ -336,6 +336,7 @@ describe('derived spend metrics', () => {
     // The old `isRecurring: false` filter was a proxy for "not a template" — and a wrong
     // one, since routes/transactions.ts lets a user set that flag on a real transaction.
     expect(txnMock.findMany.mock.calls[0][0].where.isRecurring).toBeUndefined();
+    expect(txnMock.findMany.mock.calls[0][0].where.transferPairId).toBeNull();
   });
 
   it('counts every real charge on the single-subscription path too', async () => {
@@ -347,6 +348,7 @@ describe('derived spend metrics', () => {
     // The old `isRecurring: false` filter was a proxy for "not a template" — and a wrong
     // one, since routes/transactions.ts lets a user set that flag on a real transaction.
     expect(txnMock.findMany.mock.calls[0][0].where.isRecurring).toBeUndefined();
+    expect(txnMock.findMany.mock.calls[0][0].where.transferPairId).toBeNull();
   });
 
   it('does not query charges at all when there are no subscriptions', async () => {

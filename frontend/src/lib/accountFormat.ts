@@ -52,3 +52,9 @@ export function formatAccountShort(account?: AccountLike | null): string {
   if (!account) return '';
   return `${account.bankName ?? ''}${account.accountNumberLast4 ? ` ····${account.accountNumberLast4}` : ''}`;
 }
+
+/**
+ * Sentinel option for one-sided transfers to/from an untracked external account.
+ * Shared by desktop AddTransactionModal and mobile QuickAdd.
+ */
+export const UNTRACKED = '__untracked__';

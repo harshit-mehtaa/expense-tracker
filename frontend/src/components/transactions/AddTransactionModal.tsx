@@ -19,7 +19,7 @@ import { type BudgetActualItem } from '@/hooks/useBudgetsVsActuals';
 import { useCategories, useAccounts, useLoans } from '@/hooks/useTransactionFormOptions';
 import { formatINR } from '@/lib/indianFormat';
 import { PAYMENT_MODES } from '@/lib/paymentModes';
-import { formatAccountShort } from '@/lib/accountFormat';
+import { formatAccountShort, UNTRACKED } from '@/lib/accountFormat';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import type { QuickAddDraft } from '@/lib/quickAdd';
 import { useDebounced } from '@/hooks/useDebounced';
@@ -44,7 +44,7 @@ export const CASH = '__cash__';
  * "Untracked / external account" in Transfer From or To: sends `untrackedAccount: true`
  * with only the tracked side's account id so the server creates a single transfer leg.
  */
-export const UNTRACKED = '__untracked__';
+export { UNTRACKED };
 
 const KINDS = [
   { value: 'EXPENSE', label: 'Expense' },

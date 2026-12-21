@@ -2024,6 +2024,7 @@ export default function TransactionsPage() {
     && !tx.sipId
     && !tx.sipTransactionId
     && !tx.insurancePolicyId
+    && !tx.subscriptionId
     && !tx.advanceTaxFy
     && !tx.refundForTransactionId
     && !assetLinkOf(tx)

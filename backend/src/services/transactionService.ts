@@ -197,6 +197,7 @@ async function findTransferCounterpartCandidates(
       sipId: null,
       sipTransactionId: null,
       insurancePolicyId: null,
+      subscriptionId: null,
       refundForTransactionId: null,
       loanId: null,
       advanceTaxFy: null,
@@ -1303,6 +1304,7 @@ export async function convertTransactionToTransfer(
     if (original.sipId || original.sipTransactionId) throw AppError.badRequest('SIP transactions cannot be converted to transfers');
     if (assetLinkOf(original)) throw AppError.badRequest('Investment-linked transactions cannot be converted to transfers');
     if (original.insurancePolicyId) throw AppError.badRequest('Policy-linked transactions cannot be converted to transfers');
+    if (original.subscriptionId) throw AppError.badRequest('Subscription-linked transactions cannot be converted to transfers');
     if (original.advanceTaxFy) throw AppError.badRequest('Advance tax transactions cannot be converted to transfers');
     if (original.refundForTransactionId) throw AppError.badRequest('Refund transactions cannot be converted to transfers');
     if (original.type !== 'EXPENSE' && original.type !== 'INCOME') {

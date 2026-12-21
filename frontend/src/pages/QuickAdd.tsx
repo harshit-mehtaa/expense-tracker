@@ -8,7 +8,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { useAccounts, useCategories } from '@/hooks/useTransactionFormOptions';
 import { ThemeToggle } from '@/components/shared/ThemeToggle';
-import { formatAccountOption } from '@/lib/accountFormat';
+import { formatAccountOption, UNTRACKED } from '@/lib/accountFormat';
 import { invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
 import { getISTDateKey } from '@/lib/financialYear';
 import { CHART_PALETTE } from '@/lib/chartUtils';
@@ -50,6 +50,7 @@ export default function QuickAddPage() {
   const [categoryId, setCategoryId] = useState('');
   const [fromAccountId, setFromAccountId] = useState('');
   const [toAccountId, setToAccountId] = useState('');
+  const [externalAccount, setExternalAccount] = useState('');
   const [date, setDate] = useState(() => getISTDateKey(new Date()));
   // Whose entry it is. An admin can add for anyone; a member only for themselves.
   const [forUserId, setForUserId] = useState<string | undefined>(viewUserId ?? user?.id);
@@ -64,6 +65,10 @@ export default function QuickAddPage() {
     .sort((a: any, b: any) => a.name.localeCompare(b.name));
   const category = typeCategories.find((c: any) => c.id === categoryId);
   const value = keypadValue(amount);
+  const fromUntracked = type === 'TRANSFER' && fromAccountId === UNTRACKED;
+  const toUntracked = type === 'TRANSFER' && toAccountId === UNTRACKED;
+  const isUntrackedTransfer = fromUntracked || toUntracked;
+  // Also rejects UNTRACKED on both sides since both equal the same sentinel.
   const transferReady = type !== 'TRANSFER' || (!!fromAccountId && !!toAccountId && fromAccountId !== toAccountId);
   const canSave = value > 0 && transferReady;
 
@@ -97,29 +102,55 @@ export default function QuickAddPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // A category or account belongs to one type and one person: drop it when either changes.
-  useEffect(() => { setCategoryId(''); }, [type]);
-  useEffect(() => { setFromAccountId(''); setToAccountId(''); }, [ownerId]);
+  // A category or account belongs to one type and one person: scrub synchronously on type switch
+  // so the UNTRACKED sentinel can never leak into a non-TRANSFER submit during a transient render.
+  function selectType(next: EntryType) {
+    setType(next);
+    setCategoryId('');
+    if (next !== 'TRANSFER') {
+      setFromAccountId((v) => (v === UNTRACKED ? '' : v));
+      setToAccountId((v) => (v === UNTRACKED ? '' : v));
+      setExternalAccount('');
+    }
+  }
+  useEffect(() => {
+    setFromAccountId('');
+    setToAccountId('');
+    setExternalAccount('');
+  }, [ownerId]);
 
   const saveMutation = useMutation({
-    mutationFn: () => api.post('/transactions', {
-      // The server requires one; a blank note reads as what was picked.
-      description: description.trim() || (type === 'TRANSFER' ? 'Transfer' : category?.name ?? TYPES.find(([t]) => t === type)![1]),
-      amount: value,
-      type,
-      date,
-      categoryId: type === 'TRANSFER' ? undefined : categoryId || undefined,
-      bankAccountId: fromAccountId || undefined,
-      transferToAccountId: type === 'TRANSFER' ? toAccountId : undefined,
-    }, {
-      params: isAdmin && ownerId && ownerId !== user?.id ? { targetUserId: ownerId } : {},
-    }),
+    mutationFn: () => {
+      const externalName = isUntrackedTransfer ? externalAccount.trim() || undefined : undefined;
+      const defaultDescription = type === 'TRANSFER'
+        ? fromUntracked
+          ? `Transfer from ${externalName ?? 'external account'}`
+          : toUntracked
+            ? `Transfer to ${externalName ?? 'external account'}`
+            : 'Transfer'
+        : category?.name ?? TYPES.find(([t]) => t === type)![1];
+      return api.post('/transactions', {
+        // The server requires one; a blank note reads as what was picked.
+        description: description.trim() || defaultDescription,
+        amount: value,
+        type,
+        date,
+        categoryId: type === 'TRANSFER' ? undefined : categoryId || undefined,
+        bankAccountId: fromAccountId && fromAccountId !== UNTRACKED ? fromAccountId : undefined,
+        transferToAccountId: type === 'TRANSFER' && !toUntracked ? toAccountId : undefined,
+        untrackedAccount: isUntrackedTransfer ? true : undefined,
+        transferExternalAccount: externalName,
+      }, {
+        params: isAdmin && ownerId && ownerId !== user?.id ? { targetUserId: ownerId } : {},
+      });
+    },
     onSuccess: () => {
       invalidateTransactionMutationCaches(qc);
       toast({ title: 'Transaction added', variant: 'success' });
       setSaved(true);
       setAmount('');
       setDescription('');
+      setExternalAccount('');
     },
   });
 
@@ -173,7 +204,7 @@ export default function QuickAddPage() {
               key={t}
               type="button"
               aria-pressed={type === t}
-              onClick={() => setType(t)}
+              onClick={() => selectType(t)}
               className={cn('h-10 rounded-[10px] text-sm font-semibold', type === t ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground')}
             >
               {label}
@@ -231,21 +262,65 @@ export default function QuickAddPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-[48px_1fr] items-center gap-x-3 gap-y-3 text-sm">
+        <div className="grid grid-cols-[minmax(48px,auto)_1fr] items-center gap-x-3 gap-y-3 text-sm">
           <label htmlFor="quick-from" className="text-muted-foreground">{type === 'INCOME' ? 'Into' : 'From'}</label>
-          <select id="quick-from" value={fromAccountId} onChange={(e) => setFromAccountId(e.target.value)} className={SELECT}>
+          <select
+            id="quick-from"
+            value={fromAccountId}
+            onChange={(e) => {
+              const next = e.target.value;
+              const nextTo = next && next === toAccountId ? '' : toAccountId;
+              setFromAccountId(next);
+              if (nextTo !== toAccountId) setToAccountId(nextTo);
+              if (next !== UNTRACKED && nextTo !== UNTRACKED) setExternalAccount('');
+            }}
+            className={SELECT}
+          >
             <option value="">{type === 'TRANSFER' ? 'Choose an account' : 'No account'}</option>
+            {type === 'TRANSFER' && (
+              <option value={UNTRACKED}>Untracked / external account</option>
+            )}
             {accounts.map((a: any) => <option key={a.id} value={a.id}>{formatAccountOption(a)}</option>)}
           </select>
           {type === 'TRANSFER' && (
             <>
               <label htmlFor="quick-to" className="text-muted-foreground">To</label>
-              <select id="quick-to" value={toAccountId} onChange={(e) => setToAccountId(e.target.value)} className={SELECT}>
+              <select
+                id="quick-to"
+                value={toAccountId}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setToAccountId(next);
+                  if (fromAccountId !== UNTRACKED && next !== UNTRACKED) setExternalAccount('');
+                }}
+                className={SELECT}
+              >
                 <option value="">Choose an account</option>
+                {fromAccountId !== UNTRACKED && (
+                  <option value={UNTRACKED}>Untracked / external account</option>
+                )}
                 {accounts.filter((a: any) => a.id !== fromAccountId).map((a: any) => (
                   <option key={a.id} value={a.id}>{formatAccountOption(a)}</option>
                 ))}
               </select>
+              {isUntrackedTransfer && (
+                <>
+                  <label htmlFor="quick-external" className="text-muted-foreground">External</label>
+                  <input
+                    id="quick-external"
+                    aria-label="External account name"
+                    value={externalAccount}
+                    onChange={(e) => setExternalAccount(e.target.value)}
+                    maxLength={120}
+                    placeholder="e.g. Zerodha, Spouse's account"
+                    autoComplete="off"
+                    className={SELECT}
+                  />
+                  <p className="col-span-2 text-xs text-muted-foreground">
+                    One-sided transfer: updates only your tracked account and stays out of spending and income.
+                  </p>
+                </>
+              )}
             </>
           )}
           {people.length > 1 && (

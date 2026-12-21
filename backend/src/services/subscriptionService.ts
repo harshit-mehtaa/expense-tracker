@@ -161,6 +161,7 @@ export async function listSubscriptions(userId?: string) {
     where: {
       subscriptionId: { in: subscriptions.map((s) => s.id) },
       deletedAt: null,
+      transferPairId: null,
       // No template exclusion needed: a rule's spec lives on the rule itself now, so
       // nothing scaffolding-shaped is in the ledger. The previous `isRecurring: false`
       // filter was also subtly wrong — routes/transactions.ts lets a user set that flag
@@ -188,7 +189,7 @@ export async function getSubscription(requesterId: string, id: string, requester
   if (!subscription) return null;
 
   const charges = await prisma.transaction.findMany({
-    where: { subscriptionId: id, deletedAt: null },
+    where: { subscriptionId: id, deletedAt: null, transferPairId: null },
     select: { amount: true, date: true },
   });
 

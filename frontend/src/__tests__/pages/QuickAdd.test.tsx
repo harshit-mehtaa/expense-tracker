@@ -8,6 +8,7 @@ import { renderPage, failOnConsoleError } from '../support/renderPage';
 import { url } from '../support/handlers';
 import { ACCOUNTS, MEMBER_USER } from '../support/fixtures';
 import { getISTDateKey } from '@/lib/financialYear';
+import { UNTRACKED } from '@/lib/accountFormat';
 
 failOnConsoleError();
 
@@ -109,7 +110,7 @@ describe('Quick add', () => {
     const save = screen.getByRole('button', { name: 'Save ₹50,000' });
     expect(save).toBeDisabled();
 
-    await waitFor(() => expect(within(screen.getByLabelText('From')).getAllByRole('option')).toHaveLength(3));
+    await waitFor(() => expect(within(screen.getByLabelText('From')).getAllByRole('option')).toHaveLength(4));
     await user.selectOptions(screen.getByLabelText('From'), 'acc-1');
     // The account money leaves is not on offer as where it goes.
     expect(within(screen.getByLabelText('To')).queryByRole('option', { name: /HDFC/ })).toBeNull();
@@ -119,6 +120,107 @@ describe('Quick add', () => {
     expect(posts[0].body).toMatchObject({
       description: 'Transfer', type: 'TRANSFER', bankAccountId: 'acc-1', transferToAccountId: 'acc-2',
     });
+    expect(posts[0].body.untrackedAccount).toBeUndefined();
+    expect(posts[0].body.transferExternalAccount).toBeUndefined();
+  });
+
+  it('supports outgoing one-sided transfer to an untracked account with an external label and clears the label on save', async () => {
+    const { user, posts } = setup({ accounts: ACCOUNTS });
+    await screen.findByRole('heading', { name: 'New entry' });
+    await user.click(screen.getByRole('button', { name: 'Transfer' }));
+    await waitFor(() => expect(within(screen.getByLabelText('From')).getAllByRole('option')).toHaveLength(3));
+    await user.selectOptions(screen.getByLabelText('From'), 'acc-1');
+    await user.selectOptions(screen.getByLabelText('To'), UNTRACKED);
+
+    const extInput = screen.getByLabelText('External account name');
+    expect(extInput).toHaveAttribute('maxLength', '120');
+    await user.type(extInput, 'Zerodha 123');
+    // Typing digits in the external account input must not trigger the keypad.
+    expect(amount()).toHaveTextContent('₹0');
+
+    await tap(user, '5000');
+    await user.click(screen.getByRole('button', { name: 'Save ₹5,000' }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toEqual({
+      description: 'Transfer to Zerodha 123',
+      amount: 5000,
+      type: 'TRANSFER',
+      date: getISTDateKey(new Date()),
+      bankAccountId: 'acc-1',
+      untrackedAccount: true,
+      transferExternalAccount: 'Zerodha 123',
+    });
+    expect(posts[0].body.transferToAccountId).toBeUndefined();
+    // External name resets on save so the next transfer doesn't inherit it silently.
+    expect(screen.getByLabelText('External account name')).toHaveValue('');
+  });
+
+  it('supports incoming one-sided transfer from an untracked account and blocks selecting UNTRACKED on both sides', async () => {
+    const { user, posts } = setup({ accounts: TWO_ACCOUNTS });
+    await screen.findByRole('heading', { name: 'New entry' });
+    await user.click(screen.getByRole('button', { name: 'Transfer' }));
+    await waitFor(() => expect(within(screen.getByLabelText('From')).getAllByRole('option')).toHaveLength(4));
+
+    // Pick To = UNTRACKED first, then switch From = UNTRACKED: To must clear and hide UNTRACKED.
+    await user.selectOptions(screen.getByLabelText('To'), UNTRACKED);
+    await user.selectOptions(screen.getByLabelText('From'), UNTRACKED);
+    expect(screen.getByLabelText('To')).toHaveValue('');
+    expect(within(screen.getByLabelText('To')).queryByRole('option', { name: /Untracked/i })).toBeNull();
+
+    await tap(user, '12000');
+    const save = screen.getByRole('button', { name: 'Save ₹12,000' });
+    expect(save).toBeDisabled();
+
+    await user.selectOptions(screen.getByLabelText('To'), 'acc-2');
+    await user.type(screen.getByLabelText('External account name'), '   ');
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toEqual({
+      description: 'Transfer from external account',
+      amount: 12000,
+      type: 'TRANSFER',
+      date: getISTDateKey(new Date()),
+      transferToAccountId: 'acc-2',
+      untrackedAccount: true,
+    });
+    expect(posts[0].body.bankAccountId).toBeUndefined();
+    expect(posts[0].body.transferExternalAccount).toBeUndefined();
+  });
+
+  it('scrubs UNTRACKED and external account name when switching away from Transfer, changing member, or picking tracked accounts', async () => {
+    const { user, posts } = setup({ accounts: TWO_ACCOUNTS });
+    await screen.findByRole('heading', { name: 'New entry' });
+    await user.click(screen.getByRole('button', { name: 'Transfer' }));
+    await waitFor(() => expect(within(screen.getByLabelText('From')).getAllByRole('option')).toHaveLength(4));
+
+    // Switch back from UNTRACKED to tracked clears external name and hides input.
+    await user.selectOptions(screen.getByLabelText('From'), 'acc-1');
+    await user.selectOptions(screen.getByLabelText('To'), UNTRACKED);
+    await user.type(screen.getByLabelText('External account name'), 'Zerodha');
+    await user.selectOptions(screen.getByLabelText('To'), 'acc-2');
+    expect(screen.queryByLabelText('External account name')).toBeNull();
+
+    // Switching For member resets external name along with accounts.
+    await user.selectOptions(screen.getByLabelText('To'), UNTRACKED);
+    await user.type(screen.getByLabelText('External account name'), 'Wise');
+    const forGroup = await screen.findByRole('group', { name: 'For' });
+    await user.click(within(forGroup).getByRole('button', { name: 'Ravi' }));
+    expect(screen.queryByLabelText('External account name')).toBeNull();
+
+    // Switching Transfer -> Expense scrubs From = UNTRACKED so Expense never submits the sentinel.
+    await user.selectOptions(screen.getByLabelText('From'), UNTRACKED);
+    await user.type(screen.getByLabelText('External account name'), 'Foreign bank');
+    await user.click(screen.getByRole('button', { name: 'Expense' }));
+    expect(screen.getByLabelText('From')).toHaveValue('');
+    expect(screen.queryByLabelText('External account name')).toBeNull();
+
+    await tap(user, '250');
+    await user.click(screen.getByRole('button', { name: 'Save ₹250' }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body.bankAccountId).toBeUndefined();
+    expect(posts[0].body.untrackedAccount).toBeUndefined();
+    expect(posts[0].body.transferExternalAccount).toBeUndefined();
   });
 
   it('an admin can add for another member: their accounts, and targetUserId on the save', async () => {

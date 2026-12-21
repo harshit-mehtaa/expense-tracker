@@ -660,8 +660,10 @@ describe('getTransferCounterpartCandidates', () => {
         sipId: null,
         sipTransactionId: null,
         insurancePolicyId: null,
+        subscriptionId: null,
         refundForTransactionId: null,
         loanId: null,
+        advanceTaxFy: null,
       }),
       orderBy: { createdAt: 'asc' },
     }));
@@ -1574,6 +1576,14 @@ describe('convertTransactionToTransfer', () => {
     txMock.findUnique.mockResolvedValue({ ...MOCK_TX, insurancePolicyId: 'pol-1' });
     await expect(convertTransactionToTransfer('tx-1', 'u1', 'MEMBER', TO_DEST))
       .rejects.toThrow(/Policy-linked transactions cannot be converted/i);
+  });
+
+  it('rejects subscription-linked transactions for both tracked and untracked transfers', async () => {
+    txMock.findUnique.mockResolvedValue({ ...MOCK_TX, subscriptionId: 'sub-1' });
+    await expect(convertTransactionToTransfer('tx-1', 'u1', 'MEMBER', TO_DEST))
+      .rejects.toThrow(/Subscription-linked transactions cannot be converted/i);
+    await expect(convertTransactionToTransfer('tx-1', 'u1', 'MEMBER', { untrackedAccount: true }))
+      .rejects.toThrow(/Subscription-linked transactions cannot be converted/i);
   });
 
   it('rejects refund transactions', async () => {

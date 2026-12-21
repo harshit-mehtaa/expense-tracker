@@ -4145,4 +4145,26 @@ describe('Transactions page — stat tiles', () => {
     await waitFor(() => expect(posted).toHaveLength(2));
     expect(posted[1]).toEqual({ untrackedAccount: true });
   });
+
+  it('hides transfer conversion actions for subscription-linked transactions', async () => {
+    const user = userEvent.setup();
+    const subTx = {
+      ...TX,
+      id: 'tx-sub-charge',
+      description: 'Netflix subscription charge',
+      subscriptionId: 'sub-1',
+    };
+
+    renderPage(<TransactionsPage />, {
+      route: '/transactions',
+      handlers: [
+        http.get(url('/transactions'), () => HttpResponse.json({ data: [subTx], pagination: PAGINATION })),
+        ...txHandlers().slice(1),
+      ],
+    });
+
+    const pane = await openDetails(user, 'Netflix subscription charge');
+    expect(within(pane).queryByRole('button', { name: /Transfer between my accounts/i })).toBeNull();
+    expect(within(pane).queryByRole('button', { name: /Credit card payment/i })).toBeNull();
+  });
 });
