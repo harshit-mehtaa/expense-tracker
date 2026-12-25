@@ -65,3 +65,5 @@ coverage/
 
 # Vercel project linkage and downloaded environments
 .vercel/
+
+backend/dist-vercel/

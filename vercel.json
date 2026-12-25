@@ -7,6 +7,7 @@
   "functions": {
     "api/index.js": {
       "includeFiles": "backend/node_modules/.prisma/client/**",
+      "excludeFiles": "backend/node_modules/{pdf-parse,pdfjs-dist,@napi-rs/canvas*}/**",
       "maxDuration": 30
     }
   },

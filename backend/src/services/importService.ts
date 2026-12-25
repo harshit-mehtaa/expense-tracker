@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { loadPdfEngine } from './pdfEngine';
 import { PaymentMode } from '@prisma/client';
 import Papa from 'papaparse';
 import iconv from 'iconv-lite';
@@ -871,7 +872,7 @@ export async function parsePDF(
   let parser: { getText: () => Promise<{ text: string }>; destroy: () => Promise<void> } | undefined;
   try {
     // PDF.js needs native canvas globals. Read-only deployments never parse PDFs.
-    const pdfParseModule = await import('pdf-parse');
+    const pdfParseModule = await loadPdfEngine();
     let PDFParseCtor: any;
     try {
       // NOT dead code: under Vitest's ESM module mock the namespace is a Proxy that

@@ -23,9 +23,9 @@ function configure(env) {
 // Keep the existing cookie, token, validation, and tenant middleware in charge.
 function createHandler() {
   const express = require('../backend/node_modules/express')
-  const { createApp } = require('../backend/dist/app')
-  const { DEMO_ADMIN_EMAIL, DEMO_MEMBER_EMAIL, demoMayRequest } = require('../backend/dist/config/demo')
-  const { runAsTenant } = require('../backend/dist/config/tenant')
+  const { createApp } = require('../backend/dist-vercel/app')
+  const { DEMO_ADMIN_EMAIL, DEMO_MEMBER_EMAIL, demoMayRequest } = require('../backend/dist-vercel/config/demo')
+  const { runAsTenant } = require('../backend/dist-vercel/config/tenant')
   const app = express()
   app.set('query parser', 'simple')
   app.set('trust proxy', 1)
