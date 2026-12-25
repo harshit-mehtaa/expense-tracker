@@ -108,3 +108,15 @@ describe('parsePDF — v1 module shape without a default export', () => {
     expect(result.bank).toBe('UNKNOWN');
   });
 });
+
+it('loads the import service without initializing PDF.js or native canvas', async () => {
+  vi.resetModules();
+  const loadPdf = vi.fn(() => { throw new ReferenceError('DOMMatrix is not defined'); });
+  vi.doMock('pdf-parse', loadPdf);
+
+  const { parsePDF } = await import('../services/importService');
+  expect(loadPdf).not.toHaveBeenCalled();
+  const result = await parsePDF(Buffer.from('example'));
+  expect(loadPdf).toHaveBeenCalledOnce();
+  expect(result.errors[0].message).toMatch(/Failed to read PDF/);
+});
