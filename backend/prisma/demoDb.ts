@@ -39,7 +39,7 @@ export async function demoDatabaseExists(familyUrl: string): Promise<boolean> {
  * exist (`prisma migrate deploy` does that; the database user needs CREATEDB).
  */
 export function migrateDemoDatabase(familyUrl: string): void {
-  execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
+  execFileSync(process.execPath, [require.resolve('prisma'), 'migrate', 'deploy'], {
     // The app waits for this step: a hung migration must not keep the family's app down.
     timeout: 120_000,
     env: { ...process.env, DATABASE_URL: demoDatabaseUrl(familyUrl) },

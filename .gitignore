@@ -62,3 +62,6 @@ coverage/
 
 # TypeScript
 *.tsbuildinfo
+
+# Vercel project linkage and downloaded environments
+.vercel/

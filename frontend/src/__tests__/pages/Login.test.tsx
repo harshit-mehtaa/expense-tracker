@@ -10,7 +10,7 @@
  * Uses anonHandlers() — Login is an unauthenticated page, and the real AuthProvider
  * still fires its session-restore pair on mount, which must 401 rather than succeed.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -237,6 +237,19 @@ describe('Login page — smoke', () => {
       await user.click(await screen.findByRole('button', { name: 'Demo as admin' }));
       expect(await screen.findByRole('alert')).toHaveTextContent(/could not open the demo/i);
       expect(screen.getByRole('button', { name: 'Demo as admin' })).toBeEnabled();
+    });
+
+    it('shows only fictional demo choices in the public build', async () => {
+      vi.stubEnv('VITE_PUBLIC_DEMO', 'true');
+      try {
+        mount([demoSet()]);
+        await screen.findByRole('button', { name: 'Demo as admin' });
+        expect(screen.getByRole('button', { name: 'Demo as member' })).toBeEnabled();
+        expect(screen.queryByLabelText(/password/i)).toBeNull();
+        expect(screen.queryByRole('textbox')).toBeNull();
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it('keeps the form usable when the demo check fails', async () => {

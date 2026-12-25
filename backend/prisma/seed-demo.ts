@@ -889,7 +889,13 @@ const PEOPLE = [
 ];
 
 async function buildFamily(tx: Prisma.TransactionClient, passwordHash: string) {
-  await emptyDemoDatabase(tx);
+  if (process.argv.includes('--initialize-only')) {
+    if (await tx.user.count() || await tx.family.count()) {
+      throw new Error('Already initialized. Refusing to replace existing demo data.');
+    }
+  } else {
+    await emptyDemoDatabase(tx);
+  }
   await tx.family.create({ data: { id: 'demo-family', name: 'Sharma Family' } });
   // Made-up rates, so the rates page is not empty.
   await tx.exchangeRate.createMany({ data: [{ fromCurrency: 'USD', rate: 84.5 }, { fromCurrency: 'EUR', rate: 91.2 }] });
@@ -925,6 +931,7 @@ async function main() {
   const familyUrl = familyDatabaseUrl();
   const remove = process.argv.includes('--remove');
 
+  if (remove && process.argv.includes('--initialize-only')) throw new Error('Cannot remove during initialization');
   if (remove) {
     if (!(await demoDatabaseExists(familyUrl))) {
       console.log('There is no demo database to empty.');

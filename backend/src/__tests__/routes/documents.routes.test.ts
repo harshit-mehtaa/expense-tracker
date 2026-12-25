@@ -323,7 +323,7 @@ describe('GET /api/documents/:id/download', () => {
     const res = await request(makeDownloadStubApp()).get(`/api/documents/${MOCK_DOC.id}/download`);
     expect(res.status).toBe(200);
     expect(downloadCalls).toHaveLength(1);
-    expect(downloadCalls[0].filePath).toMatch(/documents\/abc-123\.pdf$/);
+    expect(downloadCalls[0].filePath.replaceAll('\\', '/')).toMatch(/documents\/abc-123\.pdf$/);
     expect(downloadCalls[0].fileName).toBe(MOCK_DOC.fileName);
   });
 

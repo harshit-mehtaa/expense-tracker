@@ -53,7 +53,8 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
-  const { data: demo } = useDemoLogins();
+  const { data: demo, isPending } = useDemoLogins();
+  const publicDemo = import.meta.env.VITE_PUBLIC_DEMO === 'true';
   const [demoSigningIn, setDemoSigningIn] = useState(false);
 
   const {
@@ -96,10 +97,10 @@ export default function LoginPage() {
         </div>
 
         <div data-card="" className="rounded-3xl border border-border bg-card p-7">
-          <h1 className="font-display text-[24px] font-semibold tracking-[-0.015em]">Sign in</h1>
-          <p className="mt-1 text-[14px] text-muted-foreground">To the family’s Family Finance at {window.location.hostname}</p>
+          <h1 className="font-display text-[24px] font-semibold tracking-[-0.015em]">{publicDemo ? 'Explore the demo' : 'Sign in'}</h1>
+          <p className="mt-1 text-[14px] text-muted-foreground">{publicDemo ? 'Choose a view of a fictional household.' : <>To the family’s Family Finance at {window.location.hostname}</>}</p>
 
-          <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
+          {!publicDemo && <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="email" className="text-sm font-medium" required>Email</Label>
               <Input
@@ -147,7 +148,11 @@ export default function LoginPage() {
             <Button type="submit" className="w-full" size="lg" disabled={isSubmitting}>
               {isSubmitting ? 'Signing in...' : 'Sign in'}
             </Button>
-          </form>
+          </form>}
+          {publicDemo && !demo && <p role="status" className="mt-5">
+            {isPending ? 'Loading demo…' : 'Demo unavailable. Please reload to try again.'}
+          </p>}
+          {publicDemo && error && <p role="alert" className="mt-5">{error}</p>}
 
           {demo && (
             <div className="mt-5 rounded-2xl border border-dashed border-border bg-muted/40 px-4 py-3.5 text-[13px]">
@@ -179,14 +184,14 @@ export default function LoginPage() {
           )}
 
           {/* No reset-by-email flow exists; an admin resets passwords in Family settings. */}
-          <p className="mt-5 text-center text-[13px] text-muted-foreground">Forgot your password? Ask a family admin to reset it.</p>
+          {!publicDemo && <p className="mt-5 text-center text-[13px] text-muted-foreground">Forgot your password? Ask a family admin to reset it.</p>}
         </div>
 
         {/* Not the design's "Nothing is sent to the cloud": index.html loads its fonts
             from Google Fonts, so the browser does reach out. The data itself stays here. */}
         <p className="mt-6 flex items-center justify-center gap-1.5 text-center text-[12.5px] text-muted-foreground">
           <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Self-hosted Family Finance {versionLabel(BUILD_INFO)}. Your data stays on this server.
+          {publicDemo ? 'Read-only demo · Fictional data' : <>Self-hosted Family Finance {versionLabel(BUILD_INFO)}. Your data stays on this server.</>}
         </p>
       </div>
     </div>
