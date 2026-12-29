@@ -152,9 +152,9 @@ describe('Assets page — tabs', () => {
     expect(await screen.findByText('Koramangala Flat')).toBeInTheDocument();
     expect(await screen.findByText('Honda City')).toBeInTheDocument();
     expect(await screen.findByText('Wedding bangles')).toBeInTheDocument();
-    expect(tab(/^all\b/i)).toHaveTextContent('All3');
-    expect(tab(/^gold\b/i)).toHaveTextContent('Gold1');
-    expect(tab(/vehicles/i)).toHaveTextContent('Vehicles1');
+    expect(tab(/^all\b/i)).toHaveTextContent('All 3');
+    expect(tab(/^gold\b/i)).toHaveTextContent('Gold 1');
+    expect(tab(/vehicles/i)).toHaveTextContent('Vehicles 1');
     expect(tab(/^all\b/i)).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('heading', { level: 1, name: 'Assets' })).toBeInTheDocument();
   });

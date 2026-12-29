@@ -568,8 +568,8 @@ export default function ReportsPage() {
                     onClick={() => setOpenStatement(open ? null : row.id)}
                     className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border px-3.5 text-sm font-semibold hover:border-border-strong"
                   >
-                    {open ? 'Hide' : 'View'}
-                    <span className="sr-only"> {row.title.toLowerCase()}</span>
+                    {open ? 'Hide' : 'View'}{' '}
+                    <span className="sr-only">{row.title.toLowerCase()}</span>
                     <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} aria-hidden="true" />
                   </button>
                 )}

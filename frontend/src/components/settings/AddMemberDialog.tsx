@@ -124,7 +124,7 @@ export function AddMemberDialog({ colours, takenColours, onClose }: {
                 {yes
                   ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-success-ink" aria-hidden="true" />
                   : <X className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
-                <span><span className="sr-only">{yes ? 'Can: ' : 'Cannot: '}</span>{what}</span>
+                <span><span className="sr-only">{yes ? 'Can:' : 'Cannot:'}</span>{' '}{what}</span>
               </li>
             );
           })}

@@ -168,7 +168,7 @@ export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onCl
         </NavLink>
         <UserBlock onNavigate={onNavigate} />
         <p className="px-3 pt-1 text-[11px] text-muted-foreground tabular-nums" title={builtAtLabel(BUILD_INFO)}>
-          <span className="sr-only">App version </span>
+          <span className="sr-only">App version</span>{' '}
           {versionLabel(BUILD_INFO)}
         </p>
       </div>

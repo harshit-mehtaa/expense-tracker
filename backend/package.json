@@ -42,7 +42,7 @@
     "jsonwebtoken": "^9.0.2",
     "morgan": "^1.12.1",
     "multer": "^2.5.0",
-    "papaparse": "^5.4.1",
+    "papaparse": "^5.7.2",
     "pdf-parse": "^2.4.5",
     "pino": "^8.19.0",
     "pino-http": "^9.0.0",

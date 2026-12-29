@@ -76,7 +76,10 @@ export function PageTabs<T extends string>({ tabs, value, onChange, label, panel
             {Icon && <Icon className="h-4 w-4" aria-hidden="true" />}
             {tab.label}
             {tab.count != null && (
-              <span className={cn('rounded-full px-1.5 text-[12px]', selected ? 'bg-primary/15' : 'bg-muted')}>{tab.count}</span>
+              <>
+                {' '}
+                <span className={cn('rounded-full px-1.5 text-[12px]', selected ? 'bg-primary/15' : 'bg-muted')}>{tab.count}</span>
+              </>
             )}
           </button>
         );

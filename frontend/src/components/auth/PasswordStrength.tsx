@@ -29,7 +29,7 @@ export function PasswordStrength({ id, password, email, showMeter = true, classN
           </div>
           {/* Announced as it changes, so a screen reader hears the rating while typing. */}
           <p aria-live="polite" className={cn('min-h-[1.25rem] text-[13px] font-semibold', LABEL_TONE[strength.score])}>
-            {strength.label && <><span className="sr-only">Password strength: </span>{strength.label}</>}
+            {strength.label && <><span className="sr-only">Password strength:</span>{' '}{strength.label}</>}
           </p>
         </>
       )}
@@ -39,7 +39,7 @@ export function PasswordStrength({ id, password, email, showMeter = true, classN
             {c.met
               ? <Check className="h-3.5 w-3.5 text-success-ink" strokeWidth={2.4} aria-hidden="true" />
               : <X className="h-3.5 w-3.5 text-faint" strokeWidth={2.4} aria-hidden="true" />}
-            {c.label}<span className="sr-only">{c.met ? ' (met)' : ' (not met)'}</span>
+            {c.label}{' '}<span className="sr-only">{c.met ? '(met)' : '(not met)'}</span>
           </li>
         ))}
       </ul>

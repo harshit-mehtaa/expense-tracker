@@ -122,7 +122,7 @@ export function WelcomeHome({ accounts }: { accounts: WelcomeAccount[] }) {
                       isCurrent ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
                     )}
                   >
-                    <span className="sr-only">Step </span>{i + 1}
+                    <span className="sr-only">Step</span>{' '}{i + 1}
                   </span>
                 )}
                 <span className={cn('hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl sm:flex', tone)} aria-hidden="true">

@@ -1936,3 +1936,20 @@ describe('parsePDF — summary-line amount stripped from seed narration before b
     expect(row!.description).not.toContain('125000.00');
   });
 });
+
+describe('parseCSV — delimiter-free quoted CSV linear-time guard (GHSA-2m3w-6mh6-8j3w)', () => {
+  it('handles large delimiter-free quoted CSV input without quadratic stall', () => {
+    // PapaParse < 5.7.1 rescans the remaining buffer with indexOf(delim) on every
+    // quoted row when no delimiter exists, taking ~2.7s for 60k 100-char rows.
+    // On >= 5.7.1 this completes linearly in tens of milliseconds.
+    const row = `"${'a'.repeat(100)}"\n`;
+    const buf = Buffer.from(row.repeat(60_000), 'utf8');
+    const started = performance.now();
+    const result = parseCSV(buf);
+    const elapsedMs = performance.now() - started;
+
+    expect(result.bank).toBe('GENERIC');
+    expect(result.transactions).toEqual([]);
+    expect(elapsedMs).toBeLessThan(2000);
+  });
+});

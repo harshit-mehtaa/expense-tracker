@@ -18,7 +18,12 @@ const Label = React.forwardRef<
     {required && (
       <span className="ml-0.5 text-destructive" aria-hidden="true">*</span>
     )}
-    {required && <span className="sr-only"> required</span>}
+    {required && (
+      <>
+        {' '}
+        <span className="sr-only">required</span>
+      </>
+    )}
   </LabelPrimitive.Root>
 ));
 Label.displayName = LabelPrimitive.Root.displayName;
