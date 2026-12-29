@@ -70,6 +70,7 @@ vi.mock('../../services/merchantHabitsService', () => ({
 
 vi.mock('../../services/statementImportService', () => ({
   persistParsedStatement: vi.fn(),
+  previewParsedStatement: vi.fn(),
 }));
 
 vi.mock('../../services/auditService', () => ({
@@ -87,7 +88,7 @@ import importRouter from '../../routes/import';
 import { prisma } from '../../config/prisma';
 import { parseCSV, parsePDF } from '../../services/importService';
 import { applyCategoryRules } from '../../services/categoryRuleService';
-import { persistParsedStatement } from '../../services/statementImportService';
+import { persistParsedStatement, previewParsedStatement } from '../../services/statementImportService';
 import { applyMerchantMemory } from '../../services/merchantMemoryService';
 import { applyMerchantTags } from '../../services/merchantHabitsService';
 import { recordAuditLog } from '../../services/auditService';
@@ -791,5 +792,95 @@ describe('POST /api/transactions/import/:id/undo', () => {
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('IMPORT_ALREADY_UNDONE');
     expect(recordAuditLog).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/transactions/import/preview', () => {
+  const PREVIEW_RESULT = {
+    willImport: 1,
+    duplicatesSkipped: 0,
+    fuzzyDuplicatesSkipped: 0,
+    cashLegsToCreate: 0,
+    supersededByAnchorCount: 0,
+    categorizedBy: { rule: 1, memory: 0 },
+    tagsLearned: 0,
+    dateRange: { from: new Date('2025-04-01T00:00:00.000Z'), to: new Date('2025-04-01T00:00:00.000Z') },
+    statementEnd: new Date('2025-04-01T00:00:00.000Z'),
+    warnings: ['preview warning'],
+    rows: [{
+      date: '2025-04-01T00:00:00.000Z',
+      description: 'Coffee',
+      amount: 100,
+      type: 'EXPENSE' as const,
+      paymentMode: 'UPI' as const,
+      categoryId: 'cat-1',
+      categorySource: 'rule' as const,
+      status: 'new' as const,
+      isCashTransfer: false,
+      supersededByAnchor: false,
+    }],
+    rowsTruncated: false,
+  };
+
+  it('returns HTTP 200 dry-run preview with zero persistence/audit calls and unlinks temp file', async () => {
+    m(previewParsedStatement).mockResolvedValue(PREVIEW_RESULT);
+    m(parseCSV).mockReturnValue({
+      bank: 'ICICI',
+      transactions: [PARSED_TX],
+      errors: [{ row: 2, message: 'Bad date', raw: 'x' }],
+      warnings: ['parser warning'],
+    });
+    const before = uploadsDirFiles();
+
+    const res = await request(mountImportRouter())
+      .post('/api/transactions/import/preview')
+      .field('bankAccountId', VALID_TARGET_ID)
+      .field('bank', 'ICICI')
+      .attach('file', Buffer.from('date,amount\n'), { filename: 'stmt.csv', contentType: 'text/csv' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(expect.objectContaining({
+      bank: 'ICICI',
+      total: 1,
+      willImport: 1,
+      duplicatesSkipped: 0,
+      categorized: 1,
+      rememberedCategories: 0,
+      rememberedTags: 0,
+      parseErrors: [{ row: 2, message: 'Bad date', raw: 'x' }],
+      warnings: ['parser warning', 'preview warning'],
+      rows: PREVIEW_RESULT.rows,
+      rowsTruncated: false,
+    }));
+    expect(previewParsedStatement).toHaveBeenCalledWith({
+      ownerUserId: 'admin-id',
+      accountId: VALID_TARGET_ID,
+      transactions: [PARSED_TX],
+    });
+    expect(persistParsedStatement).not.toHaveBeenCalled();
+    expect(recordAuditLog).not.toHaveBeenCalled();
+    expect(uploadsDirFiles()).toEqual(before);
+  });
+
+  it('forwards PDF password and respects targetUserId for ADMIN, cleaning up temp file on error', async () => {
+    m(previewParsedStatement).mockResolvedValue(PREVIEW_RESULT);
+    m(prisma.user.findFirst).mockResolvedValue({ id: VALID_TARGET_ID });
+    const before = uploadsDirFiles();
+
+    const res = await request(mountImportRouter())
+      .post(`/api/transactions/import/preview?targetUserId=${VALID_TARGET_ID}`)
+      .field('pdfPassword', 'secret-pw')
+      .attach('file', Buffer.from('%PDF-1.4'), { filename: 'stmt.pdf', contentType: 'application/pdf' });
+
+    expect(res.status).toBe(200);
+    expect(parsePDF).toHaveBeenCalledWith(expect.any(Buffer), undefined, 'secret-pw');
+    expect(previewParsedStatement).toHaveBeenCalledWith(expect.objectContaining({ ownerUserId: VALID_TARGET_ID }));
+    expect(uploadsDirFiles()).toEqual(before);
+
+    // Error path: missing file -> 400
+    const noFile = await request(mountImportRouter()).post('/api/transactions/import/preview');
+    expect(noFile.status).toBe(400);
+    expect(noFile.body.message).toBe('No file uploaded');
+    expect(uploadsDirFiles()).toEqual(before);
   });
 });

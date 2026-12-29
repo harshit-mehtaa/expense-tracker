@@ -9,13 +9,12 @@ import { anchorCutoff, formatISTDate } from '../utils/financialYear';
 import { formatINR } from '../utils/indianFormat';
 
 /**
- * Persistence half of a bank-statement import. The route owns parsing and the audit log;
- * this owns every database write, so no Prisma call lives in a route handler.
+ * Persistence and dry-run preview half of a bank-statement import. The route owns parsing
+ * and the audit log; this owns every database read/write, so no Prisma call lives in a
+ * route handler.
  *
  * On a total insert failure nothing is persisted at all — no transactions and no
- * `bankStatementImport` row (both are written inside the same $transaction). The failure is recorded to stderr only. That is a
- * deliberate narrowing of the previous behaviour, which wrote a row with
- * `errorsCount: 1` and still returned HTTP 201; nothing reads that model today.
+ * `bankStatementImport` row (both are written inside the same $transaction).
  */
 
 interface PersistArgs {
@@ -29,6 +28,36 @@ interface PersistArgs {
   transactions: ParsedTransaction[];
   /** Raw, unsanitized upload filename. Sanitized here, at the write boundary. */
   filename: string;
+}
+
+interface PreviewArgs {
+  ownerUserId: string;
+  accountId?: string;
+  transactions: ParsedTransaction[];
+}
+
+export const PREVIEW_ROW_LIMIT = 50;
+
+export type PreviewRowStatus = 'new' | 'duplicate' | 'fuzzy_duplicate';
+
+export interface PreviewRow {
+  date: string;
+  description: string;
+  amount: number;
+  type: 'INCOME' | 'EXPENSE';
+  paymentMode: PaymentMode | null;
+  categoryId: string | null;
+  categorySource: 'rule' | 'memory' | null;
+  status: PreviewRowStatus;
+  isCashTransfer: boolean;
+  supersededByAnchor: boolean;
+}
+
+interface StatementBalanceNote {
+  accountId: string;
+  bankName: string;
+  statementBalance: { toString(): string } | number;
+  statementBalanceDate: Date;
 }
 
 /** Money helper: statement amounts arrive as JS numbers, but the balance column is
@@ -91,11 +120,17 @@ function isFuzzyDuplicate(a: string, b: string): boolean {
   return droppedPrefixLength <= Math.min(shorter.length, FUZZY_MAX_DROPPED_PREFIX);
 }
 
-export async function persistParsedStatement(args: PersistArgs) {
-  const { ownerUserId, accountId, bank, rowCount, transactions, filename } = args;
+/**
+ * Read-only planning stage shared by dry-run preview and real persistence:
+ * validates the optional linked account, hashes every row, loads exact + fuzzy
+ * duplicate candidates, deduplicates rows, and computes date spans.
+ */
+async function planStatementImport(args: PreviewArgs) {
+  const { ownerUserId, accountId, transactions } = args;
 
-  // Verify the account belongs to the owner before writing anything against it.
+  // Verify the account belongs to the owner before reading/writing anything against it.
   let linkedAccountAnchorCutoff: Date | null = null;
+  let linkedAccountStatementNote: StatementBalanceNote | null = null;
   if (accountId) {
     // isActive: a statement is never imported into a deleted account.
     const account = await prisma.bankAccount.findFirst({
@@ -110,6 +145,14 @@ export async function persistParsedStatement(args: PersistArgs) {
       throw AppError.badRequest('Cannot import a bank statement into the cash account');
     }
     linkedAccountAnchorCutoff = anchorCutoff(account.openingBalanceDate);
+    if (account.statementBalanceDate && account.statementBalance != null) {
+      linkedAccountStatementNote = {
+        accountId: account.id,
+        bankName: account.bankName,
+        statementBalance: account.statementBalance,
+        statementBalanceDate: account.statementBalanceDate,
+      };
+    }
   }
 
   // scopeId = accountId when linked, userId otherwise — so re-importing the same
@@ -137,29 +180,37 @@ export async function persistParsedStatement(args: PersistArgs) {
   // SAME real transaction re-imported from a different source (CSV vs PDF produce
   // differently-formatted descriptions for identical narration — see isFuzzyDuplicate)
   // or a different account-link scope (makeImportHash's scopeId is accountId ?? userId,
-  // so a linked import and an unlinked import of the same statement never share a hash)
-  // — the exact combination that let 66 duplicate transactions through undetected in
-  // production. Deliberately scoped by userId only, not accountId: that's the dimension
-  // the exact-hash check can't cross, and is exactly what needs crossing here.
+  // so a linked import and an unlinked import of the same statement never share a hash).
   const dayKey = (d: Date) => d.toISOString().slice(0, 10);
   const uniqueDays = Array.from(new Set(txsWithHash.map((t) => dayKey(t.date))));
   const uniqueAmounts = Array.from(new Set(txsWithHash.map((t) => t.amount.toFixed(2))));
-  // Synthetic cash-leg rows (created below for linked-CASH import rows) always live on
-  // the user's cash account and use the OPPOSITE type of the real row they pair with —
+  // Synthetic cash-leg rows (created for linked-CASH import rows) always live on the
+  // user's cash account and use the OPPOSITE type of the real row they pair with —
   // excluding them by ID keeps a phantom accounting leg from ever being read as a
-  // candidate. NOT filtered via `transferPairId: null`: the REAL linked-CASH row also
-  // carries that same transferPairId (see `pairId` above), so that filter would exclude
-  // real statement rows too — precisely the ATM-withdrawal/cash-deposit rows a linked-
-  // then-unlinked re-import (this fix's own target incident) most needs to catch.
+  // candidate.
   const cashAccountRow = await prisma.bankAccount.findFirst({
     where: { userId: ownerUserId, isCashAccount: true },
-    select: { id: true, openingBalanceDate: true },
+    select: {
+      id: true,
+      bankName: true,
+      openingBalanceDate: true,
+      statementBalance: true,
+      statementBalanceDate: true,
+    },
   });
   const cashAccountId = cashAccountRow?.id ?? null;
-  // Checked independently of the linked account's anchor below — a linked-CASH import
-  // row writes to TWO accounts (the real account via its normal row, the cash account
-  // via a synthetic counterpart leg), and each can have its own, different anchor.
-  let cashAnchorCutoff = anchorCutoff(cashAccountRow?.openingBalanceDate ?? null);
+  const cashAnchorCutoff = anchorCutoff(cashAccountRow?.openingBalanceDate ?? null);
+  const cashAccountStatementNote: StatementBalanceNote | null = (
+    cashAccountRow?.statementBalanceDate && cashAccountRow.statementBalance != null
+  )
+    ? {
+      accountId: cashAccountRow.id,
+      bankName: cashAccountRow.bankName,
+      statementBalance: cashAccountRow.statementBalance,
+      statementBalanceDate: cashAccountRow.statementBalanceDate,
+    }
+    : null;
+
   const fuzzyCandidates = uniqueDays.length > 0 && uniqueAmounts.length > 0
     ? await prisma.transaction.findMany({
       where: {
@@ -174,10 +225,6 @@ export async function persistParsedStatement(args: PersistArgs) {
         }),
       },
       select: { id: true, date: true, amount: true, type: true, description: true, bankAccountId: true },
-      // Bounded — this is a cartesian (date IN ...) AND (amount IN ...) filter, not a
-      // paired one, so an unbounded query could pull thousands of rows for a heavy
-      // user's large, wide-ranging statement. Deterministic ordering so a truncated
-      // result is at least stable/reproducible run-to-run, not an arbitrary subset.
       orderBy: { date: 'asc' },
       take: FUZZY_CANDIDATE_LIMIT,
     })
@@ -193,30 +240,18 @@ export async function persistParsedStatement(args: PersistArgs) {
   }
 
   // Dedup against the DB (exact hash, then the fuzzy net above) AND against hashes
-  // already accepted earlier in this same batch — two identical rows in one statement
-  // (same date/amount/type/description) previously both survived into toCreate and
-  // collided on insert (P2002), hard-failing the whole import with a deterministic,
-  // unrecoverable "please try again". Counting the second occurrence as a duplicate
-  // here (rather than letting it reach the DB) keeps `imported + duplicatesSkipped ===
-  // rowCount` true with no separate bookkeeping. Fuzzy matching is intentionally NOT
-  // applied within the batch itself (seenInBatch stays exact-hash-only) — one file's
-  // own description formatting is internally uniform, so there's no incident-shaped
-  // benefit, only added false-positive surface.
+  // already accepted earlier in this same batch.
   const seenInBatch = new Set<string>();
-  // Counted only for rows actually inserted with their category kept, so a re-import
-  // (all duplicates) or a linked-cash transfer leg never inflates "categorized by rules".
-  const categorizedBy = { rule: 0, memory: 0 };
-  // Inserted rows given tags from the merchant's history (duplicates are not counted).
-  let tagsLearned = 0;
-  // Matched candidate ids consumed so far — each existing transaction can absorb at
-  // most ONE incoming row. Without this, two different new rows that both happen to
-  // suffix-match the same single existing row (e.g. one matches on a longer narration
-  // variant than the other) would both be dropped, silently losing a genuine second
-  // transaction rather than just the true duplicate.
   const consumedCandidateIds = new Set<string>();
   const fuzzySkipped: { date: string; amount: string; description: string; matchedId: string }[] = [];
-  const toCreate = txsWithHash.filter((t) => {
-    if (existingHashes.has(t.hash) || seenInBatch.has(t.hash)) return false;
+  const toCreate: typeof txsWithHash = [];
+  const plannedRows: Array<{ tx: (typeof txsWithHash)[number]; status: PreviewRowStatus }> = [];
+
+  for (const t of txsWithHash) {
+    if (existingHashes.has(t.hash) || seenInBatch.has(t.hash)) {
+      plannedRows.push({ tx: t, status: 'duplicate' });
+      continue;
+    }
     const bucketKey = `${dayKey(t.date)}|${t.amount.toFixed(2)}|${t.type}`;
     const candidates = fuzzyBucket.get(bucketKey);
     const match = candidates?.find(
@@ -225,43 +260,16 @@ export async function persistParsedStatement(args: PersistArgs) {
     if (match) {
       consumedCandidateIds.add(match.id);
       fuzzySkipped.push({ date: dayKey(t.date), amount: t.amount.toFixed(2), description: t.description, matchedId: match.id });
-      return false;
+      plannedRows.push({ tx: t, status: 'fuzzy_duplicate' });
+      continue;
     }
     seenInBatch.add(t.hash);
-    return true;
-  });
-  const fuzzyDuplicatesSkipped = fuzzySkipped.length;
-  // Historical note: this count now includes fuzzy skips, not just exact-hash ones — a
-  // silent widening of this persisted column's meaning for anyone comparing import
-  // records over time. Not worth a migration for a count column; fuzzyDuplicatesSkipped
-  // is returned separately (not persisted) for anyone who needs the exact split.
-  const duplicatesSkipped = txsWithHash.length - toCreate.length;
-  // A fuzzy skip means a genuine-looking transaction was silently NOT created. If the
-  // matcher is ever wrong, this is the only forensic trail — a bare count in a warning
-  // is not enough to diagnose or recover from a bad match after the fact. `matchedId`
-  // is enough to look up the full row in the DB, so the narration itself is truncated
-  // here rather than logged in full — a large duplicate re-import shouldn't write
-  // thousands of lines of financial narration (counterparty names, UPI handles) to
-  // stdout/log aggregation, and is capped separately from the (unbounded) count.
-  for (const s of fuzzySkipped.slice(0, FUZZY_LOG_LIMIT)) {
-    console.info('[import] fuzzy duplicate skipped', {
-      ownerUserId,
-      date: s.date,
-      amount: s.amount,
-      matchedId: s.matchedId,
-      descriptionPreview: s.description.slice(0, 40),
-    });
+    toCreate.push(t);
+    plannedRows.push({ tx: t, status: 'new' });
   }
 
-  let syntheticCashLegsCreated = 0;
-  // Counted per account, because an account whose balance was set from a statement has
-  // its opening balance re-derived at the end and supersedes nothing after all.
-  let supersededOnLinked = 0;
-  let supersededOnCash = 0;
-  let statementBalancesKept: StatementBalanceKept[] = [];
-  const cashDeltas: number[] = [];
-  const linkedAccountSupersededHashes = new Set<string>();
-  const imported = toCreate.length;
+  const fuzzyDuplicatesSkipped = fuzzySkipped.length;
+  const duplicatesSkipped = txsWithHash.length - toCreate.length;
   // The inserted statement rows' span (duplicates excluded): the result screen uses it to
   // say which financial year they landed in, since the list shows one FY at a time.
   const dateRange = toCreate.length === 0 ? null : toCreate.reduce(
@@ -277,20 +285,232 @@ export async function persistParsedStatement(args: PersistArgs) {
     (latest, t) => (t.date > latest ? t.date : latest),
     transactions[0].date,
   );
+
+  return {
+    toCreate,
+    plannedRows,
+    duplicatesSkipped,
+    fuzzyDuplicatesSkipped,
+    fuzzySkipped,
+    fuzzyCandidatesTruncated,
+    dateRange,
+    statementEnd,
+    linkedAccountAnchorCutoff,
+    linkedAccountStatementNote,
+    cashAccountId,
+    cashAnchorCutoff,
+    cashAccountStatementNote,
+  };
+}
+
+function buildImportWarnings(args: {
+  fuzzyDuplicatesSkipped: number;
+  fuzzySkipped: { date: string; amount: string }[];
+  fuzzyCandidatesTruncated: boolean;
+  statementBalancesKept: StatementBalanceNote[];
+  supersededByAnchorCount: number;
+}): string[] {
+  const {
+    fuzzyDuplicatesSkipped,
+    fuzzySkipped,
+    fuzzyCandidatesTruncated,
+    statementBalancesKept,
+    supersededByAnchorCount,
+  } = args;
+
+  const warnings: string[] = [];
+  if (fuzzyDuplicatesSkipped > 0) {
+    const sample = fuzzySkipped.slice(0, 3).map((s) => `${s.date} ₹${s.amount}`).join(', ');
+    const more = fuzzySkipped.length > 3 ? ` and ${fuzzySkipped.length - 3} more` : '';
+    warnings.push(
+      `${fuzzyDuplicatesSkipped} row${fuzzyDuplicatesSkipped === 1 ? '' : 's'} matched an `
+      + `existing transaction already imported from a different file or account link `
+      + `(${sample}${more}) and ${fuzzyDuplicatesSkipped === 1 ? 'was' : 'were'} skipped `
+      + 'as a likely duplicate.',
+    );
+  }
+  if (fuzzyCandidatesTruncated) {
+    warnings.push(
+      'The duplicate check was limited to the first '
+      + `${FUZZY_CANDIDATE_LIMIT} matching existing transactions — for a very large `
+      + 'account history, some duplicates may not have been caught.',
+    );
+  }
+  for (const kept of statementBalancesKept) {
+    warnings.push(
+      `${kept.bankName}'s balance on ${formatISTDate(kept.statementBalanceDate)} stays at the `
+      + `${formatINR(Number(kept.statementBalance))} you entered from a statement: rows dated on or before that day `
+      + 'were already part of it, so its opening balance was adjusted instead.',
+    );
+  }
+  if (supersededByAnchorCount > 0) {
+    warnings.push(
+      `${supersededByAnchorCount} row${supersededByAnchorCount === 1 ? '' : 's'} dated on or `
+      + `before an account's opening-balance date ${supersededByAnchorCount === 1 ? 'was' : 'were'} `
+      + 'imported for the record but excluded from the balance calculation.',
+    );
+  }
+  return warnings;
+}
+
+/**
+ * Dry-run preview of a parsed statement. Performs zero database writes and mirrors
+ * `persistParsedStatement`'s exact deduplication, linked-CASH category stripping,
+ * synthetic cash-leg counting, and opening/statement balance anchor rules.
+ */
+export async function previewParsedStatement(args: PreviewArgs) {
+  const { accountId } = args;
+  const plan = await planStatementImport(args);
+
+  const categorizedBy = { rule: 0, memory: 0 };
+  let tagsLearned = 0;
+  let cashLegsToCreate = 0;
+  let supersededOnLinked = 0;
+  let supersededOnCash = 0;
+  let linkedHitsStatementBalance = false;
+  let cashHitsStatementBalance = false;
+
+  const linkedStmtCutoff = anchorCutoff(plan.linkedAccountStatementNote?.statementBalanceDate ?? null);
+  const cashStmtCutoff = anchorCutoff(plan.cashAccountStatementNote?.statementBalanceDate ?? null);
+
+  const rows: PreviewRow[] = [];
+
+  for (const { tx: t, status } of plan.plannedRows) {
+    const isCashRow = t.paymentMode === PaymentMode.CASH;
+    const isLinkedCash = Boolean(accountId) && isCashRow;
+    const isUnlinkedCash = !accountId && isCashRow;
+    const normalRowCutoff = isUnlinkedCash ? plan.cashAnchorCutoff : plan.linkedAccountAnchorCutoff;
+    const rowKeptByStatement = isUnlinkedCash
+      ? (cashStmtCutoff !== null && t.date <= cashStmtCutoff)
+      : (Boolean(accountId) && linkedStmtCutoff !== null && t.date <= linkedStmtCutoff);
+    const normalRowSuperseded = status === 'new'
+      && !rowKeptByStatement
+      && normalRowCutoff !== null
+      && t.date <= normalRowCutoff;
+
+    if (status === 'new') {
+      if (normalRowSuperseded) {
+        if (accountId) supersededOnLinked += 1;
+        else supersededOnCash += 1;
+      }
+      if (accountId && linkedStmtCutoff !== null && t.date <= linkedStmtCutoff) {
+        linkedHitsStatementBalance = true;
+      }
+      if (isCashRow && cashStmtCutoff !== null && t.date <= cashStmtCutoff) {
+        cashHitsStatementBalance = true;
+      }
+      if (isLinkedCash) {
+        cashLegsToCreate += 1;
+        if (plan.cashAnchorCutoff !== null && t.date <= plan.cashAnchorCutoff) {
+          supersededOnCash += 1;
+        }
+      } else {
+        if (t.categoryId && t.categorySource) categorizedBy[t.categorySource] += 1;
+        if (t.learnedTags?.length) tagsLearned += 1;
+      }
+    }
+
+    if (rows.length < PREVIEW_ROW_LIMIT) {
+      rows.push({
+        date: t.date.toISOString(),
+        description: t.description,
+        amount: t.amount,
+        type: t.type,
+        paymentMode: t.paymentMode ?? null,
+        // Linked-CASH rows become transfer pairs; transfers are never categorized.
+        categoryId: isLinkedCash ? null : (t.categoryId ?? null),
+        categorySource: isLinkedCash ? null : (t.categorySource ?? null),
+        status,
+        isCashTransfer: isLinkedCash,
+        supersededByAnchor: normalRowSuperseded,
+      });
+    }
+  }
+
+  const statementBalancesKept: StatementBalanceNote[] = [];
+  if (linkedHitsStatementBalance && plan.linkedAccountStatementNote) {
+    statementBalancesKept.push(plan.linkedAccountStatementNote);
+  }
+  if (cashHitsStatementBalance && plan.cashAccountStatementNote) {
+    statementBalancesKept.push(plan.cashAccountStatementNote);
+  }
+
+  const keptIds = new Set(statementBalancesKept.map((k) => k.accountId));
+  const supersededByAnchorCount = (accountId && keptIds.has(accountId) ? 0 : supersededOnLinked)
+    + (plan.cashAccountId && keptIds.has(plan.cashAccountId) ? 0 : supersededOnCash);
+
+  const warnings = buildImportWarnings({
+    fuzzyDuplicatesSkipped: plan.fuzzyDuplicatesSkipped,
+    fuzzySkipped: plan.fuzzySkipped,
+    fuzzyCandidatesTruncated: plan.fuzzyCandidatesTruncated,
+    statementBalancesKept,
+    supersededByAnchorCount,
+  });
+
+  return {
+    willImport: plan.toCreate.length,
+    duplicatesSkipped: plan.duplicatesSkipped,
+    fuzzyDuplicatesSkipped: plan.fuzzyDuplicatesSkipped,
+    cashLegsToCreate,
+    supersededByAnchorCount,
+    categorizedBy,
+    tagsLearned,
+    dateRange: plan.dateRange,
+    statementEnd: plan.statementEnd,
+    warnings,
+    rows,
+    rowsTruncated: plan.plannedRows.length > PREVIEW_ROW_LIMIT,
+  };
+}
+
+export async function persistParsedStatement(args: PersistArgs) {
+  const { ownerUserId, accountId, bank, rowCount, transactions, filename } = args;
+  const plan = await planStatementImport({ ownerUserId, accountId, transactions });
+  const {
+    toCreate,
+    duplicatesSkipped,
+    fuzzyDuplicatesSkipped,
+    fuzzySkipped,
+    fuzzyCandidatesTruncated,
+    dateRange,
+    statementEnd,
+    cashAccountId,
+  } = plan;
+  let { linkedAccountAnchorCutoff, cashAnchorCutoff } = plan;
+
+  // A fuzzy skip means a genuine-looking transaction was silently NOT created. If the
+  // matcher is ever wrong, this is the only forensic trail — a bare count in a warning
+  // is not enough to diagnose or recover from a bad match after the fact. `matchedId`
+  // is enough to look up the full row in the DB, so the narration itself is truncated
+  // here rather than logged in full.
+  for (const s of fuzzySkipped.slice(0, FUZZY_LOG_LIMIT)) {
+    console.info('[import] fuzzy duplicate skipped', {
+      ownerUserId,
+      date: s.date,
+      amount: s.amount,
+      matchedId: s.matchedId,
+      descriptionPreview: s.description.slice(0, 40),
+    });
+  }
+
+  // Counted only for rows actually inserted with their category kept, so a re-import
+  // (all duplicates) or a linked-cash transfer leg never inflates "categorized by rules".
+  const categorizedBy = { rule: 0, memory: 0 };
+  let tagsLearned = 0;
+  let syntheticCashLegsCreated = 0;
+  // Counted per account, because an account whose balance was set from a statement has
+  // its opening balance re-derived at the end and supersedes nothing after all.
+  let supersededOnLinked = 0;
+  let supersededOnCash = 0;
+  let statementBalancesKept: StatementBalanceKept[] = [];
+  const cashDeltas: number[] = [];
+  const linkedAccountSupersededHashes = new Set<string>();
+  const imported = toCreate.length;
   let importRecord!: Awaited<ReturnType<typeof prisma.bankStatementImport.create>>;
 
   try {
     // Explicit timeout. Prisma's interactive-transaction default is 5s, and this is the
     // only $transaction in the repo that iterates an unbounded, user-supplied collection.
-    // The inserts below are batched via createMany (not chunked into separate
-    // transactions — that would break the all-or-nothing invariant this file's own top
-    // comment documents and import.routes.test.ts asserts on), so round-trip count is no
-    // longer a function of row count. Verified live against a real Postgres instance:
-    // createMany inserts 50,000 rows in ~2.4s inside one $transaction, comfortably under
-    // this timeout — Prisma auto-batches internally, staying under Postgres's bind-
-    // parameter limit without any app-level chunking. 30s is kept as a defensive ceiling
-    // for genuinely pathological cases (e.g. lock contention), not because row count
-    // alone can exhaust it anymore.
     await prisma.$transaction(async (tx) => {
       // Written first, inside the transaction, so every row below can carry its id: that
       // link is what lets the whole import be undone as one batch later. `imported`
@@ -312,9 +532,7 @@ export async function persistParsedStatement(args: PersistArgs) {
 
       // Lock both accounts this import can move, then re-read their anchors under the
       // lock: the reads above ran outside any transaction, so an opening balance set in
-      // the meantime (e.g. "set balance from statement" in another tab) would otherwise
-      // be missed, and these rows counted on top of an opening balance that already
-      // assumes them. Same lock-first rule as every other balance write.
+      // the meantime would otherwise be missed.
       const lockedIds = [accountId, cashAccountId].filter((id): id is string => Boolean(id));
       if (lockedIds.length > 0) {
         await lockAccountsForBalanceWrite(tx, lockedIds);
@@ -337,26 +555,8 @@ export async function persistParsedStatement(args: PersistArgs) {
 
       for (const t of toCreate) {
         const isCashRow = cashAccount !== null && t.paymentMode === PaymentMode.CASH;
-
-        // Unlinked import + CASH row: resolves directly to the cash account, single leg
-        // — structurally identical to a manual CASH expense with no account.
-        //
-        // Linked import + CASH row (e.g. an "ATM WDL" line inside a real bank statement):
-        // the row KEEPS its real account — it already correctly debits/credits it — and
-        // gets paired via transferPairId with a synthetic counterpart leg on the cash
-        // account below. This reuses the existing double-entry TRANSFER machinery rather
-        // than inventing a new "independent cash leg" concept, so the frontend's
-        // "Cash Withdrawal"/"Cash Deposit" label (which already renders generically for
-        // ANY transfer pair with a cash-account leg) applies with zero frontend changes.
-        //
-        // Forward-only: re-importing an already-imported pre-fix statement will NOT
-        // retroactively add the missing cash leg, because dedup keys off the original
-        // row's hash, which is unchanged by this fix and already exists in the DB.
         const pairId = isCashRow && accountId ? crypto.randomUUID() : undefined;
 
-        // The row's own leg targets the cash account when unlinked-CASH, otherwise the
-        // linked account (or no account at all, for an unlinked non-cash row — which has
-        // no anchor to check since it never affects any account's balance).
         const normalRowCutoff = isCashRow && !accountId ? cashAnchorCutoff : linkedAccountAnchorCutoff;
         const normalRowSuperseded = normalRowCutoff !== null && t.date <= normalRowCutoff;
         if (normalRowSuperseded) {
@@ -368,11 +568,6 @@ export async function persistParsedStatement(args: PersistArgs) {
           }
         }
 
-        // Accumulated at the exact point the routing decision is made, rather than
-        // re-derived afterward from a second filter/map pass — one source of truth for
-        // "does this row affect the cash account, and in which direction." Excluded when
-        // superseded: the row is still inserted (visible in lists, per the anchor's
-        // "supersede, don't hide" rule) but must not move a balance it's excluded from.
         if (isCashRow && !accountId && !normalRowSuperseded) {
           cashDeltas.push(round2(t.type === 'INCOME' ? t.amount : -t.amount));
         }
@@ -404,23 +599,8 @@ export async function persistParsedStatement(args: PersistArgs) {
         });
 
         if (isCashRow && accountId) {
-          // Synthetic counterpart leg: opposite type, on the cash account. Its hash is
-          // derived FROM the original row's own hash (t.hash, already globally unique —
-          // @@unique([importHash])) rather than re-derived from raw fields scoped to
-          // cashAccount.id: every linked-CASH row for this user would otherwise share
-          // that one scope, so two different statements (or the same row re-linked to a
-          // different account after a delete+reimport) could produce byte-identical
-          // synthetic hashes and hard-fail the whole batch with an unrecoverable P2002.
-          // Deriving from t.hash is deterministic (same original row → same synthetic
-          // hash, so re-import dedup still works) and can never collide with anything
-          // else's hash, since t.hash itself is already collision-free by construction.
-          // isCashRow already guarantees cashAccount is non-null (it's part of the
-          // condition), so `!` here is provably safe, not a suppressed nullability risk.
           const syntheticType = t.type === 'INCOME' ? 'EXPENSE' : 'INCOME';
           const syntheticHash = crypto.createHash('sha256').update(`${t.hash}|cash-leg`).digest('hex');
-          // Checked independently of normalRowSuperseded (which reflects the linked
-          // account's anchor, not the cash account's) — a linked-CASH row writes to two
-          // separate accounts, each with its own anchor.
           const syntheticSuperseded = cashAnchorCutoff !== null && t.date <= cashAnchorCutoff;
           if (syntheticSuperseded) supersededOnCash += 1;
           syntheticRows.push({
@@ -431,8 +611,6 @@ export async function persistParsedStatement(args: PersistArgs) {
             categoryId: null,
             description: t.description,
             date: t.date,
-            // Always 'CASH' here (isCashRow's precondition) — written directly rather
-            // than `t.paymentMode ?? null`, which would leave an unreachable branch.
             paymentMode: PaymentMode.CASH,
             balanceImpactApplied: true,
             balanceSupersededByAnchor: syntheticSuperseded,
@@ -446,28 +624,11 @@ export async function persistParsedStatement(args: PersistArgs) {
         }
       }
 
-      // One bulk insert instead of up to 2×N per-row round trips — the actual fix.
-      // normalRows and syntheticRows share the identical row shape and target the same
-      // table with no ordering dependency between them, so there's no reason to pay two
-      // round trips when one covers both. Still inside this same $transaction, so
-      // atomicity is unchanged: either the whole batch lands and the balance syncs below
-      // run, or nothing here was ever written. No skipDuplicates needed — toCreate is
-      // already deduped both against the DB and within the batch itself (see
-      // seenInBatch above), so createMany should never see a same-hash collision here.
       const allRows = [...normalRows, ...syntheticRows];
       if (allRows.length > 0) await tx.transaction.createMany({ data: allRows });
       syntheticCashLegsCreated = syntheticRows.length;
 
-      // Sync the linked account's balance inside the same transaction as the inserts.
-      // Unchanged: every row keeping bankAccountId: accountId (including linked-CASH
-      // rows, which correctly debit/credit it exactly as before) is counted as before.
       if (accountId && toCreate.length > 0) {
-        // Round twice, deliberately. Per row, because Prisma stores each amount into
-        // Decimal(15,2) independently — summing raw would drift from what the rows
-        // actually persist as (two 0.004 rows each store 0.00, but raw-sum to 0.01).
-        // Then on the total, because float addition of already-rounded values still
-        // accumulates error (0.1 + 0.2 === 0.30000000000000004), and an exactly-
-        // cancelling set must compare equal to 0 so no bogus increment is written.
         const netDelta = round2(
           toCreate.reduce(
             (sum, t) => (
@@ -486,9 +647,6 @@ export async function persistParsedStatement(args: PersistArgs) {
         }
       }
 
-      // Sync the cash account's balance: unlinked-CASH rows (single leg, using the row's
-      // own type) plus synthetic legs from linked-CASH rows (using the synthetic leg's
-      // own, opposite type). Same two-stage rounding discipline as the block above.
       if (cashAccount) {
         const cashNetDelta = round2(cashDeltas.reduce((sum, d) => sum + d, 0));
         if (cashNetDelta !== 0) {
@@ -499,38 +657,18 @@ export async function persistParsedStatement(args: PersistArgs) {
         }
       }
 
-      // An account whose balance was set from a statement: the rows just added that are
-      // dated on or before that statement's day were already inside the figure the user
-      // read off it, so derive the opening balance again rather than let them move the
-      // balance on that day. Only the accounts these rows went to; both possible ones
-      // were locked at the top of this transaction.
       statementBalancesKept = await reapplyStatementBalances(
         tx,
         allRows.map((row) => ({ accountId: row.bankAccountId, date: new Date(row.date) })),
       );
     }, { timeout: 30_000, maxWait: 10_000 });
   } catch (err) {
-    // $transaction is atomic, so this always means "nothing was written". Log the real
-    // cause WITH identifying context here: errorHandler short-circuits operational
-    // errors before its own context-rich log, so this is the only record of the failure.
-    //
-    // Includes the rare case where ensureCashAccount's own AppError.conflict (a
-    // concurrent-provisioning race on the user's cash account) lands here too — it loses
-    // its specific "retry" messaging and becomes the generic message below. Accepted
-    // deliberately rather than special-cased: the generic message already tells the user
-    // nothing was saved and a retry is safe, which is the same remedy.
     console.error('[import] batch insert failed', {
       ownerUserId,
       accountId: accountId ?? null,
       rowCount: toCreate.length,
       err,
     });
-    // isOperational: true so the user is told nothing was saved and a retry is safe.
-    // Messages are hand-written and leak no internals.
-    //
-    // P2028 (transaction timed out) is deterministic for a given statement size — telling
-    // that user to "try again" would send them round a loop that cannot succeed, so they
-    // get the one remedy that actually works instead.
     const timedOut = (err as { code?: string } | null)?.code === 'P2028';
     throw new AppError(
       timedOut
@@ -542,41 +680,17 @@ export async function persistParsedStatement(args: PersistArgs) {
     );
   }
 
-  const warnings: string[] = [];
-  if (fuzzyDuplicatesSkipped > 0) {
-    const sample = fuzzySkipped.slice(0, 3).map((s) => `${s.date} ₹${s.amount}`).join(', ');
-    const more = fuzzySkipped.length > 3 ? ` and ${fuzzySkipped.length - 3} more` : '';
-    warnings.push(
-      `${fuzzyDuplicatesSkipped} row${fuzzyDuplicatesSkipped === 1 ? '' : 's'} matched an `
-      + `existing transaction already imported from a different file or account link `
-      + `(${sample}${more}) and ${fuzzyDuplicatesSkipped === 1 ? 'was' : 'were'} skipped `
-      + 'as a likely duplicate.',
-    );
-  }
-  if (fuzzyCandidatesTruncated) {
-    warnings.push(
-      'The duplicate check was limited to the first '
-      + `${FUZZY_CANDIDATE_LIMIT} matching existing transactions — for a very large `
-      + 'account history, some duplicates may not have been caught.',
-    );
-  }
   const keptIds = new Set(statementBalancesKept.map((k) => k.accountId));
   const supersededByAnchorCount = (accountId && keptIds.has(accountId) ? 0 : supersededOnLinked)
     + (cashAccountId && keptIds.has(cashAccountId) ? 0 : supersededOnCash);
-  for (const kept of statementBalancesKept) {
-    warnings.push(
-      `${kept.bankName}'s balance on ${formatISTDate(kept.statementBalanceDate)} stays at the `
-      + `${formatINR(Number(kept.statementBalance))} you entered from a statement: rows dated on or before that day `
-      + 'were already part of it, so its opening balance was adjusted instead.',
-    );
-  }
-  if (supersededByAnchorCount > 0) {
-    warnings.push(
-      `${supersededByAnchorCount} row${supersededByAnchorCount === 1 ? '' : 's'} dated on or `
-      + `before an account's opening-balance date ${supersededByAnchorCount === 1 ? 'was' : 'were'} `
-      + 'imported for the record but excluded from the balance calculation.',
-    );
-  }
+
+  const warnings = buildImportWarnings({
+    fuzzyDuplicatesSkipped,
+    fuzzySkipped,
+    fuzzyCandidatesTruncated,
+    statementBalancesKept,
+    supersededByAnchorCount,
+  });
 
   return {
     imported,

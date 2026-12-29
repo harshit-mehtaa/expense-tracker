@@ -1,7 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import { server } from '../mswServer';
 import { capture } from './captureRequest';
-import { describeKeptBalances, fetchRecentImports, keptBalanceToast, undoImport, undoState, type RecentImport } from '@/api/imports';
+import {
+  describeKeptBalances,
+  fetchRecentImports,
+  keptBalanceToast,
+  previewStatementImport,
+  undoImport,
+  undoState,
+  type ImportPreviewResult,
+  type RecentImport,
+} from '@/api/imports';
 import { fetchLearnedCategories } from '@/api/learnedCategories';
 
 const base: RecentImport = {
@@ -30,6 +39,38 @@ describe('imports api', () => {
     await fetchLearnedCategories();
     expect(c.seen?.params.get('targetUserId')).toBeNull();
     await fetchLearnedCategories('u2');
+    expect(c.seen?.params.get('targetUserId')).toBe('u2');
+  });
+
+  it('previews a statement upload, forwarding targetUserId when provided', async () => {
+    const preview: ImportPreviewResult = {
+      bank: 'ICICI',
+      total: 2,
+      willImport: 1,
+      duplicatesSkipped: 1,
+      fuzzyDuplicatesSkipped: 0,
+      cashLegsToCreate: 0,
+      categorized: 1,
+      rememberedCategories: 0,
+      rememberedTags: 0,
+      supersededByAnchorCount: 0,
+      dateRange: { from: '2026-04-01T00:00:00.000Z', to: '2026-04-01T00:00:00.000Z' },
+      statementEnd: '2026-04-01T00:00:00.000Z',
+      parseErrors: [],
+      warnings: [],
+      rows: [],
+      rowsTruncated: false,
+    };
+    const c = capture('post', '/transactions/import/preview', { data: preview });
+    server.use(c.handler);
+
+    const form = new FormData();
+    form.append('file', new File(['date,amount\n'], 'icici.csv', { type: 'text/csv' }));
+    expect(await previewStatementImport(form)).toEqual(preview);
+    expect(c.seen?.method).toBe('POST');
+    expect(c.seen?.params.get('targetUserId')).toBeNull();
+
+    await previewStatementImport(form, 'u2');
     expect(c.seen?.params.get('targetUserId')).toBe('u2');
   });
 });

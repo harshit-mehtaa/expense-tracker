@@ -1241,6 +1241,131 @@ describe('Transactions page — import panel: steps, what we found, Back', () =>
     expect(screen.getByText('other.csv')).toBeInTheDocument();
     expect(inPanel()).toBeNull();
   });
+
+  it('previews a statement before importing, renders summary/warnings/rows/truncation, and clears on input changes', async () => {
+    server.use(
+      http.post(url('/transactions/import/preview'), () => HttpResponse.json({
+        data: {
+          bank: 'ICICI',
+          total: 52,
+          willImport: 50,
+          duplicatesSkipped: 2,
+          fuzzyDuplicatesSkipped: 1,
+          cashLegsToCreate: 1,
+          categorized: 30,
+          rememberedCategories: 5,
+          rememberedTags: 2,
+          supersededByAnchorCount: 1,
+          dateRange: { from: '2025-04-01T00:00:00.000Z', to: '2025-04-10T00:00:00.000Z' },
+          statementEnd: '2025-04-10T00:00:00.000Z',
+          parseErrors: [{ row: 4, message: 'Invalid date', raw: 'bad' }],
+          warnings: ['1 row matched an existing transaction'],
+          rows: [
+            {
+              date: '2025-04-01T00:00:00.000Z',
+              description: 'Grocery mart',
+              amount: 450,
+              type: 'EXPENSE',
+              paymentMode: 'UPI',
+              categoryId: CATEGORIES[0].id,
+              categorySource: 'rule',
+              status: 'new',
+              isCashTransfer: false,
+              supersededByAnchor: false,
+            },
+            {
+              date: '2025-04-02T00:00:00.000Z',
+              description: 'ATM WDL',
+              amount: 2000,
+              type: 'EXPENSE',
+              paymentMode: 'CASH',
+              categoryId: null,
+              categorySource: null,
+              status: 'new',
+              isCashTransfer: true,
+              supersededByAnchor: true,
+            },
+            {
+              date: '2025-04-03T00:00:00.000Z',
+              description: 'Salary credit',
+              amount: 50000,
+              type: 'INCOME',
+              paymentMode: 'NEFT',
+              categoryId: 'unknown-cat',
+              categorySource: 'memory',
+              status: 'fuzzy_duplicate',
+              isCashTransfer: false,
+              supersededByAnchor: false,
+            },
+            {
+              date: '2025-04-04T00:00:00.000Z',
+              description: 'Already imported',
+              amount: 100,
+              type: 'EXPENSE',
+              paymentMode: null,
+              categoryId: null,
+              categorySource: null,
+              status: 'duplicate',
+              isCashTransfer: false,
+              supersededByAnchor: false,
+            },
+          ],
+          rowsTruncated: true,
+        },
+      })),
+    );
+
+    const { user, input } = await openImportTab();
+    await user.upload(input, statement());
+    await user.click(screen.getByRole('button', { name: /^preview$/i }));
+
+    const previewCard = await screen.findByLabelText('Import preview');
+    expect(within(previewCard).getByText(/Nothing has been saved yet/i)).toBeInTheDocument();
+    expect(within(previewCard).getByText('+ 1 cash leg')).toBeInTheDocument();
+    expect(within(previewCard).getByText('1 parse error skipped')).toBeInTheDocument();
+    expect(within(previewCard).getByRole('list', { name: 'Preview warnings' })).toHaveTextContent('1 row matched');
+    expect(within(previewCard).getByText('Grocery mart')).toBeInTheDocument();
+    expect(within(previewCard).getByText(CATEGORIES[0].name)).toBeInTheDocument();
+    expect(within(previewCard).getByText('Cash transfer')).toBeInTheDocument();
+    expect(within(previewCard).getByText('New (before anchor)')).toBeInTheDocument();
+    expect(within(previewCard).getByText('Likely duplicate')).toBeInTheDocument();
+    expect(within(previewCard).getByText('Uncategorised')).toBeInTheDocument();
+    expect(within(previewCard).getByText(/Showing first 4 of 52 rows/i)).toBeInTheDocument();
+
+    // Changing the target account clears the stale preview immediately.
+    await user.selectOptions(screen.getByLabelText('Import into'), '');
+    expect(screen.queryByLabelText('Import preview')).toBeNull();
+
+    // Changing manual bank hint also keeps preview cleared after re-previewing.
+    await user.click(screen.getByRole('button', { name: /^preview$/i }));
+    await screen.findByLabelText('Import preview');
+    await user.selectOptions(screen.getByLabelText(/bank format/i), 'ICICI');
+    expect(screen.queryByLabelText('Import preview')).toBeNull();
+
+    // Proceeding from Preview to Import succeeds.
+    await user.click(screen.getByRole('button', { name: /^preview$/i }));
+    await screen.findByLabelText('Import preview');
+    await user.click(screen.getByRole('button', { name: /^import$/i }));
+    await screen.findByText('Import complete');
+    expect(screen.queryByLabelText('Import preview')).toBeNull();
+  });
+
+  it('shows preview errors and clears them when the PDF password changes', async () => {
+    server.use(
+      http.post(url('/transactions/import/preview'), () =>
+        HttpResponse.json({ message: 'PDF is password-protected' }, { status: 400 }),
+      ),
+    );
+    const { user, input } = await openImportTab();
+    await user.upload(input, new File(['%PDF-1.4'], 'statement.pdf', { type: 'application/pdf' }));
+    await user.click(screen.getByRole('button', { name: /^preview$/i }));
+
+    const region = screen.getByRole('region', { name: 'Import a bank statement' });
+    await waitFor(() => expect(within(region).getByText('PDF is password-protected')).toBeInTheDocument());
+
+    await user.type(screen.getByLabelText(/pdf password/i), 'secret');
+    expect(within(region).queryByText('PDF is password-protected')).toBeNull();
+  });
 });
 
 describe('Transactions page — quick add while the form is open', () => {

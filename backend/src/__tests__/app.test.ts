@@ -51,6 +51,7 @@ vi.mock('../services/merchantHabitsService', () => ({
 
 vi.mock('../services/statementImportService', () => ({
   persistParsedStatement: vi.fn(),
+  previewParsedStatement: vi.fn(),
 }));
 
 vi.mock('../services/auditService', () => ({

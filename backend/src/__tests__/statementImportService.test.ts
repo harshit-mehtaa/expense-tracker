@@ -29,7 +29,7 @@ vi.mock('../services/accountService', async (importOriginal) => ({
 import { prisma } from '../config/prisma';
 import { reapplyStatementBalances } from '../services/accountService';
 import { makeImportHash, type ParsedTransaction } from '../services/importService';
-import { persistParsedStatement } from '../services/statementImportService';
+import { persistParsedStatement, previewParsedStatement, PREVIEW_ROW_LIMIT } from '../services/statementImportService';
 import { AppError } from '../utils/AppError';
 
 const acctMock = (prisma as any).bankAccount;
@@ -917,7 +917,13 @@ describe('persistParsedStatement — fuzzy dedup: candidate query', () => {
     await persistParsedStatement({ ...BASE, transactions: [makeTx()] });
     expect(acctMock.findFirst).toHaveBeenCalledWith({
       where: { userId: 'u1', isCashAccount: true },
-      select: { id: true, openingBalanceDate: true },
+      select: {
+        id: true,
+        bankName: true,
+        openingBalanceDate: true,
+        statementBalance: true,
+        statementBalanceDate: true,
+      },
     });
   });
 
@@ -1614,5 +1620,192 @@ describe('persistParsedStatement — opening-balance anchor supersession', () =>
     expect(result.imported).toBe(1);
     expect(result.supersededByAnchorCount).toBe(1);
     expect(txClient.bankAccount.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('previewParsedStatement — dry-run preview', () => {
+  it('performs zero database writes and mirrors exact/in-batch/fuzzy dedup, linked-CASH category stripping, and tags', async () => {
+    const existingDup = makeTx({
+      date: new Date('2025-04-01T00:00:00.000Z'),
+      description: 'ALREADY IMPORTED ROW',
+      amount: 100,
+      type: 'EXPENSE',
+    });
+    const exactHash = makeImportHash(existingDup.date, existingDup.amount, existingDup.type, existingDup.description, 'acc1');
+    txMock.findMany
+      .mockResolvedValueOnce([{ importHash: exactHash }])
+      .mockResolvedValueOnce([{
+        id: 'existing-fuzzy-1',
+        date: new Date('2025-04-02T00:00:00.000Z'),
+        amount: new Prisma.Decimal('250.00'),
+        type: 'EXPENSE',
+        description: 'UPI/SWIGGY/swiggy@okicici/dinner',
+        bankAccountId: 'other-acc',
+      }]);
+
+    const newRuleRow = makeTx({
+      date: new Date('2025-04-03T00:00:00.000Z'),
+      description: 'GROCERY STORE',
+      amount: 500,
+      type: 'EXPENSE',
+      paymentMode: 'UPI' as any,
+      categoryId: 'cat-food',
+      categorySource: 'rule',
+      learnedTags: ['groceries'],
+    });
+    const inBatchDup = makeTx({
+      date: new Date('2025-04-03T00:00:00.000Z'),
+      description: 'GROCERY STORE',
+      amount: 500,
+      type: 'EXPENSE',
+    });
+    const fuzzyDup = makeTx({
+      date: new Date('2025-04-02T00:00:00.000Z'),
+      description: 'Swiggy UPI/SWIGGY/swiggy@okicici/dinner',
+      amount: 250,
+      type: 'EXPENSE',
+    });
+    const linkedCashRow = makeTx({
+      date: new Date('2025-04-04T00:00:00.000Z'),
+      description: 'ATM CASH WDL',
+      amount: 2000,
+      type: 'EXPENSE',
+      paymentMode: 'CASH' as any,
+      categoryId: 'cat-should-be-stripped',
+      categorySource: 'memory',
+      learnedTags: ['atm'],
+    });
+    const newMemoryRow = makeTx({
+      date: new Date('2025-04-05T00:00:00.000Z'),
+      description: 'COFFEE SHOP',
+      amount: 180,
+      type: 'EXPENSE',
+      categoryId: 'cat-cafe',
+      categorySource: 'memory',
+    });
+
+    const result = await previewParsedStatement({
+      ownerUserId: 'u1',
+      accountId: 'acc1',
+      transactions: [existingDup, fuzzyDup, newRuleRow, inBatchDup, linkedCashRow, newMemoryRow],
+    });
+
+    expect($transactionMock).not.toHaveBeenCalled();
+    expect(importMock.create).not.toHaveBeenCalled();
+    expect(acctMock.update).not.toHaveBeenCalled();
+    expect(result.willImport).toBe(3);
+    expect(result.duplicatesSkipped).toBe(3);
+    expect(result.fuzzyDuplicatesSkipped).toBe(1);
+    expect(result.cashLegsToCreate).toBe(1);
+    expect(result.categorizedBy).toEqual({ rule: 1, memory: 1 });
+    expect(result.tagsLearned).toBe(1);
+    expect(result.dateRange).toEqual({
+      from: new Date('2025-04-03T00:00:00.000Z'),
+      to: new Date('2025-04-05T00:00:00.000Z'),
+    });
+    expect(result.statementEnd).toEqual(new Date('2025-04-05T00:00:00.000Z'));
+    expect(result.rowsTruncated).toBe(false);
+    expect(result.rows).toHaveLength(6);
+    expect(result.rows.map((r) => r.status)).toEqual([
+      'duplicate', 'fuzzy_duplicate', 'new', 'duplicate', 'new', 'new',
+    ]);
+    // Linked-CASH row has its category stripped and is flagged as a cash transfer
+    expect(result.rows[4]).toEqual(expect.objectContaining({
+      isCashTransfer: true,
+      categoryId: null,
+      categorySource: null,
+      paymentMode: 'CASH',
+    }));
+    expect(result.warnings.some((w) => /matched an existing transaction/.test(w))).toBe(true);
+  });
+
+  it('caps preview rows at PREVIEW_ROW_LIMIT and sets rowsTruncated while keeping full summary counts', async () => {
+    const txs = Array.from({ length: PREVIEW_ROW_LIMIT + 5 }, (_, idx) => makeTx({
+      date: new Date('2025-04-01T00:00:00.000Z'),
+      description: `Row ${idx}`,
+      amount: idx + 1,
+    }));
+    const result = await previewParsedStatement({ ownerUserId: 'u1', transactions: txs });
+    expect(result.willImport).toBe(PREVIEW_ROW_LIMIT + 5);
+    expect(result.rows).toHaveLength(PREVIEW_ROW_LIMIT);
+    expect(result.rowsTruncated).toBe(true);
+  });
+
+  it('counts anchor superseding independently for linked and cash accounts, and respects statementBalanceDate', async () => {
+    // Case 1: opening-balance anchors only (linked + cash) -> supersededByAnchorCount & warning
+    acctMock.findFirst.mockImplementation(async (args: any) => {
+      if (args?.where?.isCashAccount) return { id: 'cash-1', bankName: 'Cash', openingBalanceDate: new Date('2026-01-01') };
+      return { id: 'acc1', userId: 'u1', bankName: 'HDFC', openingBalanceDate: new Date('2026-01-01') };
+    });
+    const linkedCashPreAnchor = makeTx({
+      date: new Date('2025-12-15T00:00:00.000Z'),
+      description: 'ATM WDL',
+      amount: 500,
+      paymentMode: 'CASH' as any,
+    });
+    const r1 = await previewParsedStatement({ ownerUserId: 'u1', accountId: 'acc1', transactions: [linkedCashPreAnchor] });
+    expect(r1.supersededByAnchorCount).toBe(2);
+    expect(r1.rows[0].supersededByAnchor).toBe(true);
+    expect(r1.warnings.some((w) => /^2 rows dated on or before an account's opening-balance date/.test(w))).toBe(true);
+
+    // Case 2: unlinked CASH row pre-anchor -> supersededOnCash
+    const r2 = await previewParsedStatement({ ownerUserId: 'u1', transactions: [linkedCashPreAnchor] });
+    expect(r2.supersededByAnchorCount).toBe(1);
+    expect(r2.cashLegsToCreate).toBe(0);
+
+    // Case 3: statementBalanceDate set on both accounts -> emits kept-balance warnings and zeroes supersededByAnchorCount
+    acctMock.findFirst.mockImplementation(async (args: any) => {
+      if (args?.where?.isCashAccount) {
+        return {
+          id: 'cash-1',
+          bankName: 'Cash',
+          openingBalanceDate: new Date('2026-01-01'),
+          statementBalance: new Prisma.Decimal('1000.00'),
+          statementBalanceDate: new Date('2026-01-01'),
+        };
+      }
+      return {
+        id: 'acc1',
+        userId: 'u1',
+        bankName: 'HDFC',
+        openingBalanceDate: new Date('2026-01-01'),
+        statementBalance: new Prisma.Decimal('50000.00'),
+        statementBalanceDate: new Date('2026-01-01'),
+      };
+    });
+    const r3 = await previewParsedStatement({ ownerUserId: 'u1', accountId: 'acc1', transactions: [linkedCashPreAnchor] });
+    expect(r3.supersededByAnchorCount).toBe(0);
+    expect(r3.rows[0].supersededByAnchor).toBe(false);
+    expect(r3.warnings.filter((w) => /stays at the/.test(w))).toHaveLength(2);
+    expect(r3.warnings.some((w) => /excluded from the balance calculation/.test(w))).toBe(false);
+
+    // Case 4: unlinked CASH row hitting cash account's statementBalanceDate
+    const r4 = await previewParsedStatement({ ownerUserId: 'u1', transactions: [linkedCashPreAnchor] });
+    expect(r4.supersededByAnchorCount).toBe(0);
+    expect(r4.rows[0].supersededByAnchor).toBe(false);
+    expect(r4.warnings.filter((w) => /stays at the/.test(w))).toHaveLength(1);
+  });
+
+  it('rejects unowned or cash bankAccountId on preview with zero writes', async () => {
+    acctMock.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      previewParsedStatement({ ownerUserId: 'u1', accountId: 'missing', transactions: [makeTx()] }),
+    ).rejects.toThrow(AppError);
+
+    acctMock.findFirst.mockResolvedValueOnce({ id: 'cash-1', userId: 'u1', isCashAccount: true });
+    await expect(
+      previewParsedStatement({ ownerUserId: 'u1', accountId: 'cash-1', transactions: [makeTx()] }),
+    ).rejects.toThrow('Cannot import a bank statement into the cash account');
+  });
+
+  it('returns null dateRange when all rows are duplicates', async () => {
+    const dup = makeTx();
+    const hash = makeImportHash(dup.date, dup.amount, dup.type, dup.description, 'u1');
+    txMock.findMany.mockResolvedValueOnce([{ importHash: hash }]).mockResolvedValueOnce([]);
+    const result = await previewParsedStatement({ ownerUserId: 'u1', transactions: [dup] });
+    expect(result.willImport).toBe(0);
+    expect(result.duplicatesSkipped).toBe(1);
+    expect(result.dateRange).toBeNull();
+    expect(result.statementEnd).toEqual(dup.date);
   });
 });

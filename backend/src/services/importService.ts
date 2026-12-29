@@ -151,26 +151,38 @@ function parseUTCDateFromDayMonthYear(day: string, monthAbbrev: string, year: st
   return isNaN(date.getTime()) ? null : date;
 }
 
+const EXPLICIT_ISO_DATE_RE = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/;
+const EXPLICIT_DMY_DATE_RE = /^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/;
+const EXPLICIT_MONTH_NAME_DATE_RE = /^(\d{1,2})[-/\s]([A-Za-z]{3})[-/\s](\d{2}|\d{4})$/;
+
+function isExplicitBankDate(value: string): boolean {
+  const dateStr = value.trim();
+  return EXPLICIT_ISO_DATE_RE.test(dateStr)
+    || EXPLICIT_DMY_DATE_RE.test(dateStr)
+    || EXPLICIT_MONTH_NAME_DATE_RE.test(dateStr);
+}
+
 function parseBankDate(value: string): Date | null {
   const dateStr = value.trim();
   if (!dateStr) return null;
 
-  let match = dateStr.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  let match = dateStr.match(EXPLICIT_ISO_DATE_RE);
   if (match) {
     const date = new Date(`${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`);
     return isNaN(date.getTime()) ? null : date;
   }
 
-  match = dateStr.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
+  match = dateStr.match(EXPLICIT_DMY_DATE_RE);
   if (match) {
     const year = match[3].length === 2 ? `20${match[3]}` : match[3];
     const date = new Date(`${year}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}`);
     return isNaN(date.getTime()) ? null : date;
   }
 
-  match = dateStr.match(/^(\d{1,2})[-\s]([A-Za-z]{3})[-\s](\d{4})$/);
+  match = dateStr.match(EXPLICIT_MONTH_NAME_DATE_RE);
   if (match) {
-    return parseUTCDateFromDayMonthYear(match[1], match[2], match[3]);
+    const year = match[3].length === 2 ? `20${match[3]}` : match[3];
+    return parseUTCDateFromDayMonthYear(match[1], match[2], year);
   }
 
   const date = new Date(dateStr);
@@ -455,14 +467,58 @@ function parseKotak(rows: string[][]): ParseResult {
 
 // ─── Bank Auto-Detection ──────────────────────────────────────────────────────
 
-function detectBank(header: string): string | null {
-  const h = header.toLowerCase();
-  if (h.includes('hdfc')) return 'HDFC';
-  if (h.includes('state bank') || h.includes('sbi')) return 'SBI';
-  if (h.includes('icici')) return 'ICICI';
-  if (h.includes('axis')) return 'AXIS';
-  if (h.includes('kotak')) return 'KOTAK';
-  return null;
+/**
+ * Boundary-aware patterns for issuing-bank detection.
+ * Negative lookbehind `(?<![@\w])` rejects counterparty UPI handles (`@okhdfcbank`,
+ * `@okicici`, `@oksbi`); trailing `\b` rejects counterparty IFSC codes (`HDFC0001234`,
+ * `ICIC0001234`, `SBIN0001234`); AXIS requires `axis bank`/`axisbank` so English words
+ * like "Axis Tower" in an address never override the real bank header.
+ */
+const BANK_DETECT_PATTERNS: Array<{ bank: string; pattern: RegExp }> = [
+  { bank: 'HDFC', pattern: /(?<![@\w])(?:hdfc\s*bank|hdfcbank|hdfc\b)/i },
+  { bank: 'SBI', pattern: /(?<![@\w])(?:state\s+bank(?:\s+of\s+india)?|sbi\.co(?:\.in)?|sbi\b)/i },
+  { bank: 'ICICI', pattern: /(?<![@\w])(?:icici\s*bank|icicibank|icici\b)/i },
+  { bank: 'AXIS', pattern: /(?<![@\w])(?:axis\s*bank|axisbank)/i },
+  { bank: 'KOTAK', pattern: /(?<![@\w])(?:kotak\s+mahindra|kotak\s*bank|kotak\b)/i },
+];
+
+function findEarliestBankMatch(text: string): string | null {
+  let bestBank: string | null = null;
+  let bestIndex = Infinity;
+  for (const { bank, pattern } of BANK_DETECT_PATTERNS) {
+    const match = pattern.exec(text);
+    if (match && match.index < bestIndex) {
+      bestIndex = match.index;
+      bestBank = bank;
+    }
+  }
+  return bestBank;
+}
+
+const CSV_DATE_COL_RE = /\b(?:txn\s*date|transaction\s*date|tran\s*date|value\s*date)\b|^date$/i;
+const CSV_TABLE_COL_RE = /\b(?:narration|description|remarks?|particulars|debit|credit|withdrawal|deposit|amount|balance)\b/i;
+
+function isCsvTransactionHeaderRow(row: string[]): boolean {
+  return row.some((c) => CSV_DATE_COL_RE.test(c.trim()))
+    && row.some((c) => CSV_TABLE_COL_RE.test(c.trim()));
+}
+
+function isCsvDatedDataRow(row: string[]): boolean {
+  if (isExplicitBankDate(row[0])) return true;
+  return row.length > 1 && /^\d{1,6}$/.test(row[0].trim()) && isExplicitBankDate(row[1]);
+}
+
+function detectBank(rows: string[][]): string | null {
+  const preamble: string[] = [];
+  const limit = Math.min(rows.length, 25);
+  for (let i = 0; i < limit; i++) {
+    const row = rows[i];
+    if (isCsvTransactionHeaderRow(row) || isCsvDatedDataRow(row)) {
+      break;
+    }
+    preamble.push(row.join(' '));
+  }
+  return findEarliestBankMatch(preamble.join('\n'));
 }
 
 // ─── Main Parse Function ──────────────────────────────────────────────────────
@@ -494,9 +550,8 @@ export function parseCSV(buffer: Buffer, bankHint?: string): ParseResult {
     return { transactions: [], errors: [{ row: 0, message: 'Empty file', raw: '' }], warnings: [], bank: 'UNKNOWN' };
   }
 
-  // Detect bank from first few rows
-  const headerText = rows.slice(0, 5).map((r) => r.join(' ')).join(' ');
-  const detectedBank = bankHint?.toUpperCase() || detectBank(headerText);
+  // Detect bank from preamble rows before the transaction table starts
+  const detectedBank = bankHint?.toUpperCase() || detectBank(rows);
 
   switch (detectedBank) {
     case 'HDFC': return withInferredPaymentModes(parseHDFC(rows));
@@ -566,14 +621,24 @@ function parsePDFDate(dateStr: string): Date | null {
   return null;
 }
 
+const PDF_DATE_RANGE_LINE_RE = /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\s*(?:to|-|–)\s*\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b/i;
+
 function detectBankFromText(text: string): string {
-  const t = text.toLowerCase();
-  if (t.includes('hdfc')) return 'HDFC';
-  if (t.includes('state bank') || t.includes(' sbi ') || t.includes('sbi.co')) return 'SBI';
-  if (t.includes('icici')) return 'ICICI';
-  if (t.includes('axis bank') || t.includes('axisbank')) return 'AXIS';
-  if (t.includes('kotak')) return 'KOTAK';
-  return 'GENERIC';
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const headerLines: string[] = [];
+  const limit = Math.min(lines.length, 30);
+  for (let i = 0; i < limit; i++) {
+    const line = lines[i];
+    if (isDateLineStart(line)) {
+      // Skip leading print-timestamp lines and statement-period date-range lines
+      // ("01/04/2025 to 30/04/2025"); stop at the first real dated transaction line so
+      // counterparty IFSCs/UPI handles in remarks never override the issuing bank.
+      if (headerLines.length > 0 && !PDF_DATE_RANGE_LINE_RE.test(line)) break;
+      continue;
+    }
+    headerLines.push(line);
+  }
+  return findEarliestBankMatch(headerLines.join('\n')) ?? 'GENERIC';
 }
 
 function cleanDescription(raw: string): string {

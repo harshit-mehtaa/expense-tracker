@@ -37,6 +37,41 @@ export interface UndoImportResult {
   statementBalancesKept?: StatementBalanceKept[];
 }
 
+// Mirrors POST /api/transactions/import/preview (backend/src/routes/import.ts & statementImportService.ts).
+export type ImportPreviewRowStatus = 'new' | 'duplicate' | 'fuzzy_duplicate';
+
+export interface ImportPreviewRow {
+  date: string;
+  description: string;
+  amount: number;
+  type: 'INCOME' | 'EXPENSE';
+  paymentMode: string | null;
+  categoryId: string | null;
+  categorySource: 'rule' | 'memory' | null;
+  status: ImportPreviewRowStatus;
+  isCashTransfer: boolean;
+  supersededByAnchor: boolean;
+}
+
+export interface ImportPreviewResult {
+  bank: string;
+  total: number;
+  willImport: number;
+  duplicatesSkipped: number;
+  fuzzyDuplicatesSkipped: number;
+  cashLegsToCreate: number;
+  categorized: number;
+  rememberedCategories: number;
+  rememberedTags: number;
+  supersededByAnchorCount: number;
+  dateRange: { from: string; to: string } | null;
+  statementEnd: string | null;
+  parseErrors: Array<{ row: number; message: string; raw: string }>;
+  warnings: string[];
+  rows: ImportPreviewRow[];
+  rowsTruncated: boolean;
+}
+
 /**
  * One sentence per account whose statement balance a write kept. Several writes (a bulk
  * delete) can name one account more than once: the last answer has its newest balance.
@@ -65,6 +100,17 @@ export async function fetchRecentImports(): Promise<RecentImport[]> {
 
 export async function undoImport(importId: string): Promise<UndoImportResult> {
   const res = await api.post<{ data: UndoImportResult }>(`/transactions/import/${importId}/undo`);
+  return res.data.data;
+}
+
+export async function previewStatementImport(
+  formData: FormData,
+  targetUserId?: string,
+): Promise<ImportPreviewResult> {
+  const res = await api.post<{ data: ImportPreviewResult }>('/transactions/import/preview', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    params: targetUserId ? { targetUserId } : {},
+  });
   return res.data.data;
 }
 

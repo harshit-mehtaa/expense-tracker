@@ -1132,24 +1132,34 @@ describe('parseCSV — ICICI date-format matrix', () => {
     expect(r.errors[0].message).toBe('Invalid date');
   });
 
-  it('parses DD-MMM-YYYY (e.g. 01-Apr-2025)', () => {
+  it('parses DD-MMM-YYYY (e.g. 01-Apr-2025) as exact UTC midnight', () => {
     const r = iciciWithDate('01-Apr-2025');
     expect(r.errors).toHaveLength(0);
-    const d = r.transactions[0].date;
-    // Constructed via `new Date("1 Apr 2025")` → local midnight, so compare parts.
-    expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([2025, 3, 1]);
+    expect(r.transactions[0].date.toISOString()).toBe('2025-04-01T00:00:00.000Z');
   });
 
-  it('parses DD MMM YYYY with spaces instead of dashes', () => {
+  it('parses DD MMM YYYY with spaces instead of dashes as exact UTC midnight', () => {
     const r = iciciWithDate('15 Aug 2025');
     expect(r.errors).toHaveLength(0);
-    const d = r.transactions[0].date;
-    expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([2025, 7, 15]);
+    expect(r.transactions[0].date.toISOString()).toBe('2025-08-15T00:00:00.000Z');
   });
 
-  it('rejects a DD-MMM-YYYY-shaped date with a bogus month name', () => {
-    const r = iciciWithDate('01-Zzz-2025');
-    expect(r.errors[0].message).toBe('Invalid date');
+  it('parses DD/MMM/YYYY and 2-digit year DD[-/ ]MMM[-/ ]YY as exact UTC midnight', () => {
+    for (const [raw, expected] of [
+      ['01/Apr/2025', '2025-04-01T00:00:00.000Z'],
+      ['01-Apr-25', '2025-04-01T00:00:00.000Z'],
+      ['15 Aug 25', '2025-08-15T00:00:00.000Z'],
+      ['05/Dec/25', '2025-12-05T00:00:00.000Z'],
+    ] as const) {
+      const r = iciciWithDate(raw);
+      expect(r.errors, raw).toHaveLength(0);
+      expect(r.transactions[0].date.toISOString(), raw).toBe(expected);
+    }
+  });
+
+  it('rejects a DD-MMM-YYYY-shaped or DD/MMM/YY-shaped date with a bogus month name', () => {
+    expect(iciciWithDate('01-Zzz-2025').errors[0].message).toBe('Invalid date');
+    expect(iciciWithDate('01/Zzz/25').errors[0].message).toBe('Invalid date');
   });
 
   it('falls back to Date parsing for other recognizable formats', () => {
@@ -1951,5 +1961,102 @@ describe('parseCSV — delimiter-free quoted CSV linear-time guard (GHSA-2m3w-6m
     expect(result.bank).toBe('GENERIC');
     expect(result.transactions).toEqual([]);
     expect(elapsedMs).toBeLessThan(2000);
+  });
+});
+
+describe('bank auto-detection — header scoping & earliest-match disambiguation', () => {
+  let pdfParseMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    pdfParseMock = await getPdfParseMock();
+    vi.clearAllMocks();
+  });
+
+  it('does not mislabel an ICICI PDF as HDFC when a transaction remark mentions HDFC IFSC or UPI handle', async () => {
+    const text = [
+      'ICICI Bank - Account Statement of Account 001234567890',
+      '01/04/25 NEFT HDFC0001234 UPI/FRIEND/user@okhdfcbank 500.00 9,500.00',
+    ].join('\n');
+    pdfParseMock.mockResolvedValue({ text, numpages: 1, numrender: 1, info: {}, metadata: {}, version: '1.0' });
+    const result = await parsePDF(Buffer.from('fake'));
+    expect(result.bank).toBe('ICICI');
+  });
+
+  it('handles browser Print-to-PDF exports that begin with a leading timestamp line before the bank title', async () => {
+    const text = [
+      '01/05/2025, 10:15 AM Print Statement',
+      'Kotak Mahindra Bank - Account Statement 00998877',
+      '01-04-2025 UPI/RENT/landlord@okhdfcbank 15,000.00 85,000.00',
+    ].join('\n');
+    pdfParseMock.mockResolvedValue({ text, numpages: 1, numrender: 1, info: {}, metadata: {}, version: '1.0' });
+    const result = await parsePDF(Buffer.from('fake'));
+    expect(result.bank).toBe('KOTAK');
+  });
+
+  it('picks the earliest bank mentioned in the header and ignores bare "Axis" in street addresses', async () => {
+    const text = [
+      'Branch Address: 4th Floor, Axis Tower, MG Road',
+      'State Bank of India - Account Statement (migrated from HDFC)',
+      '01 Apr 2025 SALARY CREDIT 50,000.00 1,50,000.00',
+    ].join('\n');
+    pdfParseMock.mockResolvedValue({ text, numpages: 1, numrender: 1, info: {}, metadata: {}, version: '1.0' });
+    const result = await parsePDF(Buffer.from('fake'));
+    expect(result.bank).toBe('SBI');
+  });
+
+  it('does not route a headerless/1-row-header CSV to HDFC just because row 2 remarks mention HDFC', () => {
+    const csv = [
+      'Transaction Date,Value Date,Description,Ref,Debit,Credit,Balance',
+      '01/04/2025,01/04/2025,NEFT/HDFC0001234/FRIEND@okhdfcbank,REF1,500.00,,9500.00',
+    ].join('\n');
+    const result = parseCSV(Buffer.from(csv));
+    expect(result.bank).toBe('GENERIC');
+    expect(result.transactions).toHaveLength(1);
+    expect(result.transactions[0].amount).toBe(500);
+  });
+
+  it('scans past metadata preamble rows like "Account 1234", "Page 1", and "Date,01/04/2025" in CSVs', () => {
+    const csv = [
+      'Page 1',
+      'Account 1234',
+      'Date,01/04/2025',
+      'ICICI Bank Statement',
+      'Transaction Date,Value Date,Transaction Remarks,Cheque Number,Withdrawal Amount (INR),Deposit Amount (INR),Balance (INR)',
+      '01/04/2025,01/04/2025,UPI/FRIEND/user@okhdfcbank,REF1,250.00,,9750.00',
+    ].join('\n');
+    const result = parseCSV(Buffer.from(csv));
+    expect(result.bank).toBe('ICICI');
+    expect(result.transactions).toHaveLength(1);
+    expect(result.transactions[0].amount).toBe(250);
+  });
+
+  it('stops CSV preamble scanning at the first explicitly dated row even without a column header row', () => {
+    const csv = [
+      '01/04/2025,NEFT HDFC BANK TRANSFER,REF1,01/04/2025,500.00,,9500.00',
+    ].join('\n');
+    const result = parseCSV(Buffer.from(csv));
+    expect(result.bank).toBe('GENERIC');
+  });
+
+  it('handles serial-numbered CSVs with parenthesized date headers and skips PDF date-range header lines', async () => {
+    const csvWithHeader = [
+      'S.No.,Transaction Date (DD/MM/YYYY),Transaction Remarks,Withdrawal Amount,Deposit Amount,Balance',
+      '1,01/04/2025,NEFT HDFC BANK TRANSFER,500.00,,9500.00',
+    ].join('\n');
+    expect(parseCSV(Buffer.from(csvWithHeader)).bank).toBe('GENERIC');
+
+    const csvNoHeader = [
+      '1,01/04/2025,NEFT HDFC BANK TRANSFER,500.00,,9500.00',
+    ].join('\n');
+    expect(parseCSV(Buffer.from(csvNoHeader)).bank).toBe('GENERIC');
+
+    const pdfText = [
+      'Account Statement',
+      '01/04/2025 to 30/04/2025',
+      'ICICI Bank Limited',
+      '02/04/25 NEFT HDFC0001234 500.00 9,500.00',
+    ].join('\n');
+    pdfParseMock.mockResolvedValue({ text: pdfText, numpages: 1, numrender: 1, info: {}, metadata: {}, version: '1.0' });
+    expect((await parsePDF(Buffer.from('fake'))).bank).toBe('ICICI');
   });
 });
