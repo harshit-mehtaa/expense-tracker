@@ -420,7 +420,7 @@ export function describeLinkLoanResult(result: LinkLoanResult, loanName: string)
   const { skipped } = result;
   const reasons = [
     skipped.alreadyLinked > 0 && `${plural(skipped.alreadyLinked, 'is', 'are')} already linked to it`,
-    skipped.notEligible > 0 && `${plural(skipped.notEligible, 'is not a plain expense', 'are not plain expenses')} (income, a transfer, a SIP, a premium or a refund)`,
+    skipped.notEligible > 0 && `${plural(skipped.notEligible, 'is not a plain expense', 'are not plain expenses')} (income, a transfer, a SIP, a premium, a subscription or a refund)`,
     skipped.prepayment > 0 && `${plural(skipped.prepayment, 'pays', 'pay')} a prepayment on another loan`,
     skipped.linkedElsewhere > 0 && `${plural(skipped.linkedElsewhere, 'is', 'are')} linked to another loan (change those one at a time)`,
     skipped.loanNotOwned > 0 && `${plural(skipped.loanNotOwned, 'belongs', 'belong')} to a member who doesn't hold this loan`,

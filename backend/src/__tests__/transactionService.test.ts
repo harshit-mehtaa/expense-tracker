@@ -717,6 +717,12 @@ describe('getTransferCounterpartCandidates', () => {
       .rejects.toThrow(/already marked as a transfer/i);
   });
 
+  it('rejects a subscription-linked transaction', async () => {
+    txMock.findUnique.mockResolvedValue({ ...CANDIDATE_SOURCE, subscriptionId: 'sub-1' });
+    await expect(getTransferCounterpartCandidates('tx-debit', 'u1', 'MEMBER', 'acct-dest'))
+      .rejects.toThrow(/Subscription-linked transactions cannot be converted to transfers/i);
+  });
+
   it('rejects a transaction that is neither INCOME nor EXPENSE', async () => {
     txMock.findUnique.mockResolvedValue({ ...CANDIDATE_SOURCE, type: 'TRANSFER' });
     await expect(getTransferCounterpartCandidates('tx-debit', 'u1', 'MEMBER', 'acct-dest'))
@@ -845,6 +851,15 @@ describe('createTransaction — INCOME/EXPENSE', () => {
     await expect(
       createTransaction('u1', { ...BASE_DATA, loanId: 'loan-1', insurancePolicyId: 'pol-1' }),
     ).rejects.toThrow(/either a loan or an insurance policy/i);
+  });
+
+  it('rejects linking subscriptionId alongside loanId or insurancePolicyId', async () => {
+    await expect(
+      createTransaction('u1', { ...BASE_DATA, subscriptionId: 'sub-1', loanId: 'loan-1' }),
+    ).rejects.toThrow(/Subscription-linked transactions cannot also be linked to a loan or an insurance policy/i);
+    await expect(
+      createTransaction('u1', { ...BASE_DATA, subscriptionId: 'sub-1', insurancePolicyId: 'pol-1' }),
+    ).rejects.toThrow(/Subscription-linked transactions cannot also be linked to a loan or an insurance policy/i);
   });
 
   it('links an INCOME transaction to the expense it refunds', async () => {
@@ -1893,6 +1908,12 @@ describe('convertTransactionToSIP', () => {
       .rejects.toThrow(/Policy-linked transactions cannot be marked as SIP/i);
   });
 
+  it('rejects subscription-linked transactions', async () => {
+    txMock.findUnique.mockResolvedValue({ ...ELIGIBLE_EXPENSE, subscriptionId: 'sub-1' });
+    await expect(convertTransactionToSIP('tx-1', 'u1', 'MEMBER', { sipId: 'sip-1' }))
+      .rejects.toThrow(/Subscription-linked transactions cannot be marked as SIP/i);
+  });
+
   it('rejects refund transactions', async () => {
     txMock.findUnique.mockResolvedValue({ ...ELIGIBLE_EXPENSE, refundForTransactionId: 'expense-1' });
     await expect(convertTransactionToSIP('tx-1', 'u1', 'MEMBER', { sipId: 'sip-1' }))
@@ -1991,6 +2012,19 @@ describe('updateTransactionSIPLink', () => {
     });
 
     await expect(updateTransactionSIPLink('tx-1', 'u1', 'MEMBER', { sipId: 'sip-1' })).rejects.toThrow(/not marked as SIP/i);
+  });
+
+  it('rejects subscription-linked transactions', async () => {
+    txMock.findUnique.mockResolvedValue({
+      ...MOCK_TX,
+      transferPairId: null,
+      sipId: 'sip-old',
+      sipTransactionId: null,
+      subscriptionId: 'sub-1',
+    });
+
+    await expect(updateTransactionSIPLink('tx-1', 'u1', 'MEMBER', { sipId: 'sip-1' }))
+      .rejects.toThrow(/Subscription-linked transactions cannot be linked to SIP/i);
   });
 
   const SIP_LINKED = { ...MOCK_TX, type: 'EXPENSE', transferPairId: null, sipId: 'sip-old', sipTransactionId: null };
@@ -2198,6 +2232,12 @@ describe('updateTransactionInsurancePolicyLink', () => {
     txMock.count.mockResolvedValue(1);
     await expect(updateTransactionInsurancePolicyLink('tx-1', 'u1', 'MEMBER', { insurancePolicyId: 'pol-1' }))
       .rejects.toThrow(/Transactions with refunds cannot be linked to an insurance policy/i);
+  });
+
+  it('rejects subscription-linked transactions', async () => {
+    txMock.findUnique.mockResolvedValue({ ...POLICY_ELIGIBLE, subscriptionId: 'sub-1' });
+    await expect(updateTransactionInsurancePolicyLink('tx-1', 'u1', 'MEMBER', { insurancePolicyId: 'pol-1' }))
+      .rejects.toThrow(/Subscription-linked transactions cannot be linked to an insurance policy/i);
   });
 
   it('rejects an unknown policy', async () => {
@@ -3791,6 +3831,7 @@ describe('updateTransactionLoanLink', () => {
     ['a SIP debit', { sipId: 'sip-1' }, /SIP transactions/],
     ['a SIP allocation', { sipTransactionId: 'st-1' }, /SIP transactions/],
     ['a premium', { insurancePolicyId: 'pol-1' }, /Policy-linked/],
+    ['a subscription charge', { subscriptionId: 'sub-1' }, /Subscription-linked/],
     ['a refund', { refundForTransactionId: 'tx-0', type: 'INCOME' }, /Refund transactions/],
     ['income', { type: 'INCOME' }, /Only outgoing expense/],
   ])('refuses %s', async (_label, patch, message) => {
@@ -3899,9 +3940,14 @@ describe('linkTransactionsToLoan (bulk)', () => {
   });
 
   it('writes nothing when no row is eligible', async () => {
-    txMock.findMany.mockResolvedValueOnce([row('income', { type: 'INCOME' })]).mockResolvedValueOnce([]);
-    const result = await linkTransactionsToLoan(['income'], 'loan-1', 'u1', 'MEMBER');
+    txMock.findMany.mockResolvedValueOnce([
+      row('income', { type: 'INCOME' }),
+      row('sub-charge', { subscriptionId: 'sub-1' }),
+    ]).mockResolvedValueOnce([]);
+    const result = await linkTransactionsToLoan(['income', 'sub-charge'], 'loan-1', 'u1', 'MEMBER');
     expect(result.linked).toBe(0);
+    expect(result.skipped.notEligible).toBe(2);
+    expect(txMock.findMany.mock.calls[0][0].select).toMatchObject({ subscriptionId: true });
     expect(txMock.updateMany).not.toHaveBeenCalled();
   });
 

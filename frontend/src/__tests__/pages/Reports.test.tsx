@@ -532,8 +532,38 @@ describe('Reports page — deep links', () => {
     await ready();
     const budgetRegion = screen.getByRole('region', { name: 'Spending vs budget, running total' });
     expect(await within(budgetRegion).findByText('Failed to load spending vs budget')).toBeInTheDocument();
+    const retryBtn = within(budgetRegion).getByRole('button', { name: 'Retry' });
+    expect(retryBtn).toHaveAccessibleDescription('Failed to load spending vs budget');
     failBudgets = false;
-    await user.click(within(budgetRegion).getByRole('button', { name: 'Retry' }));
+    await user.click(retryBtn);
     await waitFor(() => expect(within(budgetRegion).queryByText('Failed to load spending vs budget')).toBeNull());
+  });
+
+  it('shows inline error + Retry when the Compare with FY fails to load and recovers on Retry', async () => {
+    const user = userEvent.setup();
+    const prev = listFYOptions(5).find((fy) => fy !== FY)!;
+    let failCompare = true;
+    renderPage(<ReportsPage />, {
+      route: '/reports',
+      handlers: [
+        http.get(url('/reports/profit-and-loss'), ({ request }) => {
+          const fy = new URL(request.url).searchParams.get('fy');
+          if (fy === prev && failCompare) return HttpResponse.json({ message: 'compare down' }, { status: 500 });
+          return HttpResponse.json({ data: PNL });
+        }),
+        ...reportHandlers(),
+      ],
+    });
+    await ready();
+    await user.selectOptions(screen.getByRole('combobox', { name: /compare with/i }), prev);
+    const expectedMsg = `Failed to load FY ${prev.replace('-', '–')} for comparison.`;
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(expectedMsg);
+    const retryBtn = within(alert).getByRole('button', { name: 'Retry' });
+    expect(retryBtn).toHaveAccessibleDescription(expectedMsg);
+    failCompare = false;
+    await user.click(retryBtn);
+    expect(await screen.findAllByText(new RegExp(`FY ${prev.replace('-', '–')}:`))).toHaveLength(2);
+    expect(screen.queryByText(expectedMsg)).toBeNull();
   });
 });

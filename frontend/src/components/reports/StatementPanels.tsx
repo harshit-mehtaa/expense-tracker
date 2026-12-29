@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { StatTile } from '@/components/shared/StatTile';
@@ -44,12 +45,14 @@ const GOLD_TYPE_LABELS: Record<string, string> = {
 
 /** Shown while a statement loads or when it fails, with a retry. */
 function PanelState({ error, onRetry, what }: { error: boolean; onRetry: () => void; what: string }) {
+  const msgId = useId();
   return error ? (
     <div role="alert" className="rounded-2xl border border-danger/30 bg-danger/5 p-6 text-center space-y-3">
-      <p className="text-sm font-medium text-danger-ink">Could not load {what}</p>
+      <p id={msgId} className="text-sm font-medium text-danger-ink">Could not load {what}</p>
       <button
         type="button"
         onClick={onRetry}
+        aria-describedby={msgId}
         className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
       >
         Retry

@@ -156,7 +156,7 @@ function AdminHome() {
   const { data: budgetActuals, isError: budgetsError, refetch: refetchBudgets } = useBudgetsVsActuals(selectedFY, viewUserId);
 
   // What the family owns, by class, for the net-worth bar. Shared with Reports' Net worth tab.
-  const { data: statement } = useQuery({
+  const { data: statement, isError: statementError, refetch: refetchStatement } = useQuery({
     queryKey: ['report-networth', viewUserId],
     queryFn: () => fetchNetWorthStatement(isAdmin ? viewUserId : undefined),
   });
@@ -227,9 +227,9 @@ function AdminHome() {
     : null;
   // Without the member list every part would land under Others: show none rather than that.
   const spentBy = isViewingFamilyWide && !isMembersError ? budgetedSpendBy(budgetActuals ?? [], members) : null;
-  const owed = owedLines(loans ?? [], {
-    debt: Number(statement?.creditCardDebt ?? 0),
-    count: Array.isArray(statement?.creditCardAccounts) ? statement.creditCardAccounts.length : 0,
+  const owed = owedLines(loansError ? [] : (loans ?? []), {
+    debt: statementError ? 0 : Number(statement?.creditCardDebt ?? 0),
+    count: statementError ? 0 : (Array.isArray(statement?.creditCardAccounts) ? statement.creditCardAccounts.length : 0),
   });
 
   const netWorth = summary?.netWorth ?? 0;
@@ -262,6 +262,8 @@ function AdminHome() {
             trend={trend}
             isError={summaryError}
             onRetry={() => { void refetchSummary(); }}
+            statementError={statementError}
+            onRetryStatement={() => { void refetchStatement(); }}
             loansError={loansError}
             onRetryLoans={() => { void refetchLoans(); }}
           />

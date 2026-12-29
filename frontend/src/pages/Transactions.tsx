@@ -2033,11 +2033,11 @@ export default function TransactionsPage() {
     && (tx.type === 'EXPENSE' || tx.type === 'INCOME');
   const canConvertToSIP = (tx: Transaction) =>
     canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !tx.insurancePolicyId
-    && !tx.advanceTaxFy && !assetLinkOf(tx) && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
+    && !tx.subscriptionId && !tx.advanceTaxFy && !assetLinkOf(tx) && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
   const canManageSIPLink = (tx: Transaction) =>
-    canEdit(tx) && !tx.transferPairId && !!(tx.sipId || tx.sipTransactionId) && tx.type === 'EXPENSE';
+    canEdit(tx) && !tx.transferPairId && !tx.subscriptionId && !!(tx.sipId || tx.sipTransactionId) && tx.type === 'EXPENSE';
   const canManagePolicyLink = (tx: Transaction) =>
-    canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !tx.advanceTaxFy && !assetLinkOf(tx)
+    canEdit(tx) && !tx.isPrepaymentPayment && !tx.transferPairId && !tx.sipId && !tx.sipTransactionId && !tx.subscriptionId && !tx.advanceTaxFy && !assetLinkOf(tx)
     && (tx.refundedAmount ?? 0) === 0 && tx.type === 'EXPENSE';
   const canManageLoanLink = (tx: Transaction) =>
     canManagePolicyLink(tx) && !tx.insurancePolicyId && !tx.refundForTransactionId;

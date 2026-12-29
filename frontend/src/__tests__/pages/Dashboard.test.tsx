@@ -1327,4 +1327,45 @@ describe('Dashboard page — card error states and retry', () => {
     await waitFor(() => expect(within(myNw).getByText('₹1,50,000')).toBeInTheDocument());
     await waitFor(() => expect(within(upcoming).getByText('Nothing due in the next 30 days.')).toBeInTheDocument());
   });
+
+  it('AdminHome surfaces asset breakdown error + Retry when net-worth statement fails, independently of loans', async () => {
+    const user = userEvent.setup();
+    let failStatement = true;
+    let failLoans = true;
+    renderPage(<DashboardPage />, {
+      route: '/',
+      handlers: [
+        http.get(url('/reports/net-worth-statement'), () => (failStatement
+          ? HttpResponse.json({ message: 'statement down' }, { status: 500 })
+          : HttpResponse.json({ data: STATEMENT }))),
+        http.get(url('/loans'), () => (failLoans
+          ? HttpResponse.json({ message: 'loans down' }, { status: 500 })
+          : HttpResponse.json({ data: [] }))),
+        ...dashboardHandlers(),
+      ],
+    });
+    await settled();
+    const nw = await card('Family net worth');
+    expect(within(nw).getByText('Unable to load asset breakdown.')).toBeInTheDocument();
+    expect(within(nw).getByText('Unable to load loan breakdown.')).toBeInTheDocument();
+    expect(within(nw).queryByRole('list', { name: 'Assets by class' })).toBeNull();
+    expect(within(nw).queryByText('No liabilities.')).toBeNull();
+
+    const retryButtons = within(nw).getAllByRole('button', { name: 'Retry' });
+    expect(retryButtons).toHaveLength(2);
+    expect(retryButtons[0]).toHaveAccessibleDescription('Unable to load asset breakdown.');
+    expect(retryButtons[1]).toHaveAccessibleDescription('Unable to load loan breakdown.');
+
+    // Recover loans while statement still fails: must still NOT falsely claim "No liabilities."
+    failLoans = false;
+    await user.click(retryButtons[1]);
+    await waitFor(() => expect(within(nw).queryByText('Unable to load loan breakdown.')).toBeNull());
+    expect(within(nw).queryByText('No liabilities.')).toBeNull();
+
+    // Recover statement: asset breakdown and credit-card debt appear.
+    failStatement = false;
+    await user.click(within(nw).getByRole('button', { name: 'Retry' }));
+    expect(await within(nw).findByRole('list', { name: 'Assets by class' })).toBeInTheDocument();
+    expect(within(nw).queryByText('Unable to load asset breakdown.')).toBeNull();
+  });
 });

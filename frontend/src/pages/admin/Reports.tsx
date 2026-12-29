@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useState, useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, Download, FileSpreadsheet, FileText, Scale, Landmark, Wallet } from 'lucide-react';
@@ -103,7 +103,9 @@ export default function ReportsPage() {
     // FY select mid-use; only within one member's scope, so figures never cross members.
     placeholderData: keepPreviousFYOf(viewUserId),
   });
-  const { data: comparePnl } = useQuery({
+  const pnlErrorId = useId();
+  const compareErrorId = useId();
+  const { data: comparePnl, isError: isCompareError, refetch: refetchCompare } = useQuery({
     queryKey: ['profit-and-loss', effectiveCompareFY, viewUserId],
     queryFn: () => fetchProfitAndLoss(effectiveCompareFY, targetUserId),
     enabled: effectiveCompareFY !== '',
@@ -179,7 +181,7 @@ export default function ReportsPage() {
   const spending = totals?.totalExpense ?? 0;
   const saved = totals?.netSavings ?? 0;
   const monthsForAverage = Math.max(months, 1);
-  const compareTotals = comparePnl?.summary;
+  const compareTotals = isCompareError ? undefined : comparePnl?.summary;
   const compareNote = (value: number | undefined) => (effectiveCompareFY && value !== undefined
     ? <>{fyShortLabel(effectiveCompareFY)}: <Rupees amount={value} /></>
     : null);
@@ -263,15 +265,30 @@ export default function ReportsPage() {
 
       {isPnLError ? (
         <div role="alert" className="rounded-3xl border border-danger/30 bg-danger/5 p-8 text-center space-y-3">
-          <p className="text-sm font-medium text-danger-ink">Failed to load this year&apos;s income and spending</p>
+          <p id={pnlErrorId} className="text-sm font-medium text-danger-ink">Failed to load this year&apos;s income and spending</p>
           <p className="text-xs text-muted-foreground">Check that the backend is running and try again.</p>
-          <button type="button" onClick={() => refetchPnL()} className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+          <button type="button" onClick={() => refetchPnL()} aria-describedby={pnlErrorId} className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
             Retry
           </button>
         </div>
       ) : (
         // Last FY's figures stay up while a newly picked FY loads, dimmed and marked busy.
         <div aria-busy={isPnLStale || undefined} className={cn('space-y-5 transition-opacity', isPnLStale && 'opacity-50')}>
+          {effectiveCompareFY && isCompareError && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/30 bg-danger/5 px-4 py-3 text-sm">
+              <p id={compareErrorId} className="font-medium text-danger-ink">
+                Failed to load {fyShortLabel(effectiveCompareFY)} for comparison.
+              </p>
+              <button
+                type="button"
+                onClick={() => { void refetchCompare(); }}
+                aria-describedby={compareErrorId}
+                className="rounded-xl bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+              >
+                Retry
+              </button>
+            </div>
+          )}
           <section aria-label="Year at a glance" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6 [&>*]:min-w-0">
             <StatTile
               label="Income" value={<span className="text-success-ink">{compactRupees(income)}</span>}
@@ -574,11 +591,12 @@ export default function ReportsPage() {
 }
 
 function SectionRetry({ title, onRetry }: { title: string; onRetry: () => void }) {
+  const titleId = useId();
   return (
     <div role="alert" className="rounded-2xl border border-danger/30 bg-danger/5 p-6 text-center space-y-3">
-      <p className="text-sm font-medium text-danger-ink">{title}</p>
+      <p id={titleId} className="text-sm font-medium text-danger-ink">{title}</p>
       <p className="text-xs text-muted-foreground">Check that the backend is running and try again.</p>
-      <button type="button" onClick={onRetry} className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+      <button type="button" onClick={onRetry} aria-describedby={titleId} className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
         Retry
       </button>
     </div>

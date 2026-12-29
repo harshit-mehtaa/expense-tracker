@@ -112,7 +112,7 @@ function NetWorthTrendLine({ trend }: { trend: NetWorthTrend }) {
   );
 }
 
-export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, owed, trend, isError, onRetry, loansError, onRetryLoans }: {
+export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, owed, trend, isError, onRetry, statementError, onRetryStatement, loansError, onRetryLoans }: {
   title: string;
   netWorth: number;
   slices: AllocationSlice[];
@@ -122,6 +122,8 @@ export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, 
   trend: NetWorthTrend | undefined;
   isError?: boolean;
   onRetry?: () => void;
+  statementError?: boolean;
+  onRetryStatement?: () => void;
   loansError?: boolean;
   onRetryLoans?: () => void;
 }) {
@@ -149,7 +151,9 @@ export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, 
             <p className="mt-3 text-[13px] text-muted-foreground">No prior month data yet.</p>
           )}
 
-          {slices.length > 0 && (
+          {statementError ? (
+            <CardError message="Unable to load asset breakdown." onRetry={onRetryStatement} className="mt-6" />
+          ) : slices.length > 0 && (
             <div className="mt-7">
               <div
                 className="flex h-4 w-full gap-[3px]"
@@ -210,7 +214,7 @@ export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, 
               {loansError && (
                 <CardError message="Unable to load loan breakdown." onRetry={onRetryLoans} className="mt-2" />
               )}
-              {owed.length === 0 && !loansError && (
+              {owed.length === 0 && !loansError && !statementError && (
                 <p className="mt-2 text-[13px] text-muted-foreground">No liabilities.</p>
               )}
             </div>

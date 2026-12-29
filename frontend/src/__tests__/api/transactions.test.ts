@@ -231,7 +231,7 @@ describe('describeLinkLoanResult', () => {
     expect(d.title).toBe('Linked 12 transactions to HDFC Bank · skipped 8');
     expect(d.variant).toBe('warning');
     expect(d.description).toBe(
-      'Skipped: 2 are already linked to it; 1 is not a plain expense (income, a transfer, a SIP, a premium or a refund); '
+      'Skipped: 2 are already linked to it; 1 is not a plain expense (income, a transfer, a SIP, a premium, a subscription or a refund); '
       + '1 pays a prepayment on another loan; 1 is linked to another loan (change those one at a time); 2 belong to a member who doesn\'t hold this loan; 1 no longer exists.',
     );
   });
@@ -241,7 +241,7 @@ describe('describeLinkLoanResult', () => {
       linked: 0, skipped: { notFound: 2, alreadyLinked: 1, notEligible: 2, prepayment: 2, linkedElsewhere: 2, loanNotOwned: 1 },
     }, 'SBI');
     expect(d.description).toBe(
-      'Skipped: 1 is already linked to it; 2 are not plain expenses (income, a transfer, a SIP, a premium or a refund); '
+      'Skipped: 1 is already linked to it; 2 are not plain expenses (income, a transfer, a SIP, a premium, a subscription or a refund); '
       + '2 pay a prepayment on another loan; 2 are linked to another loan (change those one at a time); 1 belongs to a member who doesn\'t hold this loan; 2 no longer exist.',
     );
   });

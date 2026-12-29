@@ -4146,7 +4146,7 @@ describe('Transactions page — stat tiles', () => {
     expect(posted[1]).toEqual({ untrackedAccount: true });
   });
 
-  it('hides transfer conversion actions for subscription-linked transactions', async () => {
+  it('hides transfer, SIP, loan, and policy link actions for subscription-linked transactions', async () => {
     const user = userEvent.setup();
     const subTx = {
       ...TX,
@@ -4164,7 +4164,11 @@ describe('Transactions page — stat tiles', () => {
     });
 
     const pane = await openDetails(user, 'Netflix subscription charge');
+    expect(within(pane).getByRole('button', { name: /Link refund credit/i })).toBeInTheDocument();
     expect(within(pane).queryByRole('button', { name: /Transfer between my accounts/i })).toBeNull();
     expect(within(pane).queryByRole('button', { name: /Credit card payment/i })).toBeNull();
+    expect(within(pane).queryByRole('button', { name: /SIP investment/i })).toBeNull();
+    expect(within(pane).queryByRole('button', { name: /Loan EMI/i })).toBeNull();
+    expect(within(pane).queryByRole('button', { name: /Insurance premium/i })).toBeNull();
   });
 });
