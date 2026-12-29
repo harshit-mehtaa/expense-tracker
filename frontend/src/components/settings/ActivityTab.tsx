@@ -156,7 +156,7 @@ export function ActivityTab() {
           <h2 id={titleId} className="card-title">Activity</h2>
           <p className="text-xs text-muted-foreground">
             {isAdmin
-              ? 'Only admins see everyone’s activity · Members see their own'
+              ? "Only admins see everyone's activity · Members see their own"
               : 'You see what you did and what was done to your account'}
           </p>
         </div>
@@ -169,7 +169,7 @@ export function ActivityTab() {
         {log.isPending ? (
           <div className="py-10"><LoadingSpinner /></div>
         ) : log.isError ? (
-          <p role="alert" className="py-10 text-center text-sm text-danger-ink">Couldn’t load the activity log. Try again in a moment.</p>
+          <p role="alert" className="py-10 text-center text-sm text-danger-ink">Could not load activity log. Try again.</p>
         ) : log.data.rows.length === 0 ? (
           <div className="py-10 text-center">
             {active ? (
@@ -251,15 +251,15 @@ function FailedSignIns({ alerts, isAdmin }: { alerts: { total: number; accounts:
         <ul className="space-y-0.5">
           {alerts.accounts.map((a) => (
             <li key={a.userId ?? 'unknown'}>
-              {a.count} for {a.name ? `${a.name}’s account` : a.userId ? 'a removed account' : 'an account that does not exist'}, last on {formatDateTime(a.lastAt)}
+              {a.count} for {a.name ? `${a.name}'s account` : a.userId ? 'a removed account' : 'an account that does not exist'}, last on {formatDateTime(a.lastAt)}
             </li>
           ))}
         </ul>
         <p className="text-muted-foreground">
           Nobody is locked out.{' '}
           {isAdmin
-            ? 'If these weren’t the account’s owner, change that password.'
-            : 'If this wasn’t you, change your password in My settings.'}
+            ? "If these were not the account's owner, change that password."
+            : 'If this was not you, change your password in My settings.'}
         </p>
       </div>
     </section>

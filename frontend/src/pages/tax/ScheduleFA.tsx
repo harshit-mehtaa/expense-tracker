@@ -122,10 +122,10 @@ export default function ScheduleFA({ fy, viewUserId }: Props) {
     <div className="space-y-6">
       {/* Info banner */}
       <div className="bg-info/[0.08] border border-info/25 rounded-lg p-4 text-sm text-info-ink">
-        <p className="font-medium">Schedule FA — Foreign Asset Disclosure</p>
+        <p className="font-medium">Schedule FA · Foreign Asset Disclosure</p>
         <p className="mt-1">
           Residents must disclose foreign assets held at any time during the FY in Schedule FA of ITR-2.
-          This is a disclosure-only schedule — it does not affect your tax computation.
+          This is a disclosure-only schedule and does not affect your tax computation.
           Income from foreign assets (dividends, interest) should also be reported in Schedule OS or Schedule CG.
         </p>
       </div>
@@ -202,7 +202,7 @@ export default function ScheduleFA({ fy, viewUserId }: Props) {
               {errors.closingValueINR && <p className="text-danger-ink text-xs mt-1">{errors.closingValueINR.message}</p>}
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">Income Accrued (₹) — optional</label>
+              <label className="block text-sm font-medium mb-1">Income Accrued (₹, optional)</label>
               <input type="number" step="0.01" {...register('incomeAccruedINR')} className="input" placeholder="Dividends, interest, etc." />
             </div>
             <div className="md:col-span-2">

@@ -107,7 +107,7 @@ export function AddSubscriptionDialog({ viewUserId, monthlyNow, onClose }: {
     setSubmitted(true);
     if (Object.keys(errors).length === 0) save.mutate();
   };
-  const serverError = save.error ? ((save.error as any)?.response?.data?.message as string | undefined) ?? 'Couldn’t save it. Try again.' : undefined;
+  const serverError = save.error ? ((save.error as any)?.response?.data?.message as string | undefined) ?? 'Could not save subscription. Try again.' : undefined;
 
   return (
     <Dialog
@@ -161,7 +161,7 @@ export function AddSubscriptionDialog({ viewUserId, monthlyNow, onClose }: {
       <label className="flex items-start gap-2.5 text-sm">
         <input type="checkbox" className="mt-0.5 h-4 w-4" checked={trial} onChange={(e) => setTrial(e.target.checked)} aria-describedby="sub-trial-hint" />
         <span>
-          It’s a free trial
+          Free trial
           <span id="sub-trial-hint" className="block text-xs text-muted-foreground">Nothing is charged until the next charge. Reminders shows it the week before it turns paid</span>
         </span>
       </label>

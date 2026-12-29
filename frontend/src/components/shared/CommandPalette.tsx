@@ -77,7 +77,7 @@ export function CommandPalette({ open, onClose }: Props) {
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && draft) { e.preventDefault(); addDraft(); } }}
               aria-label="Search or quick add"
-              placeholder="Search, or type “450 swiggy dinner”"
+              placeholder='Search transactions or type "450 swiggy dinner"'
               className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
             {query ? (
@@ -103,7 +103,7 @@ export function CommandPalette({ open, onClose }: Props) {
                 <span className="block text-sm font-semibold truncate">
                   Add {draft.type === 'INCOME' ? 'income' : 'expense'} · {unmasked.formatINR(Number(draft.amount))}
                 </span>
-                <span className="block text-xs text-muted-foreground truncate">{draft.description}, choose the account and category next</span>
+                <span className="block text-xs text-muted-foreground truncate">{draft.description} · select account and category next</span>
               </span>
               <CornerDownLeft className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             </button>
@@ -119,7 +119,7 @@ export function CommandPalette({ open, onClose }: Props) {
             )}
             {!debouncedQuery && (
               <p className="px-4 py-8 text-sm text-center text-muted-foreground">
-                Search transactions, or add one: “450 swiggy dinner”, “+45000 freelance”
+                Search transactions, or quick-add (e.g. "450 swiggy dinner", "+45000 freelance")
               </p>
             )}
             {results.map((r) => (

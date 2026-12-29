@@ -108,7 +108,7 @@ export function AddInvestmentDialog({ targetUserId, ownerOptions, onClose }: {
     if (!positive(units)) errors.units = 'Enter the units you hold';
     if (!positive(invested)) errors.invested = 'Enter what you have put in';
     if (!boughtOn) errors.boughtOn = 'Pick the date';
-    else if (boughtOn > today) errors.boughtOn = 'Can’t be in the future';
+    else if (boughtOn > today) errors.boughtOn = 'Cannot be in the future';
     if (!positive(priceToday)) errors.priceToday = 'Enter the price of one unit today';
   }
   const shown = (k: string) => (submitted ? errors[k] : undefined);
@@ -170,7 +170,7 @@ export function AddInvestmentDialog({ targetUserId, ownerOptions, onClose }: {
     setSubmitted(true);
     if (Object.keys(errors).length === 0) save.mutate();
   };
-  const serverError = save.error ? ((save.error as any)?.response?.data?.message as string | undefined) ?? 'Couldn’t save it. Try again.' : undefined;
+  const serverError = save.error ? ((save.error as any)?.response?.data?.message as string | undefined) ?? 'Could not save investment. Try again.' : undefined;
 
   return (
     <Dialog
@@ -260,7 +260,7 @@ export function AddInvestmentDialog({ targetUserId, ownerOptions, onClose }: {
 
       {holding && (
         <div className="flex flex-col gap-3.5 border-t border-border pt-[18px]">
-          <p className="text-[15px] font-bold">{fund ? 'Already invested' : 'What you hold'}</p>
+          <p className="text-[15px] font-bold">{fund ? 'Existing holdings' : 'Holding details'}</p>
           <div className="grid gap-3.5 sm:grid-cols-2">
             <Field id="units" label={kind.startsWith('STOCKS') ? 'Shares held' : 'Units held'} required error={shown('units')}>
               <input id="units" inputMode="decimal" className={FIELD} placeholder="0.000" value={units} onChange={(e) => setUnits(e.target.value)} {...err('units')} />

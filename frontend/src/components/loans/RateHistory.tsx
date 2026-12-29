@@ -62,7 +62,7 @@ export function RateHistory({ loan }: { loan: Loan }) {
       <p className="text-[13px] font-semibold">Rate history</p>
       {points.length < 2 ? (
         <p className="mt-2 text-[13px] text-muted-foreground">
-          {loan.interestRate.toFixed(2)}% since the loan was taken. Record a rate change when the bank resets it.
+          {loan.interestRate.toFixed(2)}% since the loan was taken. Use Record rate change when the bank resets it.
         </p>
       ) : (
         <>

@@ -68,7 +68,7 @@ export function validateRuleInput(
   if (pattern.length > MAX_PATTERN_LENGTH) return `Pattern must be at most ${MAX_PATTERN_LENGTH} characters`;
   if (matchType === 'REGEX') {
     if (REGEX_LITERAL_WITH_FLAGS.test(pattern)) {
-      return 'Enter the pattern without the surrounding slashes and flags — matching is already case-insensitive';
+      return 'Enter the pattern without surrounding slashes and flags (matching is case-insensitive)';
     }
     let re: RegExp;
     try {

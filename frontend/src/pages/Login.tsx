@@ -44,8 +44,8 @@ function useDemoLogins() {
 
 /** The demo's two ways in: what each shows, for its button. */
 const DEMO_VIEWS: Array<{ key: keyof DemoLogins; label: string; hint: string }> = [
-  { key: 'admin', label: 'Demo as admin', hint: 'The whole family; switch between its members' },
-  { key: 'member', label: 'Demo as member', hint: 'One member\'s own money' },
+  { key: 'admin', label: 'Demo as admin', hint: 'Full family view with member switching' },
+  { key: 'member', label: 'Demo as member', hint: 'Single member view' },
 ];
 
 export default function LoginPage() {
@@ -97,7 +97,7 @@ export default function LoginPage() {
 
         <div data-card="" className="rounded-3xl border border-border bg-card p-7">
           <h1 className="font-display text-[24px] font-semibold tracking-[-0.015em]">Sign in</h1>
-          <p className="mt-1 text-[14px] text-muted-foreground">To the family’s Family Finance at {window.location.hostname}</p>
+          <p className="mt-1 text-[14px] text-muted-foreground">Family Finance at {window.location.hostname}</p>
 
           <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
             <div className="space-y-1.5">
@@ -151,9 +151,9 @@ export default function LoginPage() {
 
           {demo && (
             <div className="mt-5 rounded-2xl border border-dashed border-border bg-muted/40 px-4 py-3.5 text-[13px]">
-              <p className="font-medium text-foreground">Just looking? Try the demo.</p>
+              <p className="font-medium text-foreground">Demo mode</p>
               <p className="mt-0.5 text-muted-foreground">
-                A made-up family with a year of data, kept apart from this family&rsquo;s. It is read-only: you can look around but not change anything.
+                Explore a sample family with read-only data. Changes are disabled.
               </p>
               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                 {DEMO_VIEWS.flatMap((view) => {

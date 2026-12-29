@@ -21,10 +21,10 @@ const STEP_ICON: Record<WelcomeStepId, { icon: LucideIcon; tone: string }> = {
 
 /** What the dashboard will show, as the design's "Once you're set up" card lists it. */
 const PROMISES: Array<{ text: string; dot: string }> = [
-  { text: 'Net worth across every account', dot: 'bg-primary' },
-  { text: 'Where the month’s money went', dot: 'bg-warning' },
-  { text: 'Tax regime advice and deadlines', dot: 'bg-violet' },
-  { text: 'SIP returns, FD maturities, loan payoff', dot: 'bg-success' },
+  { text: 'Net worth across all accounts', dot: 'bg-primary' },
+  { text: 'Monthly spending breakdown', dot: 'bg-warning' },
+  { text: 'Tax regime comparison and deadlines', dot: 'bg-violet' },
+  { text: 'SIP returns, FD maturities, and loan schedules', dot: 'bg-success' },
 ];
 
 const SKELETON_BARS = [36, 50, 42, 64, 54, 72, 60, 82];
@@ -78,7 +78,7 @@ export function WelcomeHome({ accounts }: { accounts: WelcomeAccount[] }) {
         titleLabel={`Welcome to Family Finance${firstName ? `, ${firstName}` : ''}.`}
       >
         <div className="-mt-2 max-w-[520px] space-y-5">
-          <p className="text-[15px] text-muted-foreground">Nothing is here yet. Five short steps and your dashboard fills itself in.</p>
+          <p className="text-[15px] text-muted-foreground">Complete these steps to set up your dashboard.</p>
           <div>
             <p id="welcome-progress" className="mb-2 text-[13px] font-semibold">{doneCount} of {steps.length} done</p>
             <div
@@ -145,7 +145,7 @@ export function WelcomeHome({ accounts }: { accounts: WelcomeAccount[] }) {
         </ol>
 
         <section data-card="" aria-labelledby="welcome-later" className="rounded-3xl border border-border bg-card p-6 md:p-7">
-          <h2 id="welcome-later" className="card-title">Once you’re set up</h2>
+          <h2 id="welcome-later" className="card-title">Included on your dashboard</h2>
           {/* A sketch of the dashboard to come: decoration only. */}
           <div aria-hidden="true" className="mt-5 space-y-2.5">
             <div className="flex h-28 items-end gap-2 rounded-2xl border-2 border-dashed border-border-strong p-3">

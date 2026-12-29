@@ -381,7 +381,7 @@ describe('Nominees tab — whose and states', () => {
 
   it('says so when the list cannot load', async () => {
     open({ handlers: [http.get(url('/nominees'), () => HttpResponse.json({ message: 'boom' }, { status: 500 }))] });
-    expect(await screen.findByText(/couldn’t load nominees/i)).toBeInTheDocument();
+    expect(await screen.findByText(/could not load nominees/i)).toBeInTheDocument();
   });
 });
 
@@ -490,7 +490,7 @@ describe('Nominees tab — every kind and edge', () => {
     await user.click(within(await row(/bank & deposits/i, 'HDFC savings')).getByRole('button', { name: /edit nominee/i }));
     let dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: /clear/i }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Couldn’t clear it. Try again.');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not clear nominee. Try again.');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
     await user.click(within(screen.getByRole('region', { name: /wills/i })).getByRole('button', { name: /will for asha mehta/i }));

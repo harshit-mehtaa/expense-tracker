@@ -55,7 +55,7 @@ const advanceRank = (a: Advance) => (
 );
 
 /** "your" for the signed-in user, "Ravi's" for anyone else. */
-const possessive = (p: TaxPerson) => (p.isSelf ? 'your' : `${p.firstName}’s`);
+const possessive = (p: TaxPerson) => (p.isSelf ? 'your' : `${p.firstName}'s`);
 
 export default function OverviewTab() {
   const { selectedFY: fy } = useFY();
@@ -145,8 +145,8 @@ export default function OverviewTab() {
       </>}
       note={headline && (
         <p className="max-w-2xl text-[15px] text-muted-foreground">
-          Tax on salary, compared for each earner, with the old regime counting the deductions on record.
-          Estimates for planning — confirm with your CA before you file.
+          Salary tax comparison per earner using recorded deductions.
+          Estimates for planning; confirm with your CA before filing.
         </p>
       )}
     >
@@ -156,7 +156,7 @@ export default function OverviewTab() {
         </div>
       ) : !top && isError ? (
         <p role="alert" data-card="" className="rounded-3xl border border-border bg-card p-7 text-sm text-danger-ink">
-          Couldn’t load the tax figures. Try again in a moment.
+          Could not load tax figures. Try again.
         </p>
       ) : !top ? (
         <div data-card="" className="rounded-3xl border border-border bg-card">
@@ -185,7 +185,7 @@ export default function OverviewTab() {
               No salary on record for {nonEarners.map((p, i) => (
                 <span key={p.id}>
                   {i > 0 && (i === nonEarners.length - 1 ? ' and ' : ', ')}
-                  <button type="button" onClick={() => setEditing(p)} className="font-semibold text-primary-text hover:underline" aria-label={`Add ${p.firstName}’s tax profile`}>
+                  <button type="button" onClick={() => setEditing(p)} className="font-semibold text-primary-text hover:underline" aria-label={`Add ${p.firstName}'s tax profile`}>
                     {p.firstName}
                   </button>
                 </span>
@@ -209,7 +209,7 @@ export default function OverviewTab() {
 
       {editing && (
         <TaxDialog
-          title={editing.isSelf ? 'Your income & tax profile' : `${editing.firstName}’s income & tax profile`}
+          title={editing.isSelf ? 'Your income & tax profile' : `${editing.firstName}'s income & tax profile`}
           subtitle={fyShortLabel(fy, 'Tax year')}
           onClose={() => setEditing(null)}
         >
@@ -262,7 +262,7 @@ function RegimeCard({ earner, onEdit }: { earner: Earner; onEdit: () => void }) 
         {diff === 0
           ? <>Both regimes cost {person.isSelf ? 'you' : person.firstName} the same this year.</>
           : <>The {better === 'NEW' ? 'new' : 'old'} regime saves <Rupees amount={Math.abs(diff)} className="font-semibold text-success-ink" /> this year, with the deductions on record.</>}
-        {diff !== 0 && s.electedRegime !== better && <> {person.isSelf ? 'Your' : `${person.firstName}’s`} profile is set to the {s.electedRegime === 'NEW' ? 'new' : 'old'} regime.</>}
+        {diff !== 0 && s.electedRegime !== better && <> {person.isSelf ? 'Your' : `${person.firstName}'s`} profile is set to the {s.electedRegime === 'NEW' ? 'new' : 'old'} regime.</>}
       </p>
       <dl className="mt-4 border-t border-border pt-1">
         <KV k="TDS by employer or bank"><Rupees amount={tds} /></KV>
@@ -274,7 +274,7 @@ function RegimeCard({ earner, onEdit }: { earner: Earner; onEdit: () => void }) 
         onClick={onEdit}
         className="mt-auto self-start pt-3 text-[13px] font-semibold text-primary-text hover:underline"
       >
-        Edit {person.isSelf ? 'your' : `${person.firstName}’s`} tax profile
+        Edit {person.isSelf ? 'your' : `${person.firstName}'s`} tax profile
       </button>
     </section>
   );
@@ -303,7 +303,7 @@ function AdvanceTaxCard({ fy, advance, named, pending, saving, onMarkPaid, onSav
     <section data-card="" aria-labelledby={headingId} className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-6">
       <CardHead
         id={headingId}
-        title={named ? `${person.firstName}’s advance tax` : 'Advance tax'}
+        title={named ? `${person.firstName}'s advance tax` : 'Advance tax'}
         sub={<>
           {!hasSalary && source === 'salary' && plan.advancePaid > 0 ? (
             <>{rupees(plan.advancePaid)} advance tax on record, with no salary or expected tax entered yet.</>
@@ -313,7 +313,7 @@ function AdvanceTaxCard({ fy, advance, named, pending, saving, onMarkPaid, onSav
               {source === 'expected'
                 ? `Planned from the ${rupees(num(stored))} expected total tax on ${possessive(person)} profile.`
                 : plan.needed
-                  ? `Tax on ${possessive(person)} salary that TDS doesn’t cover, paid in four instalments.`
+                  ? `Tax on ${possessive(person)} salary not covered by TDS, paid in four instalments.`
                   : plan.partial
                     ? 'Tax on salary alone is under ₹10,000 beyond TDS.'
                     : plan.advancePaid > 0
@@ -397,7 +397,7 @@ function AdvanceTaxCard({ fy, advance, named, pending, saving, onMarkPaid, onSav
                   disabled={pending}
                   onClick={() => onMarkPaid(inst)}
                   aria-label={named
-                    ? `Mark ${person.firstName}’s ${dayMonth(inst.dueDate)} instalment paid`
+                    ? `Mark ${person.firstName}'s ${dayMonth(inst.dueDate)} instalment paid`
                     : `Mark ${dayMonth(inst.dueDate)} instalment paid`}
                 >
                   Mark paid
@@ -439,7 +439,7 @@ function MarkPaidDialog({ instalment, advance, pending, onClose, onSave }: {
   return (
     <TaxDialog
       title="Record advance tax paid"
-      subtitle={`${dayMonth(instalment.dueDate)} instalment · ${instalment.cumulativePct}% of the year’s advance tax`}
+      subtitle={`${dayMonth(instalment.dueDate)} instalment · ${instalment.cumulativePct}% of the year's advance tax`}
       onClose={onClose}
       className="max-w-md"
     >
@@ -465,7 +465,7 @@ function MarkPaidDialog({ instalment, advance, pending, onClose, onSave }: {
         <p className="text-sm text-muted-foreground">
           Adds to the {rupees(plan.advancePaid)} already on record for {person.isSelf ? 'you' : person.firstName}
           {valid && `, making ${rupees(plan.advancePaid + Math.round(value))}`}.
-          {advance.advanceTaxLinked > 0 && ` Includes ${rupees(advance.advanceTaxLinked)} from linked bank transactions — you can also link a bank debit directly from Transactions.`}
+          {advance.advanceTaxLinked > 0 && ` Includes ${rupees(advance.advanceTaxLinked)} from linked bank transactions. You can also link a debit directly from Transactions.`}
         </p>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
@@ -509,7 +509,7 @@ function DeductionsTracking({ earner, fy }: { earner: Earner; fy: string }) {
 
   return (
     <section data-card="" aria-labelledby="tax-tracking" className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-6">
-      <CardHead id="tax-tracking" title={`Deductions you’re tracking · ${person.firstName}`} sub="These count only under the old regime" />
+      <CardHead id="tax-tracking" title={`Tracked deductions · ${person.firstName}`} sub="These count only under the old regime" />
       <ul className="mt-5 grid gap-x-7 gap-y-5 sm:grid-cols-2">
         {items.map((it) => (
           <li key={it.key} className="min-w-0">
@@ -526,7 +526,7 @@ function DeductionsTracking({ earner, fy }: { earner: Earner; fy: string }) {
         <p className="mt-5 flex gap-2.5 rounded-2xl bg-muted/60 p-4 text-sm">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary-text" aria-hidden="true" />
           <span>
-            <strong>On the new regime, these don’t lower {possessive(person)} tax.</strong>{' '}
+            <strong>Under the new regime, these do not lower {possessive(person)} tax.</strong>{' '}
             They count only if {person.isSelf ? 'you switch' : `${person.firstName} switches`} to the old regime.
           </span>
         </p>
@@ -566,7 +566,7 @@ function FilingPack({ earner, named, itr2 }: { earner: Earner; named: boolean; i
       <CardHead
         id="tax-pack"
         title={`Filing pack for your CA${named ? ` · ${person.firstName}` : ''}`}
-        sub="What the app can see is ready to hand over"
+        sub="Available records ready for your CA"
         action={<span className="whitespace-nowrap text-sm text-muted-foreground">{readyCount} of {counted.length} ready</span>}
       />
       <ul className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -583,7 +583,7 @@ function FilingPack({ earner, named, itr2 }: { earner: Earner; named: boolean; i
                 ? <span className="block h-6 w-6 rounded-full border-2 border-border-strong" aria-hidden="true" />
                 : <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-xs font-bold" aria-hidden="true">–</span>}
             <p className="mt-3 text-sm font-semibold">
-              {it.title}<span className="sr-only"> — {PACK_LABEL[it.state]}</span>
+              {it.title}<span className="sr-only">: {PACK_LABEL[it.state]}</span>
             </p>
             <p className="mt-1 text-xs text-muted-foreground">{it.note}</p>
           </li>

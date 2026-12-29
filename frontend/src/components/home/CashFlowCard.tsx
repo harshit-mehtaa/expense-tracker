@@ -94,7 +94,7 @@ export function CashFlowCard({ months, totalIn, totalOut, sub, loading, isError,
       ) : isError ? (
         <CardError message="Unable to load cash flow." onRetry={onRetry} className="mt-6" />
       ) : months.length === 0 ? (
-        <p className="mt-6 text-sm text-muted-foreground">Nothing in or out this financial year yet.</p>
+        <p className="mt-6 text-sm text-muted-foreground">No income or expenses recorded in this FY.</p>
       ) : (
         <>
           <div className="mt-6 flex gap-3">
@@ -136,7 +136,7 @@ export function CashFlowCard({ months, totalIn, totalOut, sub, loading, isError,
               <div className="col-span-3 flex items-baseline justify-between gap-3">
                 <span className="text-[13px] font-semibold">{label}</span>
                 <button type="button" onClick={() => onShowMonth(d)} className="text-[12.5px] font-semibold text-primary-text underline-offset-4 hover:underline">
-                  Its transactions
+                  View transactions
                 </button>
               </div>
               <div><p className="text-[12px] text-muted-foreground">In</p><p className="text-[14.5px] font-semibold"><Amount v={d.income} tone="in" /></p></div>
@@ -147,7 +147,7 @@ export function CashFlowCard({ months, totalIn, totalOut, sub, loading, isError,
         </>
       )}
       <p className="mt-3 text-[12px] leading-snug text-muted-foreground">
-        Out covers spending, EMIs, premiums and tax, net of refunds. SIPs and moves between your own accounts count as kept.
+        Out includes spending, EMIs, premiums, and tax (net of refunds). Transfers and SIPs are excluded.
       </p>
     </HomeCard>
   );

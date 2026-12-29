@@ -125,12 +125,12 @@ describe('AddAssetDialog', () => {
       const user = userEvent.setup();
       const { seen } = setup('GOLD');
       await user.click(screen.getByRole('button', { name: 'Add gold' }));
-      expect(screen.getByText('Say what it is')).toBeInTheDocument();
+      expect(screen.getByText('Enter a description')).toBeInTheDocument();
       expect(screen.getByText('Enter the weight in grams')).toBeInTheDocument();
-      expect(screen.getByText('Enter what you paid')).toBeInTheDocument();
+      expect(screen.getByText('Enter purchase amount')).toBeInTheDocument();
       expect(screen.getByText('Pick the date')).toBeInTheDocument();
       await user.type(screen.getByLabelText(/^Bought on/), '2099-01-01');
-      expect(screen.getByText('Can’t be in the future')).toBeInTheDocument();
+      expect(screen.getByText('Cannot be in the future')).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Gold ETF' }));
       expect(screen.getByText('Enter the units')).toBeInTheDocument();
       expect(seen.path).toBeUndefined();
@@ -142,10 +142,10 @@ describe('AddAssetDialog', () => {
       await user.click(screen.getByRole('button', { name: 'Digital' }));
       await user.clear(screen.getByLabelText(/^Price of a gram today/));
       await user.click(screen.getByRole('button', { name: 'Add gold' }));
-      expect(screen.getByText('Enter today’s price of a gram')).toBeInTheDocument();
+      expect(screen.getByText('Enter current price per gram')).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Gold ETF' }));
       await user.clear(screen.getByLabelText(/^Price of a unit today/));
-      expect(screen.getByText('Enter the price of one unit today')).toBeInTheDocument();
+      expect(screen.getByText('Enter current price per unit')).toBeInTheDocument();
     });
   });
 
@@ -166,9 +166,9 @@ describe('AddAssetDialog', () => {
       const owners = await screen.findByRole('group', { name: 'Owners and shares' });
       expect(within(owners).getByRole('button', { name: 'Asha' })).toHaveAttribute('aria-pressed', 'true');
       await user.click(within(owners).getByRole('button', { name: 'Ravi' }));
-      await user.click(screen.getByRole('checkbox', { name: /It’s let out/ }));
+      await user.click(screen.getByRole('checkbox', { name: /Rented out/ }));
       await user.click(screen.getByRole('button', { name: 'Add real estate' }));
-      expect(screen.getByText('Enter the rent a month')).toBeInTheDocument();
+      expect(screen.getByText('Enter monthly rent')).toBeInTheDocument();
       await user.type(screen.getByLabelText(/^Rent a month/), '25000');
       await user.click(screen.getByRole('button', { name: 'Add real estate' }));
       await waitFor(() => expect(seen.path).toBe('real-estate'));
@@ -184,11 +184,11 @@ describe('AddAssetDialog', () => {
       const { seen } = setup('REAL_ESTATE');
       await user.click(within(await screen.findByRole('group', { name: 'Owners and shares' })).getByRole('button', { name: 'Asha' }));
       await user.click(screen.getByRole('button', { name: 'Add real estate' }));
-      for (const m of ['Give it a name', 'Enter the city', 'Enter what you paid', 'Pick the date', 'Enter what it’s worth today', 'Pick at least one owner']) {
+      for (const m of ['Enter a name', 'Enter the city', 'Enter purchase amount', 'Pick the date', 'Enter current value', 'Select at least one owner']) {
         expect(screen.getByText(m)).toBeInTheDocument();
       }
       await user.type(screen.getByLabelText(/^Bought on/), '2099-01-01');
-      expect(screen.getByText('Can’t be in the future')).toBeInTheDocument();
+      expect(screen.getByText('Cannot be in the future')).toBeInTheDocument();
       expect(seen.path).toBeUndefined();
     });
 
@@ -229,10 +229,10 @@ describe('AddAssetDialog', () => {
       const user = userEvent.setup();
       const { seen } = setup('VEHICLE');
       await user.click(screen.getByRole('button', { name: 'Add vehicle' }));
-      expect(screen.getByText('Enter the make and model')).toBeInTheDocument();
-      expect(screen.getByText('Enter what it’s worth today')).toBeInTheDocument();
+      expect(screen.getByText('Enter make and model')).toBeInTheDocument();
+      expect(screen.getByText('Enter current value')).toBeInTheDocument();
       await user.type(screen.getByLabelText(/^Bought on/), '2099-01-01');
-      expect(screen.getByText('Can’t be in the future')).toBeInTheDocument();
+      expect(screen.getByText('Cannot be in the future')).toBeInTheDocument();
       await user.clear(screen.getByLabelText(/^Bought on/));
       await user.type(screen.getByLabelText(/^Make and model/), 'Activa');
       await user.type(screen.getByLabelText(/^Value today/), '0');
@@ -247,7 +247,7 @@ describe('AddAssetDialog', () => {
       const user = userEvent.setup();
       const { seen, onClose } = setup('OTHER', { fail: true });
       await user.click(screen.getByRole('button', { name: 'Add asset' }));
-      expect(screen.getByText('Give it a name')).toBeInTheDocument();
+      expect(screen.getByText('Enter a name')).toBeInTheDocument();
       await user.type(screen.getByLabelText(/^Name/), 'Painting');
       await user.type(screen.getByLabelText(/^Value today/), '50000');
       await user.type(screen.getByLabelText(/^Note/), 'Hall');

@@ -31,7 +31,7 @@ function AccountChange({ account, delta }: { account: any; delta: number }) {
   return (
     <>
       <ChangeRow label={`${accountName(account)} balance`} from={balance} to={after} over={short} />
-      {short && <Note tone="red">That’s more than the balance in this account.</Note>}
+      {short && <Note tone="red">Exceeds the balance in this account.</Note>}
     </>
   );
 }
@@ -80,7 +80,7 @@ export function AddTransactionPreview({
       <>
         <PreviewBlock title="Money leaves">
           {fromUntracked ? (
-            <Note>{extLabel} (untracked — no balance updated here).</Note>
+            <Note>{extLabel} (untracked; balance not updated).</Note>
           ) : account ? (
             <AccountChange account={account} delta={-amt} />
           ) : (
@@ -89,7 +89,7 @@ export function AddTransactionPreview({
         </PreviewBlock>
         <PreviewBlock title={card ? 'Card bill' : 'Money arrives'}>
           {toUntracked ? (
-            <Note>{extLabel} (untracked — no balance updated here).</Note>
+            <Note>{extLabel} (untracked; balance not updated).</Note>
           ) : toAccount ? (
             <AccountChange account={toAccount} delta={amt} />
           ) : (
@@ -99,10 +99,10 @@ export function AddTransactionPreview({
         <Note>
           {isUntracked
             ? toUntracked
-              ? 'This won’t count as spending, but tracked net worth decreases because the destination account isn’t tracked here.'
-              : 'This won’t count as income, but tracked net worth increases because the source account isn’t tracked here.'
+              ? 'Not counted as spending, but tracked net worth decreases because the destination account is untracked.'
+              : 'Not counted as income, but tracked net worth increases because the source account is untracked.'
             : card
-              ? 'Card payments are transfers, so they don’t count as spending twice.'
+              ? 'Card payments are transfers and are not double-counted as spending.'
               : 'Moving money between your own accounts leaves net worth unchanged.'}
         </Note>
       </>

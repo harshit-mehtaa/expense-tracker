@@ -231,7 +231,7 @@ describe('Accounts page — add account dialog', () => {
     const preview = within(dialog).getByRole('complementary', { name: 'Live preview' });
     expect(preview).toHaveTextContent('Amount owed₹4,5002% of a ₹2,00,000 limit');
     expect(preview).toHaveTextContent('Axis BankCredit card · ••4021Statement on the 2nd, pay by the 22nd');
-    expect(preview).toHaveTextContent('What you owe on a card counts as a liability in net worth.');
+    expect(preview).toHaveTextContent('Card balance owed counts as a liability in net worth.');
     await user.click(within(dialog).getByLabelText(/This is a credit balance/));
     expect(preview).toHaveTextContent('Credit balance₹4,500');
     expect(preview).toHaveTextContent('A credit balance counts as an asset in net worth.');
@@ -370,7 +370,7 @@ describe('Accounts page — tiles, filters and sections', () => {
     expect(row('HDFC Bank FD')).toHaveTextContent('₹5,75,571');
     expect(screen.getByRole('region', { name: 'When deposits mature' })).toBeInTheDocument();
     // A monthly-payout FD stays at its principal; an RD counts what has gone in.
-    const tile = screen.getByText('Deposits, today’s value').closest('[data-card]') as HTMLElement;
+    const tile = screen.getByText('Deposits (current value)').closest('[data-card]') as HTMLElement;
     expect(tile).toHaveTextContent('₹5,70,000');
     expect(tile).toHaveTextContent('FDs ₹5,00,000 · RDs ₹70,000');
   });

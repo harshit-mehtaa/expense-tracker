@@ -289,12 +289,12 @@ function AdminHome() {
               />
               {!currentMonth ? (
                 <p className="mt-4 text-sm text-muted-foreground">
-                  FY {selectedFY} is not the current financial year. Switch to the current one to see how this month is pacing.
+                  Switch to the current financial year to view monthly budget pacing.
                 </p>
               ) : budgetsError ? (
                 <CardError message="Unable to load budgets." onRetry={() => { void refetchBudgets(); }} />
               ) : cashflowError ? (
-                <CardError message="Unable to load this month’s spending." onRetry={() => { void refetchCashflow(); }} />
+                <CardError message="Unable to load this month's spending." onRetry={() => { void refetchCashflow(); }} />
               ) : (
                 <>
                   <p className="figure mt-5 text-[2rem] leading-none"><INRDisplay amount={monthSpent} headline /></p>
@@ -302,13 +302,13 @@ function AdminHome() {
                   {paceNote && <p className="mt-3 text-[13px] text-muted-foreground">{paceNote}</p>}
                   {onlyLongerBudgets ? (
                     <p className="mt-6 text-sm text-muted-foreground">
-                      Your budgets are quarterly or yearly, so there is no monthly budget to pace.{' '}
-                      <Link to="/budgets" className="font-semibold text-primary-text hover:underline">See them in Budgets</Link>.
+                      Only quarterly or yearly budgets are set.{' '}
+                      <Link to="/budgets" className="font-semibold text-primary-text hover:underline">View Budgets</Link>.
                     </p>
                   ) : (
                     <p className="mt-6 text-sm text-muted-foreground">
-                      <Link to="/budgets" className="font-semibold text-primary-text hover:underline">Set a budget</Link>{' '}
-                      to see what is left and a per-day pace.
+                      <Link to="/budgets" className="font-semibold text-primary-text hover:underline">Set a monthly budget</Link>{' '}
+                      to track daily pace.
                     </p>
                   )}
                 </>
@@ -360,8 +360,7 @@ function HiddenAmountsNote() {
       <EyeOff className="mt-px h-5 w-5 flex-none text-info-ink" aria-hidden="true" />
       <p>
         <strong id="hidden-amounts-note" className="font-semibold">Amounts are hidden.</strong>{' '}
-        Percentages and names still show, so you can share your screen or hand the phone over.
-        A form you open still shows the real figures. Tap the eye at the top of the page to bring them back.
+        Percentages and labels remain visible; forms still show actual values. Click the eye icon to unhide.
       </p>
     </div>
   );

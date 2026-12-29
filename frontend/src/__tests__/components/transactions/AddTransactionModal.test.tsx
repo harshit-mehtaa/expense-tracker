@@ -71,7 +71,7 @@ describe('AddTransactionModal — the form', () => {
     renderPage(<AddTransactionModal onClose={vi.fn()} budgetActuals={[]} />, { route: '/', handlers: formHandlers() });
     expect(screen.getByRole('dialog', { name: 'Add transaction' })).toBeInTheDocument();
     expect(amount()).toHaveFocus();
-    expect(screen.getByText('Or press ⌘K and type “450 swiggy dinner”')).toBeInTheDocument();
+    expect(screen.getByText('Tip: press ⌘K and type "450 swiggy dinner"')).toBeInTheDocument();
     expect(kind('Expense')).toHaveAttribute('aria-pressed', 'true');
     expect(save()).toHaveTextContent('Save expense');
     expect(screen.getByLabelText(/^Paid from/)).toBeInTheDocument();
@@ -331,7 +331,7 @@ describe('AddTransactionModal — transfers', () => {
     expect(screen.queryByLabelText('Payee')).toBeNull();
     expect(screen.queryByText('Repeat this')).toBeNull();
     expect(save()).toHaveTextContent('Save transfer');
-    expect(screen.getByText('Transfers between your own accounts don’t count as spending or income.')).toBeInTheDocument();
+    expect(screen.getByText("Transfers between your own accounts don't count as spending or income.")).toBeInTheDocument();
 
     await user.type(amount(), '2000');
     await user.click(save());
@@ -521,7 +521,7 @@ describe('AddTransactionModal — more options', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Attach a receipt' }));
     await user.upload(screen.getByLabelText('Receipt file'), new File(['x'], 'r.pdf', { type: 'application/pdf' }));
     await user.click(save());
-    expect(await screen.findByText('But it couldn’t create the repeat rule or attach the receipt. Try that again from the transaction.')).toBeInTheDocument();
+    expect(await screen.findByText('Could not create the repeat rule or attach the receipt. Try again from the transaction.')).toBeInTheDocument();
     expect(onClose).toHaveBeenCalled();
   });
 });

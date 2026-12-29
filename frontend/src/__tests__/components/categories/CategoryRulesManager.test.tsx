@@ -345,7 +345,7 @@ describe('validateRuleInput — mirrors the server so a staged rule can\'t fail 
   it.each([
     ['KEYWORD', '   ', 'Pattern is required'],
     ['KEYWORD', 'x'.repeat(201), 'Pattern must be at most 200 characters'],
-    ['REGEX', '/swiggy/i', 'Enter the pattern without the surrounding slashes and flags — matching is already case-insensitive'],
+    ['REGEX', '/swiggy/i', 'Enter the pattern without surrounding slashes and flags (matching is case-insensitive)'],
     ['REGEX', '.*', 'This pattern matches empty text, so it would match every transaction'],
     ['KEYWORD', '  SWIGGY ', 'A keyword rule for "swiggy" already exists'],
     ['REGEX', '^upi/.*zomato', 'A regex rule for "^upi/.*zomato" already exists'],

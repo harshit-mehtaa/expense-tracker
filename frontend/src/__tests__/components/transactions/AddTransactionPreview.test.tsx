@@ -58,7 +58,7 @@ describe('AddTransactionPreview — expense', () => {
 
   it('warns when the expense is more than the account holds', () => {
     render(<AddTransactionPreview kind="EXPENSE" amount={25000} date="2026-12-13" categoryId="c-groc" account={BANK} budgets={[]} />);
-    expect(screen.getByText('That’s more than the balance in this account.')).toBeInTheDocument();
+    expect(screen.getByText('Exceeds the balance in this account.')).toBeInTheDocument();
   });
 
   it('reads a card as dues that go up', () => {
@@ -78,7 +78,7 @@ describe('AddTransactionPreview — transfer and income', () => {
     expect(screen.getByText('Card bill')).toBeInTheDocument();
     expect(row('HDFC Bank ····5521 balance')).toHaveTextContent(/₹20,000.*₹12,000/);
     expect(row('HDFC Regalia ····4417 dues')).toHaveTextContent(/₹8,000.*₹0/);
-    expect(screen.getByText(/don’t count as spending twice/)).toBeInTheDocument();
+    expect(screen.getByText(/not double-counted as spending/)).toBeInTheDocument();
   });
 
   it('a move between own accounts says net worth is unchanged, and asks for the other side', () => {
@@ -108,7 +108,7 @@ describe('AddTransactionPreview — transfer and income', () => {
       />,
     );
     expect(row('HDFC Bank ····5521 balance')).toHaveTextContent(/₹20,000.*₹15,000/);
-    expect(screen.getByText(/Zerodha \(untracked — no balance updated here\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Zerodha \(untracked; balance not updated\)/)).toBeInTheDocument();
     expect(screen.getByText(/tracked net worth decreases/i)).toBeInTheDocument();
   });
 
@@ -124,7 +124,7 @@ describe('AddTransactionPreview — transfer and income', () => {
         budgets={[]}
       />,
     );
-    expect(screen.getByText(/Untracked account \(untracked — no balance updated here\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Untracked account \(untracked; balance not updated\)/)).toBeInTheDocument();
     expect(row('HDFC Bank ····5521 balance')).toHaveTextContent(/₹20,000.*₹25,000/);
     expect(screen.getByText(/tracked net worth increases/i)).toBeInTheDocument();
   });

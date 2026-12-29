@@ -105,7 +105,7 @@ export const RATE_TYPE_LABELS: Record<LoanRateType, string> = {
 /** REPO is the external benchmark (EBLR) most floating home loans follow. */
 export const BENCHMARK_LABELS: Record<RateBenchmark, string> = {
   REPO: 'Repo rate (EBLR)',
-  MCLR: 'Bank’s MCLR',
+  MCLR: "Bank's MCLR",
   TBILL: 'T-bill rate',
   OTHER: 'Something else',
 };

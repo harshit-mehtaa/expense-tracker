@@ -86,7 +86,7 @@ export function buildTaxCalendar(opts: {
   } else {
     for (const { name, personId, isSelf, plan } of owing) {
       const suffix = owing.length > 1 ? ` · ${name}` : '';
-      const baseUnknown = `Plan covers salary only · enter ${isSelf ? 'your' : `${name}’s`} expected total tax`;
+      const baseUnknown = `Plan covers salary only · enter ${isSelf ? 'your' : `${name}'s`} expected total tax`;
       const unknownNote = plan.advancePaid > 0
         ? `${baseUnknown} · ${rupees(plan.advancePaid)} on record`
         : baseUnknown;

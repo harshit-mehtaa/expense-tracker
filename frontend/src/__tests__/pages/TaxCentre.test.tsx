@@ -149,7 +149,7 @@ describe('TaxCentre — Overview', () => {
     mount('/tax', [
       http.get(url('/tax/summary'), () => HttpResponse.json({ message: 'Tax service exploded' }, { status: 500 })),
     ]);
-    expect(await screen.findByText(/Couldn’t load the tax figures/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load tax figures/)).toBeInTheDocument();
     expect(screen.queryByText(/No salary on record/)).toBeNull();
   });
 
@@ -173,7 +173,7 @@ describe('TaxCentre — Overview', () => {
     ]);
     // ₹40,000 beyond TDS: 75% by 15 Dec is ₹30,000, of which ₹6,000 is already recorded.
     // Both Asha and Ravi have advance tax cards in Everyone view, so each button names its owner.
-    await user.click(await screen.findByRole('button', { name: 'Mark Asha’s 15 Dec instalment paid' }));
+    await user.click(await screen.findByRole('button', { name: "Mark Asha's 15 Dec instalment paid" }));
     const dialog = await screen.findByRole('dialog', { name: /record advance tax paid/i });
     expect(within(dialog).getByText(/adds to the ₹6,000 already on record/i)).toBeInTheDocument();
     const amount = within(dialog).getByLabelText(/amount paid/i);
@@ -199,11 +199,11 @@ describe('TaxCentre — Overview', () => {
         return HttpResponse.json({ data: TAX_PROFILE });
       }),
     ]);
-    expect(await screen.findByRole('heading', { name: 'Asha’s advance tax' })).toBeInTheDocument();
-    const raviCard = (await screen.findByRole('heading', { name: 'Ravi’s advance tax' })).closest('section')!;
+    expect(await screen.findByRole('heading', { name: "Asha's advance tax" })).toBeInTheDocument();
+    const raviCard = (await screen.findByRole('heading', { name: "Ravi's advance tax" })).closest('section')!;
     expect(within(raviCard).getByText(/₹24,000 linked from bank transactions for FY/i)).toBeInTheDocument();
     expect(within(raviCard).getByRole('link', { name: 'View linked transactions' })).toHaveAttribute('href', '/transactions?advanceTaxFy=2026-27');
-    await user.click(within(raviCard).getByRole('button', { name: 'Mark Ravi’s 15 Dec instalment paid' }));
+    await user.click(within(raviCard).getByRole('button', { name: "Mark Ravi's 15 Dec instalment paid" }));
     const dialog = await screen.findByRole('dialog', { name: /record advance tax paid/i });
     expect(within(dialog).getByText(/Includes ₹24,000 from linked bank transactions/i)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: /save payment/i }));
@@ -215,7 +215,7 @@ describe('TaxCentre — Overview', () => {
     atDecFirst();
     const user = userEvent.setup();
     mount('/tax');
-    await user.click(await screen.findByRole('button', { name: 'Mark Asha’s 15 Dec instalment paid' }));
+    await user.click(await screen.findByRole('button', { name: "Mark Asha's 15 Dec instalment paid" }));
     const dialog = await screen.findByRole('dialog', { name: /record advance tax paid/i });
     await user.clear(within(dialog).getByLabelText(/amount paid/i));
     expect(within(dialog).getByRole('button', { name: /save payment/i })).toBeDisabled();
@@ -229,7 +229,7 @@ describe('TaxCentre — Overview', () => {
     mount('/tax', [
       http.post(url('/tax/profile'), () => HttpResponse.json({ message: 'Database unavailable' }, { status: 500 })),
     ]);
-    await user.click(await screen.findByRole('button', { name: 'Mark Asha’s 15 Dec instalment paid' }));
+    await user.click(await screen.findByRole('button', { name: "Mark Asha's 15 Dec instalment paid" }));
     const dialog = await screen.findByRole('dialog', { name: /record advance tax paid/i });
     await user.click(within(dialog).getByRole('button', { name: /save payment/i }));
     expect(await screen.findByText('Advance tax payment not saved')).toBeInTheDocument();
@@ -247,7 +247,7 @@ describe('TaxCentre — Overview', () => {
         return HttpResponse.json({ data: TAX_PROFILE });
       }),
     ]);
-    const card = (await screen.findByRole('heading', { name: 'Asha’s advance tax' })).closest('section')!;
+    const card = (await screen.findByRole('heading', { name: "Asha's advance tax" })).closest('section')!;
     expect(within(card).getByText(/planned from the ₹2,50,000 expected total tax/i)).toBeInTheDocument();
     const input = within(card).getByLabelText(/expected total tax this year/i);
     await waitFor(() => expect(input).toHaveValue(250000));
@@ -268,7 +268,7 @@ describe('TaxCentre — Overview', () => {
       http.get(url('/tax/summary'), () => HttpResponse.json({ data: { ...TAX_SUMMARY, oldRegime: { ...REGIME, tax: 5000 }, newRegime: { ...REGIME, tax: 5000 } } })),
       http.get(url('/tax/itr2-summary'), () => HttpResponse.json({ data: ITR2_WITH_GAINS })),
     ]);
-    const card = (await screen.findByRole('heading', { name: 'Asha’s advance tax' })).closest('section')!;
+    const card = (await screen.findByRole('heading', { name: "Asha's advance tax" })).closest('section')!;
     expect(await within(card).findByText(/covers salary only/i)).toBeInTheDocument();
     expect(within(card).getByText(/has capital gains this year|have capital gains this year/i)).toBeInTheDocument();
     expect(within(card).queryByText(/not needed|no advance tax is due/i)).toBeNull();
@@ -282,7 +282,7 @@ describe('TaxCentre — Overview', () => {
       http.get(url('/tax/itr2-summary'), ({ request }) =>
         HttpResponse.json({ data: new URL(request.url).searchParams.get('targetUserId') === 'u-member' ? ITR2_WITH_GAINS : ITR2 })),
     ]);
-    const card = (await screen.findByRole('heading', { name: 'Ravi’s advance tax' })).closest('section')!;
+    const card = (await screen.findByRole('heading', { name: "Ravi's advance tax" })).closest('section')!;
     expect(screen.getByText(/No salary on record for FY/)).toBeInTheDocument();
     expect(within(card).getByText(/Ravi has capital gains this year/)).toBeInTheDocument();
   });
@@ -293,9 +293,9 @@ describe('TaxCentre — Overview', () => {
     // Salary is on record but no TDS, interest is missing; no sales means capital gains
     // doesn't apply, and Form 16 / AIS live outside the app.
     await waitFor(() => expect(within(pack).getByText('0 of 2 ready')).toBeInTheDocument());
-    expect(within(pack).getByText('— not applicable')).toBeInTheDocument();
-    expect(within(pack).getAllByText('— tracked outside the app')).toHaveLength(2);
-    expect(within(pack).getAllByText('— not ready')).toHaveLength(2);
+    expect(within(pack).getByText(': not applicable')).toBeInTheDocument();
+    expect(within(pack).getAllByText(': tracked outside the app')).toHaveLength(2);
+    expect(within(pack).getAllByText(': not ready')).toHaveLength(2);
   });
 
   it('edits a profile in a dialog, for the right person', async () => {
@@ -307,8 +307,8 @@ describe('TaxCentre — Overview', () => {
         return HttpResponse.json({ data: TAX_PROFILE });
       }),
     ]);
-    await user.click(await screen.findByRole('button', { name: 'Edit Ravi’s tax profile' }));
-    const dialog = await screen.findByRole('dialog', { name: /Ravi’s income & tax profile/ });
+    await user.click(await screen.findByRole('button', { name: "Edit Ravi's tax profile" }));
+    const dialog = await screen.findByRole('dialog', { name: /Ravi's income & tax profile/ });
     await waitFor(() => expect(within(dialog).getByLabelText(/gross salary/i)).toHaveValue(MONEY));
     await user.click(within(dialog).getByRole('button', { name: /calculate & save/i }));
     await waitFor(() => expect(calls).toEqual(['u-member']));
@@ -332,19 +332,19 @@ describe('TaxCentre — ITR-2 summary', () => {
         ...taxHandlers(),
       ],
     });
-    expect(await screen.findByText(/Showing your own data: a tax return is one person’s\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Showing your data only \(a tax return is per person\)\./)).toBeInTheDocument();
 
     // The header's own select drives the same app-wide switch.
     await user.selectOptions(screen.getByLabelText('Whose tax to show'), 'u-member');
     expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Ravi/);
-    await waitFor(() => expect(screen.queryByText(/Showing your own data/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Showing your data only/)).toBeNull());
     await waitFor(() => expect(seen).toContain('u-member'));
   });
 
   it('a MEMBER gets no own-data note (their view is always their own)', async () => {
     renderPage(<TaxCentrePage />, { route: '/tax?tab=itr2', user: MEMBER_USER, handlers: taxHandlers() });
     await screen.findByRole('heading', { name: 'Schedule CG · capital gains' });
-    expect(screen.queryByText(/Showing your own data/)).toBeNull();
+    expect(screen.queryByText(/Showing your data only/)).toBeNull();
   });
 
   it('opens the schedule editor from a card', async () => {
@@ -388,7 +388,7 @@ describe('TaxCentre — Insights', () => {
     });
     // OLD is elected and cheaper by ₹5,000: praise, not a nudge to switch.
     expect(await screen.findByText(/Saves ₹5,000/)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'You’re on the better regime' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: "You're on the better regime" })).toBeInTheDocument();
     const roomCard = screen.getByRole('heading', { name: 'Room left in your deductions' }).closest('li')!;
     await user.click(within(roomCard).getByRole('button'));
     expect(screen.getByTestId('search-params')).toHaveTextContent('tab=deductions');
@@ -461,15 +461,15 @@ describe('TaxCentre — HRA calculator', () => {
       })),
     ]);
     // Limbs: received 2,40,000; rent 2,40,000 − 60,000 = 1,80,000; 40% of basic 2,40,000.
-    await waitFor(() => expect(screen.getByText('Lowest — this is exempt').closest('li')).toHaveTextContent('₹1,80,000'));
+    await waitFor(() => expect(screen.getByText('Lowest (exempt)').closest('li')).toHaveTextContent('₹1,80,000'));
     expect(screen.getByRole('button', { name: /Non-metro/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText(/landlord’s PAN/)).toBeInTheDocument();
+    expect(screen.getByText(/landlord's PAN/)).toBeInTheDocument();
     // Monthly boxes: half of ₹12 lakh gross, a twelfth of it.
     expect(screen.getByLabelText('Basic salary plus DA, a month')).toHaveValue('50,000');
     await user.clear(screen.getByLabelText('Rent paid, a month'));
     await user.type(screen.getByLabelText('Rent paid, a month'), '30000');
     // Rent 3,60,000 − 60,000 = 3,00,000 now beats HRA received (2,40,000) and 40% of basic.
-    await waitFor(() => expect(screen.getByText('Lowest — this is exempt').closest('li')).toHaveTextContent('₹2,40,000'));
+    await waitFor(() => expect(screen.getByText('Lowest (exempt)').closest('li')).toHaveTextContent('₹2,40,000'));
 
     await user.click(screen.getByRole('button', { name: /Back to Tax Centre/ }));
     expect(await screen.findByTestId('search-params')).toHaveTextContent(/^$/);
@@ -682,12 +682,12 @@ describe('TaxProfileForm — profile editing', () => {
 
 /** All 7 tabs, each with a marker that only appears once that tab's body has mounted. */
 const TABS: Array<{ label: string; marker: RegExp }> = [
-  { label: 'Overview', marker: /Deductions you’re tracking/i },
+  { label: 'Overview', marker: /Tracked deductions/i },
   { label: 'Deductions', marker: /80D tracker · premiums and check-ups/i },
   { label: 'Tax calendar', marker: /Add to my calendar/i },
   { label: 'ITR-2 summary', marker: /Schedule FA · foreign assets/i },
   { label: 'HRA calculator', marker: /Exempt HRA a year/i },
-  { label: 'Insights', marker: /Estimates from the data in Family Finance/i },
+  { label: 'Insights', marker: /Estimates based on recorded data/i },
   { label: 'FY history', marker: /Tax for each year/i },
 ];
 
@@ -701,7 +701,7 @@ describe('TaxCentre — every tab mounts', () => {
   it.each(TABS)('$label tab renders its body and is kept in the URL', async ({ label, marker }) => {
     const user = userEvent.setup();
     mount('/tax?tab=insights');
-    await screen.findByText(/Estimates from the data in Family Finance/i);
+    await screen.findByText(/Estimates based on recorded data/i);
 
     await user.click(screen.getByRole('tab', { name: label }));
 

@@ -396,7 +396,7 @@ export default function AccountsPage() {
             <EmptyState
               icon={Building2}
               title="No accounts added yet"
-              description="Add savings, salary, card, PPF or demat accounts to see what sits where."
+              description="Add savings, salary, card, PPF, or demat accounts to track balances."
               actionLabel="Add account"
               onAction={() => setDialogAccount(null)}
             />
@@ -405,7 +405,7 @@ export default function AccountsPage() {
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <StatTile label="Bank balances" value={money(cashInBank)} />
             <StatTile
-              label="Deposits, today’s value"
+              label="Deposits (current value)"
               value={money(fdNow + rdNow)}
               note={runningRDs.length > 0 && !maskedBalances ? `FDs ${rupees(fdNow)} · RDs ${rupees(rdNow)}` : undefined}
             />
@@ -451,7 +451,7 @@ export default function AccountsPage() {
             {section('Bank accounts', plural(bankAccounts.length, 'account'), bankAccounts.length, bankAccounts.map(renderAccountCard), { action: toggleOn === 'banks' && balancesToggle })}
             {section(
               cardAccounts.every((a: any) => a.accountType === 'CREDIT_CARD') ? 'Credit cards' : 'Cards',
-              'Limit used and the next due date',
+              'Limit usage and upcoming due dates',
               cardAccounts.length,
               cardAccounts.map(renderAccountCard),
               { wide: true, action: toggleOn === 'cards' && balancesToggle },
@@ -573,9 +573,8 @@ export default function AccountsPage() {
               ) : (
                 <>
                   <p className="text-xs text-muted-foreground">
-                    Assert what this account's balance was at the end of a specific date. Every
-                    transaction dated on or before that date will be excluded from the balance
-                    going forward (they stay visible everywhere else).
+                    Set the closing balance as of a specific date. Transactions dated on or before
+                    that date are excluded from the balance calculation but remain visible.
                   </p>
                   <div className="space-y-1">
                     <Label htmlFor="opening-balance-amount" required>Balance as of that date (₹)</Label>
@@ -621,8 +620,8 @@ export default function AccountsPage() {
                         className="text-destructive"
                         onClick={() => {
                           if (!window.confirm(
-                            "Clearing recomputes this account's balance from its FULL transaction history — "
-                            + 'if that history predates this app, the result may look wrong. Continue?',
+                            "Clearing recomputes this account's balance from its full transaction history. "
+                            + 'If that history predates this app, the balance may be inaccurate. Continue?',
                           )) return;
                           openingBalanceMutation.mutate({ id: settingAnchor.id, openingBalance: null, openingBalanceDate: null });
                         }}

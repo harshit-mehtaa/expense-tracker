@@ -66,30 +66,30 @@ function useTimeline(fy: string, today: Date, people: TaxPerson[], viewUserId: s
 function AdvanceLine({ t, loading, error }: { t: FYTimeline; loading: boolean; error: boolean }) {
   const a = t.advance;
   let body;
-  if (error) body = <>Advance tax could not be loaded.</>;
-  else if (loading) body = <>Advance tax: working it out…</>;
+  if (error) body = <>Could not load advance tax.</>;
+  else if (loading) body = <>Calculating advance tax…</>;
   else if (a.state === 'not-needed') {
     body = a.paid > 0
       ? (
         <>
-          Advance tax: <Amount v={a.paid} className="font-semibold text-foreground" /> paid on record (tax beyond TDS is under ₹10,000).
+          Advance tax: <Amount v={a.paid} className="font-semibold text-foreground" /> paid (tax beyond TDS is under ₹10,000).
         </>
       )
-      : <>No advance tax this year: tax beyond TDS is under ₹10,000.</>;
+      : <>No advance tax due (tax beyond TDS is under ₹10,000).</>;
   } else if (a.state === 'unknown') {
     body = a.paid > 0
       ? (
         <>
-          Advance tax: <Amount v={a.paid} className="font-semibold text-foreground" /> paid on record. Enter the expected tax in the Tax Centre to track quarterly instalments.
+          Advance tax: <Amount v={a.paid} className="font-semibold text-foreground" /> paid. Add expected tax in Tax Centre to track instalments.
         </>
       )
-      : <>Advance tax: the plan covers salary only. Enter the expected tax in the Tax Centre.</>;
+      : <>Add expected tax in Tax Centre to track advance tax instalments.</>;
   } else {
     body = (
       <>
         Advance tax: <Amount v={a.paid} className="font-semibold text-foreground" /> paid of{' '}
-        <Amount v={a.total} className="font-semibold text-foreground" /> for the year{a.partial ? ', salary only so far' : ''}
-        {a.otherPaid > 0 && <> · plus <Amount v={a.otherPaid} className="font-semibold text-foreground" /> on record for another member</>}.
+        <Amount v={a.total} className="font-semibold text-foreground" />{a.partial ? ' (salary only)' : ''}
+        {a.otherPaid > 0 && <> · plus <Amount v={a.otherPaid} className="font-semibold text-foreground" /> paid by another member</>}.
       </>
     );
   }

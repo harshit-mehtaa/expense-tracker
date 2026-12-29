@@ -143,7 +143,7 @@ export function SetBudgetsDialog({ budgets, categories, viewUserId, fy, month, o
       if (failed.length === 0) toast({ title: 'Budgets saved', variant: 'success' });
       else {
         toast({
-          title: `Saved ${changes.length - failed.length} of ${changes.length} changes. Couldn’t save ${failed.join(', ')}. Try again.`,
+          title: `Saved ${changes.length - failed.length} of ${changes.length} changes. Could not save ${failed.join(', ')}. Try again.`,
           variant: 'error',
         });
       }
@@ -162,7 +162,7 @@ export function SetBudgetsDialog({ budgets, categories, viewUserId, fy, month, o
   return (
     <Dialog
       title="Set budgets"
-      subtitle="Each member keeps their own budgets"
+      subtitle="Budgets are set per member"
       size="wide"
       preview={<>
         <PreviewBlock title="Monthly total">
@@ -179,7 +179,7 @@ export function SetBudgetsDialog({ budgets, categories, viewUserId, fy, month, o
               ))
               : <p className="text-[13px] text-muted-foreground">Every monthly budget is at or above its {range} average.</p>}
         </PreviewBlock>
-        <Note>New amounts count from {monthLabel(month, 'short')} on: each budget is measured over its own period.</Note>
+        <Note>New amounts apply from {monthLabel(month, 'short')} onward for each budget's period.</Note>
       </>}
       onClose={onClose}
       onSubmit={submit}

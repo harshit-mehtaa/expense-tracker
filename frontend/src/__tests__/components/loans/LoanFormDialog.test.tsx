@@ -87,7 +87,7 @@ describe('LoanFormDialog — adding a loan', () => {
   it('lays out the design’s fields, starting on the Home tile', async () => {
     setup();
     expect(screen.getByRole('heading', { name: 'Add loan' })).toBeInTheDocument();
-    expect(screen.getByText('We work out the EMI and schedule for you')).toBeInTheDocument();
+    expect(screen.getByText('EMI and repayment schedule are calculated automatically')).toBeInTheDocument();
     expect(tile('Home')).toHaveAttribute('aria-pressed', 'true');
     expect(tile('Home')).toHaveFocus();
     expect(within(screen.getByRole('group', { name: 'Type of loan' })).getAllByRole('button').map((b) => b.textContent))
@@ -118,7 +118,7 @@ describe('LoanFormDialog — adding a loan', () => {
     const user = userEvent.setup();
     const { seen, onClose } = setup({ targetUserId: 'u-member' });
     await fillNewLoan(user);
-    await user.type(screen.getByLabelText('Bank’s margin over it'), '2.75');
+    await user.type(screen.getByLabelText("Bank's margin over it"), '2.75');
     await user.selectOptions(screen.getByLabelText('EMI paid from'), 'acc-1');
     await preview().findByText('₹22,093');
     await user.click(submit());
@@ -173,7 +173,7 @@ describe('LoanFormDialog — adding a loan', () => {
     const { seen, onClose } = setup();
     await user.click(screen.getByRole('button', { name: 'Fixed' }));
     expect(screen.queryByLabelText('Linked to')).not.toBeInTheDocument();
-    expect(screen.getByText(/Even a fixed rate can be reset by the bank/)).toBeInTheDocument();
+    expect(screen.getByText(/If the bank resets a fixed rate/)).toBeInTheDocument();
     await user.type(screen.getByLabelText(/^Lender/), 'HDFC Bank');
     await user.type(screen.getByLabelText(/^Amount borrowed/), '2500000');
     fireEvent.change(screen.getByLabelText(/^First EMI on/), { target: { value: nextYearDay(5) } });
@@ -206,7 +206,7 @@ describe('LoanFormDialog — adding a loan', () => {
     const user = userEvent.setup();
     const { seen, onClose } = setup();
     await fillNewLoan(user, { day: 30 });
-    expect(screen.getByText('EMIs on the 28th: not every month has a later day')).toBeInTheDocument();
+    expect(screen.getByText('Capped at the 28th so it applies every month')).toBeInTheDocument();
     await preview().findByText('₹22,093');
     await user.click(submit());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -258,7 +258,7 @@ describe('LoanFormDialog — adding a loan', () => {
     let fail = true;
     const { onClose, seen } = setup({ derive: () => (fail ? HttpResponse.json({ message: 'nope' }, { status: 500 }) : HttpResponse.json({ data: DERIVED })) });
     await fillNewLoan(user);
-    expect(await screen.findByText(/Couldn’t work out the EMI and end date/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not calculate EMI and end date/)).toBeInTheDocument();
     expect(submit()).toBeDisabled();
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Retry' }));
@@ -354,8 +354,8 @@ describe('LoanFormDialog — borrowers', () => {
     const panel = within(screen.getByRole('group', { name: 'Borrowers and their shares' }));
     await user.click(panel.getByRole('checkbox', { name: 'Ravi Mehta' }));
     expect(screen.getByLabelText(/^Borrowers/)).toHaveTextContent('Asha & Ravi');
-    expect(panel.getByLabelText('Asha Mehta’s share')).toHaveValue(50);
-    expect(panel.getByLabelText('Ravi Mehta’s share')).toHaveValue(50);
+    expect(panel.getByLabelText("Asha Mehta's share")).toHaveValue(50);
+    expect(panel.getByLabelText("Ravi Mehta's share")).toHaveValue(50);
     expect(panel.getByText('Shares total 100%')).toBeInTheDocument();
   });
 
@@ -365,8 +365,8 @@ describe('LoanFormDialog — borrowers', () => {
     await user.click(screen.getByLabelText(/^Borrowers/));
     const panel = within(screen.getByRole('group', { name: 'Borrowers and their shares' }));
     await user.click(panel.getByRole('checkbox', { name: 'Ravi Mehta' }));
-    await user.clear(panel.getByLabelText('Ravi Mehta’s share'));
-    await user.type(panel.getByLabelText('Ravi Mehta’s share'), '30');
+    await user.clear(panel.getByLabelText("Ravi Mehta's share"));
+    await user.type(panel.getByLabelText("Ravi Mehta's share"), '30');
     expect(panel.getByText('Shares total 80%')).toHaveClass('text-destructive');
     await user.click(submit());
     expect(await screen.findByText('Shares must add up to 100%')).toBeInTheDocument();
@@ -391,8 +391,8 @@ describe('LoanFormDialog — borrowers', () => {
     await user.click(screen.getByLabelText(/^Borrowers/));
     await user.click(screen.getByRole('checkbox', { name: 'Ravi Mehta' }));
     await user.click(screen.getByRole('checkbox', { name: 'Mira' }));
-    expect(screen.getByLabelText('Asha Mehta’s share')).toHaveValue(33.34);
-    expect(screen.getByLabelText('Mira’s share')).toHaveValue(33.33);
+    expect(screen.getByLabelText("Asha Mehta's share")).toHaveValue(33.34);
+    expect(screen.getByLabelText("Mira's share")).toHaveValue(33.33);
     expect(screen.getByLabelText(/^Borrowers/)).toHaveTextContent('Asha, Ravi & Mira');
   });
 });
@@ -408,7 +408,7 @@ describe('LoanFormDialog — editing a loan', () => {
     expect(screen.getByLabelText(/^Fixed rate/)).toHaveAttribute('readonly');
     expect(screen.getByLabelText(/^Fixed until/)).toHaveValue('2029-12');
     expect(screen.getByLabelText('Linked to')).toHaveValue('MCLR');
-    expect(screen.getByLabelText('Bank’s margin over it')).toHaveValue('1.5');
+    expect(screen.getByLabelText("Bank's margin over it")).toHaveValue('1.5');
     expect(screen.getByLabelText('Resets')).toHaveValue('YEARLY');
     expect(screen.getByLabelText('If the rate changes')).toHaveValue('KEEP_TENURE');
     expect(screen.getByLabelText('Tax benefit')).toHaveValue('SECTION_24B');

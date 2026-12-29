@@ -293,7 +293,7 @@ function LoanDetailCard({ loan, interestToPay, now, canRecord, onEdit, onDelete,
       {failed.map((c) => (
         <div key={c.id} role="alert" className="mt-3 flex items-start justify-between gap-3 rounded-2xl bg-danger/[0.08] px-3.5 py-2.5 text-sm text-danger-ink">
           <span>
-            The rate change to {c.newRate.toFixed(2)}% from {formatDate(localDay(c.effectiveFrom))} couldn’t be applied. {c.failedReason}
+            The rate change to {c.newRate.toFixed(2)}% from {formatDate(localDay(c.effectiveFrom))} could not be applied. {c.failedReason}
           </span>
           <button type="button" onClick={() => onCancelRateChange(c)} className="flex-none text-xs font-bold underline">Dismiss</button>
         </div>
@@ -352,8 +352,8 @@ function ScheduledBalanceNote({ loan }: { loan: Loan }) {
   return (
     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-muted/60 px-3.5 py-2.5 text-sm">
       <span className="text-muted-foreground">
-        By its repayment schedule (an estimate), about <span className="font-semibold text-foreground">{rupees(scheduled)}</span> is owed today.
-        {' '}Linked EMIs don’t change the outstanding figure.
+        Estimated balance from schedule: <span className="font-semibold text-foreground">{rupees(scheduled)}</span>.
+        {' '}Linked EMIs do not automatically update the outstanding balance.
       </span>
       <SmallButton onClick={() => update.mutate(scheduled)} disabled={update.isPending}>
         {update.isPending ? 'Updating…' : `Update to ${rupees(scheduled)}`}
@@ -394,8 +394,8 @@ function OtherLoanCard({ loan, canRecord, onShow, onPrepay }: {
       </div>
       {interestLeft != null && interestLeft > 0 && (
         <p className="mt-4 rounded-2xl bg-muted p-3.5 text-[13px]">
-          Closing it today would save about <span className="font-semibold">{rupees(interestLeft)}</span> in interest,
-          before any foreclosure charge the lender takes.
+          Closing today saves roughly <span className="font-semibold">{rupees(interestLeft)}</span> in interest
+          before any foreclosure charges.
         </p>
       )}
     </Card>
@@ -544,21 +544,21 @@ export default function LoansPage() {
           card
           icon={Landmark}
           title="No loans added yet"
-          description="Add a home, car or any other loan to see its EMIs, what is left to pay and what a prepayment would save."
+          description="Add home, car, or personal loans to track EMIs, outstanding balance, and prepayment savings."
           actionLabel={isViewingFamilyWide ? undefined : 'Add loan'}
           onAction={isViewingFamilyWide ? undefined : () => setFormLoan(null)}
         />
       ) : (
         <>
           <section aria-label="Loan summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatTile label="Outstanding" value={rupees(totalOutstanding)} note={partShare ? 'Your share of what is left' : `Across ${activeLoans.length} active loan${activeLoans.length === 1 ? '' : 's'}`} />
+            <StatTile label="Outstanding" value={rupees(totalOutstanding)} note={partShare ? 'Your share of outstanding balance' : `Across ${activeLoans.length} active loan${activeLoans.length === 1 ? '' : 's'}`} />
             <StatTile label="EMIs every month" value={rupees(totalEMI)} note={nextEmis[0] ? `Next on ${formatDate(nextEmis[0])}` : 'None left to pay'} />
             <StatTile
               label="Interest paid this FY"
               value={interestPaid ? rupees(interestPaid.total) : '—'}
               note={interestPaid
                 ? `Estimated, April to ${MONTHS[now.getMonth()]}${unknownInterest ? `; ${unknownInterest} loan${unknownInterest === 1 ? '' : 's'} missing start details` : ''}`
-                : 'Worked out from each loan’s EMIs'}
+                : 'Calculated from loan schedules'}
             />
             <StatTile
               label="Debt to assets"
@@ -624,7 +624,7 @@ export default function LoansPage() {
               ) : (
                 <Card className={cn('flex items-center justify-center p-6 text-sm text-muted-foreground', base ? 'xl:col-span-5' : 'xl:col-span-12')}>
                   {isAmortError
-                    ? 'Could not work out this loan’s schedule. Check its rate and EMI: the EMI has to cover a month’s interest.'
+                    ? 'Could not calculate the schedule. Ensure the EMI covers monthly interest.'
                     : 'Loading schedule…'}
                 </Card>
               )}
@@ -633,7 +633,7 @@ export default function LoansPage() {
 
           {others.length > 0 && (
             <section aria-labelledby="other-loans">
-              <SectionHead id="other-loans" title="Other loans" sub={`${others.length} more running`} />
+              <SectionHead id="other-loans" title="Other loans" sub={`${others.length} active`} />
               <div className="grid gap-5 lg:grid-cols-2">
                 {others.map((l) => (
                   <OtherLoanCard

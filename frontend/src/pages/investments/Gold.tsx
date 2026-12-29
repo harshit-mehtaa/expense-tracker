@@ -240,7 +240,7 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
     <div className="space-y-5">
       {goldDelete.dialog}
       <PageHeader
-        subtitle={held.length > 0 ? `Gold, ${quantityTotal(held)} held` : 'Gold, all four kinds in one place'}
+        subtitle={held.length > 0 ? `Gold, ${quantityTotal(held)} held` : 'Physical, SGB, ETF, and digital gold'}
         title="Assets"
         action={!isViewingFamilyWide && <HeaderAction label="Add gold" onClick={() => setShowGoldForm(true)} />}
       >
@@ -252,7 +252,7 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
           card
           icon={Coins}
           title="No gold holdings added yet"
-          description="Physical gold, sovereign gold bonds, gold ETFs and digital gold all live here, valued at one price per gram."
+          description="Track physical gold, SGBs, gold ETFs, and digital gold."
           actionLabel={isViewingFamilyWide ? undefined : 'Add gold'}
           onAction={isViewingFamilyWide ? undefined : () => setShowGoldForm(true)}
         />
@@ -264,8 +264,8 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
                 id="gold-price-title"
                 title="Price per gram"
                 sub={latest
-                  ? <>{isViewingFamilyWide ? 'The most recent price set in the family' : 'Physical, SGB and digital gold'}{latest.updatedAt && <>, updated {formatDate(latest.updatedAt)}</>}</>
-                  : 'No physical, SGB or digital gold held, so no per-gram price is in use.'}
+                  ? <>{isViewingFamilyWide ? 'Latest price set in the family' : 'Physical, SGB, and digital gold'}{latest.updatedAt && <>, updated {formatDate(latest.updatedAt)}</>}</>
+                  : 'No per-gram gold holdings.'}
               />
               {latest && (
                 <p className="mt-4 font-display text-[28px] font-semibold leading-tight">
@@ -276,7 +276,7 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
                 <p className="mt-1 text-[13px] text-caution-ink">{otherPriced} holding{otherPriced === 1 ? '' : 's'} still on another price</p>
               )}
               {perGram.length > 0 && (isViewingFamilyWide ? (
-                <p className="mt-4 text-[13px] text-muted-foreground">Pick a member under Showing to set the price for their gold.</p>
+                <p className="mt-4 text-[13px] text-muted-foreground">Select a member in the sidebar to update their gold price.</p>
               ) : (
                 <form onSubmit={submitPrice} className="mt-4 flex gap-2.5">
                   <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-xl border border-border bg-background px-3.5">
@@ -410,8 +410,8 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
             {/* Honest about what a sale does here: the capital gain isn't added to
                 Schedule CG automatically, so the card says where to put it. */}
             <p className="mt-4 rounded-2xl bg-muted px-4 py-3 text-[13px] leading-snug text-muted-foreground">
-              Selling gold? Use Sell on its row: the holding keeps what you paid and when, and stops counting toward net
-              worth. The gain isn&apos;t added to your capital gains for you: add it under Capital Gains in{' '}
+              Use Sell on a row to record a sale. The holding keeps its cost basis and stops counting toward net worth.
+              Record the capital gain under Capital Gains in{' '}
               <Link to="/tax" className="font-semibold text-primary-text hover:underline">Tax Centre</Link>.
             </p>
           </Card>

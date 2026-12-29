@@ -386,8 +386,8 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
               </p>
             ) : (
               <p className="rounded-2xl bg-muted p-4 text-[13.5px] text-muted-foreground">
-                {sold ? 'Sold, so it no longer counts toward net worth.' : 'Not let out and no loan against it.'} Only today&apos;s value is kept, not a yearly history:
-                update it when you get a valuation or see recent sales nearby.
+                {sold ? 'Sold, so it no longer counts toward net worth.' : 'Not let out and no loan against it.'} Only the current value is stored.
+                Update it after a new valuation or market change.
               </p>
             )}
             <LinkedRecords property={p} hp={hp} />
@@ -412,7 +412,7 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
           card
           icon={Building2}
           title="No properties added yet"
-          description="Add a flat, house, office or plot with what you paid and what it is worth today."
+          description="Add residential, commercial, or land properties with purchase cost and current value."
           actionLabel={!isViewingFamilyWide ? 'Add property' : undefined}
           onAction={!isViewingFamilyWide ? openAddPropertyForm : undefined}
         />

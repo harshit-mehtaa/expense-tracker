@@ -351,12 +351,12 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <StatTile label="Per month" value={<Amount v={perMonth} />} note={`${paying.length} active`} />
-        <StatTile label="Per year" value={<Amount v={perYear} />} note="If nothing changes" />
+        <StatTile label="Per year" value={<Amount v={perYear} />} note="Annualized" />
         <StatTile
           label="Active subscriptions"
           className="col-span-2 lg:col-span-1"
           value={paying.length}
-          note={trials.length === 0 ? 'No trials running' : `+ ${trials.length} on a free trial`}
+          note={trials.length === 0 ? 'No active trials' : `+ ${trials.length} on free trial`}
         />
       </div>
 
@@ -369,7 +369,7 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
           <div key={t.id} role="note" className="flex flex-col gap-3 rounded-[20px] border border-caution/50 bg-caution/10 p-4 sm:flex-row sm:items-center">
             <AlertTriangle className="h-5 w-5 shrink-0 text-caution-ink" aria-hidden="true" />
             <p className="flex-1 text-[14px]">
-              <span className="font-semibold">{t.name}</span>’s free trial ends {shortDate(t.trialEndDate)}.
+              <span className="font-semibold">{t.name}</span>'s free trial ends {shortDate(t.trialEndDate)}.
               {t.currentPrice !== null && freq && (
                 <> After that it costs <Amount v={t.currentPrice} className="font-semibold" /> a {UNIT[freq]}.</>
               )}
@@ -401,7 +401,7 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
           <Card className="p-10 text-center text-muted-foreground">
             <CalendarClock className="mx-auto mb-2 h-8 w-8 opacity-50" aria-hidden="true" />
             <p>No subscriptions yet.</p>
-            <p className="text-sm">Add Netflix, Spotify, iCloud — anything that bills you on a schedule.</p>
+            <p className="text-sm">Add recurring services such as Netflix, Spotify, or iCloud.</p>
           </Card>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -557,8 +557,8 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
               />
               <p className="text-xs text-muted-foreground mt-1">
                 {editing
-                  ? 'Metadata only — correcting it never changes billing or what you were charged.'
-                  : 'When you started paying. Billing begins today — this is for your records.'}
+                  ? 'For reference only. Changing this does not affect billing or past charges.'
+                  : 'Date you started paying (for records only; billing begins today).'}
               </p>
               {errors.startDate && <p className="text-xs text-destructive">{errors.startDate.message}</p>}
             </div>
@@ -579,7 +579,7 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
               placeholder="https://…/account/cancel"
             />
             <p className="text-xs text-muted-foreground mt-1">
-              Where to go when you want out — worth saving now, not when you are annoyed.
+              Link to manage or cancel this subscription.
             </p>
           </div>
 
@@ -596,7 +596,7 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
                   id="sub-paymentMode"
                   className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                 >
-                  <option value="">— Not set —</option>
+                  <option value="">Not set</option>
                   {PAYMENT_MODES.map((m) => (
                     <option key={m} value={m}>{paymentModeLabel(m)}</option>
                   ))}
@@ -610,7 +610,7 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
                   id="sub-bankAccountId"
                   className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                 >
-                  <option value="">— Not set —</option>
+                  <option value="">Not set</option>
                   {accounts.map((a: any) => (
                     <option key={a.id} value={a.id}>{formatAccountOption(a)}</option>
                   ))}
@@ -625,7 +625,7 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
                 id="sub-categoryId"
                 className="w-full rounded-md border bg-background px-3 py-2 text-sm"
               >
-                <option value="">— Not set —</option>
+                <option value="">Not set</option>
                 {showCurrentCategoryFallback && editingCategory && (
                   <option value={editingCategory.id}>{editingCategory.name}</option>
                 )}
@@ -682,15 +682,14 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
           </div>
 
           <p className="text-xs text-muted-foreground">
-            Amount is fixed here on purpose. Use “Price change” to record a new
-            price from a date, so past charges keep the price you actually paid.
+            Use Price change to update the amount from a specific date while keeping past charges unchanged.
           </p>
         </Dialog>
       )}
 
       {pricingFor && (
         <Dialog
-          title={`Price change — ${pricingFor.name}`}
+          title={`Price change · ${pricingFor.name}`}
           size="md"
           onClose={() => setPricingFor(null)}
           onSubmit={priceForm.handleSubmit((data) => priceMutation.mutate({ id: pricingFor.id, data }))}

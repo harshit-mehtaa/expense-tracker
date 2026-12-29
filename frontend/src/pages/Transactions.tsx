@@ -519,7 +519,7 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
               <div className="space-y-1">
                 <Label>Payment Mode (optional)</Label>
                 <select {...register('paymentMode')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                  <option value="">— Select —</option>
+                  <option value="">Select…</option>
                   {PAYMENT_MODES.map((m) => (
                     <option key={m} value={m}>{m}</option>
                   ))}
@@ -537,7 +537,7 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
                   </p>
                 ) : (
                 <select id="tx-edit-categoryId" {...register('categoryId')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                  <option value="">— Uncategorized —</option>
+                  <option value="">Uncategorized</option>
                   {showCurrentCategoryFallback && (
                     <option value={selectedCategoryId}>
                       {tx.categoryIcon ? `${tx.categoryIcon} ` : ''}{tx.categoryName ?? 'Selected category'}
@@ -2080,7 +2080,7 @@ export default function TransactionsPage() {
       if (failed === 0) {
         toast({ title: `Deleted ${succeeded} transaction${succeeded !== 1 ? 's' : ''}`, variant: 'success' });
       } else {
-        toast({ title: `Deleted ${succeeded}/${ids.length} — ${failed} failed`, variant: 'warning' });
+        toast({ title: `Deleted ${succeeded} of ${ids.length} (${failed} failed)`, variant: 'warning' });
       }
       const kept = keptBalanceToast(results.flatMap((r) => (
         r.status === 'fulfilled' ? r.value.data?.data?.statementBalancesKept ?? [] : []
@@ -2121,7 +2121,7 @@ export default function TransactionsPage() {
       if (failed === 0 && skipped === 0) {
         toast({ title: `Categorized ${succeeded} transaction${succeeded !== 1 ? 's' : ''}`, variant: 'success' });
       } else {
-        const outcome = failed > 0 ? `Categorized ${succeeded}/${ids.length} — ${failed} failed` : `Categorized ${succeeded}`;
+        const outcome = failed > 0 ? `Categorized ${succeeded} of ${ids.length} (${failed} failed)` : `Categorized ${succeeded}`;
         const categoryType = category ? String(category.type).toLowerCase() : '';
         toast({
           title: skipped > 0 ? `${outcome} · skipped ${skipped}` : outcome,
@@ -2476,8 +2476,8 @@ export default function TransactionsPage() {
     <div className="min-w-0 space-y-4">
       <PageHeader
         subtitle={activeTab === 'import' ? 'Transactions › Import'
-          : activeTab === 'recurring' ? 'Entries added for you on a schedule'
-          : activeTab === 'subscriptions' ? 'Things you pay for again and again' : activeTab === 'transactions' ? (
+          : activeTab === 'recurring' ? 'Scheduled recurring entries'
+          : activeTab === 'subscriptions' ? 'Recurring subscriptions' : activeTab === 'transactions' ? (
           <>
             {/* Not "0" while the first page is still loading. */}
             {activeFilterCount > 0
@@ -2502,7 +2502,7 @@ export default function TransactionsPage() {
         )}
       >
         {isAdmin && !viewUserId && OWN_DATA_WHEN_EVERYONE[activeTab] && (
-          <OwnDataNote reason="a statement goes into one person’s accounts." />
+          <OwnDataNote reason="statements import to one member's account" />
         )}
       </PageHeader>
 
@@ -2921,7 +2921,7 @@ export default function TransactionsPage() {
                 <EmptyState
                   icon={Landmark}
                   title="No transactions yet"
-                  description="Transactions need a bank account to sit in. Add one, then import a statement or add entries by hand."
+                  description="Add a bank account first to import statements or record transactions."
                 >
                   <Button asChild className="h-11 px-[18px]"><Link to="/accounts">Add account</Link></Button>
                   <Button variant="outline" className="h-11" onClick={() => setActiveTab('import')}>Import statement</Button>

@@ -53,12 +53,12 @@ export default function FYHistoryTab() {
       subtitle={<>Tax Centre · {name} · last {fyOptions.length} years</>}
       title="Tax Centre"
       controls={<MemberScopeSelect allowEveryone={false} />}
-      note={familyWide && <OwnDataNote reason="tax history is one person’s." />}
+      note={familyWide && <OwnDataNote reason="tax history is per person" />}
     >
       <section data-card="" aria-labelledby="fy-chart-title" className="rounded-3xl border border-border bg-card p-5 sm:p-7">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="fy-chart-title" className="card-title">Tax for each year</h2>
-          {rows.some((r) => r.estimate) && <span className="text-sm text-muted-foreground">Dashed bar is this year’s estimate</span>}
+          {rows.some((r) => r.estimate) && <span className="text-sm text-muted-foreground">Dashed bar is this year's estimate</span>}
         </div>
         {loading ? (
           <p className="mt-6 text-sm text-muted-foreground">Loading tax history…</p>
@@ -67,7 +67,7 @@ export default function FYHistoryTab() {
             No tax profile saved for any of these years yet. Add one on the Overview to start the history.
           </p>
         ) : (
-          <div role="img" aria-label={`Tax on salary by year — ${chartLabel}`} className="mt-6 flex h-[230px] items-end gap-3 sm:gap-4">
+          <div role="img" aria-label={`Tax on salary by year: ${chartLabel}`} className="mt-6 flex h-[230px] items-end gap-3 sm:gap-4">
             {rows.map((r) => (
               <div key={r.fy} className="flex min-w-0 flex-1 flex-col items-center gap-2" aria-hidden="true">
                 <span className="text-xs font-bold tabular-nums">{compactRupees(r.elected.tax).replace('₹', '')}</span>
@@ -89,7 +89,7 @@ export default function FYHistoryTab() {
         <h2 id="fy-returns-title" className="card-title">Returns</h2>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-sm">
-            <caption className="sr-only">{name}’s tax for each financial year</caption>
+            <caption className="sr-only">{name}'s tax for each financial year</caption>
             <thead>
               <tr className="border-b border-border">
                 <th scope="col" className={`${thClass} text-left`}>Financial year</th>
@@ -125,7 +125,7 @@ export default function FYHistoryTab() {
           </table>
         </div>
         {failed.length > 0 && (
-          <p role="alert" className="mt-3 text-sm text-danger-ink">Couldn’t load FY {failed.map(dash).join(', ')}.</p>
+          <p role="alert" className="mt-3 text-sm text-danger-ink">Could not load FY {failed.map(dash).join(', ')}.</p>
         )}
         <p className="mt-4 text-sm text-muted-foreground">
           Tax on salary from the profile saved for each year, on the regime chosen that year. Years with no profile are left out.

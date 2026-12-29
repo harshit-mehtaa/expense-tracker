@@ -37,9 +37,9 @@ type ProfileForm = z.infer<typeof profileSchema>;
 function makePwdSchema(getEmail: () => string | undefined) {
   return z.object({
     oldPassword: z.string().min(1, 'Required'),
-    newPassword: z.string().refine((v) => meetsPasswordRules(v, getEmail()), 'Doesn’t meet the rules below'),
+    newPassword: z.string().refine((v) => meetsPasswordRules(v, getEmail()), 'Does not meet password requirements'),
     confirmPassword: z.string(),
-  }).refine((v) => v.newPassword === v.confirmPassword, { path: ['confirmPassword'], message: 'Doesn’t match the new password' });
+  }).refine((v) => v.newPassword === v.confirmPassword, { path: ['confirmPassword'], message: 'Does not match the new password' });
 }
 
 type PwdForm = z.infer<ReturnType<typeof makePwdSchema>>;
@@ -135,7 +135,7 @@ function ProfileSection() {
           </div>
           <div aria-live="polite" className="min-h-[1.25rem] text-sm">
             {save.isSuccess && !form.formState.isDirty && <p className="text-success-ink">Saved.</p>}
-            {save.isError && <p className="text-destructive">Couldn’t save your profile. Try again.</p>}
+            {save.isError && <p className="text-destructive">Could not save profile. Try again.</p>}
           </div>
         </form>
       ) : (
@@ -198,7 +198,7 @@ function SecuritySection() {
         <div role="status" className="mb-3 flex items-start gap-3 rounded-2xl bg-caution/[0.14] px-4 py-3 text-sm">
           <AlertTriangle className="mt-0.5 h-[18px] w-[18px] shrink-0 text-caution-ink" strokeWidth={2} aria-hidden="true" />
           <p>
-            <span className="font-semibold">You’re still using the password from setup.</span>{' '}
+            <span className="font-semibold">You are still using the setup password.</span>{' '}
             Anyone who knows that password can sign in as you. Change it now.
           </p>
         </div>
@@ -227,7 +227,7 @@ function SecuritySection() {
       {changing && (
         <Dialog
           title="Change password"
-          subtitle="You’ll be signed out everywhere and sign in again with the new one."
+          subtitle="You will be signed out on all devices and must sign in with the new password."
           size="md"
           onClose={close}
           onSubmit={form.handleSubmit((data) => { setDone(false); change.mutate(data); })}

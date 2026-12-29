@@ -48,13 +48,13 @@ export interface WelcomeInput {
 export function welcomeSteps(input: WelcomeInput): WelcomeStep[] {
   const names = input.expenseCategoryNames;
   const categoryDetail = names.length >= 2
-    ? `You start with ${names.length}, like ${names[0]} and ${names[1]}. Rename, merge or add your own.`
-    : 'Rename, merge or add categories before your first import.';
+    ? `Starts with ${names.length} defaults (e.g. ${names[0]}, ${names[1]}). Rename, merge, or add categories.`
+    : 'Rename, merge, or add categories before importing.';
   return [
     {
       id: 'password',
       title: 'Change the default password',
-      detail: 'Anyone who knows the setup password can sign in as you.',
+      detail: 'Replace the default setup password.',
       done: !input.mustChangePassword,
       href: '/change-password',
       action: 'Change',
@@ -62,7 +62,7 @@ export function welcomeSteps(input: WelcomeInput): WelcomeStep[] {
     {
       id: 'account',
       title: 'Add your first bank account',
-      detail: 'Most pages need one. Only the bank and type are required.',
+      detail: 'Add a bank account to track balances and import statements.',
       done: input.bankAccountCount > 0,
       href: '/accounts',
       action: 'Add account',
@@ -70,7 +70,7 @@ export function welcomeSteps(input: WelcomeInput): WelcomeStep[] {
     {
       id: 'family',
       title: 'Invite your family',
-      detail: 'Admins see everyone’s money. Members see their own, plus loans and property they co-own.',
+      detail: 'Admins see family-wide data. Members see their own and co-owned assets.',
       done: input.memberCount > 1,
       href: '/settings?tab=members',
       action: 'Invite',
@@ -78,7 +78,7 @@ export function welcomeSteps(input: WelcomeInput): WelcomeStep[] {
     {
       // Never ticked by itself: nothing records that the categories were looked at.
       id: 'categories',
-      title: 'Check your categories',
+      title: 'Review categories',
       detail: categoryDetail,
       done: false,
       href: '/settings?tab=categories',
@@ -87,7 +87,7 @@ export function welcomeSteps(input: WelcomeInput): WelcomeStep[] {
     {
       id: 'import',
       title: 'Import a bank statement',
-      detail: 'A CSV or PDF statement from your bank fills in months of transactions at once.',
+      detail: 'Upload a CSV or PDF bank statement to import past transactions.',
       done: input.importCount > 0 || input.hasTransactions,
       href: '/transactions?tab=import',
       action: 'Import',

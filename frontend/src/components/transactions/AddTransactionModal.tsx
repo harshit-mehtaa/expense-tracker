@@ -406,7 +406,7 @@ export function AddTransactionModal({
       if (receipt) qc.invalidateQueries({ queryKey: ['documents'] });
       const failed = [ruleFailed && 'create the repeat rule', receiptFailed && 'attach the receipt'].filter(Boolean);
       toast(failed.length
-        ? { title: 'Transaction added', description: `But it couldn’t ${failed.join(' or ')}. Try that again from the transaction.`, variant: 'warning' }
+        ? { title: 'Transaction added', description: `Could not ${failed.join(' or ')}. Try again from the transaction.`, variant: 'warning' }
         : { title: 'Transaction added', variant: 'success' });
       // Dated on or before the day a statement balance was entered for: the statement
       // already includes it, so the opening balance moved instead of the balance.
@@ -436,7 +436,7 @@ export function AddTransactionModal({
           } else if (projectedPct >= 80) {
             toast({
               title: `Budget warning: ${budget.category.name}`,
-              description: `${projectedPct.toFixed(0)}% used — ${formatINR(Number(budget.amount) - projectedActual)} remaining`,
+              description: `${projectedPct.toFixed(0)}% used (${formatINR(Number(budget.amount) - projectedActual)} remaining)`,
               variant: 'warning',
             });
           }
@@ -486,7 +486,7 @@ export function AddTransactionModal({
   return (
     <Dialog
       title="Add transaction"
-      subtitle="Or press ⌘K and type “450 swiggy dinner”"
+      subtitle='Tip: press ⌘K and type "450 swiggy dinner"'
       size="wide"
       onClose={onClose}
       onSubmit={submit}
@@ -629,7 +629,7 @@ export function AddTransactionModal({
           <p className="text-xs text-muted-foreground">
             {isUntrackedTransfer
               ? 'One-sided transfer: updates only your tracked account and stays out of spending and income.'
-              : 'Transfers between your own accounts don’t count as spending or income.'}
+              : "Transfers between your own accounts don't count as spending or income."}
           </p>
           {isAdmin && (
             <Field id="tx-for" label="For" className="sm:w-1/2 sm:pr-2">
@@ -693,7 +693,7 @@ export function AddTransactionModal({
                 onChange={(e) => { touch('paymentMode'); pick('paymentMode', e.target.value); }}
                 className={FIELD}
               >
-                <option value="">— Select —</option>
+                <option value="">Select…</option>
                 {PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
             </Field>
@@ -709,7 +709,7 @@ export function AddTransactionModal({
             {selectedType === 'EXPENSE' && loans.length > 0 && (
               <Field id="tx-loan" label="Link to loan" optional className="sm:col-span-2">
                 <select id="tx-loan" name="loanId" value={loanId} onChange={(e) => pick('loanId', e.target.value)} className={FIELD}>
-                  <option value="">— None —</option>
+                  <option value="">None</option>
                   {loans.map((l: any) => (
                     <option key={l.id} value={l.id}>
                       {l.lenderName} ({l.loanType}){l.closedAt ? ' · closed' : ''}

@@ -190,7 +190,7 @@ export default function FamilyMembersPage() {
                   </p>
                   {/* What the role means for whose money they see: admins every member's,
                       members only their own (the server scopes every read by role). */}
-                  <p className="text-[12.5px] text-muted-foreground">Sees: {user.role === 'ADMIN' ? 'everyone’s money' : 'their own money only'}</p>
+                  <p className="text-[12.5px] text-muted-foreground">Sees: {user.role === 'ADMIN' ? "everyone's money" : 'their own money only'}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   {!user.isActive && <Pill tone="slate">Inactive</Pill>}
@@ -273,7 +273,7 @@ export default function FamilyMembersPage() {
           )}
         >
           <p className="text-sm text-muted-foreground">
-            They will see and change every member’s accounts and transactions, add members and change roles.
+            They will see and change every member's accounts and transactions, add members and change roles.
           </p>
         </Dialog>
       )}

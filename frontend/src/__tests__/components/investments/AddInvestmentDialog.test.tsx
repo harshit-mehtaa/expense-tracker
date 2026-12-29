@@ -154,7 +154,7 @@ describe('AddInvestmentDialog', () => {
     await user.type(screen.getByLabelText(/^Fund/), 'Axis Bluechip');
     await user.type(screen.getByLabelText(/^SIP amount/), '2000');
     await user.click(add());
-    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t save it. Try again.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save investment. Try again.');
   });
 
   it('kinds without SIPs record only a holding, named for what they are', async () => {
@@ -163,7 +163,7 @@ describe('AddInvestmentDialog', () => {
     await user.click(within(kinds()).getByRole('button', { name: 'Stock' }));
     expect(screen.queryByRole('group', { name: 'How are you investing?' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Folio number/)).not.toBeInTheDocument();
-    expect(screen.getByText('What you hold')).toBeInTheDocument();
+    expect(screen.getByText('Holding details')).toBeInTheDocument();
     await user.type(screen.getByLabelText(/^Stock/), 'Infosys');
     await fillHolding(user);
     await user.click(add());
@@ -186,7 +186,7 @@ describe('AddInvestmentDialog', () => {
       expect(screen.getByText(m)).toBeInTheDocument();
     }
     await user.type(screen.getByLabelText(/^Bought on/), '2099-01-01');
-    expect(screen.getByText('Can’t be in the future')).toBeInTheDocument();
+    expect(screen.getByText('Cannot be in the future')).toBeInTheDocument();
     expect(seen.order).toEqual([]);
   });
 

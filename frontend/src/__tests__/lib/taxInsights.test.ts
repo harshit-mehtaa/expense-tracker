@@ -24,7 +24,7 @@ describe('buildTaxInsights', () => {
   it('asks a member on the costlier regime to switch, and prices it', () => {
     const [card] = buildTaxInsights([{ name: 'Ravi', isSelf: false, summary: summary({ electedRegime: 'OLD', s80C: 0 }) }]);
     expect(card).toMatchObject({ kicker: 'Could save ₹1,00,000', title: 'Switch Ravi to the new regime' });
-    expect(card.body).toMatch(/^Ravi’s profile is set to the old regime/);
+    expect(card.body).toMatch(/^Ravi's profile is set to the old regime/);
   });
 
   it('prompts the next advance-tax instalment with the interest it avoids', () => {
@@ -87,12 +87,12 @@ describe('buildTaxInsights', () => {
   it('asks for the expected total when salary-only planning cannot tell whether advance tax is due', () => {
     const advance = advanceTaxPlan({ fy: '2026-27', tax: 0, tds: 0, advancePaid: 0, today: new Date(2026, 11, 5), partial: true });
     const [card] = buildTaxInsights([{ name: 'Ravi', isSelf: false, advance, otherIncome: ['capital gains', 'rent'] }]);
-    expect(card).toMatchObject({ id: 'advance-unknown-Ravi', title: 'Enter Ravi’s expected tax for the year' });
+    expect(card).toMatchObject({ id: 'advance-unknown-Ravi', title: "Enter Ravi's expected tax for the year" });
     expect(card.body).toMatch(/^Ravi has capital gains and rent this year/);
 
     const paidOnly = advanceTaxPlan({ fy: '2026-27', tax: 0, tds: 0, advancePaid: 50000, today: new Date(2026, 11, 5), partial: true });
     const [paidCard] = buildTaxInsights([{ name: 'Asha', isSelf: true, advance: paidOnly, otherIncome: [] }]);
-    expect(paidCard.body).toBe('You’ve ₹50,000 of advance tax on record, with no expected total tax entered yet. Enter the expected tax to track quarterly instalments.');
+    expect(paidCard.body).toBe("You've ₹50,000 of advance tax on record, with no expected total tax entered yet. Enter the expected tax to track quarterly instalments.");
   });
 
   it('skips the room card on the new regime, where those deductions do not count', () => {

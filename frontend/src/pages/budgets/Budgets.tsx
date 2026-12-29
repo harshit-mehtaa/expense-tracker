@@ -285,7 +285,7 @@ export default function BudgetsPage() {
                 <StatTile
                   label={status.isCurrent && monthOnly ? 'Spent so far' : 'Spent'}
                   value={<span className="text-warning-ink">₹{formatINRWhole(totalActual)}</span>}
-                  note={monthOnly && status.isCurrent ? `Day ${dayOfMonth} of ${daysIn}` : monthOnly ? status.note : 'Over each budget’s own period'}
+                  note={monthOnly && status.isCurrent ? `Day ${dayOfMonth} of ${daysIn}` : monthOnly ? status.note : "Over each budget's own period"}
                 />
                 <StatTile
                   label={left < 0 ? 'Over budget' : 'Left to spend'}
@@ -315,7 +315,7 @@ export default function BudgetsPage() {
                 <SectionHead
                   id="budget-envelopes"
                   title={monthOnly ? `${monthName} envelopes` : 'Envelopes'}
-                  sub={`Each envelope shows spending against its limit. Monthly ones count ${status.isCurrent ? 'this month' : monthName}; quarterly and yearly ones count their quarter or financial year. Refunds come off; transfers between your accounts and SIP buys don’t count.${isAdmin ? ' Choose a member to set their budgets.' : ''}`}
+                  sub={`Spending vs limit per period, net of refunds (transfers and SIPs excluded).${isAdmin ? ' Select a member to edit budgets.' : ''}`}
                 />
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                   {visible.map((budget) => {

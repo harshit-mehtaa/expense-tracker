@@ -128,7 +128,7 @@ export function RecordSaleDialog({ options, initialKey, isPending, onConfirm, on
   return (
     <Dialog
       title="Record a sale"
-      subtitle="Works for gold, property, vehicles and anything else you own"
+      subtitle="Gold, property, vehicles, or other assets"
       onClose={onClose}
       onSubmit={submit}
       footer={<>
@@ -139,7 +139,7 @@ export function RecordSaleDialog({ options, initialKey, isPending, onConfirm, on
       </>}
     >
       {options.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nothing here is still owned, so there is nothing to sell.</p>
+        <p className="text-sm text-muted-foreground">No active holdings available to sell.</p>
       ) : (
         <>
           <Field id="sale-item" label="What did you sell?" required>
@@ -177,7 +177,7 @@ export function RecordSaleDialog({ options, initialKey, isPending, onConfirm, on
           )}
 
           <p className="text-xs text-muted-foreground">
-            It stays on the record with what you paid, and stops counting toward net worth from the sale date.
+            The record retains its purchase cost and stops counting toward net worth from the sale date.
           </p>
         </>
       )}

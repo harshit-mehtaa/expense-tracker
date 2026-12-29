@@ -190,7 +190,7 @@ export function RecordPrepaymentDialog({ loans, initialLoanId, initialAmount, on
         </section>
       ) : null}
 
-      <p className="text-[13px] text-muted-foreground">Tell your bank which option you chose; we update the schedule to match.</p>
+      <p className="text-[13px] text-muted-foreground">Inform your bank of the selected option so your schedule matches.</p>
     </Dialog>
   );
 }

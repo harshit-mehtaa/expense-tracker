@@ -32,7 +32,7 @@ export default function Tracker80DTab({ people }: { people: TaxPerson[] }) {
     <section data-card="" aria-labelledby="tax-80d" className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-7">
       <h2 id="tax-80d" className="card-title">80D tracker · premiums and check-ups</h2>
       {isError ? (
-        <p className="mt-4 text-sm text-destructive">Couldn’t load the 80D policies.</p>
+        <p className="mt-4 text-sm text-destructive">Could not load 80D policies.</p>
       ) : isLoading ? (
         <p className="mt-4 text-sm text-muted-foreground" aria-busy="true">Loading policies…</p>
       ) : rows.length === 0 ? (
@@ -73,7 +73,7 @@ export default function Tracker80DTab({ people }: { people: TaxPerson[] }) {
       )}
       <p className="mt-4 text-xs text-muted-foreground">
         Counted as the tax summary counts it: ₹25,000 for self and family and ₹25,000 for parents.
-        Senior-citizen parents allow ₹50,000, claimed when you file. Premiums paid in cash don’t qualify.
+        Senior-citizen parents allow ₹50,000, claimed when you file. Premiums paid in cash do not qualify.
       </p>
     </section>
   );

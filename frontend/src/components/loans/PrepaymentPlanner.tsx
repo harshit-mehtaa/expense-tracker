@@ -60,11 +60,10 @@ export function PrepaymentPlanner({ loan, now = new Date(), amount, mode, onAmou
 
   return (
     <Card role="region" aria-labelledby={`${id}-title`} className={className ?? 'p-5 sm:p-6'}>
-      <CardHead id={`${id}-title`} title="Prepayment planner" sub={`Try a lump sum on the ${loanName(loan)}`} />
+      <CardHead id={`${id}-title`} title="Prepayment planner" sub={`Estimate lump-sum impact on ${loanName(loan)}`} />
       {!outcome ? (
         <p className="mt-4 text-sm text-muted-foreground">
-          This loan’s EMI does not cover a month’s interest, so there is no schedule to plan
-          against. Check its rate and EMI.
+          This loan's EMI does not cover monthly interest. Check the rate and EMI.
         </p>
       ) : (
         <>

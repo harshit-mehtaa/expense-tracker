@@ -56,7 +56,7 @@ describe('buildTaxCalendar', () => {
     const adv = rows.filter((r) => r.id.startsWith('advance'));
     expect(adv).toHaveLength(4);
     expect(adv.map((r) => r.status)).toEqual(['past', 'past', 'due', 'upcoming']);
-    expect(adv.every((r) => r.note === 'Plan covers salary only · enter Ravi’s expected total tax')).toBe(true);
+    expect(adv.every((r) => r.note === "Plan covers salary only · enter Ravi's expected total tax")).toBe(true);
 
     const mine = buildTaxCalendar({
       fy: '2026-27', today, advance: [{ name: 'Asha', personId: 'u-asha', isSelf: true, plan: partial }], oldRegimeNames: [],

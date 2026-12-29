@@ -39,8 +39,8 @@ describe('FYHistoryTab', () => {
   it('charts only the years with a profile, the current one dashed and named as an estimate', async () => {
     mount({ '2024-25': makeSummary('OLD', 480000), '2026-27': makeSummary('NEW', 620000) });
     const chart = await screen.findByRole('img', { name: /Tax on salary by year/ });
-    expect(chart).toHaveAccessibleName('Tax on salary by year — 2024–25: ₹4.8L, 2026–27 (estimate): ₹6.2L');
-    expect(screen.getByText('Dashed bar is this year’s estimate')).toBeInTheDocument();
+    expect(chart).toHaveAccessibleName('Tax on salary by year: 2024–25: ₹4.8L, 2026–27 (estimate): ₹6.2L');
+    expect(screen.getByText("Dashed bar is this year's estimate")).toBeInTheDocument();
 
     const rows = within(screen.getByRole('table')).getAllByRole('row');
     // Header, then newest first; years without a profile are left out.

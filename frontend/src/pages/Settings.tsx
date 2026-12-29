@@ -237,7 +237,7 @@ function DataBackupSettings({ compact = false }: { compact?: boolean }) {
           {csvButton}
         </div>
         <p className="text-sm text-muted-foreground">
-          {isAdmin ? 'Backups hold every member’s records and sign-in details. Keep them off shared drives. ' : ''}
+          {isAdmin ? "Backups hold every member's records and sign-in details. Keep them off shared drives. " : ''}
           The CSV is FY {selectedFY}&apos;s transactions.
         </p>
       </div>

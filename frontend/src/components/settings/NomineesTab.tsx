@@ -104,14 +104,14 @@ function adviceFor(line: NomineeLine): string {
     case 'NPS': return 'Change it on the NPS portal (Protean or KFintech) with your PRAN.';
     case 'DEMAT':
     case 'STOCKS_INDIA':
-      return 'SEBI asks every demat holder to add a nominee or formally opt out. Do it in your broker’s app.';
+      return "SEBI asks every demat holder to add a nominee or formally opt out. Do it in your broker's app.";
     case 'MUTUAL_FUNDS':
     case 'MUTUAL_FUND':
     case 'ELSS':
       return 'Add one for every folio on MF Central, or in the app you invest through.';
     case 'FOREIGN_BROKERAGE':
     case 'STOCKS_FOREIGN':
-      return 'Without a beneficiary, family may need a foreign court process to receive it. Name one in the broker’s beneficiary form.';
+      return "Without a beneficiary, family may need a foreign court process to receive it. Name one in the broker's beneficiary form.";
     default: break;
   }
   switch (line.kind) {
@@ -148,7 +148,7 @@ export function NomineesTab() {
 
   if (query.isPending) return <div className="py-10"><LoadingSpinner /></div>;
   if (query.isError) {
-    return <p role="alert" className="py-10 text-center text-sm text-danger-ink">Couldn’t load nominees. Try again in a moment.</p>;
+    return <p role="alert" className="py-10 text-center text-sm text-danger-ink">Could not load nominees. Try again.</p>;
   }
   const data = query.data;
 
@@ -157,7 +157,7 @@ export function NomineesTab() {
       <Tiles data={data} />
       <p className="text-sm text-muted-foreground">
         <span className="font-semibold text-foreground">A nominee receives the money; the will decides who finally keeps it.</span>{' '}
-        Keep both up to date. The app only records what you tell it, so check each one against the bank or fund’s own records once a year.
+        Keep both up to date. The app only records what you tell it, so check each one against the bank or fund's own records once a year.
       </p>
 
       {data.lines.length === 0 ? (
@@ -372,12 +372,12 @@ function EditNomination({ line, onClose }: { line: NomineeLine; onClose: () => v
   const save = useMutation({
     mutationFn: (input: NominationInput) => saveNomination(line.kind, line.targetId, input),
     onSuccess: done,
-    onError: (err) => setError(serverMessage(err, 'Couldn’t save. Try again.')),
+    onError: (err) => setError(serverMessage(err, 'Could not save. Try again.')),
   });
   const clear = useMutation({
     mutationFn: () => clearNomination(line.kind, line.targetId),
     onSuccess: done,
-    onError: (err) => setError(serverMessage(err, 'Couldn’t clear it. Try again.')),
+    onError: (err) => setError(serverMessage(err, 'Could not clear nominee. Try again.')),
   });
 
   const update = (i: number, patch: Partial<Row>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -510,7 +510,7 @@ function EditWill({ will, onClose }: { will: WillEntry; onClose: () => void }) {
   const save = useMutation({
     mutationFn: () => saveWill(will.user.id, { madeOn: madeOn || null, location: location.trim() || null }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['nominees'] }); onClose(); },
-    onError: (err) => setError(serverMessage(err, 'Couldn’t save. Try again.')),
+    onError: (err) => setError(serverMessage(err, 'Could not save. Try again.')),
   });
   return (
     <Dialog title={`Will · ${will.user.name}`} subtitle="When it was made and where the original is kept. Leave both empty if there is none." size="md" onClose={onClose}>

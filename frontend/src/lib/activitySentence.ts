@@ -52,7 +52,7 @@ const NOUN: Record<string, string> = {
 
 const money = (v: string) => formatINR(Number(v));
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const possessive = (name: string | null) => (name ? `${name}’s account` : 'an account');
+const possessive = (name: string | null) => (name ? `${name}'s account` : 'an account');
 
 function noun(e: ActivityEntry): string {
   return NOUN[e.entityType] ?? e.entityType;
@@ -79,7 +79,7 @@ function rateChange(e: ActivityEntry): string {
   const from = effectiveFrom !== undefined ? ` from ${day(effectiveFrom)}` : '';
   if (status === 'PENDING') return `Scheduled a rate change on ${loan}${to}${from}`;
   if (status === 'CANCELLED' || e.action === 'DELETE') return `Cancelled the rate change on ${loan}${to}${from}`;
-  if (status === 'FAILED') return `Couldn’t apply the rate change on ${loan}${to}`;
+  if (status === 'FAILED') return `Could not apply the rate change on ${loan}${to}`;
   if (fromRate !== undefined && toRate !== undefined) return `Changed the rate on ${loan} from ${rate(fromRate)} to ${rate(toRate)}`;
   return `Changed the rate on ${loan}${to}`;
 }
@@ -125,7 +125,7 @@ export function describeActivity(e: ActivityEntry): string {
     return `Changed ${on}`;
   }
   if (e.entityType === 'LoanRateChange') return rateChange(e);
-  if (e.entityType === 'Will') return `Updated ${e.subject ? `${e.subject}’s` : 'a member’s'} will record`;
+  if (e.entityType === 'Will') return `Updated ${e.subject ? `${e.subject}'s` : "a member's"} will record`;
 
   switch (e.action) {
     case 'EXPORT':
@@ -135,7 +135,7 @@ export function describeActivity(e: ActivityEntry): string {
     case 'GENERATE':
       return `Recorded ${plural(e.detail.generated ?? 0, 'recurring transaction')}`;
     case 'RESET_PASSWORD':
-      return `Reset ${e.subject ? `${e.subject}’s` : 'a member’s'} password`;
+      return `Reset ${e.subject ? `${e.subject}'s` : "a member's"} password`;
     case 'RECONCILE':
       return `Reconciled ${thing(e)}`;
     case 'SET_OPENING_BALANCE':

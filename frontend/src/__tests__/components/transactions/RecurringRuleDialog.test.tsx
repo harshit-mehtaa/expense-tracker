@@ -80,7 +80,7 @@ describe('RecurringRuleDialog — new', () => {
     const user = userEvent.setup();
     setup();
     expect(screen.getByRole('heading', { name: 'New recurring rule' })).toBeInTheDocument();
-    expect(screen.getByText('Salary, rent, SIPs, EMIs, bills')).toBeInTheDocument();
+    expect(screen.getByText('Salary, rent, SIPs, EMIs, or bills')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Going out' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByLabelText(/^Repeats/)).toHaveValue('MONTHLY');
     expect(screen.getByLabelText(/^Starts/)).toHaveValue('2026-12-11');
@@ -161,7 +161,7 @@ describe('RecurringRuleDialog — new', () => {
     unmount();
     setup({ rule: RULE, fail: 'network' });
     await user.click(save());
-    expect(await screen.findByText('Couldn’t save it. Try again.')).toBeInTheDocument();
+    expect(await screen.findByText('Could not save rule. Try again.')).toBeInTheDocument();
   });
 
   it('links an EXPENSE rule to a holding (no category needed), validates half-picked kind, and resets on type change', async () => {

@@ -86,7 +86,7 @@ export function AddCategoryDialog({ categories, parent, existingRules, onClose, 
     setSubmitted(true);
     if (Object.keys(errors).length === 0) save.mutate();
   };
-  const serverError = save.error ? errorMessage(save.error, 'Couldn’t create it. Try again.') : undefined;
+  const serverError = save.error ? errorMessage(save.error, 'Could not create category. Try again.') : undefined;
 
   return (
     <Dialog
@@ -102,7 +102,7 @@ export function AddCategoryDialog({ categories, parent, existingRules, onClose, 
     >
       <div className="grid gap-3.5 sm:grid-cols-[minmax(0,1fr)_auto]">
         <Field id="cat-name" label="Name" required error={shown('name')}>
-          <input id="cat-name" className={FIELD} placeholder="e.g. Kids’ education" value={name} onChange={(e) => setName(e.target.value)} {...err('name')} />
+          <input id="cat-name" className={FIELD} placeholder="e.g. Kids' education" value={name} onChange={(e) => setName(e.target.value)} {...err('name')} />
         </Field>
         <div className="flex flex-col gap-2">
           <span id="cat-type-label" className="text-[13px] font-semibold text-subtle">Type</span>

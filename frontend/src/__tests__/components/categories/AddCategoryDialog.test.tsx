@@ -128,7 +128,7 @@ describe('AddCategoryDialog', () => {
     const { onCreated } = setup({ fail: 'network' });
     await user.type(screen.getByLabelText(/^Name/), 'Pets');
     await user.click(create());
-    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t create it. Try again.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not create category. Try again.');
     expect(onCreated).not.toHaveBeenCalled();
   });
 });

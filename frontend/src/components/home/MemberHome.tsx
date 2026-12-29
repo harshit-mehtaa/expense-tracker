@@ -22,10 +22,10 @@ import { CardError } from './homeParts';
  * PUT /investments/exchange-rates.
  */
 const MEMBER_LIMITS = [
-  'See other members’ own accounts and spending',
-  'Add people, change roles or reset passwords',
-  'Download a backup or read the audit log',
-  'Set currency exchange rates',
+  'View other members\' personal accounts and spending',
+  'Add members, change roles, or reset passwords',
+  'Download backups or view the audit log',
+  'Update currency exchange rates',
 ];
 
 const CATEGORY_ROWS = 5;
@@ -79,7 +79,7 @@ export function MemberHome() {
   return (
     <div className="space-y-5">
       <PageHeader
-        subtitle={<>{formatLongDate(now)} · signed in as a Member</>}
+        subtitle={<>{formatLongDate(now)} · Member</>}
         title="Home"
         action={<HeaderAction label="Add transaction" to="/transactions?add=1" className="hidden md:inline-flex" />}
       />
@@ -89,8 +89,8 @@ export function MemberHome() {
       <div role="note" className="flex items-start gap-3 rounded-2xl bg-primary/[0.08] px-5 py-4 text-sm">
         <Lock className="mt-0.5 h-[18px] w-[18px] shrink-0 text-primary-text" strokeWidth={1.9} aria-hidden="true" />
         <p>
-          <span className="font-semibold">You see your own money, plus loans and property you co-own.</span>{' '}
-          A family admin sees everyone’s; other members’ own accounts don’t appear here.
+          <span className="font-semibold">Personal &amp; co-owned view.</span>{' '}
+          You see your own accounts and spending, plus co-owned loans and property.
         </p>
       </div>
 
@@ -108,11 +108,11 @@ export function MemberHome() {
                 <WholeINR amount={netWorth} />
               </p>
               <p className="mt-4 text-sm text-muted-foreground">
-                Your accounts, deposits, investments and assets, less what you owe. Co-owned property and loans count at your share.
+                Accounts, deposits, investments, and assets minus liabilities. Co-owned items reflect your share.
               </p>
               {lines.length === 0 ? (
                 <p className="mt-5 text-sm text-muted-foreground">
-                  Nothing in your name yet. <Link to="/accounts" className="font-semibold text-primary-text hover:underline">Add an account</Link> to start.
+                  No accounts or assets yet. <Link to="/accounts" className="font-semibold text-primary-text hover:underline">Add an account</Link> to get started.
                 </p>
               ) : (
                 <ul aria-label="What makes up your net worth" className="mt-5 divide-y divide-border border-t border-border">
@@ -131,11 +131,11 @@ export function MemberHome() {
         <section data-card="" aria-labelledby="member-month" className="min-w-0 rounded-3xl border border-border bg-card p-6 md:p-7">
           <h2 id="member-month" className="card-title">{thisMonth ? `${monthName(thisMonth.monthIndex)} so far` : 'This month'}</h2>
           {cashflowError ? (
-            <CardError message="Unable to load this month’s spending." onRetry={() => { void refetchCashflow(); }} />
+            <CardError message="Unable to load this month's spending." onRetry={() => { void refetchCashflow(); }} />
           ) : (
             <>
               <p className="figure mt-4 text-[2rem] leading-none"><INRDisplay amount={monthSpent} headline /></p>
-              <p className="mt-2 text-sm text-muted-foreground">spent by you this month</p>
+              <p className="mt-2 text-sm text-muted-foreground">spent this month</p>
             </>
           )}
           <div className="mt-5">
@@ -172,7 +172,7 @@ export function MemberHome() {
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <section data-card="" aria-labelledby="member-upcoming" className="min-w-0 rounded-3xl border border-border bg-card p-6 md:p-7">
           <div className="flex items-center justify-between gap-3">
-            <h2 id="member-upcoming" className="card-title">Coming up for you</h2>
+            <h2 id="member-upcoming" className="card-title">Upcoming</h2>
             <Link to="/reminders" className="text-sm font-semibold text-primary-text hover:underline">View all</Link>
           </div>
           {alertsError ? (
@@ -198,7 +198,7 @@ export function MemberHome() {
         </section>
 
         <section data-card="" aria-labelledby="member-limits" className="min-w-0 rounded-3xl border border-border bg-card p-6 md:p-7">
-          <h2 id="member-limits" className="card-title">What members can’t do</h2>
+          <h2 id="member-limits" className="card-title">Admin-only actions</h2>
           <ul className="mt-4 space-y-3 text-sm">
             {MEMBER_LIMITS.map((text) => (
               <li key={text} className="flex items-center gap-3">
@@ -207,7 +207,7 @@ export function MemberHome() {
               </li>
             ))}
           </ul>
-          <p className="mt-4 text-[13px] text-muted-foreground">Need something changed? Ask a family admin.</p>
+          <p className="mt-4 text-[13px] text-muted-foreground">Contact a family admin for changes.</p>
         </section>
       </div>
     </div>

@@ -74,7 +74,7 @@ describe('Activity tab — who gets it', () => {
   it('tells an admin they see everyone', async () => {
     open();
     await table();
-    expect(screen.getByText(/only admins see everyone’s activity/i)).toBeInTheDocument();
+    expect(screen.getByText(/only admins see everyone's activity/i)).toBeInTheDocument();
   });
 });
 
@@ -87,7 +87,7 @@ describe('Activity tab — entries', () => {
     expect(within(rows[0]).getByText('Ananya')).toBeInTheDocument();
     expect(within(rows[0]).getByText('Safari · iPhone')).toBeInTheDocument();
     expect(within(rows[0]).getByText('Change')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('Failed sign-in to Papa’s account: wrong password')).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Failed sign-in to Papa's account: wrong password")).toBeInTheDocument();
     // The address, for an admin.
     expect(within(rows[1]).getByText('Chrome · Android · 49.36.12.•')).toBeInTheDocument();
     expect(within(rows[2]).getByText('Recorded 2 recurring transactions')).toBeInTheDocument();
@@ -173,7 +173,7 @@ describe('Activity tab — failed sign-ins', () => {
       })],
     });
     const banner = await screen.findByRole('region', { name: /4 failed sign-ins in the last 7 days/i });
-    expect(within(banner).getByText(/3 for Papa’s account/)).toBeInTheDocument();
+    expect(within(banner).getByText(/3 for Papa's account/)).toBeInTheDocument();
     expect(within(banner).getByText(/1 for an account that does not exist/)).toBeInTheDocument();
     expect(within(banner).getByText(/nobody is locked out/i)).toBeInTheDocument();
     expect(within(banner).queryByText(/locked for/i)).toBeNull();
@@ -186,7 +186,7 @@ describe('Activity tab — failed sign-ins', () => {
     });
     const banner = await screen.findByRole('region', { name: /1 failed sign-in in the last 7 days/i });
     expect(within(banner).getByText(/1 for a removed account/)).toBeInTheDocument();
-    expect(within(banner).getByText(/if this wasn’t you, change your password in my settings/i)).toBeInTheDocument();
+    expect(within(banner).getByText(/if this was not you, change your password in my settings/i)).toBeInTheDocument();
   });
 
   it('shows no warning when there were none', async () => {
@@ -228,6 +228,6 @@ describe('Activity tab — export and states', () => {
   it('says so when the log cannot be loaded', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     open({ handlers: [http.get(url('/activity'), () => HttpResponse.json({ message: 'no' }, { status: 500 })), alerts()] });
-    expect(await screen.findByText(/couldn’t load the activity log/i)).toBeInTheDocument();
+    expect(await screen.findByText(/could not load activity log/i)).toBeInTheDocument();
   });
 });

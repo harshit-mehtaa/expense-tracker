@@ -126,10 +126,8 @@ export function NewAssetForm({ loanType, targetUserId, insuranceOwnerId, onCreat
 
       {newAsset.assetType === 'PROPERTY' && (
         <p className="text-xs text-muted-foreground">
-          Already added on the Real Estate tab? It's already listed in
-          "For" above — only add one here if this property
-          isn't tracked there, or you'll end up with a duplicate that
-          counts twice toward net worth.
+          Properties from the Real Estate tab already appear in "For" above. Only add one here if it
+          is not tracked there, to avoid double-counting in net worth.
         </p>
       )}
 
@@ -202,7 +200,7 @@ export function NewAssetForm({ loanType, targetUserId, insuranceOwnerId, onCreat
               ))}
             </select>
             {isInsuranceError && (
-              <p className="text-xs text-destructive">Couldn't load insurance policies.</p>
+              <p className="text-xs text-destructive">Could not load insurance policies.</p>
             )}
           </div>
         </>
@@ -232,10 +230,10 @@ export function NewAssetForm({ loanType, targetUserId, insuranceOwnerId, onCreat
             onChange={(e) => setNewAssetLinkId(e.target.value)}
             className="w-full h-9 rounded-md border bg-background px-3 text-sm"
           >
-            <option value="">No — count it separately</option>
+            <option value="">No (track separately)</option>
             {linkableGold.map((g: { id: string; description?: string; quantityGrams: number }) => (
               <option key={g.id} value={g.id}>
-                {g.description || 'Gold'} — {g.quantityGrams}g
+                {g.description || 'Gold'} · {g.quantityGrams}g
               </option>
             ))}
           </select>

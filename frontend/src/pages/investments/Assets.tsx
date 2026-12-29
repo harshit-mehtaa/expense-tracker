@@ -483,14 +483,14 @@ export default function AssetsPage() {
     return (
       <div className="space-y-5">
         <section aria-label="Asset summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatTile label="Physical assets" value={<Rupees amount={grandTotal} />} note={`${lines.length} thing${lines.length === 1 ? '' : 's'} you own`} />
+          <StatTile label="Physical assets" value={<Rupees amount={grandTotal} />} note={`${lines.length} asset${lines.length === 1 ? '' : 's'}`} />
           {classes.map((c) => <StatTile key={c.id} label={c.label} value={<Rupees amount={c.value} />} note={shareOf(c.value)} />)}
         </section>
 
         <Card role="region" aria-labelledby="assets-all-title" className="p-5 sm:p-6">
-          <CardHead id="assets-all-title" title="Everything you own outside the bank" sub="Investments and deposits are on their own pages" />
+          <CardHead id="assets-all-title" title="Physical assets" sub="Investments and deposits are tracked on their own pages" />
           {lines.length === 0 ? (
-            <p className="mt-5 text-sm text-muted-foreground">Nothing yet. Add a property, gold, a vehicle or anything else of value with Add asset.</p>
+            <p className="mt-5 text-sm text-muted-foreground">No assets added yet. Use Add asset to add property, gold, vehicles, or other valuables.</p>
           ) : (
             <>
               {/* Decorative: every figure is in the tiles and the list. */}
@@ -524,7 +524,7 @@ export default function AssetsPage() {
           )}
           <div className="mt-4 flex flex-col gap-3 rounded-2xl bg-muted p-4 sm:flex-row sm:items-center">
             <p className="flex-1 text-[13px] text-muted-foreground">
-              Art, collectibles, a business stake or anything else of value: add it once and update the value when it changes.
+              Track art, collectibles, business stakes, or other valuables and update their value over time.
             </p>
             {!isViewingFamilyWide && (
               <SmallButton onClick={() => openAdd('OTHER')}>
@@ -544,7 +544,7 @@ export default function AssetsPage() {
           card
           icon={Car}
           title="No vehicles yet"
-          description="Add a car or two-wheeler with its registration, insurance and today's value."
+          description="Add cars or two-wheelers with registration, insurance, and current value."
           actionLabel={isViewingFamilyWide ? undefined : 'Add vehicle'}
           onAction={isViewingFamilyWide ? undefined : () => openAdd('VEHICLE')}
         />
@@ -556,7 +556,7 @@ export default function AssetsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        subtitle={onOverview ? 'Things you own outside bank and market accounts' : `Vehicles, ${heldVehicles.length} held. Value drops each year: update it at renewal`}
+        subtitle={onOverview ? 'Property, gold, vehicles, and other physical assets' : `Vehicles · ${heldVehicles.length} held`}
         title="Assets"
         action={!isViewingFamilyWide && (
           <HeaderAction label={onOverview ? 'Add asset' : 'Add vehicle'} onClick={() => openAdd(onOverview ? 'GOLD' : 'VEHICLE')} />
@@ -678,7 +678,7 @@ export default function AssetsPage() {
                       </select>
                       {isPoliciesError && (
                         <p className="text-xs text-destructive">
-                          Couldn't load insurance policies — an existing link won't show here, but is unaffected.
+                          Could not load insurance policies. Any existing link is unaffected.
                         </p>
                       )}
                     </div>

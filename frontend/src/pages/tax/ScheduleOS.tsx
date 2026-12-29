@@ -152,7 +152,7 @@ export default function ScheduleOS({ fy, viewUserId }: Props) {
               <p className="font-medium text-caution-ink">DTAA Credit Note</p>
               <p className="text-caution-ink mt-1">
                 Foreign withholding tax paid: <strong>{formatCurrency(summary.totalForeignWithholdingTax)}</strong>.
-                You may claim DTAA relief on foreign dividend income. Report this in Schedule FSI / Schedule TR in ITR-2 to avoid double taxation. This system does not compute the credit — consult a CA or your ITR filing software.
+                You may claim DTAA relief on foreign dividend income. Report this in Schedule FSI / Schedule TR in ITR-2 to avoid double taxation. This app does not compute the credit; consult your CA or ITR filing software.
               </p>
             </div>
           )}
@@ -197,7 +197,7 @@ export default function ScheduleOS({ fy, viewUserId }: Props) {
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">
-                {sourceType === 'FOREIGN_DIVIDEND' ? 'Foreign Withholding Tax (₹ equivalent) — optional' : 'TDS Deducted (₹) — optional'}
+                {sourceType === 'FOREIGN_DIVIDEND' ? 'Foreign Withholding Tax (₹ equivalent, optional)' : 'TDS Deducted (₹, optional)'}
               </label>
               <input type="number" step="0.01" {...register('tdsDeducted')} className="input" placeholder="0" />
               {sourceType === 'FOREIGN_DIVIDEND' && (

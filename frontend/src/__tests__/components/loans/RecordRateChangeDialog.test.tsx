@@ -65,11 +65,11 @@ const moveTo = (rate: number) => fireEvent.change(slider(), { target: { value: S
 describe('RecordRateChangeDialog', () => {
   it('names the loan with what is left, and shows its rate and terms as chips', () => {
     setup();
-    expect(screen.getByRole('heading', { name: 'Record a rate change' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Record rate change' })).toBeInTheDocument();
     expect(screen.getByText('Recorded from the date it applies')).toBeInTheDocument();
     expect((screen.getByLabelText(/^Loan/) as HTMLSelectElement).selectedOptions[0].textContent)
       .toBe('SBI home loan · ₹38,20,000 left');
-    const chips = within(screen.getByRole('list', { name: 'Today’s rate' }));
+    const chips = within(screen.getByRole('list', { name: "Today's rate" }));
     expect(chips.getByText('Now 8.50%')).toBeInTheDocument();
     expect(chips.getByText('Floating · repo-linked')).toBeInTheDocument();
     expect(chips.getByText('Repo + 2.75%')).toBeInTheDocument();
@@ -79,7 +79,7 @@ describe('RecordRateChangeDialog', () => {
     const { seen } = setup();
     expect(slider().value).toBe('8.5');
     expect(screen.getByText('No change')).toBeInTheDocument();
-    expect(screen.getByText(/move the slider/i)).toBeInTheDocument();
+    expect(screen.getByText(/select a new rate/i)).toBeInTheDocument();
     expect(saveButton()).toBeDisabled();
     await act(() => new Promise((r) => setTimeout(r, 300)));
     expect(seen.previews).toHaveLength(0);
@@ -176,12 +176,12 @@ describe('RecordRateChangeDialog', () => {
     moveTo(8.75);
     fireEvent.change(screen.getByLabelText(/^Effective from/), { target: { value: later } });
     const day = formatDate(new Date(`${later}T00:00:00`));
-    expect(await screen.findByText(`Based on today’s balance; worked out again on ${day}.`)).toBeInTheDocument();
+    expect(await screen.findByText(`Based on current balance; recalculated on ${day}.`)).toBeInTheDocument();
     await waitFor(() => expect(saveButton()).toBeEnabled());
     await user.click(saveButton());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(seen.record.effectiveFrom).toBe(later);
-    expect(await screen.findByText(`New rate saved — it takes effect on ${day}`)).toBeInTheDocument();
+    expect(await screen.findByText(`New rate saved (effective ${day})`)).toBeInTheDocument();
   });
 
   it('saves the rate, date, reason, mode and fee, then closes', async () => {

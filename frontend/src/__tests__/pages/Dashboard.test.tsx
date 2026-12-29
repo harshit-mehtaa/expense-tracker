@@ -352,7 +352,7 @@ describe('Dashboard page — smoke', () => {
     await screen.findByText(KEPT_PCT);
     await settled();
     const note = screen.getByRole('status', { name: /^Amounts are hidden/ });
-    expect(note).toHaveTextContent('Percentages and names still show');
+    expect(note).toHaveTextContent('Percentages and labels remain visible');
     const hero = await card('Family net worth');
     expect(within(hero).getAllByText(/••••/).length).toBeGreaterThan(0);
     await within(hero).findByText('Home loan');
@@ -425,7 +425,7 @@ describe('Dashboard page — net worth card', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await settled();
     const hero = await card('Family net worth');
-    expect(within(hero).getByText('No earlier month on record to compare with yet.')).toBeInTheDocument();
+    expect(within(hero).getByText('No prior month data yet.')).toBeInTheDocument();
     expect(within(hero).queryByText(/^since /)).toBeNull();
   });
 
@@ -448,13 +448,13 @@ describe('Dashboard page — net worth card', () => {
     expect(fall).toHaveClass('text-danger-ink');
     expect(fall).toHaveTextContent(/^−₹/);
     expect(fall.querySelector('.lucide-arrow-down-right')).not.toBeNull();
-    const fy = within(hero).getByText('since the FY began').parentElement as HTMLElement;
+    const fy = within(hero).getByText('since FY start').parentElement as HTMLElement;
     expect(fy.firstElementChild).toHaveClass('text-success-ink');
     expect(fy.firstElementChild).toHaveTextContent(/^\+₹/);
     expect(fy.querySelector('.lucide-arrow-up-right')).not.toBeNull();
     expect(within(fy).getByText('(partial)')).toBeInTheDocument();
     // One month on record is not a line yet.
-    expect(within(hero).getByText(/The line fills in month by month/)).toBeInTheDocument();
+    expect(within(hero).getByText(/Monthly snapshots build this chart automatically/)).toBeInTheDocument();
   });
 
   it('draws the FY line once two months are on record, skipping months with no figure', async () => {
@@ -481,7 +481,7 @@ describe('Dashboard page — net worth card', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await settled();
 
-    const legend = within(await card('Family net worth')).getByRole('list', { name: 'What you own, by class' });
+    const legend = within(await card('Family net worth')).getByRole('list', { name: 'Assets by class' });
     // STATEMENT: real estate 5.3L, investments 3L, gold 80k, bank 50k + FD 20k, other 20k.
     const items = within(legend).getAllByRole('listitem')
       .map((li) => `${li.querySelector('.truncate')?.textContent} ${li.lastElementChild?.lastElementChild?.textContent}`);
@@ -500,8 +500,8 @@ describe('Dashboard page — net worth card', () => {
     });
     await settled();
     const hero = await card('Family net worth');
-    expect(within(hero).getByText('What you own').nextElementSibling).toHaveTextContent('₹2,00,000');
-    expect(within(hero).getByText('What you owe').nextElementSibling).toHaveTextContent('−₹75,000');
+    expect(within(hero).getByText('Assets').nextElementSibling).toHaveTextContent('₹2,00,000');
+    expect(within(hero).getByText('Liabilities').nextElementSibling).toHaveTextContent('−₹75,000');
     const home = (await within(hero).findByText('Home loan')).closest('li') as HTMLElement;
     expect(home).toHaveTextContent('Home loan HDFC, 8.5%₹19,10,000');
     expect(within(hero).getByText('Credit cards').closest('li')).toHaveTextContent('Credit cards 1 card₹18,460');
@@ -512,7 +512,7 @@ describe('Dashboard page — net worth card', () => {
   it('says nothing is owed when there are no loans or card dues', async () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await settled();
-    expect(within(await card('Family net worth')).getByText('Nothing owed.')).toBeInTheDocument();
+    expect(within(await card('Family net worth')).getByText('No liabilities.')).toBeInTheDocument();
   });
 });
 
@@ -538,7 +538,7 @@ describe('Dashboard page — budget card', () => {
     expect(within(budget).getByText(/a day for the remaining \d+ days?$/)).toBeInTheDocument();
     expect(within(budget).getByRole('img', { name: new RegExp(`^83% of the ${LONG[CUR_MONTH - 1]} budget spent by day \\d+ of \\d+$`) })).toBeInTheDocument();
     expect(within(budget).getByTestId('pace-tick')).toBeInTheDocument();
-    expect(within(budget).getByText(/^The tick shows an even pace: day \d+ of \d+\.$/)).toBeInTheDocument();
+    expect(within(budget).getByText(/^Pace marker: day \d+ of \d+$/)).toBeInTheDocument();
     const envelopes = within(budget).getByRole('list', { name: 'Biggest envelopes this month' });
     expect(within(envelopes).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Food₹50,000 of ₹60,000']);
     expect(within(budget).getByRole('link', { name: 'Budgets' })).toHaveAttribute('href', '/budgets');
@@ -569,7 +569,7 @@ describe('Dashboard page — budget card', () => {
 
     const month = await card(/ so far$/);
     expect(within(month).getByText('spent this month')).toBeInTheDocument();
-    expect(within(month).getByRole('link', { name: 'Set a budget' })).toHaveAttribute('href', '/budgets');
+    expect(within(month).getByRole('link', { name: 'Set a monthly budget' })).toHaveAttribute('href', '/budgets');
   });
 
   it('points to Budgets when every budget is quarterly or yearly', async () => {
@@ -579,9 +579,9 @@ describe('Dashboard page — budget card', () => {
     });
     await settled();
     const month = await card(/ so far$/);
-    expect(within(month).getByText(/Your budgets are quarterly or yearly, so there is no monthly budget to pace\./)).toBeInTheDocument();
-    expect(within(month).getByRole('link', { name: 'See them in Budgets' })).toHaveAttribute('href', '/budgets');
-    expect(within(month).queryByRole('link', { name: 'Set a budget' })).toBeNull();
+    expect(within(month).getByText(/Only quarterly or yearly budgets are set\./)).toBeInTheDocument();
+    expect(within(month).getByRole('link', { name: 'View Budgets' })).toHaveAttribute('href', '/budgets');
+    expect(within(month).queryByRole('link', { name: 'Set a monthly budget' })).toBeNull();
   });
 
   it('shows each member’s budgeted spending family-wide, and not once one member is showing', async () => {
@@ -646,8 +646,8 @@ describe('Dashboard page — budget card', () => {
     });
     await settled();
     const budget = await card(`${LONG[CUR_MONTH - 1]} budget`);
-    const banner = await within(budget).findByRole('link', { name: /went over budget/ });
-    expect(banner).toHaveTextContent(`${LONG[PREV_MONTH - 1]}: Food and Fuel went over budget by ₹800 in all.`);
+    const banner = await within(budget).findByRole('link', { name: /exceeded budget/ });
+    expect(banner).toHaveTextContent(`${LONG[PREV_MONTH - 1]}: Food and Fuel exceeded budget by ₹800.`);
     expect(banner).toHaveAttribute('href', '/budgets');
     expect(seenMonths).toContain(PREV_PARAM);
   });
@@ -661,7 +661,7 @@ describe('Dashboard page — cash flow card', () => {
     expect(within(cash).getByText('In this FY').nextElementSibling!.firstElementChild).toHaveClass('text-success-ink');
     expect(within(cash).getByText('Out this FY').nextElementSibling!.firstElementChild).toHaveClass('text-warning-ink');
     expect(within(cash).getByText(KEPT_PCT)).toBeInTheDocument();
-    expect(within(cash).getByText(/^Out covers spending, EMIs, premiums and tax, net of refunds\./)).toBeInTheDocument();
+    expect(within(cash).getByText(/^Out includes spending, EMIs, premiums, and tax \(net of refunds\)\./)).toBeInTheDocument();
   });
 
   it('picks the latest month, lets another be picked, and opens its transactions', async () => {
@@ -678,14 +678,14 @@ describe('Dashboard page — cash flow card', () => {
     await user.click(april);
     expect(april).toHaveAttribute('aria-pressed', 'true');
     expect(within(cash).getByText('April 2025')).toBeInTheDocument();
-    await user.click(within(cash).getByRole('button', { name: 'Its transactions' }));
+    await user.click(within(cash).getByRole('button', { name: 'View transactions' }));
     expect(screen.getByTestId('location')).toHaveTextContent('/transactions?startDate=2025-04-01&endDate=2025-04-30');
   });
 
   it('says so when nothing has come in or gone out yet', async () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers({ cashflow: [] }) });
     await settled();
-    expect(within(await card('Cash flow')).getByText('Nothing in or out this financial year yet.')).toBeInTheDocument();
+    expect(within(await card('Cash flow')).getByText('No income or expenses recorded in this FY.')).toBeInTheDocument();
   });
 });
 
@@ -832,7 +832,7 @@ describe('Dashboard page — the FY card', () => {
     const fy = await card(`FY ${start}–${String(start + 1).slice(-2)}, April to March`);
     expect(within(fy).getByText(new RegExp(`^01/04/${start} to 31/03/${start + 1}\\. Day \\d+ of 36[56]\\.$`))).toBeInTheDocument();
     expect(within(fy).getByRole('link', { name: 'Tax calendar' })).toHaveAttribute('href', '/tax?tab=calendar');
-    await waitFor(() => expect(fy).toHaveTextContent('Advance tax: ₹72,000 paid of ₹1,60,000 for the year.'));
+    await waitFor(() => expect(fy).toHaveTextContent('Advance tax: ₹72,000 paid of ₹1,60,000.'));
     // The current month is marked, and every quarter has its card.
     expect(within(fy).getAllByText('Q1').length).toBeGreaterThan(0);
     expect(fy.querySelector('[aria-current="date"]')).not.toBeNull();
@@ -874,7 +874,7 @@ describe('Dashboard page — the FY card', () => {
     await pickMember(user, 'Ravi');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/));
     const fy = await card(/, April to March$/);
-    await waitFor(() => expect(fy).toHaveTextContent('Advance tax: ₹72,000 paid of ₹1,60,000 for the year.'));
+    await waitFor(() => expect(fy).toHaveTextContent('Advance tax: ₹72,000 paid of ₹1,60,000.'));
     expect(targets).toContain('u-member');
   });
 
@@ -897,7 +897,7 @@ describe('Dashboard page — the FY card', () => {
     });
     await settled();
     const fy = await card(/, April to March$/);
-    await waitFor(() => expect(fy).toHaveTextContent('Advance tax could not be loaded.'));
+    await waitFor(() => expect(fy).toHaveTextContent('Could not load advance tax.'));
     expect(fy).not.toHaveTextContent('No advance tax');
   });
 
@@ -905,7 +905,7 @@ describe('Dashboard page — the FY card', () => {
     renderPage(<DashboardPage />, { route: '/', handlers: dashboardHandlers() });
     await settled();
     const fy = await card(/, April to March$/);
-    await waitFor(() => expect(fy).toHaveTextContent('No advance tax this year: tax beyond TDS is under ₹10,000.'));
+    await waitFor(() => expect(fy).toHaveTextContent('No advance tax due (tax beyond TDS is under ₹10,000).'));
     expect(within(fy).getAllByText('Not needed').length).toBeGreaterThan(0);
   });
 
@@ -927,7 +927,7 @@ describe('Dashboard page — the FY card', () => {
     });
     await settled();
     const fy = await card(/, April to March$/);
-    await waitFor(() => expect(fy).toHaveTextContent('Advance tax: ₹50,000 paid on record. Enter the expected tax in the Tax Centre to track quarterly instalments.'));
+    await waitFor(() => expect(fy).toHaveTextContent('Advance tax: ₹50,000 paid. Add expected tax in Tax Centre to track instalments.'));
   });
 
   it('shows partial multi-member coverage when one owing member paid and another has not', async () => {
@@ -955,7 +955,7 @@ describe('Dashboard page — the FY card', () => {
     });
     await settled();
     const fy = await card(/, April to March$/);
-    await waitFor(() => expect(fy).toHaveTextContent('Advance tax: ₹72,000 paid of ₹3,20,000 for the year.'));
+    await waitFor(() => expect(fy).toHaveTextContent('Advance tax: ₹72,000 paid of ₹3,20,000.'));
     expect(within(fy).getAllByText('1 of 2 paid').length).toBeGreaterThan(0);
   });
 });
@@ -1074,8 +1074,8 @@ describe('Dashboard — a MEMBER’s Home', () => {
     await settled();
     // Not the admin's budget card: no family "Budgeted spending by".
     expect(screen.queryByText('Budgeted spending by')).toBeNull();
-    expect(screen.getByText(/signed in as a Member/)).toBeInTheDocument();
-    expect(screen.getByRole('note')).toHaveTextContent(/your own money, plus loans and property you co-own/i);
+    expect(screen.getByText(/· Member/)).toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent(/your own accounts and spending, plus co-owned loans and property/i);
     // Not the admin's dashboard.
     expect(screen.queryByRole('heading', { name: /, April to March$/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Whose money to show' })).toBeNull();
@@ -1100,16 +1100,16 @@ describe('Dashboard — a MEMBER’s Home', () => {
 
   it('lists what is coming up for them, and what members can’t do', async () => {
     memberHome();
-    const upcoming = await card('Coming up for you');
+    const upcoming = await card('Upcoming');
     expect(within(upcoming).getByText('Home loan EMI')).toBeInTheDocument();
     expect(within(upcoming).getByText('5 Apr')).toBeInTheDocument();
     expect(within(upcoming).getByText('₹25,000')).toBeInTheDocument();
-    const limits = await card('What members can’t do');
+    const limits = await card('Admin-only actions');
     expect(within(limits).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'See other members’ own accounts and spending',
-      'Add people, change roles or reset passwords',
-      'Download a backup or read the audit log',
-      'Set currency exchange rates',
+      'View other members\' personal accounts and spending',
+      'Add members, change roles, or reset passwords',
+      'Download backups or view the audit log',
+      'Update currency exchange rates',
     ]);
   });
 
@@ -1147,7 +1147,7 @@ describe('Dashboard — Welcome, for an admin whose family is empty', () => {
   it('replaces the dashboard when there is only the cash wallet and no transaction', async () => {
     welcome();
     await welcomed();
-    expect(screen.getByText('Nothing is here yet. Five short steps and your dashboard fills itself in.')).toBeInTheDocument();
+    expect(screen.getByText('Complete these steps to set up your dashboard.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /net worth/i })).toBeNull();
   });
 
@@ -1164,7 +1164,7 @@ describe('Dashboard — Welcome, for an admin whose family is empty', () => {
     expect(within(steps[3]).getByRole('link', { name: /^Review/ })).toHaveAttribute('href', '/settings?tab=categories');
     expect(within(steps[4]).getByRole('link', { name: /^Import/ })).toHaveAttribute('href', '/transactions?tab=import');
     // The family's own categories, from the API.
-    await waitFor(() => expect(steps[3]).toHaveTextContent('You start with 2, like Food and Rent.'));
+    await waitFor(() => expect(steps[3]).toHaveTextContent('Starts with 2 defaults (e.g. Food, Rent).'));
     // Done steps offer no button.
     expect(within(steps[0]).queryByRole('link')).toBeNull();
   });
@@ -1243,15 +1243,15 @@ describe('Dashboard page — card error states and retry', () => {
     await settled();
     const nw = await card('Family net worth');
     expect(within(nw).getByText('Unable to load net worth.')).toBeInTheDocument();
-    expect(within(nw).queryByText('Nothing owed.')).toBeNull();
+    expect(within(nw).queryByText('No liabilities.')).toBeNull();
 
     const monthCard = await card(/so far$|This month/);
     expect(within(monthCard).getByText('Unable to load budgets.')).toBeInTheDocument();
-    expect(within(monthCard).queryByText(/Set a budget/i)).toBeNull();
+    expect(within(monthCard).queryByText(/Set a monthly budget/i)).toBeNull();
 
     const cf = await card('Cash flow');
     expect(within(cf).getByText('Unable to load cash flow.')).toBeInTheDocument();
-    expect(within(cf).queryByText('Nothing in or out this financial year yet.')).toBeNull();
+    expect(within(cf).queryByText('No income or expenses recorded in this FY.')).toBeNull();
 
     const upcoming = await card(/^Next 30 days$/);
     expect(within(upcoming).getByText('Unable to load upcoming reminders.')).toBeInTheDocument();
@@ -1264,7 +1264,7 @@ describe('Dashboard page — card error states and retry', () => {
     await waitFor(() => expect(within(nw).getByText('₹5,00,000')).toBeInTheDocument());
     expect(within(nw).getByText('Credit cards')).toBeInTheDocument();
     expect(within(nw).getByRole('alert')).toHaveTextContent('Unable to load loan breakdown.');
-    expect(within(nw).queryByText('Nothing owed.')).toBeNull();
+    expect(within(nw).queryByText('No liabilities.')).toBeNull();
 
     // Retry budgets while cashflow still fails: month card shows cashflow error instead of ₹0 spent
     failBudgets = false;
@@ -1308,12 +1308,12 @@ describe('Dashboard page — card error states and retry', () => {
 
     const myNw = await card('My net worth');
     expect(within(myNw).getByText('Unable to load your net worth.')).toBeInTheDocument();
-    expect(within(myNw).queryByText(/Nothing in your name yet/i)).toBeNull();
+    expect(within(myNw).queryByText(/No accounts or assets yet/i)).toBeNull();
 
     const monthCard = await card(/so far$|This month/);
     expect(within(monthCard).getByText(/Unable to load this month/)).toBeInTheDocument();
 
-    const upcoming = await card('Coming up for you');
+    const upcoming = await card('Upcoming');
     expect(within(upcoming).getByText('Unable to load upcoming reminders.')).toBeInTheDocument();
     expect(within(upcoming).queryByText('Nothing due in the next 30 days.')).toBeNull();
 

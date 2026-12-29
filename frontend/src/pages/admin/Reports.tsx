@@ -429,7 +429,7 @@ export default function ReportsPage() {
           title="Category by month"
           sub={envelopes.size > 0
             ? 'Shading shows how much of each budget was used. Red cells went over; categories without a budget are not shaded. In ₹ thousands.'
-            : 'Darker cells are a category’s bigger months. In ₹ thousands.'}
+            : "Darker cells are a category's bigger months. In ₹ thousands."}
         />
         {envelopes.size > 0 && <div className="mt-3"><ShadeLegend /></div>}
         <div className="mt-4">
@@ -471,7 +471,7 @@ export default function ReportsPage() {
             ) : (
               <EmptyState
                 icon={Wallet}
-                title={months === 0 ? 'This financial year hasn’t started' : 'No budgets to measure against'}
+                title={months === 0 ? 'This financial year has not started' : 'No budgets to measure against'}
                 description="Set budgets on the Budgets page and this tracks spending in those categories against their pace."
               />
             )}
@@ -533,7 +533,7 @@ export default function ReportsPage() {
           {([
             { id: 'trialbalance', icon: Scale, title: 'Trial balance', detail: 'Income and expense accounts, debits against credits' },
             { id: 'balance', icon: Landmark, title: 'Balance sheet', detail: 'What is owned and owed today, item by item' },
-            { id: 'income', icon: Wallet, title: 'Income by source', detail: 'Where this year’s income came from' },
+            { id: 'income', icon: Wallet, title: 'Income by source', detail: "Where this year's income came from" },
           ] as const).map((row) => {
             const open = openStatement === row.id;
             const panelId = `ready-${row.id}`;

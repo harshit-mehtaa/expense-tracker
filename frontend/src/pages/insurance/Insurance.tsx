@@ -332,7 +332,7 @@ export default function InsurancePage() {
         if (failed > 0) {
           if (data.policyType !== 'VEHICLE') {
             toast({
-              title: `Could not unlink ${failed} of ${toUnlink.length} vehicle(s) — policy not saved`,
+              title: `Could not unlink ${failed} of ${toUnlink.length} vehicle(s); policy not saved`,
               variant: 'error',
             });
             return;
@@ -547,11 +547,11 @@ export default function InsurancePage() {
                     <Label>Covers (optional)</Label>
                     {isAssetsError ? (
                       <p className="text-xs text-destructive">
-                        Couldn't load vehicles — an existing link won't show here, but is unaffected.
+                        Could not load vehicles. Any existing link is unaffected.
                       </p>
                     ) : candidateVehicles.length === 0 ? (
                       <p className="text-xs text-muted-foreground">
-                        No vehicle assets yet — add one on the Assets page first.
+                        No vehicle assets yet. Add one on the Assets page first.
                       </p>
                     ) : (
                       <div className="max-h-40 overflow-y-auto rounded-md border p-2 space-y-1">
@@ -568,8 +568,8 @@ export default function InsurancePage() {
                               {v.registrationNumber && ` (${v.registrationNumber})`}
                               {v.insurancePolicyId && v.insurancePolicyId !== editing?.id && (
                                 <span className="text-xs text-muted-foreground">
-                                  {' '}— currently linked to {v.insurancePolicy?.providerName ?? 'another policy'}
-                                  {v.insurancePolicy?.policyName ? ` · ${v.insurancePolicy.policyName}` : ''}
+                                  {' '}(currently linked to {v.insurancePolicy?.providerName ?? 'another policy'}
+                                  {v.insurancePolicy?.policyName ? ` · ${v.insurancePolicy.policyName}` : ''})
                                 </span>
                               )}
                             </span>

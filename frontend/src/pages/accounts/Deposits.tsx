@@ -242,7 +242,7 @@ export function DepositsPanel({ viewUserId, isViewingFamilyWide, adding, onAddin
           <EmptyState
             icon={PiggyBank}
             title="No deposits yet"
-            description="Add a fixed or recurring deposit to see what it is worth, when it matures and what it earns."
+            description="Add a fixed or recurring deposit to track its maturity date and interest."
             actionLabel="Add deposit"
             onAction={() => onAddingChange(true)}
           />

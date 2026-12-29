@@ -139,7 +139,7 @@ export function AddDepositDialog({ targetUserId, ownerOptions, onClose }: {
     if (Object.keys(errors).length === 0) save.mutate();
   };
   const serverError = save.error && !(save.error instanceof PartialSave)
-    ? ((save.error as any)?.response?.data?.message as string | undefined) ?? 'Couldn’t save it. Try again.'
+    ? ((save.error as any)?.response?.data?.message as string | undefined) ?? 'Could not save deposit. Try again.'
     : undefined;
 
   return (
@@ -149,7 +149,7 @@ export function AddDepositDialog({ targetUserId, ownerOptions, onClose }: {
       size="wide"
       preview={(
         <div role="status" aria-label="At maturity" className="space-y-3">
-          <BigFigure label="You’ll get">{quote ? rupees(quote.maturity) : '—'}</BigFigure>
+          <BigFigure label="Maturity value">{quote ? rupees(quote.maturity) : '—'}</BigFigure>
           <PreviewBlock title="At maturity">
             <div className="flex items-baseline justify-between gap-3 text-[13.5px]">
               <span className="text-muted-foreground">Matures on</span>
@@ -160,7 +160,7 @@ export function AddDepositDialog({ targetUserId, ownerOptions, onClose }: {
               <span className="font-semibold tabular-nums text-success-ink">{quote ? rupees(quote.interest) : '—'}</span>
             </div>
           </PreviewBlock>
-          <Note>Interest is taxable at your slab. A reminder goes out before it matures.</Note>
+          <Note>Interest is taxed at your slab rate. A reminder is set before maturity.</Note>
         </div>
       )}
       onClose={onClose}

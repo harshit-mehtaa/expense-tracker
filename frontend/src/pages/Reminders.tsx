@@ -66,7 +66,7 @@ export default function RemindersPage() {
   return (
     <div className="space-y-5">
       {/* Not FY-scoped: a rolling window off today's date, so there is no FY select. */}
-      <PageHeader subtitle={`Everything due in the next ${REMINDER_DAYS} days`} title="Reminders" />
+      <PageHeader subtitle={`Due in the next ${REMINDER_DAYS} days`} title="Reminders" />
 
       {isLoading ? (
         <PageLoader />
@@ -87,8 +87,8 @@ export default function RemindersPage() {
           <section aria-label="Reminder summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4 [&>*]:min-w-0">
             <StatTile label="Open reminders" value={alerts.length} />
             <StatTile label="Due this week" value={alerts.filter((a) => a.daysUntilDue <= 7).length} />
-            <StatTile label="Money due in 30 days" value={<span className="text-warning-ink">{compactRupees(goingOut)}</span>} />
-            <StatTile label="Money coming in 30 days" value={<span className="text-success-ink">{compactRupees(comingIn)}</span>} />
+            <StatTile label="Due in 30 days" value={<span className="text-warning-ink">{compactRupees(goingOut)}</span>} />
+            <StatTile label="Incoming in 30 days" value={<span className="text-success-ink">{compactRupees(comingIn)}</span>} />
           </section>
 
           <ChipGroup
@@ -100,7 +100,7 @@ export default function RemindersPage() {
 
           {groups.length === 0 ? (
             <div className="rounded-3xl border border-border bg-card py-10 text-center">
-              <p className="font-medium">Nothing of this kind is due.</p>
+              <p className="font-medium">No matching reminders.</p>
               <Button variant="outline" className="mt-3" onClick={() => setKind('all')}>Show all</Button>
             </div>
           ) : groups.map((group) => (

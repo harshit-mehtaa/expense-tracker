@@ -208,7 +208,7 @@ describe('Budgets page — a month at a time', () => {
     // The whole family is showing, so whose budget it is follows.
     expect(screen.getByText('Quarterly · Oct–Dec · Asha')).toBeInTheDocument();
     expect(summary()).toHaveTextContent('Budgeted₹80,000All budgets');
-    expect(summary()).toHaveTextContent('Over each budget’s own period');
+    expect(summary()).toHaveTextContent("Over each budget's own period");
     expect(summary()).not.toHaveTextContent('a day');
   });
 
@@ -408,7 +408,7 @@ describe('Budgets page — a month at a time', () => {
     expect(seen.map((p) => p.get('month'))).toEqual(['2026-12']);
     expect(screen.queryByRole('region', { name: /recap/ })).toBeNull();
     // The rules of the page sit under the envelopes' heading.
-    expect(screen.getByRole('region', { name: 'Envelopes' })).toHaveTextContent('Refunds come off');
+    expect(screen.getByRole('region', { name: 'Envelopes' })).toHaveTextContent('net of refunds');
     // No monthly budget, so no burn-down.
     expect(screen.queryByTestId('burn-summary')).toBeNull();
   });

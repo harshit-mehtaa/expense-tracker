@@ -435,7 +435,7 @@ describe('Subscriptions tab', () => {
     expect(screen.queryByText(/· Whole family/)).toBeNull();
     expect(seen.every((t) => t === null)).toBe(true);
     // Subscriptions is genuinely family-wide, so it carries no own-data note.
-    expect(screen.queryByText(/Showing your own data/)).toBeNull();
+    expect(screen.queryByText(/Showing your data only/)).toBeNull();
     expect(screen.getByText(/choose a member .* to add a subscription/i)).toBeInTheDocument();
     // The period picker, search, Import and Add belong to the transactions list only.
     expect(screen.queryByRole('combobox', { name: 'Period' })).toBeNull();
@@ -594,7 +594,7 @@ describe('Recurring tab — summary, filters and rows', () => {
     const user = userEvent.setup();
     renderRules();
     await screen.findByRole('button', { name: 'Salary' });
-    expect(screen.getByText('Entries added for you on a schedule')).toBeInTheDocument();
+    expect(screen.getByText('Scheduled recurring entries')).toBeInTheDocument();
     // Transactions' own Import/Add actions belong to that tab only.
     expect(screen.queryByRole('link', { name: 'Add transaction' })).not.toBeInTheDocument();
 
@@ -1200,8 +1200,8 @@ describe('Transactions page — import panel: steps, what we found, Back', () =>
     expect(screen.queryByText('statement.csv')).toBeNull();
     expect(screen.getByText('Drop a statement here')).toBeInTheDocument();
     // Only what the parsers read, and where the file goes.
-    expect(screen.getByText(/CSV or PDF from HDFC, SBI, ICICI, Axis and Kotak/)).toBeInTheDocument();
-    expect(screen.getByText(/deleted once read/)).toBeInTheDocument();
+    expect(screen.getByText(/CSV or digital PDF from HDFC, SBI, ICICI, Axis, or Kotak/)).toBeInTheDocument();
+    expect(screen.getByText(/deleted immediately after import/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^import$/i })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
     expect(input.value).toBe('');
@@ -1359,7 +1359,7 @@ describe('Transactions page — member filter persists across tabs', () => {
     await screen.findByRole('heading', { level: 2, name: 'Recurring' });
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
     // A member's view is always their own, so no own-data note either.
-    expect(screen.queryByText(/Showing your own data/)).toBeNull();
+    expect(screen.queryByText(/Showing your data only/)).toBeNull();
   });
 
   it('with nobody chosen, only Import says it shows the admin\'s own data; Transactions and Recurring are family-wide; picking a member clears it', async () => {
@@ -1369,22 +1369,22 @@ describe('Transactions page — member filter persists across tabs', () => {
     // Wait for ADMIN to be known before asserting a negative.
     expect(await screen.findByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Everyone/);
     // The transactions list really is family-wide, so no note.
-    expect(screen.queryByText(/Showing your own data/)).toBeNull();
+    expect(screen.queryByText(/Showing your data only/)).toBeNull();
 
     await user.click(screen.getByRole('tab', { name: /^recurring\b/i }));
     await screen.findByRole('heading', { level: 2, name: 'Recurring' });
     // Recurring lists the whole family under "Everyone", so no own-data note.
-    expect(screen.queryByText(/Showing your own data/)).toBeNull();
+    expect(screen.queryByText(/Showing your data only/)).toBeNull();
 
     await user.click(screen.getByRole('tab', { name: /^import$/i }));
-    expect(await screen.findByText(/Showing your own data: a statement goes into one person’s accounts\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Showing your data only \(statements import to one member's account\)\./)).toBeInTheDocument();
 
     await pickMember(user, 'Ravi');
-    await waitFor(() => expect(screen.queryByText(/Showing your own data/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Showing your data only/)).toBeNull());
 
     await user.click(screen.getByRole('tab', { name: /^recurring\b/i }));
     await screen.findByRole('heading', { level: 2, name: 'Recurring' });
-    expect(screen.queryByText(/Showing your own data/)).toBeNull();
+    expect(screen.queryByText(/Showing your data only/)).toBeNull();
   });
 });
 
@@ -1951,7 +1951,7 @@ describe('Transactions page — filter row and pager', () => {
       route: '/transactions',
       handlers: [http.get(url('/accounts'), () => HttpResponse.json({ data: [] })), ...txHandlers({ transactions: [] })],
     });
-    expect(await screen.findByText(/Transactions need a bank account to sit in/)).toBeInTheDocument();
+    expect(await screen.findByText(/Add a bank account first to import statements or record transactions\./)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Add account' })).toHaveAttribute('href', '/accounts');
     expect(screen.getByRole('button', { name: 'Import statement' })).toBeInTheDocument();
   });
@@ -2349,7 +2349,7 @@ describe('Transactions page — category ↔ type (edit + bulk re-categorize)', 
     await user.selectOptions(screen.getByDisplayValue(/assign category/i), 'cat-rent');
     await user.click(screen.getByRole('button', { name: /^apply$/i }));
 
-    expect(await screen.findByText('Categorized 0/1 — 1 failed · skipped 1')).toBeInTheDocument();
+    expect(await screen.findByText('Categorized 0 of 1 (1 failed) · skipped 1')).toBeInTheDocument();
   });
 
   it('bulk: shows the server\'s reason when a row is rejected', async () => {
@@ -2368,7 +2368,7 @@ describe('Transactions page — category ↔ type (edit + bulk re-categorize)', 
     await user.selectOptions(screen.getByDisplayValue(/assign category/i), 'cat-rent');
     await user.click(screen.getByRole('button', { name: /^apply$/i }));
 
-    expect(await screen.findByText('Categorized 0/1 — 1 failed')).toBeInTheDocument();
+    expect(await screen.findByText('Categorized 0 of 1 (1 failed)')).toBeInTheDocument();
     expect((await screen.findAllByText('Transfers cannot be categorized')).length).toBeGreaterThan(0);
   });
 });
@@ -3765,7 +3765,7 @@ describe('upload size limits (checked before uploading)', () => {
     const input = container.querySelector('input[type="file"][accept=".csv,.pdf"]') as HTMLInputElement;
     await user.upload(input, fileOfSize('huge.csv', 'text/csv', 15 * 1024 * 1024 + 1));
 
-    expect(screen.getByRole('alert')).toHaveTextContent('File too large — the limit is 15 MB');
+    expect(screen.getByRole('alert')).toHaveTextContent('File too large (limit is 15 MB)');
     expect(screen.getByRole('button', { name: /^import$/i })).toBeDisabled();
     expect(input.value).toBe(''); // cleared, so re-picking a fixed file fires onChange
   });
@@ -3800,7 +3800,7 @@ describe('upload size limits (checked before uploading)', () => {
     const input = container.querySelector('input[type="file"][accept^=".pdf"]') as HTMLInputElement;
     await user.upload(input, fileOfSize('scan.pdf', 'application/pdf', 10 * 1024 * 1024 + 1));
 
-    expect(screen.getByRole('alert')).toHaveTextContent('File too large — the limit is 10 MB');
+    expect(screen.getByRole('alert')).toHaveTextContent('File too large (limit is 10 MB)');
     expect(screen.getByRole('button', { name: /^upload$/i })).toBeDisabled();
     expect(input.value).toBe('');
   });

@@ -176,7 +176,7 @@ describe('Login page — smoke', () => {
     // One centred card under the brand, saying which server this is; no passkey or
     // "keep me signed in", which the server doesn't offer.
     expect(screen.getByText('Family Finance')).toBeInTheDocument();
-    expect(screen.getByText(`To the family’s Family Finance at ${window.location.hostname}`)).toBeInTheDocument();
+    expect(screen.getByText(`Family Finance at ${window.location.hostname}`)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /passkey/i })).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
@@ -189,16 +189,16 @@ describe('Login page — smoke', () => {
     it('shows nothing about a demo while none is set up', async () => {
       mount();
       await screen.findByRole('heading', { level: 1, name: 'Sign in' });
-      expect(screen.queryByText(/try the demo/i)).toBeNull();
+      expect(screen.queryByText(/demo mode/i)).toBeNull();
       expect(screen.queryByRole('button', { name: /demo as/i })).toBeNull();
     });
 
     it('offers the admin\'s and the member\'s view, read-only, without showing a password', async () => {
       mount([demoSet()]);
-      expect(await screen.findByText(/try the demo/i)).toBeInTheDocument();
+      expect(await screen.findByText(/demo mode/i)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Demo as admin' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Demo as member' })).toBeEnabled();
-      expect(screen.getByText(/switch between its members/i)).toBeInTheDocument();
+      expect(screen.getByText(/member switching/i)).toBeInTheDocument();
       expect(screen.getByText(/read-only/i)).toBeInTheDocument();
       expect(screen.queryByText('DemoFamily2026')).toBeNull();
     });
@@ -242,7 +242,7 @@ describe('Login page — smoke', () => {
     it('keeps the form usable when the demo check fails', async () => {
       mount([http.get(url('/auth/demo'), () => HttpResponse.json({ message: 'down' }, { status: 500 }))]);
       await screen.findByRole('heading', { level: 1, name: 'Sign in' });
-      expect(screen.queryByText(/try the demo/i)).toBeNull();
+      expect(screen.queryByText(/demo mode/i)).toBeNull();
       expect(screen.getByRole('button', { name: /^sign in$/i })).toBeEnabled();
     });
 

@@ -182,8 +182,8 @@ export function TaxProfileForm({ fy, target, onSaved }: {
         <div className="col-span-full space-y-1 md:col-span-1">
           <Label htmlFor="tax-regime" required>Tax regime</Label>
           <select id="tax-regime" {...register('regime')} className={selectClass}>
-            <option value="OLD">Old regime — with deductions</option>
-            <option value="NEW">New regime — lower slabs, fewer deductions</option>
+            <option value="OLD">Old regime (with deductions)</option>
+            <option value="NEW">New regime (lower slabs, fewer deductions)</option>
           </select>
         </div>
         {selectedRegime === 'NEW' && (
@@ -218,7 +218,7 @@ export function TaxProfileForm({ fy, target, onSaved }: {
               )}
             </div>
             <div className="space-y-1">
-              <Label htmlFor="tax-80c">80C — investments &amp; insurance (₹)</Label>
+              <Label htmlFor="tax-80c">80C: investments &amp; insurance (₹)</Label>
               <Input id="tax-80c" {...register('deduction80C')} type="number" max={150000} placeholder="Max ₹1,50,000" />
               {tracker80C && tracker80C.utilized > 0 && (
                 <button
@@ -226,16 +226,16 @@ export function TaxProfileForm({ fy, target, onSaved }: {
                   onClick={() => setValue('deduction80C', Math.min(tracker80C.utilized, 150000), { shouldDirty: true })}
                   className="mt-0.5 text-xs text-primary-text underline-offset-2 hover:underline"
                 >
-                  Detected from investments: {formatINR(Math.min(tracker80C.utilized, 150000))} — use this?
+                  Detected from investments: {formatINR(Math.min(tracker80C.utilized, 150000))} (apply)
                 </button>
               )}
             </div>
             <div className="space-y-1">
-              <Label htmlFor="tax-80d">80D — health insurance (₹)</Label>
+              <Label htmlFor="tax-80d">80D: health insurance (₹)</Label>
               <Input id="tax-80d" {...register('deduction80D')} type="number" placeholder="Self + parents" />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="tax-24b">Sec 24(b) — home loan interest (₹)</Label>
+              <Label htmlFor="tax-24b">Sec 24(b): home loan interest (₹)</Label>
               <Input id="tax-24b" {...register('deduction24B')} type="number" max={200000} placeholder="Max ₹2,00,000" />
               {sec24bSuggestion > 0 && (
                 <button
@@ -248,15 +248,15 @@ export function TaxProfileForm({ fy, target, onSaved }: {
               )}
             </div>
             <div className="space-y-1">
-              <Label htmlFor="tax-80e">80E — education loan interest (₹)</Label>
+              <Label htmlFor="tax-80e">80E: education loan interest (₹)</Label>
               <Input id="tax-80e" {...register('deduction80E')} type="number" />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="tax-80g">80G — donations (₹)</Label>
+              <Label htmlFor="tax-80g">80G: donations (₹)</Label>
               <Input id="tax-80g" {...register('deduction80G')} type="number" />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="tax-nps">80CCD(1B) — NPS, your own (₹)</Label>
+              <Label htmlFor="tax-nps">80CCD(1B): NPS (₹)</Label>
               <Input id="tax-nps" {...register('nps80Ccd1B')} type="number" max={50000} />
             </div>
             <div className="space-y-1">

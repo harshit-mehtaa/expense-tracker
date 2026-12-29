@@ -63,7 +63,7 @@ export function AddMemberDialog({ colours, takenColours, onClose }: {
     setSubmitted(true);
     if (Object.keys(errors).length === 0) save.mutate();
   };
-  const serverError = save.error ? ((save.error as any)?.response?.data?.message as string | undefined) ?? 'Couldn’t add them. Try again.' : undefined;
+  const serverError = save.error ? ((save.error as any)?.response?.data?.message as string | undefined) ?? 'Could not add member. Try again.' : undefined;
 
   return (
     <Dialog
@@ -124,7 +124,7 @@ export function AddMemberDialog({ colours, takenColours, onClose }: {
                 {yes
                   ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-success-ink" aria-hidden="true" />
                   : <X className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
-                <span><span className="sr-only">{yes ? 'Can: ' : 'Can’t: '}</span>{what}</span>
+                <span><span className="sr-only">{yes ? 'Can: ' : 'Cannot: '}</span>{what}</span>
               </li>
             );
           })}

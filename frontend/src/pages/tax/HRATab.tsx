@@ -55,7 +55,7 @@ export default function HRATab() {
   const saving = deductionSaving(beforeHra, result.exempt);
 
   const onNew = summary && summary.grossSalary > 0 && summary.electedRegime === 'NEW';
-  const who = scoped?.isSelf ? 'You’re' : `${scoped?.firstName ?? 'They'} is`;
+  const who = scoped?.isSelf ? "You're" : `${scoped?.firstName ?? 'They'} is`;
 
   const fields = [
     { key: 'basic' as const, label: 'Basic salary plus DA, a month' },
@@ -119,7 +119,7 @@ export default function HRATab() {
                 <li key={l.key} className="flex items-baseline justify-between gap-3 py-2 text-[14px]">
                   <span className="min-w-0">
                     <span className={cn('block', !lowest && 'text-muted-foreground')}>{l.label}</span>
-                    {lowest && <span className="block text-xs font-semibold text-success-ink">Lowest — this is exempt</span>}
+                    {lowest && <span className="block text-xs font-semibold text-success-ink">Lowest (exempt)</span>}
                   </span>
                   <Rupees amount={l.value} className={lowest ? 'font-semibold' : 'text-muted-foreground'} />
                 </li>
@@ -132,7 +132,7 @@ export default function HRATab() {
           </dl>
           <p className="mt-3 rounded-xl bg-card px-3 py-2.5 text-[12.5px] leading-snug text-muted-foreground">
             {result.needsLandlordPan
-              ? 'Rent is over ₹1 lakh a year, so your employer will ask for your landlord’s PAN.'
+              ? "Rent is over ₹1 lakh a year, so your employer will ask for your landlord's PAN."
               : 'Keep rent receipts for your employer.'}
           </p>
         </section>

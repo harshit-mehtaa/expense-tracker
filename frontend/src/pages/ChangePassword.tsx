@@ -18,7 +18,7 @@ function makeSchema(getEmail: () => string | undefined) {
   return z
     .object({
       currentPassword: z.string().min(1, 'Required'),
-      newPassword: z.string().refine((v) => meetsPasswordRules(v, getEmail()), 'Doesn’t meet the rules below'),
+      newPassword: z.string().refine((v) => meetsPasswordRules(v, getEmail()), 'Does not meet password requirements'),
       confirmPassword: z.string().min(1, 'Required'),
     })
     .refine((d) => d.newPassword === d.confirmPassword, {
@@ -88,10 +88,10 @@ export default function ChangePasswordPage() {
           <span className="font-display text-xl font-semibold tracking-tight">Family Finance</span>
         </div>
 
-        <h1 className="font-display text-[1.75rem] font-semibold leading-tight tracking-[-0.025em]">Set your own password</h1>
+        <h1 className="font-display text-[1.75rem] font-semibold leading-tight tracking-[-0.025em]">Set password</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           {user?.mustChangePassword
-            ? 'You signed in with the password you were given at setup. Choose a new one before you add any money details.'
+            ? 'Replace your temporary setup password before continuing.'
             : 'Choose a new password for your account.'}
         </p>
 
@@ -124,7 +124,7 @@ export default function ChangePasswordPage() {
         </form>
 
         <p className="mt-5 text-xs text-muted-foreground">
-          Every device signed in with this account will be signed out, this one too. Sign in again with the new password.
+          All active sessions will be signed out. Sign in again with your new password.
         </p>
       </div>
     </div>

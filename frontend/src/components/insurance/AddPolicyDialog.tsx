@@ -174,7 +174,7 @@ export function AddPolicyDialog({ targetUserId, ownerOptions, onClose }: {
       if (doc) qc.invalidateQueries({ queryKey: ['documents'] });
       if (vehicle && vehicleIds.length) qc.invalidateQueries({ queryKey: ['assets'] });
       toast(missed.length
-        ? { title: `Policy added, but couldn’t ${missed.join(' or ')}. Try again from the policy.`, variant: 'error' }
+        ? { title: `Policy added, but could not ${missed.join(' or ')}. Try again from the policy.`, variant: 'error' }
         : { title: 'Policy added' });
       onClose();
     },
@@ -185,7 +185,7 @@ export function AddPolicyDialog({ targetUserId, ownerOptions, onClose }: {
     setSubmitted(true);
     if (Object.keys(errors).length === 0) save.mutate();
   };
-  const serverError = save.error ? ((save.error as any)?.response?.data?.message as string | undefined) ?? 'Couldn’t save it. Try again.' : undefined;
+  const serverError = save.error ? ((save.error as any)?.response?.data?.message as string | undefined) ?? 'Could not save policy. Try again.' : undefined;
 
   return (
     <Dialog
@@ -249,9 +249,9 @@ export function AddPolicyDialog({ targetUserId, ownerOptions, onClose }: {
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-[13px] font-semibold text-subtle">Which vehicles? <span className="font-medium text-muted-foreground">(optional)</span></legend>
           {assetsFailed ? (
-            <p className="text-xs text-destructive">Couldn’t load vehicles. Link them from the policy later.</p>
+            <p className="text-xs text-destructive">Could not load vehicles. Link them from the policy later.</p>
           ) : vehicles.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No vehicles yet: add one under Assets first.</p>
+            <p className="text-xs text-muted-foreground">No vehicles yet. Add one under Assets first.</p>
           ) : vehicles.map((v) => (
             <label key={v.id} className="flex items-start gap-2.5 text-sm">
               <input type="checkbox" checked={vehicleIds.includes(v.id)} onChange={() => toggleVehicle(v.id)} className="mt-0.5 h-4 w-4 accent-primary" />

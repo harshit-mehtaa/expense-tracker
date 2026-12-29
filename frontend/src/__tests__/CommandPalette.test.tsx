@@ -84,7 +84,7 @@ describe('CommandPalette — open, before typing', () => {
 
   it('prompts the user to type', () => {
     renderPalette();
-    expect(screen.getByText(/Search transactions, or add one/)).toBeInTheDocument();
+    expect(screen.getByText(/Search transactions, or quick-add/)).toBeInTheDocument();
   });
 
   it('shows the Esc hint while the query is empty', () => {
@@ -213,7 +213,7 @@ describe('CommandPalette — clearing the query', () => {
     await user.click(screen.getByRole('button'));
 
     expect(input.value).toBe('');
-    expect(await screen.findByText(/Search transactions, or add one/)).toBeInTheDocument();
+    expect(await screen.findByText(/Search transactions, or quick-add/)).toBeInTheDocument();
   });
 });
 
@@ -304,7 +304,7 @@ describe('CommandPalette — quick add', () => {
     const { onClose } = renderPalette();
     await user.type(box(), '450 swiggy dinner');
     const row = screen.getByRole('button', { name: /add expense · ₹450/i });
-    expect(row).toHaveTextContent('swiggy dinner, choose the account and category next');
+    expect(row).toHaveTextContent('swiggy dinner · select account and category next');
     await user.keyboard('{Enter}');
     expect(navigate).toHaveBeenCalledWith('/transactions?add=1&amount=450&description=swiggy+dinner&type=EXPENSE');
     expect(onClose).toHaveBeenCalled();

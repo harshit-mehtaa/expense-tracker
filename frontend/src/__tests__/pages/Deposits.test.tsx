@@ -224,7 +224,7 @@ describe('Deposits panel — maturity calculator', () => {
     const result = await screen.findByTestId('calculator-maturity');
     const panelOf = () => result.closest('[aria-live]') as HTMLElement;
     // ₹5,00,000 at 7.10% earns about ₹38,000 a year: under ₹50,000.
-    expect(panelOf()).toHaveTextContent('Interest stays under ₹50,000 a year, so the bank won’t deduct TDS.');
+    expect(panelOf()).toHaveTextContent("Interest stays under ₹50,000 a year, so the bank won't deduct TDS.");
 
     fireEvent.change(screen.getByRole('slider', { name: 'Deposit amount' }), { target: { value: '2000000' } });
     expect(panelOf()).toHaveTextContent(/above ₹50,000, so the bank deducts 10% TDS unless you are eligible to submit Form 15G\./);

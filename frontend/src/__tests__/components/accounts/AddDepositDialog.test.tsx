@@ -199,6 +199,6 @@ describe('AddDepositDialog', () => {
     setup({ fail: 'network' });
     await fill(user);
     await user.click(add());
-    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t save it. Try again.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save deposit. Try again.');
   });
 });

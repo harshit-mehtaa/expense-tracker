@@ -30,7 +30,7 @@ export function deductionLines(s: TaxSummary): Line[] {
   const lines: Line[] = [
     cap('80c', '80C · EPF, PPF, ELSS, life cover', DEDUCTION_LIMITS.s80C, d.s80C),
     cap('80d', '80D · health insurance', DEDUCTION_LIMITS.s80D, d.s80D),
-    cap('nps', '80CCD(1B) · NPS, your own', DEDUCTION_LIMITS.s80CCD1B, d.nps80Ccd1b),
+    cap('nps', '80CCD(1B) · NPS', DEDUCTION_LIMITS.s80CCD1B, d.nps80Ccd1b),
   ];
   if (d.section24B > 0) lines.push(cap('24b', '24(b) · home loan interest', DEDUCTION_LIMITS.s24b, d.section24B));
   if (d.hraExempt > 0) lines.push({ key: 'hra', section: 'HRA exemption', limit: 'Lowest of three', claimed: d.hraExempt, room: null });
@@ -69,7 +69,7 @@ export default function DeductionsTab() {
           <EmptyState
             icon={ReceiptText}
             title={`No salary on record for ${fyShortLabel(fy)}`}
-            description="Deductions are counted against a salary. Add one from the Overview’s tax profile."
+            description="Deductions apply to salary income. Add a salary in the Overview tax profile."
           />
         </div>
       )}
@@ -80,8 +80,8 @@ export default function DeductionsTab() {
             id="tax-deductions"
             title={`Deductions, ${fyShortLabel(fy)}`}
             sub={<>
-              {onNew.length > 0 && <>{listNames(onNew)} {verb(onNew)} on the new regime, where only the standard deduction and an employer’s NPS contribution count. </>}
-              {onOld.length > 0 && <>{listNames(onOld)} {verb(onOld)} on the old regime, so these lower {onOld.length > 1 ? 'their' : onOld[0] === 'You' ? 'your' : `${onOld[0]}’s`} tax.</>}
+              {onNew.length > 0 && <>{listNames(onNew)} {verb(onNew)} on the new regime, where only the standard deduction and an employer's NPS contribution count. </>}
+              {onOld.length > 0 && <>{listNames(onOld)} {verb(onOld)} on the old regime, so these lower {onOld.length > 1 ? 'their' : onOld[0] === 'You' ? 'your' : `${onOld[0]}'s`} tax.</>}
             </>}
           />
           <DeductionMatrix earners={earners} fy={fy} />

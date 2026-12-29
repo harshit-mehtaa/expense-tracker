@@ -163,12 +163,12 @@ export function RecurringRuleDialog({ rule, viewUserId, actions, onClose }: {
     setSubmitted(true);
     if (Object.keys(errors).length === 0) save.mutate();
   };
-  const serverError = save.error ? ((save.error as any)?.response?.data?.message as string | undefined) ?? 'Couldn’t save it. Try again.' : undefined;
+  const serverError = save.error ? ((save.error as any)?.response?.data?.message as string | undefined) ?? 'Could not save rule. Try again.' : undefined;
 
   return (
     <Dialog
       title={editing ? 'Edit rule' : 'New recurring rule'}
-      subtitle={editing ? 'Only the schedule changes once a rule is made' : 'Salary, rent, SIPs, EMIs, bills'}
+      subtitle={editing ? 'Only the schedule can be edited' : 'Salary, rent, SIPs, EMIs, or bills'}
       onClose={onClose}
       onSubmit={submit}
       footerStart={actions}

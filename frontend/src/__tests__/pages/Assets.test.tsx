@@ -294,7 +294,7 @@ describe('Assets page — tabs', () => {
     renderPage(<AssetsPage />, { route: '/assets?tab=bogus', handlers: overviewHandlers() });
     await screen.findByText('Honda City');
     expect(tab(/^all\b/i)).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('region', { name: 'Everything you own outside the bank' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Physical assets' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Price per gram' })).not.toBeInTheDocument();
   });
 
@@ -417,7 +417,7 @@ describe('Assets page — All assets overview', () => {
     const tiles = await screen.findByRole('region', { name: 'Asset summary' });
     // 80,00,000 property + 20 g × 6,250 gold + 8,00,000 car = 89,25,000.
     expect(await within(tiles).findByText('₹89,25,000')).toBeInTheDocument();
-    expect(within(tiles).getByText('3 things you own')).toBeInTheDocument();
+    expect(within(tiles).getByText('3 assets')).toBeInTheDocument();
     expect(within(tiles).getByText('₹80,00,000')).toBeInTheDocument();
     expect(within(tiles).getByText('90% of physical assets')).toBeInTheDocument();
     expect(within(tiles).getByText('₹1,25,000')).toBeInTheDocument();
@@ -439,7 +439,7 @@ describe('Assets page — All assets overview', () => {
     await screen.findByText('Wedding bangles');
     const tiles = screen.getByRole('region', { name: 'Asset summary' });
     expect(within(tiles).getByText('₹89,25,000')).toBeInTheDocument();
-    expect(within(tiles).getByText('3 things you own')).toBeInTheDocument();
+    expect(within(tiles).getByText('3 assets')).toBeInTheDocument();
     // The sold car is history, not a vehicle you still own.
     expect(screen.queryByText('Old Alto')).not.toBeInTheDocument();
   });
@@ -448,7 +448,7 @@ describe('Assets page — All assets overview', () => {
     const letOut = { ...PROPERTY, rentalIncomeMonthly: 25000 };
     const plain = { ...PROPERTY, id: 're-2', propertyName: 'Whitefield Flat', location: 'Whitefield, Bengaluru' };
     renderPage(<AssetsPage />, { route: '/assets', handlers: overviewHandlers(undefined, { properties: [letOut, plain] }) });
-    const list = await screen.findByRole('region', { name: 'Everything you own outside the bank' });
+    const list = await screen.findByRole('region', { name: 'Physical assets' });
     expect(await within(list).findByText('Real estate, Let out, Bengaluru')).toBeInTheDocument();
     const plainLine = within(list).getByRole('button', { name: 'Whitefield Flat' }).closest('li') as HTMLElement;
     expect(within(plainLine).queryByText(/Let out/)).not.toBeInTheDocument();
@@ -462,7 +462,7 @@ describe('Assets page — All assets overview', () => {
     renderPage(<AssetsPage />, {
       route: '/assets', handlers: overviewHandlers([VEHICLE, LINKED_PROPERTY_ASSET, unlinkedProperty, otherItem, UNLINKED_GOLD_ASSET]),
     });
-    const list = await screen.findByRole('region', { name: 'Everything you own outside the bank' });
+    const list = await screen.findByRole('region', { name: 'Physical assets' });
     expect(await within(list).findByText('Farmhouse')).toBeInTheDocument();
     expect(within(list).getByText('Antique Clock')).toBeInTheDocument();
     expect(within(list).getByText('Loose gold coins')).toBeInTheDocument();

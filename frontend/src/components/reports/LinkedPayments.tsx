@@ -66,7 +66,7 @@ export function LinkedPayments({ fy, fyLabel, targetUserId, viewUserId }: {
         sub={`What went to each loan, SIP, investment, policy and subscription in ${fyLabel}`}
       />
       {isError ? (
-        <p className="mt-5 text-sm text-danger-ink">Couldn’t load linked payments.</p>
+        <p className="mt-5 text-sm text-danger-ink">Could not load linked payments.</p>
       ) : items === undefined ? (
         <p className="mt-5 text-sm text-muted-foreground">Loading…</p>
       ) : groups.length === 0 ? (

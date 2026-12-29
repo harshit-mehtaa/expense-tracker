@@ -100,7 +100,7 @@ describe('LinkedPayments', () => {
 
   it('says it could not load, rather than claiming there is nothing', async () => {
     setup(() => HttpResponse.json({ message: 'boom' }, { status: 500 }));
-    expect(await screen.findByText('Couldn’t load linked payments.')).toBeInTheDocument();
+    expect(await screen.findByText('Could not load linked payments.')).toBeInTheDocument();
     expect(screen.queryByText(/No payments linked/)).toBeNull();
   });
 

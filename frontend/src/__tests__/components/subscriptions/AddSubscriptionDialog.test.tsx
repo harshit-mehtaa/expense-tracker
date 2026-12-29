@@ -118,7 +118,7 @@ describe('AddSubscriptionDialog', () => {
     const { seen } = setup();
     await fill(user);
     await setNext(user, '2026-12-25');
-    await user.click(screen.getByRole('checkbox', { name: /free trial/ }));
+    await user.click(screen.getByRole('checkbox', { name: /free trial/i }));
     await waitFor(() => expect(screen.getByLabelText(/^Category/)).toHaveValue('cat-sub'));
     await user.click(add());
 
@@ -142,7 +142,7 @@ describe('AddSubscriptionDialog', () => {
     expect(screen.getByLabelText(/^Next charge/)).toHaveAccessibleDescription('Pick today or later');
 
     await setNext(user, '2026-12-11');
-    await user.click(screen.getByRole('checkbox', { name: /free trial/ }));
+    await user.click(screen.getByRole('checkbox', { name: /free trial/i }));
     expect(screen.getByText('A trial ends after today')).toBeInTheDocument();
     await user.click(add());
     expect(seen.created).toBeUndefined();
@@ -161,6 +161,6 @@ describe('AddSubscriptionDialog', () => {
     setup({ fail: 'network' });
     await fill(user);
     await user.click(add());
-    expect(await screen.findByText('Couldn’t save it. Try again.')).toBeInTheDocument();
+    expect(await screen.findByText('Could not save subscription. Try again.')).toBeInTheDocument();
   });
 });

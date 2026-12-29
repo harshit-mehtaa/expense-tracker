@@ -51,7 +51,7 @@ export function DepositCalculator() {
 
   return (
     <Card role="region" aria-labelledby="calculator-title" className="p-5 sm:p-6">
-      <CardHead id="calculator-title" title="Maturity calculator" sub="Quarterly compounding, as Indian banks quote it" />
+      <CardHead id="calculator-title" title="Maturity calculator" sub="Quarterly compounding" />
       <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-5">
           <div role="group" aria-label="Deposit type" className="flex gap-1 self-start rounded-[14px] bg-muted p-1 sm:inline-flex">
@@ -119,7 +119,7 @@ export function DepositCalculator() {
           <p className={cn('mt-3 rounded-xl px-3 py-2.5 text-[12.5px] leading-snug', perYear > tdsLimit ? 'bg-caution/15 text-caution-ink' : 'bg-card text-muted-foreground')}>
             {perYear > tdsLimit
               ? <>About {rupees(perYear)} of interest a year, above {rupees(tdsLimit)}, so the bank deducts 10% TDS unless you are eligible to submit Form {senior ? '15H' : '15G'}.</>
-              : <>Interest stays under {rupees(tdsLimit)} a year, so the bank won’t deduct TDS.</>}
+              : <>Interest stays under {rupees(tdsLimit)} a year, so the bank won't deduct TDS.</>}
           </p>
         </div>
       </div>

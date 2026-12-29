@@ -352,7 +352,7 @@ describe('Loans page — inline asset creation can defer to an existing record',
     expect(screen.queryByLabelText(/already tracked/i)).not.toBeInTheDocument();
     // The picker's replacement: a hint pointing at the already-auto-linked collateral
     // dropdown, so a user doesn't silently duplicate a property that's already listed.
-    expect(screen.getByText(/counts twice toward net worth/i)).toBeInTheDocument();
+    expect(screen.getByText(/double-counting in net worth/i)).toBeInTheDocument();
   });
 
   it('PROPERTY still creates a plain, unlinked asset for a property never entered as RealEstate', async () => {
@@ -666,7 +666,7 @@ describe('Loans — rate terms and rate changes', () => {
       ],
     });
     const notice = await screen.findByRole('alert');
-    expect(notice).toHaveTextContent('The rate change to 8.75% from 01/01/2027 couldn’t be applied. At this rate the EMI no longer covers the interest.');
+    expect(notice).toHaveTextContent('The rate change to 8.75% from 01/01/2027 could not be applied. At this rate the EMI no longer covers the interest.');
     expect(screen.queryByText(/New rate 8\.75%/)).not.toBeInTheDocument();
     await user.click(within(notice).getByRole('button', { name: 'Dismiss' }));
     await waitFor(() => expect(deleted).toBe(true));
@@ -691,7 +691,7 @@ describe('Loans — rate terms and rate changes', () => {
     const user = userEvent.setup();
     renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([FLOATING]) });
     await user.click(await screen.findByRole('button', { name: 'Record rate change' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Record a rate change' });
+    const dialog = await screen.findByRole('dialog', { name: 'Record rate change' });
     expect((within(dialog).getByLabelText(/^Loan/) as HTMLSelectElement).value).toBe('l-1');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -733,7 +733,7 @@ describe('Loans — rate terms and rate changes', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit loan' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit loan' });
     expect(within(dialog).getByLabelText(/^Rate today/)).toHaveAttribute('readonly');
-    expect(within(dialog).getByText('To change it, use Record a rate change on the loan')).toBeInTheDocument();
+    expect(within(dialog).getByText('Use Record rate change on the loan to update')).toBeInTheDocument();
   });
 
   it('hides the rate-change button when no loan is still running', async () => {
@@ -910,7 +910,7 @@ describe('Loans page — the table drives the cards', () => {
 
     // The car loan is the other one running.
     const other = within(screen.getByRole('article', { name: 'Axis car loan' }));
-    expect(screen.getByRole('article', { name: 'Axis car loan' })).toHaveTextContent(/Closing it today would save about ₹[\d,]+ in interest/);
+    expect(screen.getByRole('article', { name: 'Axis car loan' })).toHaveTextContent(/Closing today saves roughly ₹[\d,]+ in interest/);
 
     await user.click(other.getByRole('button', { name: 'Show details of Axis car loan' }));
     expect(screen.getByRole('region', { name: 'Car loan · Axis' })).toBeInTheDocument();
@@ -960,8 +960,8 @@ describe('Loans — the balance the schedule expects today', () => {
   it('offers to update the stored balance to the schedule\'s figure, and saves just that', async () => {
     const user = userEvent.setup();
     const sent = setup(DRIFTED);
-    expect(await screen.findByText(/By its repayment schedule \(an estimate\), about/)).toBeInTheDocument();
-    expect(screen.getByText(/Linked EMIs don’t change the outstanding figure/)).toBeInTheDocument();
+    expect(await screen.findByText(/Estimated balance from schedule:/)).toBeInTheDocument();
+    expect(screen.getByText(/Linked EMIs do not automatically update the outstanding balance/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Update to ₹38,12,345' }));
     expect(await screen.findByText('Outstanding balance updated')).toBeInTheDocument();
     expect(sent).toEqual([{ outstandingBalance: 3812345.4 }]);
@@ -984,7 +984,7 @@ describe('Loans — the balance the schedule expects today', () => {
   ])('says nothing when %s', async (_label, loan) => {
     setup(loan);
     await screen.findAllByText('HDFC Home Loan');
-    expect(screen.queryByText(/By its repayment schedule/)).toBeNull();
+    expect(screen.queryByText(/Estimated balance from schedule:/)).toBeNull();
   });
 
   it('invalidates dashboard, report-networth and net-worth-history when deleting a loan', async () => {

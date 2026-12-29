@@ -35,7 +35,7 @@ function fields() {
 }
 
 async function mounted() {
-  return screen.findByRole('heading', { level: 1, name: /set your own password/i });
+  return screen.findByRole('heading', { level: 1, name: /set password/i });
 }
 
 const submit = () => screen.getByRole('button', { name: /save and continue/i });
@@ -156,7 +156,7 @@ describe('ChangePassword page — smoke', () => {
     await user.type(confirm, 'Ab1');
     await user.click(submit());
 
-    await expectInlineError(/doesn.t meet the rules/i);
+    await expectInlineError(/does not meet password requirements/i);
   });
 
   it('requires an uppercase letter in the new password', async () => {
@@ -170,7 +170,7 @@ describe('ChangePassword page — smoke', () => {
     await user.type(confirm, 'lowercase1');
     await user.click(submit());
 
-    await expectInlineError(/doesn.t meet the rules/i);
+    await expectInlineError(/does not meet password requirements/i);
   });
 
   it('requires a digit in the new password', async () => {
@@ -184,7 +184,7 @@ describe('ChangePassword page — smoke', () => {
     await user.type(confirm, 'NoDigitsHere');
     await user.click(submit());
 
-    await expectInlineError(/doesn.t meet the rules/i);
+    await expectInlineError(/does not meet password requirements/i);
   });
 
   it('refuses a new password that is the email, which only this page checks', async () => {
@@ -204,7 +204,7 @@ describe('ChangePassword page — smoke', () => {
     await user.type(confirm, 'Asha@example.com1');
     await user.click(submit());
 
-    await expectInlineError(/doesn.t meet the rules/i);
+    await expectInlineError(/does not meet password requirements/i);
     expect(screen.getByText('Not your email')).toHaveTextContent('(not met)');
     expect(calls).toBe(0);
   });
@@ -231,7 +231,7 @@ describe('ChangePassword page — smoke', () => {
   it('says every signed-in device is signed out, which the server does', async () => {
     renderPage(<ChangePasswordPage />, { route: '/change-password' });
     await mounted();
-    expect(screen.getByText(/every device signed in with this account will be signed out/i)).toBeInTheDocument();
+    expect(screen.getByText(/all active sessions will be signed out/i)).toBeInTheDocument();
   });
 
   it('rejects a mismatched confirmation', async () => {
@@ -286,6 +286,6 @@ describe('ChangePassword — unauthenticated visitor', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: /login page/i }))
       .toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /set your own password/i })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /set password/i })).toBeNull();
   });
 });

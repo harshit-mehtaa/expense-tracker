@@ -54,7 +54,7 @@ export function InvestTrend({ points }: { points: InvestedTrendPoint[] }) {
     : (
       <>
         Invested has grown by <b>{compactRupees(last.invested - points[0].invested)}</b> since {monthShort(points[0].month)}.
-        The current-value line fills in month by month: a figure is recorded each month Home is opened.
+        Current value populates monthly as snapshots are recorded on Home.
       </>
     );
 
@@ -70,7 +70,7 @@ export function InvestTrend({ points }: { points: InvestedTrendPoint[] }) {
       <CardHead
         id="invtrend-title"
         title="Invested vs current value"
-        sub={`Last ${n} months. The gap between the lines is your gain.`}
+        sub={`Last ${n} months`}
         action={<div className="hidden flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-muted-foreground sm:flex" aria-hidden="true">{legend}</div>}
       />
       <div className="mt-5 flex gap-3">

@@ -99,7 +99,7 @@ describe('App routing — ProtectedRoute', () => {
     renderPage(<App />, { route: '/', handlers: shellHandlers() });
 
     expect(
-      await screen.findByRole('heading', { level: 1, name: /set your own password/i }),
+      await screen.findByRole('heading', { level: 1, name: /set password/i }),
     ).toBeInTheDocument();
   });
 });

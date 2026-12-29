@@ -430,7 +430,7 @@ export default function CategoriesPage() {
                   </p>
                 ) : spendingRoots.length === 0 ? (
                   <p className="mt-4 rounded-xl border border-dashed py-6 text-center text-sm text-muted-foreground">
-                    {needle ? `No spending categories match “${query.trim()}”.` : 'No expense categories yet. Add one above.'}
+                    {needle ? `No expense categories match "${query.trim()}".` : 'No expense categories yet. Add one above.'}
                   </p>
                 ) : (
                   <ul className="mt-4 divide-y divide-border" aria-label="Spending categories">
@@ -598,7 +598,7 @@ export default function CategoriesPage() {
                           other members' rules) surface as the server's message on save. */}
                       {editType !== editCat.type && myRules.some((r) => r.categoryId === editCat.id) && (
                         <p className="text-xs text-caution-ink">
-                          A category with auto-categorization rules can&apos;t change type — remove its rules first.
+                          A category with auto-categorization rules cannot change type. Remove its rules first.
                         </p>
                       )}
                     </RulesSection>
@@ -682,12 +682,11 @@ export default function CategoriesPage() {
         <Modal titleId={`${ids}-merge`} onClose={() => { setMergeCat(null); setMergeError(null); }}>
           <h2 id={`${ids}-merge`} className="text-lg font-semibold">Merge Category</h2>
           <p className="text-sm text-muted-foreground">
-            Move everything from{' '}
+            Move all transactions, budgets, and rules from{' '}
             <span className="font-medium text-foreground">
               {mergeCat.icon} {getCategoryPath(mergeCat, categories)}
             </span>{' '}
-            into another category, then delete it. This is how you get rid of duplicates
-            like “Groceries” and “Grocery” without re-filing every transaction by hand.
+            into another category, then delete it.
           </p>
 
           <div className="space-y-2">
@@ -1149,7 +1148,7 @@ function RulesSection({ note, children }: { note?: string; children: ReactNode }
     <div className="mt-5 space-y-2 border-t pt-5">
       <p className="text-sm font-medium">Auto-categorization rules</p>
       <p className="text-xs text-muted-foreground">
-        Your personal rules — other family members don&apos;t see or use them.{note ? ` ${note}` : ''}
+        Your personal rules; other family members do not see or use them.{note ? ` ${note}` : ''}
       </p>
       {children}
     </div>

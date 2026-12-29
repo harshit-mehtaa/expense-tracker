@@ -188,13 +188,13 @@ describe('My settings — sign-in & security', () => {
 
   it('warns about the setup password only while the account still has it', async () => {
     renderPage(<MySettingsPage />, { route: '/me', user: { ...ADMIN_USER, mustChangePassword: true } });
-    expect(await screen.findByText(/still using the password from setup/i)).toBeInTheDocument();
+    expect(await screen.findByText(/still using the setup password/i)).toBeInTheDocument();
   });
 
   it('shows no setup-password warning once it has been changed', async () => {
     renderPage(<MySettingsPage />, { route: '/me' });
     await screen.findByRole('button', { name: 'Change' });
-    expect(screen.queryByText(/still using the password from setup/i)).toBeNull();
+    expect(screen.queryByText(/still using the setup password/i)).toBeNull();
   });
 
   it('rejects a weak password and a mismatched confirmation before calling the server', async () => {
@@ -206,8 +206,8 @@ describe('My settings — sign-in & security', () => {
     });
     await fill(user, 'OldPass@1', 'weak', 'other');
 
-    expect(await screen.findByText(/doesn.t meet the rules/i)).toBeInTheDocument();
-    expect(screen.getByText(/doesn.t match the new password/i)).toBeInTheDocument();
+    expect(await screen.findByText(/does not meet password requirements/i)).toBeInTheDocument();
+    expect(screen.getByText(/does not match the new password/i)).toBeInTheDocument();
     expect(calls).toBe(0);
   });
 

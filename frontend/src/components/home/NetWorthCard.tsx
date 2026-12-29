@@ -68,7 +68,7 @@ function NetWorthTrendLine({ trend }: { trend: NetWorthTrend }) {
       <div className="mt-6 border-t border-border pt-5">
         <p className="text-[13px] text-muted-foreground">Net worth this FY</p>
         <p className="mt-2 text-[13px] text-muted-foreground">
-          The line fills in month by month: Home records a figure each month it is opened.
+          Monthly snapshots build this chart automatically.
         </p>
       </div>
     );
@@ -143,10 +143,10 @@ export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, 
           {trend && (trend.sinceMonthStart || trend.sinceFyStart) ? (
             <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13.5px]">
               {thisMonth && <Delta change={trend.sinceMonthStart} label={`since ${firstOf(thisMonth)}`} />}
-              <Delta change={trend.sinceFyStart} label="since the FY began" />
+              <Delta change={trend.sinceFyStart} label="since FY start" />
             </div>
           ) : (
-            <p className="mt-3 text-[13px] text-muted-foreground">No earlier month on record to compare with yet.</p>
+            <p className="mt-3 text-[13px] text-muted-foreground">No prior month data yet.</p>
           )}
 
           {slices.length > 0 && (
@@ -166,7 +166,7 @@ export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, 
                   />
                 ))}
               </div>
-              <ul className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3" aria-label="What you own, by class">
+              <ul className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3" aria-label="Assets by class">
                 {slices.map((s, i) => (
                   <li
                     key={s.key}
@@ -190,12 +190,12 @@ export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, 
 
           <div className="mt-7 grid gap-5 border-t border-border pt-5 sm:grid-cols-2">
             <div>
-              <p className="text-[13px] text-muted-foreground">What you own</p>
+              <p className="text-[13px] text-muted-foreground">Assets</p>
               <p className="mt-1 font-display text-[22px] font-semibold tracking-[-0.01em]"><Amount v={totalAssets} /></p>
-              <p className="mt-2 text-[13px] leading-snug text-muted-foreground">Property, investments, deposits, gold and other assets at today’s values.</p>
+              <p className="mt-2 text-[13px] leading-snug text-muted-foreground">Accounts, deposits, investments, gold, and property.</p>
             </div>
             <div>
-              <p className="text-[13px] text-muted-foreground">What you owe</p>
+              <p className="text-[13px] text-muted-foreground">Liabilities</p>
               <p className="mt-1 font-display text-[22px] font-semibold tracking-[-0.01em]"><Amount v={-totalOwed} /></p>
               {owed.length > 0 && (
                 <ul className="mt-2 space-y-1.5 text-[13.5px]">
@@ -211,7 +211,7 @@ export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, 
                 <CardError message="Unable to load loan breakdown." onRetry={onRetryLoans} className="mt-2" />
               )}
               {owed.length === 0 && !loansError && (
-                <p className="mt-2 text-[13px] text-muted-foreground">Nothing owed.</p>
+                <p className="mt-2 text-[13px] text-muted-foreground">No liabilities.</p>
               )}
             </div>
           </div>

@@ -21,7 +21,7 @@ export function NextEmisCard({ schedule, dates, onFullSchedule, className }: {
       <CardHead
         id={titleId}
         title="Next 6 EMIs"
-        sub="How each one splits"
+        sub="Principal and interest split"
         action={<button type="button" onClick={onFullSchedule} className={textLinkClass}>Full schedule</button>}
       />
       {rows.length === 0 ? (

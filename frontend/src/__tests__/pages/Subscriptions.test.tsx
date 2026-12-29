@@ -244,7 +244,7 @@ describe('Subscriptions page — smoke', () => {
     expect(warning).toHaveTextContent(/^Charged ₹799(\.00)?, not ₹649(\.00)? · record the new price$/);
     await user.click(warning);
 
-    expect(await screen.findByRole('heading', { name: 'Price change — Netflix' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Price change · Netflix' })).toBeInTheDocument();
     // Pre-filled with the price on record, ready to be overwritten with what was charged.
     expect(screen.getByLabelText(/New amount/i)).toHaveValue(649);
     // Straight to the price dialog, not through the edit form.
@@ -784,7 +784,7 @@ describe('Subscriptions page — editing the start date', () => {
 
     expect(await screen.findByLabelText(/^amount/i)).toBeDisabled();
     // The old copy said BOTH were fixed — now only amount should read that way.
-    expect(screen.getByText(/amount is fixed here on purpose/i)).toBeInTheDocument();
+    expect(screen.getByText(/use price change to update the amount/i)).toBeInTheDocument();
     expect(screen.queryByText(/amount and start date are fixed/i)).not.toBeInTheDocument();
   });
 
@@ -911,14 +911,14 @@ describe('Subscriptions page — summary tiles, footer and status', () => {
     expect(tile('Per month')).toHaveTextContent('₹774');
     expect(tile('Per month')).toHaveTextContent('2 active');
     expect(tile('Per year')).toHaveTextContent('₹9,287');
-    expect(tile('Per year')).toHaveTextContent('If nothing changes');
+    expect(tile('Per year')).toHaveTextContent('Annualized');
     expect(tile('Active subscriptions')).toHaveTextContent('2');
-    expect(tile('Active subscriptions')).toHaveTextContent('+ 2 on a free trial');
+    expect(tile('Active subscriptions')).toHaveTextContent('+ 2 on free trial');
     // One banner per trial, the soonest first: Hotstar's ends before iCloud's.
     const trials = screen.getAllByRole('note').filter((n) => /free trial ends/.test(n.textContent ?? ''));
     expect(trials.map((n) => n.textContent)).toEqual([
-      expect.stringContaining('Hotstar’s free trial ends 25/06/2026'),
-      expect.stringContaining('iCloud’s free trial ends 10/07/2026'),
+      expect.stringContaining("Hotstar's free trial ends 25/06/2026"),
+      expect.stringContaining("iCloud's free trial ends 10/07/2026"),
     ]);
     expect(within(trials[1]).getByRole('button', { name: 'Review iCloud' })).toBeInTheDocument();
     // Prime (₹300 a month → ₹3,600 a year) was cancelled this FY; Zee5 last FY.
@@ -958,7 +958,7 @@ describe('Subscriptions page — summary tiles, footer and status', () => {
     renderPage(<Harness viewUserId={undefined} />, { route: '/subscriptions', handlers: handlers() });
     await screen.findByRole('button', { name: 'Netflix' });
 
-    expect(tile('Active subscriptions')).toHaveTextContent('No trials running');
+    expect(tile('Active subscriptions')).toHaveTextContent('No active trials');
     expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 

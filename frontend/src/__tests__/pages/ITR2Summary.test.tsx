@@ -89,13 +89,13 @@ describe('ITR2Summary', () => {
 
   it('lists each sale with a total, and each other-source income with a total', async () => {
     mount();
-    const cg = await screen.findByRole('table', { name: 'Ravi’s capital gains' });
+    const cg = await screen.findByRole('table', { name: "Ravi's capital gains" });
     const total = within(cg).getByRole('rowheader', { name: 'Total' }).closest('tr')!;
     expect(total).toHaveTextContent('₹7,20,000');
     expect(total).toHaveTextContent('₹1,55,000');
     expect(within(cg).getByRole('rowheader', { name: 'Index fund' }).closest('tr')).toHaveTextContent('Long term');
 
-    const os = screen.getByRole('table', { name: 'Ravi’s income from other sources' });
+    const os = screen.getByRole('table', { name: "Ravi's income from other sources" });
     expect(within(os).getByRole('rowheader', { name: 'FD interest · Bank FD' })).toBeInTheDocument();
     expect(within(os).getByRole('rowheader', { name: 'Total' }).closest('tr')).toHaveTextContent('₹42,000');
   });

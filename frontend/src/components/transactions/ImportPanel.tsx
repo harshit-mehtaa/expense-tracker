@@ -212,7 +212,7 @@ export function ImportPanel({ onClose, targetUserId }: { onClose: () => void; ta
         className="h-11 w-full rounded-xl border border-border bg-card px-3.5 text-sm"
       >
         <option value={AUTO_DETECT}>Auto-detect (match by bank name)</option>
-        <option value="">— Don't link to account —</option>
+        <option value="">Don't link to an account</option>
         {accounts.map((a: any) => (
           <option key={a.id} value={a.id}>{a.bankName} ····{a.accountNumberLast4 ?? ''}</option>
         ))}
@@ -278,7 +278,7 @@ export function ImportPanel({ onClose, targetUserId }: { onClose: () => void; ta
                 <span className="font-display text-[18px] font-semibold">Drop a statement here</span>
                 {/* Only what the parsers really read: CSV and digital PDFs, five banks. */}
                 <span className="max-w-md text-[13.5px] text-muted-foreground">
-                  CSV or PDF from HDFC, SBI, ICICI, Axis and Kotak. Password-protected PDFs are fine; scanned images are not.
+                  CSV or digital PDF from HDFC, SBI, ICICI, Axis, or Kotak. Password-protected PDFs are supported; scanned images are not.
                 </span>
               </div>
             ) : (
@@ -310,12 +310,12 @@ export function ImportPanel({ onClose, targetUserId }: { onClose: () => void; ta
                     )}
                     <p className={cn('text-xs', formatName && !autoDetectResult.ambiguous && 'mt-1 text-muted-foreground')}>
                       {autoDetectResult.ambiguous
-                        ? `Multiple ${filenameBankHint} accounts found — please select one manually`
+                        ? `Multiple ${filenameBankHint} accounts found. Select one manually.`
                         : autoDetectResult.account
-                          ? `→ will link to ${autoDetectResult.account.bankName} ····${autoDetectResult.account.accountNumberLast4 ?? ''}`
+                          ? `Will link to ${autoDetectResult.account.bankName} ····${autoDetectResult.account.accountNumberLast4 ?? ''}`
                           : filenameBankHint
-                            ? `No ${filenameBankHint} account found — will import unlinked`
-                            : 'Could not detect bank from filename — will import unlinked'}
+                            ? `No ${filenameBankHint} account found. Will import unlinked.`
+                            : 'Bank not detected from filename. Will import unlinked.'}
                     </p>
                   </div>
                 )}
@@ -338,10 +338,10 @@ export function ImportPanel({ onClose, targetUserId }: { onClose: () => void; ta
                 </div>
               )}
               <p className="text-[13px] text-muted-foreground">
-                Files are read on this server and deleted once read. Nothing goes to a third party.
+                Files are processed locally on this server and deleted immediately after import.
               </p>
               <p className="text-[13px] text-muted-foreground">
-                Duplicates are matched on date, amount, description and account, so re-importing the same file is safe.
+                Duplicates are matched by date, amount, description, and account, so re-importing is safe.
               </p>
               {fileError && <p role="alert" className="text-sm text-destructive">{fileError}</p>}
               {importMutation.error && (

@@ -26,7 +26,7 @@ describe('InvestTrend', () => {
       />,
     );
     expect(screen.getByRole('region', { name: 'Invested vs current value' })).toBeInTheDocument();
-    expect(screen.getByText('Last 4 months. The gap between the lines is your gain.')).toBeInTheDocument();
+    expect(screen.getByText('Last 4 months')).toBeInTheDocument();
     expect(screen.getByTestId('invtrend-summary')).toHaveTextContent(
       'Gain went from ₹10,000 in Feb 2025 to ₹60,000 today, while ₹1.0L of new money went in.',
     );
@@ -45,7 +45,7 @@ describe('InvestTrend', () => {
     points[12] = pt('2026-01', 13000, null);
     render(<InvestTrend points={points} />);
     expect(screen.getByTestId('invtrend-summary')).toHaveTextContent(
-      'Invested has grown by ₹12,000 since Jan 2025. The current-value line fills in month by month',
+      'Invested has grown by ₹12,000 since Jan 2025. Current value populates monthly as snapshots are recorded on Home.',
     );
     expect(screen.getByRole('img')).toHaveAttribute('aria-label', 'Invested ₹13,000 today, over 13 months.');
     // Six and twelve months back from today.

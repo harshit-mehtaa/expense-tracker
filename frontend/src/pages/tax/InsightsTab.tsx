@@ -110,9 +110,9 @@ export default function InsightsTab() {
   };
 
   return (
-    <TaxFrame subtitle="Tax Centre · what Family Finance noticed this year" title="Tax Centre">
+    <TaxFrame subtitle="Tax Centre · Insights" title="Tax Centre">
       {loading && insights.length === 0 ? (
-        <div data-card="" className="rounded-3xl border border-border bg-card p-7 text-sm text-muted-foreground" aria-busy="true">Looking through this year’s figures…</div>
+        <div data-card="" className="rounded-3xl border border-border bg-card p-7 text-sm text-muted-foreground" aria-busy="true">Analyzing this year's figures…</div>
       ) : insights.length === 0 ? (
         <div data-card="" className="rounded-3xl border border-border bg-card">
           <EmptyState
@@ -144,7 +144,7 @@ export default function InsightsTab() {
           })}
         </ul>
       )}
-      <p className="text-sm text-muted-foreground">Estimates from the data in Family Finance. Check with your CA before acting on them.</p>
+      <p className="text-sm text-muted-foreground">Estimates based on recorded data. Confirm with your CA before acting.</p>
     </TaxFrame>
   );
 }

@@ -194,7 +194,7 @@ export default function ScheduleCG({ fy, viewUserId }: Props) {
             </div>
             {(assetType === 'PROPERTY' || assetType === 'GOLD' || assetType === 'BONDS') && (
               <div>
-                <label className="block text-sm font-medium mb-1">Indexed Cost (₹) — optional</label>
+                <label className="block text-sm font-medium mb-1">Indexed Cost (₹, optional)</label>
                 <input type="number" step="0.01" {...register('indexedCost')} className="input" placeholder="Leave blank to use purchase price" />
               </div>
             )}
@@ -202,14 +202,14 @@ export default function ScheduleCG({ fy, viewUserId }: Props) {
 
           {assetType === 'FOREIGN_EQUITY' && (
             <div className="bg-caution/[0.08] border border-caution/25 rounded-lg p-3 text-sm space-y-3">
-              <p className="text-caution-ink font-medium">RSU/ESOP note: Enter FMV at vest/exercise as Purchase Price. Only the sale leg is tracked here — perquisite income at vest/exercise should appear in your Form 16.</p>
+              <p className="text-caution-ink font-medium">RSU/ESOP note: Enter FMV at vest/exercise as Purchase Price. Only the sale leg is tracked here. Perquisite income at vest/exercise should appear in your Form 16.</p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1">Foreign Tax Paid (₹ equivalent) — optional</label>
+                  <label className="block text-sm font-medium mb-1">Foreign Tax Paid (₹ equivalent, optional)</label>
                   <input type="number" step="0.01" {...register('foreignTaxPaid')} className="input" placeholder="For DTAA credit reference" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1">Exchange Rate at Sale (INR/USD) — optional</label>
+                  <label className="block text-sm font-medium mb-1">Exchange Rate at Sale (INR/USD, optional)</label>
                   <input type="number" step="0.0001" {...register('exchangeRateAtSale')} className="input" placeholder="e.g. 83.5" />
                 </div>
               </div>

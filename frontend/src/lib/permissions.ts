@@ -13,7 +13,7 @@
  */
 /** `brief`: the four the Add member dialog lists under the role being given. */
 export const PERMISSIONS: ReadonlyArray<{ what: string; admin: boolean; member: boolean; brief?: true }> = [
-  { what: 'See every member’s accounts and transactions', admin: true, member: false, brief: true },
+  { what: "See every member's accounts and transactions", admin: true, member: false, brief: true },
   { what: 'Add and edit their own transactions, accounts and budgets', admin: true, member: true, brief: true },
   { what: 'Set budgets and auto-categorise rules for other members', admin: true, member: false },
   { what: 'Add, rename, recolour, merge or delete categories', admin: true, member: true, brief: true },

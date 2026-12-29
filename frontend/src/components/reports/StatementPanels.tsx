@@ -46,7 +46,7 @@ const GOLD_TYPE_LABELS: Record<string, string> = {
 function PanelState({ error, onRetry, what }: { error: boolean; onRetry: () => void; what: string }) {
   return error ? (
     <div role="alert" className="rounded-2xl border border-danger/30 bg-danger/5 p-6 text-center space-y-3">
-      <p className="text-sm font-medium text-danger-ink">Couldn&apos;t load the {what}</p>
+      <p className="text-sm font-medium text-danger-ink">Could not load {what}</p>
       <button
         type="button"
         onClick={onRetry}
@@ -56,7 +56,7 @@ function PanelState({ error, onRetry, what }: { error: boolean; onRetry: () => v
       </button>
     </div>
   ) : (
-    <p className="py-6 text-center text-sm text-muted-foreground">Loading the {what}…</p>
+    <p className="py-6 text-center text-sm text-muted-foreground">Loading {what}…</p>
   );
 }
 
@@ -219,7 +219,7 @@ export function BalanceSheetPanel({ targetUserId }: { targetUserId?: string }) {
               <div key={i} className="flex justify-between text-sm">
                 <span className="truncate pr-2">
                   {GOLD_TYPE_LABELS[g.type] ?? g.type}
-                  {g.description ? ` — ${g.description}` : ''}
+                  {g.description ? ` · ${g.description}` : ''}
                 </span>
                 <INRDisplay amount={g.amount} />
               </div>

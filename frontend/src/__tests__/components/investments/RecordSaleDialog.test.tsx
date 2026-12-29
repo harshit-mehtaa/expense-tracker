@@ -113,7 +113,7 @@ describe('RecordSaleDialog', () => {
 
   it('says so when nothing is left to sell, and only offers to close', async () => {
     const { onClose, user } = renderDialog([]);
-    expect(screen.getByText(/nothing here is still owned/i)).toBeInTheDocument();
+    expect(screen.getByText(/no active holdings available to sell/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record sale' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalled();

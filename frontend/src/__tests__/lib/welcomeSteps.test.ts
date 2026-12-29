@@ -53,8 +53,8 @@ describe('welcomeSteps', () => {
   });
 
   it('names the family’s own categories, with a plain line when there are too few', () => {
-    expect(welcomeSteps(BASE)[3].detail).toBe('You start with 3, like Groceries and Subscriptions. Rename, merge or add your own.');
-    expect(welcomeSteps({ ...BASE, expenseCategoryNames: [] })[3].detail).toMatch(/before your first import/);
+    expect(welcomeSteps(BASE)[3].detail).toBe('Starts with 3 defaults (e.g. Groceries, Subscriptions). Rename, merge, or add categories.');
+    expect(welcomeSteps({ ...BASE, expenseCategoryNames: [] })[3].detail).toMatch(/before importing/);
   });
 });
 

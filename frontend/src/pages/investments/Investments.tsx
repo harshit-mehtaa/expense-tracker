@@ -529,7 +529,7 @@ export default function InvestmentsPage() {
             ? `${unpricedCount} ${unpricedCount === 1 ? 'holding has' : 'holdings have'} no price yet`
             : lastUpdated ? `Prices updated ${formatDate(lastUpdated)}` : 'Gold and property are under Assets'}
         />
-        <StatTile label="Invested" value={<Rupees amount={portfolio?.totalInvested ?? 0} />} note="What you put in, at cost" />
+        <StatTile label="Invested" value={<Rupees amount={portfolio?.totalInvested ?? 0} />} note="Total cost basis" />
         <StatTile
           label="Gain"
           value={<Rupees amount={portfolio?.absoluteGain ?? 0} signed className={gainTone(portfolio?.absoluteGain ?? 0)} />}
@@ -538,7 +538,7 @@ export default function InvestmentsPage() {
         <StatTile
           label="XIRR"
           value={xirrPct != null ? `${xirrPct.toFixed(1)}%` : '—'}
-          note={xirrPct != null ? 'Across every holding, by dated cash flows' : 'Needs dated purchases or SIP debits'}
+          note={xirrPct != null ? 'Annualized return across holdings' : 'Requires dated purchases or SIPs'}
         />
       </section>
 
@@ -546,15 +546,15 @@ export default function InvestmentsPage() {
 
       <div className="grid gap-5 xl:grid-cols-12">
         <Card role="region" aria-labelledby="inv-mix-title" className="p-5 sm:p-6 xl:col-span-5">
-          <CardHead id="inv-mix-title" title="Mix" sub="Mutual funds, stocks and retirement savings" />
+          <CardHead id="inv-mix-title" title="Mix" sub="Allocation by asset class" />
           <div className="mt-5">
             {mix.length > 0
               ? <MixDonut segments={mix} center={compactRupees(totalValue)} />
-              : <p className="py-8 text-center text-sm text-muted-foreground">The mix appears once a holding has a value.</p>}
+              : <p className="py-8 text-center text-sm text-muted-foreground">Allocation appears once holdings have a value.</p>}
           </div>
           {mix.length > 0 && (
             <p className="mt-5 rounded-2xl bg-muted p-3.5 text-[13px] leading-snug text-muted-foreground">
-              Funds and stocks are {Math.round(equityShare * 100)}% of investments. Gold, deposits and property are on their own pages:{' '}
+              Mutual funds and stocks make up {Math.round(equityShare * 100)}% of investments. Gold, deposits, and property are tracked separately.{' '}
               <Link to="/assets?tab=gold" className="font-semibold text-primary-text hover:underline">Open Gold</Link>.
             </p>
           )}
@@ -566,7 +566,7 @@ export default function InvestmentsPage() {
             title="SIPs"
             sub={activeSIPs.length
               ? <>{activeSIPs.length} running, <Rupees amount={monthlySIPTotal} /> a month</>
-              : 'No SIP is running'}
+              : 'No active SIPs'}
             action={<button type="button" onClick={() => setShowSIPManager(true)} className={textLinkClass}>Manage</button>}
           />
           {sips.length === 0 ? (
@@ -610,7 +610,7 @@ export default function InvestmentsPage() {
           id="inv-holdings-title"
           title="Holdings"
           sub={isViewingFamilyWide
-            ? `${allInvestments.length} holdings. To add one, pick a member under Showing`
+            ? `${allInvestments.length} holdings. Select a member in the sidebar to add one.`
             : `${allInvestments.length} holding${allInvestments.length === 1 ? '' : 's'}`}
           action={allInvestments.length > 1 ? sortSelect : undefined}
         />
@@ -619,7 +619,7 @@ export default function InvestmentsPage() {
           <EmptyState
             icon={TrendingUp}
             title="No investments yet"
-            description="Add mutual funds, stocks, EPF, PPF or NPS. Gold and property live under Assets."
+            description="Add mutual funds, stocks, EPF, PPF, or NPS. Gold and property are under Assets."
             actionLabel={isViewingFamilyWide ? undefined : 'Add investment'}
             onAction={isViewingFamilyWide ? undefined : openAddInvestment}
           />
@@ -855,7 +855,7 @@ export default function InvestmentsPage() {
                     <div className="space-y-1">
                       <Label required>Exchange</Label>
                       <select {...invForm.register('exchange')} className="w-full rounded-md border bg-background px-3 py-2 text-sm">
-                        <option value="">— Select —</option>
+                        <option value="">Select…</option>
                         <option value="NSE">NSE</option><option value="BSE">BSE</option>
                         <option value="NYSE">NYSE</option><option value="NASDAQ">NASDAQ</option>
                         <option value="LSE">LSE</option><option value="SGX">SGX</option>

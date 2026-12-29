@@ -380,7 +380,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
   return (
     <Dialog
       title={editing ? 'Edit loan' : 'Add loan'}
-      subtitle="We work out the EMI and schedule for you"
+      subtitle="EMI and repayment schedule are calculated automatically"
       onClose={onClose}
       onSubmit={handleSubmit((data) => save.mutate(data))}
       footer={<>
@@ -450,7 +450,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
                 </label>
                 {on && owners.length > 1 && (
                   <input
-                    aria-label={`${o.name}’s share`}
+                    aria-label={`${o.name}'s share`}
                     type="number" min="0" max="100" step="0.01"
                     {...register(`owners.${index}.sharePercent` as const)}
                     className={cn(FIELD, 'h-9 w-24 text-right')}
@@ -478,7 +478,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
           label="First EMI on"
           required
           error={errors.firstEmiDate?.message}
-          hint={firstEmiDay && firstEmiDay > 28 ? 'EMIs on the 28th: not every month has a later day' : undefined}
+          hint={firstEmiDay && firstEmiDay > 28 ? 'Capped at the 28th so it applies every month' : undefined}
         >
           <input id="loan-first-emi" type="date" {...register('firstEmiDate')} className={FIELD} aria-invalid={!!errors.firstEmiDate || undefined} />
         </Field>
@@ -496,7 +496,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
           label="Still owed today"
           required
           className="sm:max-w-[226px]"
-          hint="From the schedule; change it to what your bank says"
+          hint="Estimated from schedule; adjust to match your bank statement"
           error={errors.outstandingBalance?.message}
         >
           <AmountInput id="loan-owed" {...register('outstandingBalance')} invalid={!!errors.outstandingBalance} />
@@ -519,7 +519,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
             label={rateLabel}
             required
             error={errors.interestRate?.message}
-            hint={editing ? 'To change it, use Record a rate change on the loan' : undefined}
+            hint={editing ? 'Use Record rate change on the loan to update' : undefined}
           >
             <div className="relative">
               <input
@@ -543,7 +543,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
         </div>
         {v.rateType === 'FIXED' && (
           <p className="-mt-1.5 text-xs text-muted-foreground">
-            Even a fixed rate can be reset by the bank under its terms. If that happens, use Record a rate change on the loan.
+            If the bank resets a fixed rate, use Record rate change on the loan.
           </p>
         )}
         {v.rateType === 'FIXED_THEN_FLOATING' && fixedUntilLabel && (
@@ -556,7 +556,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
                 {(Object.keys(BENCHMARK_LABELS) as RateBenchmark[]).map((b) => <option key={b} value={b}>{BENCHMARK_LABELS[b]}</option>)}
               </select>
             </Field>
-            <Field id="loan-spread" label="Bank’s margin over it" error={errors.rateSpread?.message}>
+            <Field id="loan-spread" label="Bank's margin over it" error={errors.rateSpread?.message}>
               <input id="loan-spread" inputMode="decimal" {...register('rateSpread')} placeholder="2.75" className={FIELD} />
             </Field>
             <Field id="loan-reset" label="Resets">
@@ -587,7 +587,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
         </section>
         {derived.isError && (
           <p role="alert" className="-mt-2 flex items-center gap-2 text-xs text-destructive">
-            Couldn’t work out the EMI and end date.
+            Could not calculate EMI and end date.
             <button type="button" onClick={() => derived.refetch()} className="font-bold underline">Retry</button>
           </p>
         )}
@@ -637,7 +637,7 @@ export function LoanFormDialog({ loan, targetUserId, ownerOptions, onClose }: {
       <details className="group rounded-xl border border-border px-4 py-3" open={!!errors.emiAmount || undefined}>
         <summary className="cursor-pointer text-sm font-semibold">More details</summary>
         <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))] gap-3.5">
-          <Field id="loan-emi" label="EMI the bank charges" hint="Worked out for you; change it if your bank’s differs">
+          <Field id="loan-emi" label="EMI the bank charges" hint="Calculated automatically; adjust if your bank differs">
             <AmountInput id="loan-emi" {...register('emiAmount')} invalid={!!errors.emiAmount} />
           </Field>
           {editing && (

@@ -27,6 +27,6 @@ describe('upload limits', () => {
 
   it('describe a file over the limit in MB', () => {
     expect(fileTooLargeMessage({ size: MAX_DOCUMENT_BYTES + 1 } as File, MAX_DOCUMENT_BYTES))
-      .toBe('File too large — the limit is 10 MB');
+      .toBe('File too large (limit is 10 MB)');
   });
 });

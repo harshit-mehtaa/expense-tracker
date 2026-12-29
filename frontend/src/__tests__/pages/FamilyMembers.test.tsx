@@ -364,7 +364,7 @@ describe('Family Members page — reskin card', () => {
       ]),
     });
     expect(await screen.findByText(/1 person, 1 inactive/)).toBeInTheDocument();
-    expect(screen.getByText('Sees: everyone’s money')).toBeInTheDocument();
+    expect(screen.getByText("Sees: everyone's money")).toBeInTheDocument();
     expect(screen.getByText('Sees: their own money only')).toBeInTheDocument();
     expect(screen.getByText('asha@example.com, 3 accounts, 120 transactions')).toBeInTheDocument();
   });

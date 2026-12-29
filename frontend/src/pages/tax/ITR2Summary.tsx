@@ -110,9 +110,9 @@ export default function ITR2Summary() {
           <Printer className="h-4 w-4" aria-hidden="true" /> Print for CA
         </Button>
       </>}
-      note={familyWide && <OwnDataNote reason="a tax return is one person’s." className="print:hidden" />}
+      note={familyWide && <OwnDataNote reason="a tax return is per person" className="print:hidden" />}
     >
-      <h2 className="hidden text-xl font-bold print:block">ITR-2 summary — {name} — FY {fy}</h2>
+      <h2 className="hidden text-xl font-bold print:block">ITR-2 summary · {name} · FY {fy}</h2>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatTile label="Gross total income" value={<Rupees amount={gross} />} note="Salary, other sources, property and gains" />
         <StatTile label="Tax on salary" value={<Rupees amount={elected?.tax ?? 0} />} note={`${regimeWord} regime · gains and other income not included`} />
@@ -126,7 +126,7 @@ export default function ITR2Summary() {
       <div className="grid gap-5 lg:grid-cols-2">
         <ScheduleCard id="salary" title="Salary" onEdit={() => setEditing('salary')} editLabel="Edit salary"
           aside={<StatusPill tone="muted" dot={false}>Form 16 in June</StatusPill>}>
-          <Table caption={`${name}’s salary`} head={['Item', 'Amount']} align={['left', 'right']}
+          <Table caption={`${name}'s salary`} head={['Item', 'Amount']} align={['left', 'right']}
             rows={[
               ['Gross salary', <Rupees key="g" amount={summary?.grossSalary ?? 0} />],
               ['Standard deduction', <Rupees key="s" amount={-std} />],
@@ -139,11 +139,11 @@ export default function ITR2Summary() {
         <ScheduleCard id="hp" title="Schedule HP · house property" onEdit={() => setEditing('hp')} editLabel="Edit Schedule HP"
           aside={<Link to="/assets?tab=real-estate" className="text-sm font-semibold text-primary-text hover:underline">Real estate</Link>}
           footnote={summary?.electedRegime === 'NEW' && hpProps.some((p) => p.usage === 'SELF_OCCUPIED' && p.interestOnLoan > 0)
-            ? 'Home loan interest on a self-occupied home isn’t deductible on the new regime.'
+            ? 'Home loan interest on a self-occupied home is not deductible under the new regime.'
             : (itr2?.scheduleHP.hpLossSetOff ?? 0) > 0 ? `Loss set off against other income: ${rupees(itr2!.scheduleHP.hpLossSetOff)}.` : undefined}>
           {hpProps.length === 0
             ? <Empty>No house property recorded for this year.</Empty>
-            : <Table caption={`${name}’s house property`} head={['Property', 'Use', 'Taxable']} align={['left', 'left', 'right']}
+            : <Table caption={`${name}'s house property`} head={['Property', 'Use', 'Taxable']} align={['left', 'left', 'right']}
                 rows={hpProps.map((p) => [p.propertyName, USAGE[p.usage] ?? p.usage, <Rupees key={p.id} amount={p.incomeFromHP} />])} />}
         </ScheduleCard>
       </div>
@@ -151,11 +151,11 @@ export default function ITR2Summary() {
       <ScheduleCard id="cg" title="Schedule CG · capital gains" onEdit={() => setEditing('cg')} editLabel="Edit Schedule CG"
         aside="From sales you recorded"
         footnote={cgRows.length > 0
-          ? `Taxable after the Sec 112A exemption on equity gains: ${rupees(itr2?.scheduleCG.totalTaxableGain ?? cgSummary?.totalTaxableGain ?? 0)}. Tax on gains is worked out at the rates shown, apart from salary.`
+          ? `Taxable after the Sec 112A exemption on equity gains: ${rupees(itr2?.scheduleCG.totalTaxableGain ?? cgSummary?.totalTaxableGain ?? 0)}. Tax on gains is calculated at the rates shown, apart from salary.`
           : undefined}>
         {cgRows.length === 0
           ? <Empty>No sales recorded for this year.</Empty>
-          : <Table caption={`${name}’s capital gains`} head={['Asset', 'Term', 'Sold', 'Gain', 'Rate']} align={['left', 'left', 'right', 'right', 'right']}
+          : <Table caption={`${name}'s capital gains`} head={['Asset', 'Term', 'Sold', 'Gain', 'Rate']} align={['left', 'left', 'right', 'right', 'right']}
               rows={cgRows.map((e) => [e.assetName, e.isLongTerm ? 'Long term' : 'Short term', <Rupees key="s" amount={e.sold} />, <Rupees key="g" amount={e.gain} />, e.taxRate])}
               foot={['Total', '', <Rupees key="s" amount={cgRows.reduce((s, e) => s + e.sold, 0)} />, <Rupees key="g" amount={cgRows.reduce((s, e) => s + e.gain, 0)} />, '']} />}
       </ScheduleCard>
@@ -167,7 +167,7 @@ export default function ITR2Summary() {
             : undefined}>
           {osEntries.length === 0
             ? <Empty>No interest, dividends or other income recorded.</Empty>
-            : <Table caption={`${name}’s income from other sources`} head={['Source', 'Income', 'Tax already cut']} align={['left', 'right', 'right']}
+            : <Table caption={`${name}'s income from other sources`} head={['Source', 'Income', 'Tax already cut']} align={['left', 'right', 'right']}
                 rows={osEntries.map((e) => [
                   e.description ? `${OS_LABELS[e.sourceType] ?? e.sourceType} · ${e.description}` : OS_LABELS[e.sourceType] ?? e.sourceType,
                   <Rupees key="a" amount={Number(e.amount)} />,
@@ -181,7 +181,7 @@ export default function ITR2Summary() {
           footnote={faEntries.length > 0 ? 'Reported for the calendar year, January to December, in rupees.' : undefined}>
           {faEntries.length === 0
             ? <Empty>No foreign assets recorded.</Empty>
-            : <Table caption={`${name}’s foreign assets`} head={['Asset', 'Peak value', 'Year-end']} align={['left', 'right', 'right']}
+            : <Table caption={`${name}'s foreign assets`} head={['Asset', 'Peak value', 'Year-end']} align={['left', 'right', 'right']}
                 rows={faEntries.map((a) => [
                   `${a.assetDescription} · ${a.country}`,
                   <Rupees key="p" amount={Number(a.peakValueINR)} />,

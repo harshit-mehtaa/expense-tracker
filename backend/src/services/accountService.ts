@@ -61,7 +61,7 @@ export async function ensureCashAccount(tx: Prisma.TransactionClient, userId: st
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      throw AppError.conflict('Cash account is being provisioned concurrently — please retry');
+      throw AppError.conflict('Cash account is being provisioned concurrently, please retry');
     }
     throw error;
   }
@@ -243,7 +243,7 @@ export async function updateAccount(
     && !new Prisma.Decimal(data.currentBalance).equals(account.currentBalance)
   ) {
     throw AppError.badRequest(
-      'This account has an opening-balance anchor set — use the opening-balance or reconcile endpoint to change its balance, not a direct edit.',
+      'This account has an opening-balance anchor set; use the opening-balance or reconcile endpoint to change its balance, not a direct edit.',
     );
   }
   const accountNumber = data.accountNumber !== undefined ? normalizeAccountNumber(data.accountNumber) : undefined;
@@ -300,7 +300,7 @@ export async function reconcileAccount(
     const cutoff = anchorCutoff(fresh.openingBalanceDate);
     if (cutoff && new Date() <= cutoff) {
       throw AppError.badRequest(
-        'This account has an opening-balance anchor covering today — use the opening-balance endpoint to update today\'s balance instead.',
+        'This account has an opening-balance anchor covering today; use the opening-balance endpoint to update today\'s balance instead.',
       );
     }
     // The same tension with a statement figure for today: the correction row would be on
@@ -309,7 +309,7 @@ export async function reconcileAccount(
     const statementEnd = anchorCutoff(fresh.statementBalanceDate);
     if (statementEnd && new Date() <= statementEnd) {
       throw AppError.badRequest(
-        'This account\'s balance is set from a statement dated today — use "Set balance from statement" to change today\'s balance instead.',
+        'This account\'s balance is set from a statement dated today; use "Set balance from statement" to change today\'s balance instead.',
       );
     }
 
@@ -420,7 +420,7 @@ async function runAnchorTransaction<T>(
       error instanceof Prisma.PrismaClientKnownRequestError && error.code === SERIALIZATION_FAILURE_CODE;
     if (isSerializationFailure && attempt < MAX_ANCHOR_RETRIES) return runAnchorTransaction(fn, attempt + 1);
     if (isSerializationFailure) {
-      throw AppError.conflict('This account is being updated concurrently — please retry.');
+      throw AppError.conflict('This account is being updated concurrently, please retry.');
     }
     throw error;
   }

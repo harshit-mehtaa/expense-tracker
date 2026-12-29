@@ -14,5 +14,5 @@ export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 /** Error text for a file over `maxBytes`, or null if it fits (the limit is inclusive). */
 export function fileTooLargeMessage(file: Pick<File, 'size'>, maxBytes: number): string | null {
   if (file.size <= maxBytes) return null;
-  return `File too large — the limit is ${maxBytes / (1024 * 1024)} MB`;
+  return `File too large (limit is ${maxBytes / (1024 * 1024)} MB)`;
 }

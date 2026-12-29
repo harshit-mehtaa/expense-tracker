@@ -83,8 +83,8 @@ export function BalanceFromStatement({
       <p role="status" aria-label="Statement balance" className="text-sm">
         Opening balance set to {formatINR(Number(saved.derivedOpeningBalance))} on {formatDate(saved.derivedOpeningBalanceDate)}.
         {' '}Balance now {formatINR(Number(saved.currentBalance))}. Transactions dated on or before{' '}
-        {formatDate(saved.statementBalanceDate)} are already in the statement's figure: adding, editing or removing
-        one adjusts the opening balance instead.
+        {formatDate(saved.statementBalanceDate)} are already reflected in the statement balance. Adding, editing, or
+        removing them adjusts the opening balance.
       </p>
     );
   }
@@ -108,8 +108,8 @@ export function BalanceFromStatement({
         </p>
       )}
       <p className="text-xs text-muted-foreground">
-        The closing figure printed on the statement. The app works out the opening balance from it, so the balance
-        stays in step with the imported transactions.
+        Enter the closing balance on the statement. The opening balance is derived automatically to stay in sync with
+        imported transactions.
       </p>
       <div className="flex gap-2">
         <Input

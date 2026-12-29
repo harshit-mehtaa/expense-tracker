@@ -627,9 +627,9 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
     await user.click(screen.getByRole('button', { name: /^edit$/i }));
     const d = panel();
 
-    expect(d.queryByText(/can't change type/i)).toBeNull();
+    expect(d.queryByText(/cannot change type/i)).toBeNull();
     await user.selectOptions(d.getByLabelText(/^type/i), 'INCOME');
-    expect(d.getByText("A category with auto-categorization rules can't change type — remove its rules first.")).toBeInTheDocument();
+    expect(d.getByText('A category with auto-categorization rules cannot change type. Remove its rules first.')).toBeInTheDocument();
   });
 
   it('Edit: no retype warning for a category without rules', async () => {
@@ -644,7 +644,7 @@ describe('Categories page — auto-categorization rules in the Add/Edit dialogs'
     const d = panel();
     await d.findByText('No rules for this category yet.');
     await user.selectOptions(d.getByLabelText(/^type/i), 'INCOME');
-    expect(d.queryByText(/can't change type/i)).toBeNull();
+    expect(d.queryByText(/cannot change type/i)).toBeNull();
   });
 
   it('Edit: no rules section for an asset category', async () => {

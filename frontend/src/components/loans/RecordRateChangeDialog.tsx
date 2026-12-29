@@ -134,7 +134,7 @@ export function RecordRateChangeDialog({ loans, initialLoanId, onClose }: {
       // A fee is a ledger expense from the EMI account (or cash).
       if (feeAmount) invalidateTransactionMutationCaches(qc);
       toast({
-        title: waits ? `New rate saved — it takes effect on ${formatDate(localDay(effectiveFrom))}` : 'New rate saved',
+        title: waits ? `New rate saved (effective ${formatDate(localDay(effectiveFrom))})` : 'New rate saved',
         variant: 'success',
       });
       onClose();
@@ -153,7 +153,7 @@ export function RecordRateChangeDialog({ loans, initialLoanId, onClose }: {
 
   return (
     <Dialog
-      title="Record a rate change"
+      title="Record rate change"
       subtitle="Recorded from the date it applies"
       onClose={onClose}
       onSubmit={onSubmit}
@@ -169,7 +169,7 @@ export function RecordRateChangeDialog({ loans, initialLoanId, onClose }: {
       </Field>
 
       {loan && (
-        <ul aria-label="Today’s rate" className="-mt-1 flex flex-wrap gap-2">
+        <ul aria-label="Today's rate" className="-mt-1 flex flex-wrap gap-2">
           <li className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary-text">
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />
             Now {current.toFixed(2)}%
@@ -229,18 +229,18 @@ export function RecordRateChangeDialog({ loans, initialLoanId, onClose }: {
           onChange={setAdjust}
           options={(Object.keys(ADJUST_LABELS) as RateChangeAdjust[]).map((v) => ({ value: v, label: ADJUST_LABELS[v] }))}
         />
-        <p className="text-xs text-muted-foreground">Banks usually change the end date unless you ask. Pick what your bank’s letter says.</p>
+        <p className="text-xs text-muted-foreground">Banks typically adjust tenure by default. Match your lender's notice.</p>
       </div>
 
       {!changed ? (
-        <p className="text-sm text-muted-foreground">Move the slider to the new rate to see what it does.</p>
+        <p className="text-sm text-muted-foreground">Select a new rate to preview the impact.</p>
       ) : blocker ? (
         <p role="alert" className="text-sm font-semibold text-danger-ink">{blocker}</p>
       ) : plan?.ok ? (
         <section aria-label="What this does" aria-live="polite" className="flex flex-col gap-2">
           {plan.waits && (
             <p className="text-xs text-muted-foreground">
-              Based on today’s balance; worked out again on {formatDate(localDay(effectiveFrom))}.
+              Based on current balance; recalculated on {formatDate(localDay(effectiveFrom))}.
             </p>
           )}
           <div className="grid grid-cols-3 gap-3 rounded-2xl bg-muted/60 p-4">
@@ -264,11 +264,11 @@ export function RecordRateChangeDialog({ loans, initialLoanId, onClose }: {
           </div>
         </section>
       ) : (
-        <p className="text-sm text-muted-foreground">Working it out…</p>
+        <p className="text-sm text-muted-foreground">Calculating…</p>
       )}
 
       <p className="text-[13px] text-muted-foreground">
-        Works for fixed-rate loans too: when a fixed period ends, or the bank resets the rate, record it here.
+        Also applies to fixed-rate loans when a fixed term ends or resets.
       </p>
     </Dialog>
   );

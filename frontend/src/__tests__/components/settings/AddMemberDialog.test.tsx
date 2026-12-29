@@ -63,14 +63,14 @@ describe('AddMemberDialog', () => {
     const { seen } = setup();
     const member = within(screen.getByRole('region', { name: 'A Member can' }));
     expect(member.getByText('Add and edit their own transactions, accounts and budgets').parentElement).toHaveTextContent('Can: ');
-    expect(member.getByText('See every member’s accounts and transactions').parentElement).toHaveTextContent('Can’t: ');
+    expect(member.getByText("See every member's accounts and transactions").parentElement).toHaveTextContent('Cannot: ');
     // What they can do first.
     expect(member.getAllByRole('listitem').map((li) => li.textContent?.startsWith('Can: '))).toEqual([true, true, false, false]);
 
     await user.click(role().getByRole('button', { name: 'Admin' }));
     expect(role().getByRole('button', { name: 'Admin' })).toHaveAttribute('aria-pressed', 'true');
     const admin = within(screen.getByRole('region', { name: 'An Admin can' }));
-    expect(admin.queryByText(/Can’t:/)).toBeNull();
+    expect(admin.queryByText(/Cannot:/)).toBeNull();
 
     await fill(user);
     await user.click(add());
@@ -103,6 +103,6 @@ describe('AddMemberDialog', () => {
     setup({ fail: 'network' });
     await fill(user);
     await user.click(add());
-    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t add them. Try again.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not add member. Try again.');
   });
 });

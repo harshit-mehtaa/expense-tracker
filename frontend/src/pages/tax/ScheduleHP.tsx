@@ -210,7 +210,7 @@ export default function ScheduleHP({ fy, viewUserId }: Props) {
             )}
 
             <div>
-              <label className="block text-sm font-medium mb-1">Home Loan Interest (₹, optional) — Sec 24(b)</label>
+              <label className="block text-sm font-medium mb-1">Home Loan Interest · Sec 24(b) (₹, optional)</label>
               <input type="number" step="0.01" {...register('homeLoanInterest')} className="input" />
               {usage === 'SELF_OCCUPIED' && (
                 <p className="text-xs text-faint mt-1">Capped at ₹2L for self-occupied (old regime only)</p>

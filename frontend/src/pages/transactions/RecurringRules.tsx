@@ -368,7 +368,7 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
                 size="sm"
                 onClick={() => applyMutation.mutate(editingRule)}
                 disabled={!editingRule.isActive || applyMutation.isPending}
-                title={editingRule.isActive ? 'Create this rule’s transaction for today' : 'Rule is paused'}
+                title={editingRule.isActive ? "Create this rule's transaction for today" : 'Rule is paused'}
               >
                 <Zap className="mr-1 h-4 w-4" aria-hidden="true" />
                 Run now
@@ -395,7 +395,7 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
         <CardHead
           id="recurring-rules-title"
           title="Recurring"
-          sub="Each run creates a transaction you can still edit"
+          sub="Generated transactions can be edited individually"
           action={(
             <button
               type="button"

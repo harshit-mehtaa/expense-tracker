@@ -35,7 +35,7 @@ describe('BalanceFromStatement', () => {
     const status = await screen.findByRole('status', { name: 'Statement balance' });
     expect(status).toHaveTextContent('Opening balance set to ₹1,20,56,172.57 on 01/04/2026');
     expect(status).toHaveTextContent('Balance now ₹37,177.13');
-    expect(status).toHaveTextContent("dated on or before 30/11/2026 are already in the statement's figure");
+    expect(status).toHaveTextContent('dated on or before 30/11/2026 are already reflected in the statement balance');
     expect(bodies).toEqual([{ balance: 37177.13, asOf: '2026-11-30' }]);
     expect(onSaved).toHaveBeenCalledWith(RESULT);
   });

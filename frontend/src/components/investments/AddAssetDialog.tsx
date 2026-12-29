@@ -131,25 +131,25 @@ export function AddAssetDialog({ initialKind, targetUserId, ownerOptions, onClos
 
   const errors: Record<string, string> = {};
   if (kind === 'GOLD') {
-    if (!description.trim()) errors.description = 'Say what it is';
+    if (!description.trim()) errors.description = 'Enter a description';
     if (!positive(weight)) errors.weight = etf ? 'Enter the units' : 'Enter the weight in grams';
-    if (!positive(boughtFor)) errors.boughtFor = 'Enter what you paid';
+    if (!positive(boughtFor)) errors.boughtFor = 'Enter purchase amount';
     if (!boughtOn) errors.boughtOn = 'Pick the date';
-    else if (boughtOn > today) errors.boughtOn = 'Can’t be in the future';
-    if (!positive(priceToday)) errors.priceToday = etf ? 'Enter the price of one unit today' : 'Enter today’s price of a gram';
+    else if (boughtOn > today) errors.boughtOn = 'Cannot be in the future';
+    if (!positive(priceToday)) errors.priceToday = etf ? 'Enter current price per unit' : 'Enter current price per gram';
   } else if (kind === 'REAL_ESTATE') {
-    if (!name.trim()) errors.name = 'Give it a name';
+    if (!name.trim()) errors.name = 'Enter a name';
     if (!city.trim()) errors.city = 'Enter the city';
-    if (!positive(boughtFor)) errors.boughtFor = 'Enter what you paid';
+    if (!positive(boughtFor)) errors.boughtFor = 'Enter purchase amount';
     if (!boughtOn) errors.boughtOn = 'Pick the date';
-    else if (boughtOn > today) errors.boughtOn = 'Can’t be in the future';
-    if (!positive(valueToday)) errors.valueToday = 'Enter what it’s worth today';
-    if (letOut && !positive(rent)) errors.rent = 'Enter the rent a month';
-    if (coOwners.length === 0) errors.coOwners = 'Pick at least one owner';
+    else if (boughtOn > today) errors.boughtOn = 'Cannot be in the future';
+    if (!positive(valueToday)) errors.valueToday = 'Enter current value';
+    if (letOut && !positive(rent)) errors.rent = 'Enter monthly rent';
+    if (coOwners.length === 0) errors.coOwners = 'Select at least one owner';
   } else {
-    if (kind === 'VEHICLE' ? !makeModel.trim() : !name.trim()) errors.name = kind === 'VEHICLE' ? 'Enter the make and model' : 'Give it a name';
-    if (!(num(valueToday) >= 0)) errors.valueToday = 'Enter what it’s worth today';
-    if (kind === 'VEHICLE' && boughtOn > today) errors.boughtOn = 'Can’t be in the future';
+    if (kind === 'VEHICLE' ? !makeModel.trim() : !name.trim()) errors.name = kind === 'VEHICLE' ? 'Enter make and model' : 'Enter a name';
+    if (!(num(valueToday) >= 0)) errors.valueToday = 'Enter current value';
+    if (kind === 'VEHICLE' && boughtOn > today) errors.boughtOn = 'Cannot be in the future';
   }
   const shown = (k: string) => (submitted ? errors[k] : undefined);
 
@@ -228,7 +228,6 @@ export function AddAssetDialog({ initialKind, targetUserId, ownerOptions, onClos
   return (
     <Dialog
       title="Add asset"
-      subtitle="Pick a kind; the form changes to match"
       onClose={onClose}
       onSubmit={submit}
       footer={<>
@@ -309,13 +308,13 @@ export function AddAssetDialog({ initialKind, targetUserId, ownerOptions, onClos
                 );
               })}
             </div>
-            <p className="text-xs text-muted-foreground">Shared equally; change the shares later from the property’s Owners.</p>
+            <p className="text-xs text-muted-foreground">Split equally. Edit shares later from Owners.</p>
             {shown('coOwners') && <p role="alert" className="text-xs text-destructive">{shown('coOwners')}</p>}
           </div>
         ) : ownerField}
         <label className="flex items-start gap-2.5 text-sm">
           <input type="checkbox" className="mt-0.5 h-4 w-4" checked={letOut} onChange={(e) => setLetOut(e.target.checked)} />
-          <span><span className="font-medium">It’s let out</span><span className="block text-xs text-muted-foreground">Rent fills Schedule HP in the Tax Centre</span></span>
+          <span><span className="font-medium">Rented out</span><span className="block text-xs text-muted-foreground">Rent fills Schedule HP in the Tax Centre</span></span>
         </label>
         {letOut && (
           <Field id="rent" label="Rent a month" required error={shown('rent')} className="sm:max-w-[226px]">

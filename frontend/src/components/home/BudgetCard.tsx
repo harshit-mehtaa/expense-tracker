@@ -147,7 +147,7 @@ export function BudgetCard({
             : <Pill tone="red"><AlertTriangle className="h-[13px] w-[13px]" aria-hidden="true" />Ahead of pace</Pill>}
         </div>
       </div>
-      <p className="mt-3 text-[12px] text-muted-foreground">The tick shows an even pace: day {day} of {daysInMonth}.</p>
+      <p className="mt-3 text-[12px] text-muted-foreground">Pace marker: day {day} of {daysInMonth}</p>
 
       {top.length > 0 && (
         <ul className="mt-5 space-y-3.5" aria-label="Biggest envelopes this month">
@@ -198,8 +198,8 @@ export function BudgetCard({
         >
           <AlertTriangle className="mt-px h-[17px] w-[17px] shrink-0" aria-hidden="true" />
           <span>
-            {monthName(lastMonthOver.monthIndex)}: {joinAnd(lastMonthOver.names)} went over budget by{' '}
-            <Amount v={lastMonthOver.by} className="font-semibold" /> in all.
+            {monthName(lastMonthOver.monthIndex)}: {joinAnd(lastMonthOver.names)} exceeded budget by{' '}
+            <Amount v={lastMonthOver.by} className="font-semibold" />.
           </span>
         </Link>
       )}

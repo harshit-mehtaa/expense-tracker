@@ -99,7 +99,7 @@ export default function TaxCalendarTab() {
         </ol>
       </section>
       <p className="text-xs text-muted-foreground">
-        Filing dates are the statutory ones — CBDT sometimes extends them, so check incometax.gov.in before you file.
+        Filing dates are statutory deadlines. CBDT may extend them; check incometax.gov.in before filing.
         Advance tax is marked done from the advance tax recorded on each profile or linked from bank transactions.
       </p>
     </TaxFrame>

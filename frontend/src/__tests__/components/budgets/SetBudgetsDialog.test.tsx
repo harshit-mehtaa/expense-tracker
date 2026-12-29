@@ -151,7 +151,7 @@ describe('SetBudgetsDialog', () => {
     await user.click(save());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(calls).toEqual(['PUT b-house', 'PUT b-groc']);
-    expect(await screen.findByText('Saved 1 of 2 changes. Couldn’t save Housing & bills. Try again.')).toBeInTheDocument();
+    expect(await screen.findByText('Saved 1 of 2 changes. Could not save Housing & bills. Try again.')).toBeInTheDocument();
   });
 
   it('previews the monthly total and flags a budget under its 3-month average', async () => {
@@ -165,7 +165,7 @@ describe('SetBudgetsDialog', () => {
     expect(screen.getByText('3-month average ₹25,000')).toBeInTheDocument();
     // The yearly travel budget has no monthly average.
     expect(screen.queryByText('3-month average ₹90,000')).toBeNull();
-    expect(preview).toHaveTextContent('New amounts count from December on');
+    expect(preview).toHaveTextContent('New amounts apply from December onward');
 
     await setAmount(user, 'Groceries budget', '20000');
     expect(preview).toHaveTextContent('Every monthly budget is at or above its September to November average.');

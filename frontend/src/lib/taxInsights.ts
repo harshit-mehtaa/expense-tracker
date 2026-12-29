@@ -53,8 +53,8 @@ const rupees = (n: number) => `₹${formatINRWhole(n)}`;
 /** "You've" / "Ravi has", "your" / "Ravi's" — the cards speak to the reader about themselves. */
 function voice(p: InsightPerson) {
   return p.isSelf
-    ? { has: 'You’ve', holds: 'You hold', possessive: 'your', is: 'You’re' }
-    : { has: `${p.name} has`, holds: `${p.name} holds`, possessive: `${p.name}’s`, is: `${p.name} is` };
+    ? { has: "You've", holds: 'You hold', possessive: 'your', is: "You're" }
+    : { has: `${p.name} has`, holds: `${p.name} holds`, possessive: `${p.name}'s`, is: `${p.name} is` };
 }
 
 export function buildTaxInsights(people: InsightPerson[]): TaxInsight[] {
@@ -88,7 +88,7 @@ export function buildTaxInsights(people: InsightPerson[]): TaxInsight[] {
       icon: 'alert',
       kicker: `Could save ${rupees(Math.abs(s.oldTax - s.newTax))}`,
       title: `Switch ${p.isSelf ? 'to' : `${p.name} to`} the ${target} regime`,
-      body: `${p.isSelf ? 'Your' : `${p.name}’s`} profile is set to the ${target === 'new' ? 'old' : 'new'} regime, which costs ${rupees(Math.abs(s.oldTax - s.newTax))} more this year with the deductions on record.`,
+      body: `${p.isSelf ? 'Your' : `${p.name}'s`} profile is set to the ${target === 'new' ? 'old' : 'new'} regime, which costs ${rupees(Math.abs(s.oldTax - s.newTax))} more this year with the deductions on record.`,
       action: { label: 'See comparison', tab: 'overview' },
     });
   }
@@ -101,13 +101,13 @@ export function buildTaxInsights(people: InsightPerson[]): TaxInsight[] {
       const v = voice(p);
       const hasOtherIncome = (p.otherIncome?.length ?? 0) > 0;
       const body = hasOtherIncome
-        ? `${p.isSelf ? 'You have' : `${p.name} has`} ${listNames(p.otherIncome!)} this year, and the plan here only covers salary. Advance tax is due once the year’s tax beyond TDS reaches ₹10,000.`
+        ? `${p.isSelf ? 'You have' : `${p.name} has`} ${listNames(p.otherIncome!)} this year, and the plan here only covers salary. Advance tax is due once the year's tax beyond TDS reaches ₹10,000.`
         : `${v.has} ${rupees(plan.advancePaid)} of advance tax on record, with no expected total tax entered yet. Enter the expected tax to track quarterly instalments.`;
       out.push({
         id: `advance-unknown-${p.name}`,
         tone: 'caution',
         icon: 'alert',
-        kicker: 'Advance tax not worked out',
+        kicker: 'Advance tax not calculated',
         title: `Enter ${v.possessive} expected tax for the year`,
         body,
         action: { label: 'Enter expected tax', tab: 'overview' },
@@ -209,7 +209,7 @@ export function buildTaxInsights(people: InsightPerson[]): TaxInsight[] {
       tone: 'success',
       icon: 'piggy',
       kicker: `Saves up to ${rupees(saves)}`,
-      title: `Room left in ${p.isSelf ? 'your' : `${p.name}’s`} deductions`,
+      title: `Room left in ${p.isSelf ? 'your' : `${p.name}'s`} deductions`,
       body: `${listNames(room.map((r) => `${r.label} ${rupees(r.left)}`))} unused. Filling it before 31 March saves about ${rupees(saves)} under the old regime.`,
       action: { label: 'See deductions', tab: 'deductions' },
     });

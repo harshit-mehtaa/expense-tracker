@@ -350,7 +350,7 @@ describe('Investments page — holdings table', () => {
     renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers() });
     await (await inTable()).findByText('Axis Bluechip Fund');
     expect(screen.queryByRole('button', { name: /add investment/i })).toBeNull();
-    expect(screen.getByText(/pick a member under Showing/i)).toBeInTheDocument();
+    expect(screen.getByText(/select a member in the sidebar/i)).toBeInTheDocument();
   });
 
   it('a member gets Add investment, which opens the dialog', async () => {
@@ -377,7 +377,7 @@ describe('Investments page — holdings table', () => {
     expect(within(mix).getByText('Indian stocks')).toBeInTheDocument();
     expect(within(mix).getByText('25.0%')).toBeInTheDocument();
     // 7,500 + 2,500 of 10,000 are funds and stocks.
-    expect(within(mix).getByText(/Funds and stocks are 100% of investments/)).toBeInTheDocument();
+    expect(within(mix).getByText(/Mutual funds and stocks make up 100% of investments/)).toBeInTheDocument();
   });
 });
 
@@ -432,7 +432,7 @@ describe('Investments page — SIPs card', () => {
     renderPage(<InvestmentsPage />, { route: '/investments', handlers: investmentHandlers({ sips: [] }) });
     const card = await screen.findByRole('region', { name: 'SIPs' });
     expect(await within(card).findByText(/No SIPs yet/)).toBeInTheDocument();
-    expect(within(card).getByText('No SIP is running')).toBeInTheDocument();
+    expect(within(card).getByText('No active SIPs')).toBeInTheDocument();
   });
 });
 

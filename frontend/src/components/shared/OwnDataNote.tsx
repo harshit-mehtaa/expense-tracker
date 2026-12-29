@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 export function OwnDataNote({ reason, className }: { reason: string; className?: string }) {
   return (
     <p className={cn('text-sm text-muted-foreground', className)}>
-      Showing your own data: {reason} Pick a member in the sidebar to see theirs.
+      Showing your data only ({reason.replace(/\.$/, '')}). Select a member in the sidebar to switch.
     </p>
   );
 }

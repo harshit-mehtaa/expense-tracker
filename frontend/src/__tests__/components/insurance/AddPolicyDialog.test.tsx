@@ -182,18 +182,18 @@ describe('AddPolicyDialog', () => {
     await fill(user);
     await user.click(add());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(await screen.findAllByText('Policy added, but couldn’t link 1 of 2 vehicles. Try again from the policy.')).not.toHaveLength(0);
+    expect(await screen.findAllByText('Policy added, but could not link 1 of 2 vehicles. Try again from the policy.')).not.toHaveLength(0);
   });
 
   it('a vehicle list that fails to load, or is empty, says so', async () => {
     const user = userEvent.setup();
     const { unmount } = setup({ assets: 'error' });
     await user.click(within(covers()).getByRole('button', { name: 'Vehicle' }));
-    expect(await screen.findByText('Couldn’t load vehicles. Link them from the policy later.')).toBeInTheDocument();
+    expect(await screen.findByText('Could not load vehicles. Link them from the policy later.')).toBeInTheDocument();
     unmount();
     setup({ assets: [] });
     await user.click(within(covers()).getByRole('button', { name: 'Vehicle' }));
-    expect(await screen.findByText('No vehicles yet: add one under Assets first.')).toBeInTheDocument();
+    expect(await screen.findByText('No vehicles yet. Add one under Assets first.')).toBeInTheDocument();
   });
 
   it('records a nominee from the family but the holder, and attaches the policy document', async () => {
@@ -233,7 +233,7 @@ describe('AddPolicyDialog', () => {
     await fill(user);
     await user.click(add());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(await screen.findAllByText('Policy added, but couldn’t record its nominee or attach its document. Try again from the policy.')).not.toHaveLength(0);
+    expect(await screen.findAllByText('Policy added, but could not record its nominee or attach its document. Try again from the policy.')).not.toHaveLength(0);
   });
 
   it('says what is missing, refuses a past due date and a document over the limit', async () => {
@@ -250,7 +250,7 @@ describe('AddPolicyDialog', () => {
     const big = new File(['x'], 'big.pdf', { type: 'application/pdf' });
     Object.defineProperty(big, 'size', { value: 11 * 1024 * 1024 });
     await user.upload(screen.getByLabelText(/^Policy document/), big);
-    expect(screen.getByText('File too large — the limit is 10 MB')).toBeInTheDocument();
+    expect(screen.getByText('File too large (limit is 10 MB)')).toBeInTheDocument();
     expect(seen.policy).toBeUndefined();
   });
 
@@ -268,6 +268,6 @@ describe('AddPolicyDialog', () => {
     setup({ fail: 'network' });
     await fill(user);
     await user.click(add());
-    expect(await screen.findByText('Couldn’t save it. Try again.')).toBeInTheDocument();
+    expect(await screen.findByText('Could not save policy. Try again.')).toBeInTheDocument();
   });
 });

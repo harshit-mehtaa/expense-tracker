@@ -79,7 +79,7 @@ describe('RecordPrepaymentDialog', () => {
     expect((screen.getByLabelText(/^Paid on/) as HTMLInputElement).value).toBe(toDateInputValue(new Date()));
     expect(screen.getByLabelText(/^Prepayment charge/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Finish sooner' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('Tell your bank which option you chose; we update the schedule to match.')).toBeInTheDocument();
+    expect(screen.getByText('Inform your bank of the selected option so your schedule matches.')).toBeInTheDocument();
     expect(recordButton()).toBeDisabled();
   });
 

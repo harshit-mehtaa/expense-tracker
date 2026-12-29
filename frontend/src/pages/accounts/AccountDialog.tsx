@@ -198,7 +198,7 @@ export function AccountDialog({ account, onClose }: {
   return (
     <Dialog
       title={editing ? 'Edit account' : 'Add account'}
-      subtitle={editing ? account.bankName : 'Only bank and type are required. You can fill the rest later.'}
+      subtitle={editing ? account.bankName : 'Bank and type are required; other fields are optional.'}
       size="wide"
       onClose={onClose}
       onSubmit={handleSubmit((data) => save.mutate(data))}
@@ -220,8 +220,8 @@ export function AccountDialog({ account, onClose }: {
         </PreviewBlock>
         <Note tone={owes ? 'orange' : 'slate'}>
           {isCreditCard
-            ? (isCreditBalance ? 'A credit balance counts as an asset in net worth.' : 'What you owe on a card counts as a liability in net worth.')
-            : 'The balance counts toward net worth. Imported statements keep it up to date.'}
+            ? (isCreditBalance ? 'A credit balance counts as an asset in net worth.' : 'Card balance owed counts as a liability in net worth.')
+            : 'Balance counts toward net worth and updates with imported statements.'}
         </Note>
       </>}
       footer={<>
@@ -306,7 +306,7 @@ export function AccountDialog({ account, onClose }: {
 
               {isCreditCard && (
                 <div className="flex flex-col gap-3.5 rounded-2xl bg-violet/[0.12] p-4">
-                  <span className="font-bold text-violet-ink">Card details for statement and due-date tracking</span>
+                  <span className="font-bold text-violet-ink">Statement and due-date details</span>
                   <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4">
                     <Field id="credit-limit" label="Credit limit" error={errors.creditLimit?.message}>
                       <input id="credit-limit" {...register('creditLimit')} type="number" step="0.01" min={0} placeholder="₹" className={FIELD} />
@@ -335,9 +335,9 @@ export function AccountDialog({ account, onClose }: {
                 optional={!editing}
                 hint={isCreditCard
                   ? isCreditBalance
-                    ? 'Money the card issuer owes you, so it counts as an asset.'
-                    : 'What you owe on the card now. It counts as a liability.'
-                  : editing ? undefined : 'Leave empty to start at ₹0; imported statements then build it up.'}
+                    ? 'Overpaid or refund credit from the issuer. Counts as an asset.'
+                    : 'Current amount owed. Counts as a liability.'
+                  : editing ? undefined : 'Leave blank to start at ₹0.'}
               >
                 <input
                   id="account-current-balance"

@@ -193,7 +193,7 @@ describe('Gold page — holdings table', () => {
     renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers() });
     await screen.findByRole('table');
     const holdings = screen.getByRole('region', { name: 'Gold holdings' });
-    expect(within(holdings).getByText(/Selling gold\?/)).toBeInTheDocument();
+    expect(within(holdings).getByText(/Use Sell on a row to record a sale/)).toBeInTheDocument();
     expect(within(holdings).getByRole('link', { name: 'Tax Centre' })).toHaveAttribute('href', '/tax');
   });
 });
@@ -212,7 +212,7 @@ describe('Gold page — price used for valuation', () => {
     const THEIRS = { ...SGB, userId: 'u-other', currentPricePerGram: '6000' };
     renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers([HOLDING, THEIRS]) });
     await screen.findByRole('table');
-    expect(screen.getByText(/most recent price set in the family/)).toBeInTheDocument();
+    expect(screen.getByText(/Latest price set in the family/)).toBeInTheDocument();
     expect(screen.queryByText(/still on another price/)).toBeNull();
   });
 
@@ -274,13 +274,13 @@ describe('Gold page — price used for valuation', () => {
     renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers() });
     await screen.findByRole('table');
     expect(screen.queryByLabelText(/new price/i)).toBeNull();
-    expect(screen.getByText(/pick a member under showing/i)).toBeInTheDocument();
+    expect(screen.getByText(/select a member in the sidebar/i)).toBeInTheDocument();
   });
 
   it('has no price to show when only ETFs are held', async () => {
     renderPage(<GoldPage />, { route: '/gold', handlers: goldHandlers([ETF]), user: MEMBER_USER });
     await screen.findByRole('table');
-    expect(screen.getByText(/no per-gram price is in use/i)).toBeInTheDocument();
+    expect(screen.getByText(/no per-gram gold holdings/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/new price/i)).toBeNull();
   });
 });

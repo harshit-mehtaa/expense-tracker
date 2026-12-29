@@ -32,7 +32,7 @@ const script = new vm.Script('__results = __texts.map((t) => __re.test(t));');
 export function compileUserPattern(pattern: string): RegExp {
   if (REGEX_LITERAL_WITH_FLAGS.test(pattern)) {
     throw AppError.badRequest(
-      'Enter the pattern without the surrounding slashes and flags — matching is already case-insensitive',
+      'Enter the pattern without surrounding slashes and flags (matching is case-insensitive)',
     );
   }
 
