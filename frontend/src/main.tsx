@@ -14,11 +14,14 @@ import './index.css';
 // Before any form schema parses: keeps zod 3's wording for default validation messages.
 import './lib/zodMessages';
 
-// Vercel Web Analytics runs only on production Vercel Demo deployments; Vite eliminates
-// this block from self-hosted Docker builds and local dev so zero telemetry is sent.
+// Vercel Web Analytics and Speed Insights run only on production Vercel Demo deployments;
+// Vite eliminates this block from self-hosted Docker builds and local dev so zero telemetry is sent.
 if (import.meta.env.VITE_DEMO_MODE === 'true' && import.meta.env.PROD) {
   void import('@vercel/analytics')
     .then(({ inject }) => inject())
+    .catch(() => {});
+  void import('@vercel/speed-insights')
+    .then(({ injectSpeedInsights }) => injectSpeedInsights({ framework: 'react' }))
     .catch(() => {});
 }
 
