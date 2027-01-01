@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react';
+import { useId, useMemo, type ReactNode } from 'react';
 import type { Loan } from '@/api/loans';
 import { Card, CardHead } from '@/components/ui/card';
 import { Slider } from '@/components/shared/Controls';
@@ -36,13 +36,14 @@ const MODES = [
  * Worked out in the browser (lib/loanMaths) so the figures follow the slider; nothing is
  * saved. "Record prepayment" does that, after the backend's own preview.
  */
-export function PrepaymentPlanner({ loan, now = new Date(), amount, mode, onAmount, onMode, className }: {
+export function PrepaymentPlanner({ loan, now = new Date(), amount, mode, onAmount, onMode, headerAction, className }: {
   loan: Loan;
   now?: Date;
   amount: number;
   mode: PrepaymentMode;
   onAmount: (amount: number) => void;
   onMode: (mode: PrepaymentMode) => void;
+  headerAction?: ReactNode;
   className?: string;
 }) {
   const id = useId();
@@ -60,6 +61,7 @@ export function PrepaymentPlanner({ loan, now = new Date(), amount, mode, onAmou
 
   return (
     <Card role="region" aria-labelledby={`${id}-title`} className={className ?? 'p-5 sm:p-6'}>
+      {headerAction && <div className="mb-4">{headerAction}</div>}
       <CardHead id={`${id}-title`} title="Prepayment planner" sub={`Estimate lump-sum impact on ${loanName(loan)}`} />
       {!outcome ? (
         <p className="mt-4 text-sm text-muted-foreground">

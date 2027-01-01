@@ -240,4 +240,57 @@ describe('RecordRateChangeDialog', () => {
     expect(onClose).toHaveBeenCalled();
     expect(seen.record).toBeUndefined();
   });
+
+  it('prefills initialRate and initialAdjust when initialLoanId matches, and ignores them on fallback', async () => {
+    const seen: any[] = [];
+    renderPage(
+      <RecordRateChangeDialog
+        loans={[SBI, CAR]}
+        initialLoanId="l-1"
+        initialRate={9.25}
+        initialAdjust="KEEP_TENURE"
+        onClose={vi.fn()}
+      />,
+      {
+        route: '/loans',
+        handlers: [
+          http.post(url('/loans/:id/rate-changes/preview'), async ({ request }) => {
+            seen.push(await request.json());
+            return HttpResponse.json({ data: KEEP_TENURE_PLAN });
+          }),
+        ],
+      },
+    );
+    expect(slider()).toHaveValue('9.25');
+    expect(screen.getByRole('button', { name: 'Keep end date, change EMI' })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(seen[0]).toMatchObject({ newRate: 9.25, adjust: 'KEEP_TENURE' }));
+  });
+
+  it('ignores initialRate and initialAdjust when initialLoanId is missing or falls back to another loan', () => {
+    const { unmount } = renderPage(
+      <RecordRateChangeDialog
+        loans={[CAR]}
+        initialLoanId="l-missing"
+        initialRate={7.0}
+        initialAdjust="KEEP_EMI"
+        onClose={vi.fn()}
+      />,
+      { route: '/loans', handlers: [] },
+    );
+    expect(slider()).toHaveValue('9.25');
+    expect(screen.getByRole('button', { name: 'Keep end date, change EMI' })).toHaveAttribute('aria-pressed', 'true');
+    unmount();
+
+    renderPage(
+      <RecordRateChangeDialog
+        loans={[CAR]}
+        initialRate={7.0}
+        initialAdjust="KEEP_EMI"
+        onClose={vi.fn()}
+      />,
+      { route: '/loans', handlers: [] },
+    );
+    expect(slider()).toHaveValue('9.25');
+    expect(screen.getByRole('button', { name: 'Keep end date, change EMI' })).toHaveAttribute('aria-pressed', 'true');
+  });
 });

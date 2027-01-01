@@ -20,6 +20,12 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const SETTLED_BELOW = 0.5;
 /** And never runs one past 30 years. */
 export const MAX_SCHEDULE_MONTHS = 360;
+/** How far an existing loan's baseline payoff is followed (mirrors backend loanMath.ts). */
+export const CURRENT_PAYOFF_MONTHS = 1200;
+/** Maximum simulated annual interest rate (mirrors backend routes/loans.ts). */
+export const MAX_SIMULATED_RATE = 50;
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** 1st, 2nd, 3rd, 4th … 11th, 12th, 13th … 21st, 22nd, 23rd … 31st. */
 export function ordinal(n: number): string {
@@ -235,4 +241,144 @@ export function scheduleAfterPrepayment(
   if (mode === 'keepEmi') return amortise(remaining, annualRatePct, emi) ?? [];
   const newEmi = emiFor(remaining, annualRatePct, current.length) ?? emi;
   return amortise(remaining, annualRatePct, newEmi) ?? [];
+}
+
+/**
+ * Like `amortise`, but returns null when the schedule hits `cap` with balance still owed —
+ * mirroring backend `loanMath.ts:payoff` so TOO_LONG is never confused with a paid-off loan.
+ */
+export function amortiseSettled(
+  outstanding: number,
+  annualRatePct: number,
+  emi: number,
+  cap = MAX_SCHEDULE_MONTHS,
+): AmortisationStep[] | null {
+  const steps = amortise(outstanding, annualRatePct, emi, cap);
+  if (!steps) return null;
+  if (outstanding > SETTLED_BELOW && (steps.length === 0 || steps[steps.length - 1].closingBalance > SETTLED_BELOW)) {
+    return null;
+  }
+  return steps;
+}
+
+export type RateChangeFailure = 'EMI_TOO_LOW' | 'TOO_LONG';
+
+export interface RateChangeOutcome {
+  currentRate: number;
+  newRate: number;
+  /** Months left on the current schedule before the rate change. */
+  monthsLeft: number;
+  /** Total remaining interest at the current rate. */
+  currentInterest: number;
+  /** Keep paying the same EMI; tenure and end date move. */
+  keepEmi:
+    | { ok: true; months: number; monthsDelta: number; totalInterest: number; interestDelta: number }
+    | { ok: false; reason: RateChangeFailure };
+  /** Keep the same remaining tenure; the EMI is recalculated. */
+  keepTenure: {
+    emi: number;
+    emiDelta: number;
+    months: number;
+    totalInterest: number;
+    interestDelta: number;
+  };
+}
+
+/** Default simulated rate: +0.50% (typical RBI reset comparison), clamped to valid bounds. */
+export function startingSimulatedRate(currentRatePct: number): number {
+  const current = round2(currentRatePct);
+  if (round2(current + 0.5) <= MAX_SIMULATED_RATE) return round2(current + 0.5);
+  return Math.max(0.05, round2(current - 0.5));
+}
+
+/**
+ * What a rate change today does under both lender strategies (keep EMI vs keep tenure).
+ * Mirrors backend `loanMath.ts:planRateChange` so live slider figures match the server preview.
+ */
+export function simulateRateChange(
+  outstanding: number,
+  currentRatePct: number,
+  emi: number,
+  newRatePct: number,
+): RateChangeOutcome | null {
+  if (![outstanding, currentRatePct, emi, newRatePct].every(Number.isFinite)) return null;
+  const newRate = round2(newRatePct);
+  if (!(outstanding > SETTLED_BELOW) || !(newRate > 0)) return null;
+  const base = amortiseSettled(outstanding, currentRatePct, emi, CURRENT_PAYOFF_MONTHS);
+  if (!base) return null;
+
+  const currentRate = round2(currentRatePct);
+  const currentInterest = totalInterest(base);
+
+  // At 0% change, report exact baseline unchanged rather than re-spreading a partial final EMI.
+  if (newRate === currentRate) {
+    return {
+      currentRate,
+      newRate,
+      monthsLeft: base.length,
+      currentInterest,
+      keepEmi: { ok: true, months: base.length, monthsDelta: 0, totalInterest: currentInterest, interestDelta: 0 },
+      keepTenure: { emi, emiDelta: 0, months: base.length, totalInterest: currentInterest, interestDelta: 0 },
+    };
+  }
+
+  const keepEmiCap = Math.max(MAX_SCHEDULE_MONTHS, base.length);
+  const sameEmiSteps = amortiseSettled(outstanding, newRate, emi, keepEmiCap);
+  const keepEmi: RateChangeOutcome['keepEmi'] = sameEmiSteps
+    ? {
+      ok: true,
+      months: sameEmiSteps.length,
+      monthsDelta: sameEmiSteps.length - base.length,
+      totalInterest: totalInterest(sameEmiSteps),
+      interestDelta: totalInterest(sameEmiSteps) - currentInterest,
+    }
+    : {
+      ok: false,
+      reason: emi > outstanding * (newRate / 100 / 12) ? 'TOO_LONG' : 'EMI_TOO_LOW',
+    };
+
+  const newEmi = emiFor(outstanding, newRate, base.length) ?? emi;
+  const sameTenureSteps = amortiseSettled(outstanding, newRate, newEmi, base.length) ?? [];
+  const sameTenureInterest = totalInterest(sameTenureSteps);
+
+  return {
+    currentRate,
+    newRate,
+    monthsLeft: base.length,
+    currentInterest,
+    keepEmi,
+    keepTenure: {
+      emi: newEmi,
+      emiDelta: newEmi - emi,
+      months: sameTenureSteps.length,
+      totalInterest: sameTenureInterest,
+      interestDelta: sameTenureInterest - currentInterest,
+    },
+  };
+}
+
+/**
+ * Month-by-month schedule after a simulated rate change, for `InterestByYear`.
+ * Returns null when the baseline cannot settle or `keepEmi` fails (`EMI_TOO_LOW`/`TOO_LONG`).
+ */
+export function scheduleAfterRateChange(
+  outstanding: number,
+  currentRatePct: number,
+  emi: number,
+  newRatePct: number,
+  mode: PrepaymentMode,
+): AmortisationStep[] | null {
+  if (![outstanding, currentRatePct, emi, newRatePct].every(Number.isFinite)) return null;
+  const newRate = round2(newRatePct);
+  if (!(outstanding > SETTLED_BELOW) || !(newRate > 0)) return null;
+  const base = amortiseSettled(outstanding, currentRatePct, emi, CURRENT_PAYOFF_MONTHS);
+  if (!base) return null;
+
+  if (newRate === round2(currentRatePct)) return base;
+
+  if (mode === 'keepEmi') {
+    return amortiseSettled(outstanding, newRate, emi, Math.max(MAX_SCHEDULE_MONTHS, base.length));
+  }
+  const newEmi = emiFor(outstanding, newRate, base.length) ?? emi;
+  return amortiseSettled(outstanding, newRate, newEmi, base.length);
 }

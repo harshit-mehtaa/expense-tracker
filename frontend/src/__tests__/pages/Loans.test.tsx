@@ -902,6 +902,85 @@ describe('Loans page — the table drives the cards', () => {
     expect(chart.getByText(/as it stands/)).toBeInTheDocument();
   });
 
+  it('simulates a rate change (EMI vs tenure), updates the year chart, and pre-fills Record rate change', async () => {
+    const user = userEvent.setup();
+    renderPage(<LoansPage />, {
+      route: '/loans',
+      user: MEMBER_USER,
+      handlers: [
+        http.post(url('/loans/:id/rate-changes/preview'), () => HttpResponse.json({
+          data: {
+            ok: true, waits: false, currentEndDate: '2043-01-01T00:00:00.000Z',
+            newEmi: 126500, newTenureMonths: 240, newEndDate: '2043-01-01T00:00:00.000Z',
+            remainingBefore: 37, remainingAfter: 37, interestBefore: 560000, interestAfter: 630000,
+          },
+        })),
+        ...loanHandlers([LOAN]),
+      ],
+    });
+    const plannerRegion = await screen.findByRole('region', { name: /prepayment planner/i });
+    await user.click(within(plannerRegion).getByRole('button', { name: 'Rate change' }));
+
+    const sim = within(screen.getByRole('region', { name: /rate change simulator/i }));
+    const chart = within(screen.getByRole('region', { name: /interest and principal by year/i }));
+    // Starts at +0.50% (9.00% on an 8.50% loan) and updates the year chart.
+    expect(sim.getByRole('slider', { name: 'Simulated interest rate' })).toHaveValue('9');
+    expect(chart.getByText(/at 9\.00% \(keep EMI\)/)).toBeInTheDocument();
+
+    // Switching to Keep tenure · change EMI updates the year chart to keep tenure.
+    await user.click(sim.getByRole('button', { name: /keep tenure · change emi/i }));
+    expect(chart.getByText(/at 9\.00% \(keep tenure\)/)).toBeInTheDocument();
+
+    // Clicking "Record this rate change" opens RecordRateChangeDialog pre-filled with 9.00% & KEEP_TENURE.
+    await user.click(sim.getByRole('button', { name: 'Record this rate change' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Record rate change' });
+    expect(within(dialog).getByLabelText('New rate')).toHaveValue('9');
+    expect(within(dialog).getByRole('button', { name: 'Keep end date, change EMI' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('resets rate-change simulator state cleanly on A -> B -> A loan switches and after saving a rate change', async () => {
+    const user = userEvent.setup();
+    renderPage(<LoansPage />, {
+      route: '/loans',
+      user: MEMBER_USER,
+      handlers: [
+        http.post(url('/loans/:id/rate-changes/preview'), () => HttpResponse.json({
+          data: {
+            ok: true, waits: true, currentEndDate: '2043-01-01T00:00:00.000Z',
+            newEmi: 126500, newTenureMonths: 240, newEndDate: '2043-01-01T00:00:00.000Z',
+            remainingBefore: 37, remainingAfter: 37, interestBefore: 560000, interestAfter: 630000,
+          },
+        })),
+        http.post(url('/loans/:id/rate-changes'), () => HttpResponse.json({
+          data: { change: { id: 'rc-1', newRate: 9.5 }, loan: LOAN },
+        }, { status: 201 })),
+        ...loanHandlers([{ ...CAR, interestRate: 9.5 }, LOAN]),
+      ],
+    });
+    const plannerRegion = await screen.findByRole('region', { name: /prepayment planner/i });
+    await user.click(within(plannerRegion).getByRole('button', { name: 'Rate change' }));
+
+    // Drag Loan A to +1.00% (9.50%), then switch A -> B -> A: Loan A must start fresh at +0.50% (9.00%).
+    await user.click(screen.getByRole('button', { name: '+1.00%' }));
+    expect(screen.getByRole('slider', { name: 'Simulated interest rate' })).toHaveValue('9.5');
+
+    await user.click(within(screen.getByRole('article', { name: 'Axis car loan' })).getByRole('button', { name: 'Show details of Axis car loan' }));
+    expect(screen.getByRole('slider', { name: 'Simulated interest rate' })).toHaveValue('10');
+
+    await user.click(within(screen.getByRole('article', { name: 'HDFC Home Loan' })).getByRole('button', { name: 'Show details of HDFC Home Loan' }));
+    expect(screen.getByRole('slider', { name: 'Simulated interest rate' })).toHaveValue('9');
+
+    // Saving a pending rate change (interestRate unchanged on LOAN) still resets the simulator to default 9.00%.
+    await user.click(screen.getByRole('button', { name: '+1.00%' }));
+    expect(screen.getByRole('slider', { name: 'Simulated interest rate' })).toHaveValue('9.5');
+    await user.click(screen.getByRole('button', { name: 'Record this rate change' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Record rate change' });
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Save new rate' })).toBeEnabled());
+    await user.click(within(dialog).getByRole('button', { name: 'Save new rate' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record rate change' })).toBeNull());
+    expect(screen.getByRole('slider', { name: 'Simulated interest rate' })).toHaveValue('9');
+  });
+
   it('starts afresh on another loan, and lists the others below', async () => {
     const user = userEvent.setup();
     renderPage(<LoansPage />, { route: '/loans', user: MEMBER_USER, handlers: loanHandlers([CAR, LOAN]) });

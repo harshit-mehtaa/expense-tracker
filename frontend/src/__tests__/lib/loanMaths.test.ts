@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
-  ordinal, monthYear, emiFor, amortise, simulatePrepayment, addCalendarMonths,
+  ordinal, monthYear, emiFor, amortise, amortiseSettled, simulatePrepayment, addCalendarMonths,
   nextEmiDate, upcomingEmiDates, emisDue, principalRepaidPct,
   MAX_SCHEDULE_MONTHS, fyEnding, fyShort, splitByFY, scheduleAfterPrepayment,
+  startingSimulatedRate, simulateRateChange, scheduleAfterRateChange,
 } from '@/lib/loanMaths';
 
 // ₹10L at 12% over a year: r = 1% a month, the textbook EMI is ₹88,848.79 and the
@@ -196,5 +197,143 @@ describe('scheduleAfterPrepayment', () => {
 
   it('keeps the EMI where a zero rate has no EMI formula', () => {
     expect(scheduleAfterPrepayment(1200, 0, 100, 600, 'keepTenure')).toHaveLength(6);
+  });
+});
+
+describe('amortiseSettled', () => {
+  it('returns null when the balance is still owed after hitting cap (TOO_LONG) or cap <= 0', () => {
+    // At 12% on ₹10L, ₹10,000.50 covers interest but cannot clear within 360 months.
+    expect(amortiseSettled(P, RATE, 10_000.5, MAX_SCHEDULE_MONTHS)).toBeNull();
+    expect(amortiseSettled(P, RATE, EMI, 0)).toBeNull();
+    // Exact 12-month payoff settles cleanly.
+    expect(amortiseSettled(P, RATE, EMI, 12)).toHaveLength(12);
+  });
+});
+
+describe('startingSimulatedRate', () => {
+  it('starts +0.50% above the current rate, and steps down when already near 50%', () => {
+    expect(startingSimulatedRate(8.5)).toBe(9);
+    expect(startingSimulatedRate(49.75)).toBe(49.25);
+  });
+});
+
+describe('simulateRateChange', () => {
+  // ₹50L at 8.5% over 20 years (240 months): EMI ₹43,391.17.
+  const HOME_P = 5_000_000;
+  const HOME_RATE = 8.5;
+  const HOME_EMI = 43_391.17;
+
+  it('compares keep-EMI vs keep-tenure on a rate hike (+1.00%)', () => {
+    const out = simulateRateChange(HOME_P, HOME_RATE, HOME_EMI, 9.5)!;
+    expect(out.monthsLeft).toBe(240);
+    // Keep EMI: stretches well past 240 months and costs much more interest.
+    expect(out.keepEmi.ok).toBe(true);
+    if (out.keepEmi.ok) {
+      expect(out.keepEmi.months).toBeGreaterThan(280);
+      expect(out.keepEmi.monthsDelta).toBe(out.keepEmi.months - 240);
+      expect(out.keepEmi.interestDelta).toBeGreaterThan(0);
+    }
+    // Keep tenure: raises EMI to ₹46,606.56 and stays at 240 months, saving huge interest vs stretching tenure.
+    expect(out.keepTenure.emi).toBe(emiFor(HOME_P, 9.5, 240));
+    expect(out.keepTenure.emiDelta).toBeCloseTo(out.keepTenure.emi - HOME_EMI, 2);
+    expect(out.keepTenure.months).toBe(240);
+    expect(out.keepTenure.interestDelta).toBeGreaterThan(0);
+    if (out.keepEmi.ok) {
+      expect(out.keepEmi.totalInterest).toBeGreaterThan(out.keepTenure.totalInterest);
+    }
+  });
+
+  it('compares keep-EMI vs keep-tenure on a rate cut (−1.00%)', () => {
+    const out = simulateRateChange(HOME_P, HOME_RATE, HOME_EMI, 7.5)!;
+    expect(out.keepEmi.ok).toBe(true);
+    if (out.keepEmi.ok) {
+      expect(out.keepEmi.months).toBeLessThan(240);
+      expect(out.keepEmi.monthsDelta).toBeLessThan(0);
+      expect(out.keepEmi.interestDelta).toBeLessThan(0);
+    }
+    expect(out.keepTenure.emi).toBe(emiFor(HOME_P, 7.5, 240));
+    expect(out.keepTenure.emiDelta).toBeLessThan(0);
+    expect(out.keepTenure.interestDelta).toBeLessThan(0);
+    // Keeping the higher EMI finishes sooner and saves more interest than dropping the EMI.
+    if (out.keepEmi.ok) {
+      expect(out.keepEmi.totalInterest).toBeLessThan(out.keepTenure.totalInterest);
+    }
+  });
+
+  it('returns exact unchanged baseline at 0% change even on a stub-EMI loan', () => {
+    // ₹40L at 8.5% with ₹1.25L EMI has a partial 37th EMI; 0% rate change must still show 0 delta.
+    const out = simulateRateChange(4_000_000, 8.5, 125_000, 8.5)!;
+    expect(out.keepEmi).toEqual({
+      ok: true, months: out.monthsLeft, monthsDelta: 0, totalInterest: out.currentInterest, interestDelta: 0,
+    });
+    expect(out.keepTenure).toEqual({
+      emi: 125_000, emiDelta: 0, months: out.monthsLeft, totalInterest: out.currentInterest, interestDelta: 0,
+    });
+  });
+
+  it('reports EMI_TOO_LOW when the EMI no longer covers monthly interest while keepTenure stays valid', () => {
+    // At 12% on ₹50L, monthly interest is ₹50,000 > ₹43,391.17.
+    const out = simulateRateChange(HOME_P, HOME_RATE, HOME_EMI, 12)!;
+    expect(out.keepEmi).toEqual({ ok: false, reason: 'EMI_TOO_LOW' });
+    expect(out.keepTenure.emi).toBe(emiFor(HOME_P, 12, 240));
+    expect(out.keepTenure.months).toBe(240);
+  });
+
+  it('reports TOO_LONG when keepEmi would stretch past 30 years while keepTenure stays valid', () => {
+    // At 10.2% on ₹50L, monthly interest is ₹42,500 < ₹43,391.17, so it pays down but exceeds 360 months.
+    const out = simulateRateChange(HOME_P, HOME_RATE, HOME_EMI, 10.2)!;
+    expect(out.keepEmi).toEqual({ ok: false, reason: 'TOO_LONG' });
+    expect(out.keepTenure.emi).toBe(emiFor(HOME_P, 10.2, 240));
+    expect(out.keepTenure.months).toBe(240);
+  });
+
+  it('supports loans already longer than 360 months without truncating keepTenure', () => {
+    // ₹50L at 8.5% over 400 months: EMI ₹37,623.94.
+    const longEmi = emiFor(HOME_P, 8.5, 400)!;
+    const cut = simulateRateChange(HOME_P, 8.5, longEmi, 8.0)!;
+    expect(cut.monthsLeft).toBe(400);
+    expect(cut.keepEmi.ok).toBe(true);
+    expect(cut.keepTenure.months).toBe(400);
+    // A hike on an already >360-month loan refuses keepEmi (TOO_LONG) while keeping keepTenure valid.
+    const hike = simulateRateChange(HOME_P, 8.5, longEmi, 8.6)!;
+    expect(hike.keepEmi).toEqual({ ok: false, reason: 'TOO_LONG' });
+    expect(hike.keepTenure.months).toBe(400);
+  });
+
+  it('returns null for invalid inputs, tiny rates rounding to 0%, settled balance, or unpayable baseline', () => {
+    expect(simulateRateChange(0, 8.5, HOME_EMI, 9)).toBeNull();
+    expect(simulateRateChange(HOME_P, 8.5, HOME_EMI, 0)).toBeNull();
+    expect(simulateRateChange(HOME_P, 8.5, HOME_EMI, 0.004)).toBeNull();
+    expect(scheduleAfterRateChange(HOME_P, 8.5, HOME_EMI, 0.004, 'keepTenure')).toBeNull();
+    expect(simulateRateChange(HOME_P, 8.5, 10_000, 9)).toBeNull();
+    expect(simulateRateChange(Number.NaN, 8.5, HOME_EMI, 9)).toBeNull();
+  });
+});
+
+describe('scheduleAfterRateChange', () => {
+  const total = (steps: { interest: number }[]) => steps.reduce((s, x) => s + x.interest, 0);
+
+  it('matches simulateRateChange for both modes and returns null when keepEmi fails', () => {
+    const HOME_P = 5_000_000;
+    const HOME_EMI = 43_391.17;
+    const outcome = simulateRateChange(HOME_P, 8.5, HOME_EMI, 9.5)!;
+    const keepEmi = scheduleAfterRateChange(HOME_P, 8.5, HOME_EMI, 9.5, 'keepEmi')!;
+    const keepTenure = scheduleAfterRateChange(HOME_P, 8.5, HOME_EMI, 9.5, 'keepTenure')!;
+
+    expect(outcome.keepEmi.ok).toBe(true);
+    if (outcome.keepEmi.ok) {
+      expect(keepEmi).toHaveLength(outcome.keepEmi.months);
+      expect(total(keepEmi)).toBeCloseTo(outcome.keepEmi.totalInterest, 2);
+    }
+    expect(keepTenure).toHaveLength(240);
+    expect(total(keepTenure)).toBeCloseTo(outcome.keepTenure.totalInterest, 2);
+
+    // Unpayable keepEmi returns null while keepTenure still returns a full schedule.
+    expect(scheduleAfterRateChange(HOME_P, 8.5, HOME_EMI, 12, 'keepEmi')).toBeNull();
+    expect(scheduleAfterRateChange(HOME_P, 8.5, HOME_EMI, 12, 'keepTenure')).toHaveLength(240);
+    // 0% change returns exact baseline; invalid inputs return null.
+    expect(scheduleAfterRateChange(HOME_P, 8.5, HOME_EMI, 8.5, 'keepEmi')).toHaveLength(240);
+    expect(scheduleAfterRateChange(0, 8.5, HOME_EMI, 9, 'keepEmi')).toBeNull();
+    expect(scheduleAfterRateChange(HOME_P, 8.5, 10_000, 9, 'keepEmi')).toBeNull();
   });
 });

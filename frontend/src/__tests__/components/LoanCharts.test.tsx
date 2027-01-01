@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { InterestByYear } from '@/components/loans/InterestByYear';
 import { ratePoints } from '@/components/loans/RateHistory';
-import { amortise, scheduleAfterPrepayment, upcomingEmiDates } from '@/lib/loanMaths';
+import { amortise, scheduleAfterPrepayment, scheduleAfterRateChange, upcomingEmiDates } from '@/lib/loanMaths';
 import type { LoanRateChange } from '@/api/loans';
 
 const NOW = new Date(2026, 11, 14);
@@ -43,6 +43,53 @@ describe('InterestByYear', () => {
     expect(screen.getByText(/SBI home loan as it stands\./)).toBeInTheDocument();
     const table = screen.getByRole('table');
     expect(within(table).getByText('Interest and principal paid each financial year')).toBeInTheDocument();
+  });
+
+  it('extends FY columns and supports custom labels when a rate hike lengthens tenure', () => {
+    // 8.5% -> 10.5% keeping EMI stretches a 24-month loan into an extra financial year.
+    const base = amortise(600_000, 8.5, 27_300)!;
+    const after = scheduleAfterRateChange(600_000, 8.5, 27_300, 10.5, 'keepEmi')!;
+    expect(after.length).toBeGreaterThan(base.length);
+    const dates = upcomingEmiDates(5, NOW, Math.max(base.length, after.length));
+    const { container } = render(
+      <InterestByYear
+        loanName="SBI home loan"
+        base={base}
+        after={after}
+        dates={dates}
+        subtitle="SBI home loan at 10.50% (keep EMI)."
+        baselineLabel="At current rate"
+        captionSuffix=", at 10.50%"
+      />,
+    );
+    expect(labels(container).length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText('SBI home loan at 10.50% (keep EMI).')).toBeInTheDocument();
+    expect(screen.getByText('At current rate')).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getByText('Interest and principal paid each financial year, at 10.50%')).toBeInTheDocument();
+  });
+
+  it('scales taller bars within 100% and keeps the dashed baseline overlay on a keepTenure rate hike', () => {
+    const base = amortise(600_000, 8.5, 27_300)!;
+    const after = scheduleAfterRateChange(600_000, 8.5, 27_300, 11.5, 'keepTenure')!;
+    const dates = upcomingEmiDates(5, NOW, Math.max(base.length, after.length));
+    const { container } = render(
+      <InterestByYear
+        loanName="SBI home loan"
+        base={base}
+        after={after}
+        dates={dates}
+        subtitle="SBI home loan at 11.50% (keep tenure)."
+        baselineLabel="At current rate"
+      />,
+    );
+    // Dashed baseline overlay sits at z-10 above the taller solid bars, and every bar stays <= 100%.
+    const overlays = container.querySelectorAll('.z-10.border-dashed');
+    expect(overlays.length).toBeGreaterThan(0);
+    container.querySelectorAll<HTMLElement>('.chart-bar-y .bg-warning, .chart-bar-y .bg-primary').forEach((bar) => {
+      const h = parseFloat(bar.style.height);
+      expect(Number.isFinite(h)).toBe(true);
+      expect(h).toBeLessThanOrEqual(100);
+    });
   });
 });
 

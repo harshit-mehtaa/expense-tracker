@@ -1,13 +1,14 @@
 import { useState, useMemo, useId } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Landmark, Trash2, Pencil, X } from 'lucide-react';
-import { loansApi, type Loan, type AmortizationRow, type LoanRateChange } from '@/api/loans';
+import { loansApi, type Loan, type AmortizationRow, type LoanRateChange, type RateChangeAdjust } from '@/api/loans';
 import { fetchNetWorthStatement } from '@/api/dashboard';
 import { formatINRWhole } from '@/lib/indianFormat';
 import { formatDate } from '@/lib/dateFormat';
 import {
-  amortise, emisDue, monthYear, nextEmiDate, ordinal, principalRepaidPct, scheduleAfterPrepayment,
-  upcomingEmiDates, type PrepaymentMode,
+  CURRENT_PAYOFF_MONTHS, amortise, amortiseSettled, emisDue, monthYear, nextEmiDate, ordinal,
+  principalRepaidPct, scheduleAfterPrepayment, scheduleAfterRateChange, simulateRateChange,
+  startingSimulatedRate, upcomingEmiDates, type PrepaymentMode,
 } from '@/lib/loanMaths';
 import { cn } from '@/lib/utils';
 import { invalidateNetWorth, invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
@@ -18,6 +19,7 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { StatTile } from '@/components/shared/StatTile';
 import { Pill } from '@/components/shared/Pill';
+import { Segmented } from '@/components/shared/Segmented';
 import { SectionHead } from '@/components/shared/SectionHead';
 import { MRow, TableWrap, Th, Td } from '@/components/shared/MRow';
 import { Card, CardHead } from '@/components/ui/card';
@@ -28,6 +30,7 @@ import {
   pendingRateChange, rateTypeChip, spreadChip,
 } from '@/components/loans/loanDisplay';
 import { PrepaymentPlanner, startingPrepayment } from '@/components/loans/PrepaymentPlanner';
+import { RateChangeSimulator } from '@/components/loans/RateChangeSimulator';
 import { InterestByYear } from '@/components/loans/InterestByYear';
 import { RateHistory } from '@/components/loans/RateHistory';
 import { NextEmisCard } from '@/components/loans/ScheduleCards';
@@ -38,6 +41,10 @@ import { LoanFormDialog } from '@/components/loans/LoanFormDialog';
 
 const rupees = (n: number) => `₹${formatINRWhole(n)}`;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const SIMULATOR_TABS = [
+  { value: 'prepayment', label: 'Prepayment' },
+  { value: 'rate', label: 'Rate change' },
+] as const;
 
 /** Whole months between two dates — display-only rounding, not the financial math
  *  computeEmi/deriveEndDate own. "About 3 months early" tolerates a day of imprecision;
@@ -412,9 +419,13 @@ export default function LoansPage() {
   const [showSchedule, setShowSchedule] = useState(false);
   /** The loan the prepayment dialog opens on; undefined when closed. */
   const [prepayFor, setPrepayFor] = useState<string | undefined>(undefined);
-  const [showRateChange, setShowRateChange] = useState(false);
+  /** Non-null when RecordRateChangeDialog is open, optionally pre-filled from the simulator. */
+  const [rateDialog, setRateDialog] = useState<{ initialRate?: number; initialAdjust?: RateChangeAdjust } | null>(null);
+  const [plannerTab, setPlannerTab] = useState<'prepayment' | 'rate'>('prepayment');
   /** The planner's prepayment, for the loan it was set on; another loan starts afresh. */
   const [plan, setPlan] = useState<{ loanId: string; amount: number; mode: PrepaymentMode } | null>(null);
+  /** The rate-change simulator state, keyed by loan and its current rate so it resets cleanly. */
+  const [rateSim, setRateSim] = useState<{ loanId: string; baseRate: number; newRate: number; mode: PrepaymentMode } | null>(null);
   const { isAdmin, viewUserId, members } = useMemberSelector();
   const isViewingFamilyWide = isAdmin && !viewUserId;
 
@@ -498,26 +509,57 @@ export default function LoansPage() {
     : !hasSchedule ? 0
     : amort ? Number(amort.summary?.totalInterest ?? 0) : undefined;
 
-  // The planner and the year chart share one plan; it resets when another loan is picked.
+  // The planners and the year chart share one active scenario; each resets when another loan is picked.
   const planFor = hasSchedule && plan?.loanId === selected.id ? plan : null;
   const amount = planFor?.amount ?? (hasSchedule ? startingPrepayment(selected.outstandingBalance) : 0);
   const mode = planFor?.mode ?? 'keepEmi';
   const setAmount = (a: number) => selected && setPlan({ loanId: selected.id, amount: a, mode });
   const setMode = (m: PrepaymentMode) => selected && setPlan({ loanId: selected.id, amount, mode: m });
+
+  const rateFor = hasSchedule && rateSim?.loanId === selected.id && rateSim.baseRate === selected.interestRate ? rateSim : null;
+  const simRate = rateFor?.newRate ?? (hasSchedule ? startingSimulatedRate(selected.interestRate) : 0);
+  const defaultRateMode: PrepaymentMode = selected?.rateChangeAdjust === 'KEEP_TENURE' ? 'keepTenure' : 'keepEmi';
+  const simRateMode: PrepaymentMode = rateFor?.mode ?? defaultRateMode;
+  const setSimRate = (r: number) => selected && setRateSim({ loanId: selected.id, baseRate: selected.interestRate, newRate: r, mode: simRateMode });
+  const setSimRateMode = (m: PrepaymentMode) => selected && setRateSim({ loanId: selected.id, baseRate: selected.interestRate, newRate: simRate, mode: m });
+
   const base = useMemo(
-    () => (hasSchedule ? amortise(selected.outstandingBalance, selected.interestRate, selected.emiAmount) : null),
-    [hasSchedule, selected],
+    () => (!hasSchedule
+      ? null
+      : plannerTab === 'rate'
+        ? amortiseSettled(selected.outstandingBalance, selected.interestRate, selected.emiAmount, CURRENT_PAYOFF_MONTHS)
+        : amortise(selected.outstandingBalance, selected.interestRate, selected.emiAmount)),
+    [hasSchedule, selected, plannerTab],
   );
-  const after = useMemo(
-    () => (hasSchedule && amount > 0
-      ? scheduleAfterPrepayment(selected.outstandingBalance, selected.interestRate, selected.emiAmount, amount, mode)
+  const rateOutcome = useMemo(
+    () => (hasSchedule && plannerTab === 'rate'
+      ? simulateRateChange(selected.outstandingBalance, selected.interestRate, selected.emiAmount, simRate)
       : null),
-    [hasSchedule, selected, amount, mode],
+    [hasSchedule, plannerTab, selected, simRate],
+  );
+  const effectiveRateMode: PrepaymentMode = rateOutcome?.keepEmi.ok ? simRateMode : 'keepTenure';
+  const rateChanged = hasSchedule && Math.round(simRate * 100) !== Math.round(selected.interestRate * 100);
+  const after = useMemo(
+    () => {
+      if (!hasSchedule) return null;
+      if (plannerTab === 'rate') {
+        return rateChanged
+          ? scheduleAfterRateChange(selected.outstandingBalance, selected.interestRate, selected.emiAmount, simRate, effectiveRateMode)
+          : null;
+      }
+      return amount > 0
+        ? scheduleAfterPrepayment(selected.outstandingBalance, selected.interestRate, selected.emiAmount, amount, mode)
+        : null;
+    },
+    [hasSchedule, plannerTab, selected, amount, mode, simRate, effectiveRateMode, rateChanged],
   );
   const chartDates = useMemo(
-    () => (selected && base ? upcomingEmiDates(selected.emiDate, now, base.length) : []),
-    [selected, base, now],
+    () => (selected && base ? upcomingEmiDates(selected.emiDate, now, Math.max(base.length, after?.length ?? 0)) : []),
+    [selected, base, after, now],
   );
+  const rateChartSubtitle = plannerTab === 'rate' && selected && base && after
+    ? `${loanName(selected)} at ${simRate.toFixed(2)}% (${effectiveRateMode === 'keepEmi' ? 'keep EMI' : 'keep tenure'}). Interest left: ${compactRupees(after.reduce((s, x) => s + x.interest, 0))} instead of ${compactRupees(base.reduce((s, x) => s + x.interest, 0))}.`
+    : undefined;
 
   // Share-weighted, matching the dashboard. Falls back to the full figure for loans
   // with no owner rows (pre-multi-owner records). A closed loan has no EMI left to count.
@@ -529,6 +571,20 @@ export default function LoansPage() {
   const debtRatio = statement && statement.totalAssets > 0 ? (statement.totalLiabilities / statement.totalAssets) * 100 : null;
   const others = activeLoans.filter((l) => l.id !== selected?.id);
   const canRecord = !isViewingFamilyWide;
+  // Reset both planners whenever the user switches loans so A -> B -> A always starts fresh.
+  const selectLoan = (id: string) => {
+    setSelectedId(id);
+    setPlan(null);
+    setRateSim(null);
+  };
+  const plannerSwitch = (
+    <Segmented
+      label="Loan simulator"
+      value={plannerTab}
+      onChange={setPlannerTab}
+      options={SIMULATOR_TABS}
+    />
+  );
 
   return (
     <div className="space-y-5">
@@ -570,7 +626,7 @@ export default function LoansPage() {
           <LoansTable
             loans={sortedLoans}
             selectedId={selected.id}
-            onSelect={setSelectedId}
+            onSelect={selectLoan}
             now={now}
             onAdd={isViewingFamilyWide ? undefined : () => setFormLoan(null)}
           />
@@ -584,20 +640,35 @@ export default function LoansPage() {
               canRecord={canRecord}
               onEdit={() => setFormLoan(selected)}
               onDelete={() => deleteMutation.mutate(selected.id)}
-              onRateChange={() => setShowRateChange(true)}
+              onRateChange={() => setRateDialog({})}
               onPrepay={() => setPrepayFor(selected.id)}
               onCancelRateChange={(c) => cancelRateChange.mutate(c)}
             />
             {hasSchedule && (
-              <PrepaymentPlanner
-                className="p-5 sm:p-6 xl:col-span-5"
-                loan={selected}
-                now={now}
-                amount={amount}
-                mode={mode}
-                onAmount={setAmount}
-                onMode={setMode}
-              />
+              plannerTab === 'prepayment' ? (
+                <PrepaymentPlanner
+                  className="p-5 sm:p-6 xl:col-span-5"
+                  loan={selected}
+                  now={now}
+                  amount={amount}
+                  mode={mode}
+                  onAmount={setAmount}
+                  onMode={setMode}
+                  headerAction={plannerSwitch}
+                />
+              ) : (
+                <RateChangeSimulator
+                  className="p-5 sm:p-6 xl:col-span-5"
+                  loan={selected}
+                  now={now}
+                  newRate={simRate}
+                  mode={simRateMode}
+                  onRate={setSimRate}
+                  onMode={setSimRateMode}
+                  onRecord={canRecord ? (initialRate, initialAdjust) => setRateDialog({ initialRate, initialAdjust }) : undefined}
+                  headerAction={plannerSwitch}
+                />
+              )
             )}
           </div>
 
@@ -612,6 +683,9 @@ export default function LoansPage() {
                   after={after}
                   dates={chartDates}
                   prepayment={amount}
+                  subtitle={rateChartSubtitle}
+                  baselineLabel={plannerTab === 'rate' ? 'At current rate' : 'Without prepaying'}
+                  captionSuffix={plannerTab === 'rate' ? `, at ${simRate.toFixed(2)}%` : ', after the prepayment'}
                 />
               )}
               {amort ? (
@@ -640,7 +714,7 @@ export default function LoansPage() {
                     key={l.id}
                     loan={l}
                     canRecord={canRecord}
-                    onShow={() => { setSelectedId(l.id); window.scrollTo?.({ top: 0, behavior: 'smooth' }); }}
+                    onShow={() => { selectLoan(l.id); window.scrollTo?.({ top: 0, behavior: 'smooth' }); }}
                     onPrepay={() => setPrepayFor(l.id)}
                   />
                 ))}
@@ -660,11 +734,14 @@ export default function LoansPage() {
         />
       )}
 
-      {showRateChange && (
+      {rateDialog && (
         <RecordRateChangeDialog
           loans={activeLoans}
           initialLoanId={selected && !selected.closedAt ? selected.id : undefined}
-          onClose={() => setShowRateChange(false)}
+          initialRate={rateDialog.initialRate}
+          initialAdjust={rateDialog.initialAdjust}
+          onSaved={() => setRateSim(null)}
+          onClose={() => setRateDialog(null)}
         />
       )}
 

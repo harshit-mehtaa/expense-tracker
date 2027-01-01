@@ -12,7 +12,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { useDebounced } from '@/hooks/useDebounced';
 import { formatINRWhole } from '@/lib/indianFormat';
 import { formatDate, toDateInputValue } from '@/lib/dateFormat';
-import { monthYear } from '@/lib/loanMaths';
+import { MAX_SIMULATED_RATE, monthYear } from '@/lib/loanMaths';
 import { cn } from '@/lib/utils';
 import {
   ADJUST_LABELS, RATE_CHANGE_REASONS, loanName, localDay, rateTypeChip, spreadChip,
@@ -71,25 +71,39 @@ const loanOption = (l: Loan) => `${loanName(l)} · ${rupees(l.outstandingBalance
  * same EMI, or a new EMI to the same end date — is worked out by the server exactly as
  * saving does, so the preview is what gets saved.
  */
-export function RecordRateChangeDialog({ loans, initialLoanId, onClose }: {
+export function RecordRateChangeDialog({ loans, initialLoanId, initialRate, initialAdjust, onSaved, onClose }: {
   /** Loans that are still running. */
   loans: Loan[];
   initialLoanId?: string;
+  /** Optional rate pre-filled from the simulator; ignored if `initialLoanId` fell back to another loan. */
+  initialRate?: number;
+  /** Optional adjustment mode pre-filled from the simulator; ignored on fallback. */
+  initialAdjust?: RateChangeAdjust;
+  /** Called once a rate change saves cleanly so callers can reset any simulator state. */
+  onSaved?: () => void;
   onClose: () => void;
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   // A loan not on offer (closed meanwhile) falls back to the first that is.
-  const [loanId, setLoanId] = useState(
-    loans.some((l) => l.id === initialLoanId) ? initialLoanId! : loans[0]?.id ?? '',
-  );
+  const matchedInitial = !!initialLoanId && loans.some((l) => l.id === initialLoanId);
+  const initialId = matchedInitial ? initialLoanId : loans[0]?.id ?? '';
+  const [loanId, setLoanId] = useState(initialId);
   const loan = loans.find((l) => l.id === loanId);
   const current = round2(Number(loan?.interestRate ?? 0));
-  const [rate, setRate] = useState(current);
+  const min = Math.max(STEP, round2(current - SLIDER_REACH));
+  const max = Math.min(MAX_SIMULATED_RATE, round2(current + SLIDER_REACH));
+  const [rate, setRate] = useState(() => (
+    matchedInitial && initialRate != null && Number.isFinite(initialRate)
+      ? Math.min(max, Math.max(min, round2(initialRate)))
+      : current
+  ));
   const [effectiveFrom, setEffectiveFrom] = useState(toDateInputValue(new Date()));
   const [reason, setReason] = useState<RateChangeReason>('BENCHMARK_CHANGED');
   const [fee, setFee] = useState('');
-  const [adjust, setAdjust] = useState<RateChangeAdjust>(loan?.rateChangeAdjust ?? 'KEEP_EMI');
+  const [adjust, setAdjust] = useState<RateChangeAdjust>(
+    matchedInitial && initialAdjust ? initialAdjust : (loan?.rateChangeAdjust ?? 'KEEP_EMI'),
+  );
 
   // A different loan starts from its own rate and its own default.
   const pickLoan = (id: string) => {
@@ -99,8 +113,6 @@ export function RecordRateChangeDialog({ loans, initialLoanId, onClose }: {
     setAdjust(next?.rateChangeAdjust ?? 'KEEP_EMI');
   };
 
-  const min = Math.max(STEP, round2(current - SLIDER_REACH));
-  const max = round2(current + SLIDER_REACH);
   const today = toDateInputValue(new Date());
   const waits = effectiveFrom > today;
   const changed = round2(rate) !== current;
@@ -137,6 +149,7 @@ export function RecordRateChangeDialog({ loans, initialLoanId, onClose }: {
         title: waits ? `New rate saved (effective ${formatDate(localDay(effectiveFrom))})` : 'New rate saved',
         variant: 'success',
       });
+      onSaved?.();
       onClose();
     },
     onError: (err: any) => toast({ title: err?.response?.data?.message ?? 'Could not save the new rate', variant: 'error' }),
