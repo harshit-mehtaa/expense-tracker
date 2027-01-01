@@ -89,7 +89,7 @@ export function WelcomeHome({ accounts }: { accounts: WelcomeAccount[] }) {
               aria-valuenow={doneCount}
               className="h-2 overflow-hidden rounded-full bg-track"
             >
-              <div className="h-full rounded-full bg-success transition-all" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
+              <div className="h-full rounded-full bg-success transition-[width] duration-300 ease-out motion-reduce:transition-none" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
             </div>
           </div>
         </div>
@@ -106,7 +106,7 @@ export function WelcomeHome({ accounts }: { accounts: WelcomeAccount[] }) {
                 aria-current={isCurrent ? 'step' : undefined}
                 data-done={step.done || undefined}
                 className={cn(
-                  'flex items-center gap-4 rounded-3xl border bg-card p-4 sm:px-5',
+                  'flex items-center gap-4 rounded-2xl border bg-card p-4 sm:px-5',
                   isCurrent ? 'border-primary bg-primary/[0.05] ring-1 ring-primary' : 'border-border',
                 )}
               >
@@ -144,7 +144,7 @@ export function WelcomeHome({ accounts }: { accounts: WelcomeAccount[] }) {
           })}
         </ol>
 
-        <section data-card="" aria-labelledby="welcome-later" className="rounded-3xl border border-border bg-card p-6 md:p-7">
+        <section data-card="" aria-labelledby="welcome-later" className="rounded-2xl border border-border bg-card p-6 md:p-7">
           <h2 id="welcome-later" className="card-title">Included on your dashboard</h2>
           {/* A sketch of the dashboard to come: decoration only. */}
           <div aria-hidden="true" className="mt-5 space-y-2.5">

@@ -119,8 +119,6 @@ const config: Config = {
         // The mock's cards are flat (border only); keep the names so call sites still work.
         card: 'none',
         'card-hover': '0 12px 32px -8px hsl(222 45% 10% / 0.18), 0 2px 6px -2px hsl(222 45% 10% / 0.08)',
-        'violet-glow': '0 0 0 3px hsl(var(--primary) / 0.15)',
-        'violet-md': '0 4px 14px 0 hsl(var(--primary) / 0.25)',
         pop: '0 16px 40px -16px hsl(var(--overlay) / 0.28), 0 2px 6px -2px hsl(var(--overlay) / 0.08)',
         dialog: '0 32px 80px -24px hsl(var(--overlay) / 0.45)',
         popover: '0 12px 32px -8px hsl(222 45% 10% / 0.18), 0 2px 6px -2px hsl(222 45% 10% / 0.08)',

@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom';
 import { formatINR, formatINRHeadline, formatINRWhole } from '@/lib/indianFormat';
 import { cn } from '@/lib/utils';
 
-/** A Home card: the mock's 24px-radius bordered panel. */
+/** A Home card: bordered panel. */
 export function HomeCard({ labelledBy, className, children }: { labelledBy: string; className?: string; children: ReactNode }) {
   return (
-    <section data-card="" aria-labelledby={labelledBy} className={cn('min-w-0 rounded-[24px] border border-border bg-card p-5 sm:p-6', className)}>
+    <section data-card="" aria-labelledby={labelledBy} className={cn('min-w-0 rounded-2xl border border-border bg-card p-5 sm:p-6', className)}>
       {children}
     </section>
   );

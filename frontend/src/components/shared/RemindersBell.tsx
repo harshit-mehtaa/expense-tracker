@@ -79,11 +79,11 @@ export function RemindersBell() {
         onClick={() => setOpen((o) => !o)}
         className={cn(open && 'bg-muted text-foreground')}
       >
-        <Bell className="h-[19px] w-[19px]" strokeWidth={1.8} aria-hidden="true" />
+        <Bell className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
         {due.length > 0 && (
           <span
             aria-hidden="true"
-            className="absolute -right-1.5 -top-1.5 flex h-[19px] min-w-[19px] items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold leading-none text-white ring-2 ring-background"
+            className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold leading-none text-white ring-2 ring-background"
           >
             {due.length}
           </span>
@@ -95,7 +95,7 @@ export function RemindersBell() {
           id={panelId}
           role="dialog"
           aria-label="Due soon"
-          className="absolute right-0 top-[calc(100%+8px)] z-50 w-[380px] animate-pop rounded-[20px] border border-border bg-card p-2 shadow-pop"
+          className="absolute right-0 top-[calc(100%+8px)] z-50 w-[380px] animate-pop rounded-2xl border border-border bg-card p-2 shadow-pop"
         >
           <div className="flex items-center justify-between px-3 pb-1 pt-2">
             <p className="font-display text-[16px] font-semibold">Due soon</p>

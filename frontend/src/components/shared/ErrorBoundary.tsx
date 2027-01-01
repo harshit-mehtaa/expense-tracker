@@ -1,4 +1,5 @@
 import React, { Component, ReactNode } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from './PageHeader';
 
@@ -48,7 +49,9 @@ export class ErrorBoundary extends Component<Props, State> {
 
       const body = (
         <div className="flex flex-col items-center justify-center py-12 text-center">
-          <div className="mb-4 text-4xl">⚠️</div>
+          <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-warning/15 text-warning-ink">
+            <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+          </span>
           {/* Under a page header the h1 already says it; don't repeat it. */}
           {!this.props.pageHeader && <h3 className="text-lg font-semibold">Something went wrong</h3>}
           <p className="mt-1 text-sm text-muted-foreground max-w-sm">

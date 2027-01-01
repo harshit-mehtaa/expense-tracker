@@ -29,7 +29,7 @@ export default function Tracker80DTab({ people }: { people: TaxPerson[] }) {
   const isError = results.some((r) => r.isError);
 
   return (
-    <section data-card="" aria-labelledby="tax-80d" className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-7">
+    <section data-card="" aria-labelledby="tax-80d" className="min-w-0 rounded-2xl border border-border bg-card p-5 sm:p-7">
       <h2 id="tax-80d" className="card-title">80D tracker · premiums and check-ups</h2>
       {isError ? (
         <p className="mt-4 text-sm text-destructive">Could not load 80D policies.</p>

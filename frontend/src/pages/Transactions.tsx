@@ -8,7 +8,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { INRDisplay } from '@/components/shared/INRDisplay';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { PageLoader } from '@/components/shared/LoadingSpinner';
-import { Search, Receipt, ReceiptText, Landmark, X, Download, Trash2, SlidersHorizontal, ChevronDown, Repeat, TrendingUp, Shield, Undo2, CreditCard, PiggyBank } from 'lucide-react';
+import { Search, Receipt, ReceiptText, Landmark, X, Download, Trash2, SlidersHorizontal, ChevronDown, Repeat, TrendingUp, Shield, Undo2, CreditCard, PiggyBank, Smartphone, Globe, Building2, Zap, Banknote, FileText, Calendar, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -33,7 +33,7 @@ import RecurringRulesPage from '@/pages/transactions/RecurringRules';
 import SubscriptionsPage from '@/pages/subscriptions/Subscriptions';
 import { formatINR, roundINR } from '@/lib/indianFormat';
 import { buildMemberColorMap } from '@/lib/memberAvatar';
-import { PAYMENT_MODES, PAYMENT_MODE_LABELS, paymentModeLabel } from '@/lib/paymentModes';
+import { PAYMENT_MODES, PAYMENT_MODE_LABELS, paymentModeLabel, type PaymentMode } from '@/lib/paymentModes';
 import { formatAccountOption } from '@/lib/accountFormat';
 import { fyOfMonth, getCurrentFY, getISTDateKey, getISTMonthKey } from '@/lib/financialYear';
 import { invalidateFinancialReports, invalidateTransactionMutationCaches } from '@/lib/queryInvalidation';
@@ -298,16 +298,17 @@ async function fetchTransactions(fy: string, filters: TxFilters, cursor?: string
   return { data, pagination: res.data.pagination };
 }
 
-const PAYMENT_MODE_ICONS: Record<string, string> = {
-  UPI: '📱',
-  NEFT: '🏦',
-  RTGS: '🏛️',
-  IMPS: '⚡',
-  CASH: '💵',
-  CHEQUE: '📝',
-  CARD: '💳',
-  EMI: '📅',
-  AUTO_DEBIT: '🔄',
+const PAYMENT_MODE_ICONS: Record<PaymentMode, LucideIcon> = {
+  UPI: Smartphone,
+  NETBANKING: Globe,
+  NEFT: Landmark,
+  RTGS: Building2,
+  IMPS: Zap,
+  CASH: Banknote,
+  CHEQUE: FileText,
+  CARD: CreditCard,
+  EMI: Calendar,
+  AUTO_DEBIT: Repeat,
 };
 
 // Edit schema: TRANSFER type not allowed, bankAccountId excluded, paymentMode empty→undefined
@@ -484,7 +485,7 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
   return (
     <ModalScope onClose={onClose}>
       <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-        <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
+        <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-semibold">Edit Transaction</h2>
             <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
@@ -589,7 +590,7 @@ function DeleteConfirmModal({ tx, onClose }: { tx: Transaction; onClose: () => v
   return (
     <ModalScope onClose={onClose}>
       <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-        <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
+        <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <h2 className="text-lg font-semibold">Delete Transaction</h2>
           <p className="text-sm text-muted-foreground">
             Delete <span className="font-medium text-foreground">"{tx.description}"</span>? This cannot be undone.
@@ -794,7 +795,7 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
   return (
     <ModalScope onClose={onClose}>
       <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-        <div role="dialog" aria-modal="true" aria-labelledby="convert-transfer-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
+        <div role="dialog" aria-modal="true" aria-labelledby="convert-transfer-title" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 id="convert-transfer-title" className="text-xl font-semibold">
               {isUntracked ? 'Mark as Transfer' : isIncomingPayment ? 'Mark as Card Payment' : 'Mark as Transfer'}
@@ -1058,7 +1059,7 @@ function ConvertToSIPModal({ tx, onClose }: { tx: Transaction; onClose: () => vo
   return (
     <ModalScope onClose={onClose}>
       <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-        <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
+        <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold">{isEditing ? 'Change SIP Link' : 'Mark as SIP'}</h2>
             <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
@@ -1221,7 +1222,7 @@ function LinkPolicyModal({ tx, onClose }: { tx: Transaction; onClose: () => void
   return (
     <ModalScope onClose={onClose}>
       <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-        <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
+        <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold">{isEditing ? 'Change Policy Link' : 'Link Policy'}</h2>
             <Button variant="ghost" size="icon" onClick={onClose}><X className="h-4 w-4" /></Button>
@@ -1336,7 +1337,7 @@ function LinkLoanModal({ tx, onClose }: { tx: Transaction; onClose: () => void }
   return (
     <ModalScope onClose={onClose}>
       <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-        <div role="dialog" aria-modal="true" aria-label={isEditing ? 'Change loan link' : 'Link to loan'} className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
+        <div role="dialog" aria-modal="true" aria-label={isEditing ? 'Change loan link' : 'Link to loan'} className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold">{isEditing ? 'Change Loan Link' : 'Link to Loan'}</h2>
             <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X className="h-4 w-4" /></Button>
@@ -1486,7 +1487,7 @@ function LinkRefundModal({ tx, onClose }: { tx: Transaction; onClose: () => void
   return (
     <ModalScope onClose={onClose}>
       <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-        <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
+        <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold">
               {isOriginalExpense ? 'Link Refund Credit' : isEditing ? 'Change Refund Link' : 'Mark as Refund'}
@@ -1711,7 +1712,7 @@ function TransactionDocumentsModal({ tx, onClose }: { tx: Transaction; onClose: 
   return (
     <ModalScope onClose={onClose}>
       <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-        <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4">
+        <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-xl font-semibold">Documents</h2>
@@ -2549,7 +2550,7 @@ export default function TransactionsPage() {
       )}
 
       {activeTab === 'transactions' && (
-        <section aria-label="Transactions list" data-card="" className="min-w-0 md:rounded-[24px] md:border md:border-border md:bg-card md:p-6">
+        <section aria-label="Transactions list" data-card="" className="min-w-0 md:rounded-2xl md:border md:border-border md:bg-card md:p-6">
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
             <div className="relative md:col-span-2 lg:col-span-1">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -2765,23 +2766,26 @@ export default function TransactionsPage() {
               <div className="space-y-1.5">
                 <Label className="text-xs font-medium text-muted-foreground">Payment mode</Label>
                 <div className="flex flex-wrap gap-1.5">
-                  {PAYMENT_MODES.map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => toggleFilter('paymentModes', mode)}
-                      aria-pressed={filters.paymentModes.includes(mode)}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                        filters.paymentModes.includes(mode)
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : 'border-input bg-background text-foreground hover:bg-muted',
-                      )}
-                    >
-                      <span className="mr-1.5">{PAYMENT_MODE_ICONS[mode]}</span>
-                      {PAYMENT_MODE_LABELS[mode]}
-                    </button>
-                  ))}
+                  {PAYMENT_MODES.map((mode) => {
+                    const ModeIcon = PAYMENT_MODE_ICONS[mode];
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => toggleFilter('paymentModes', mode)}
+                        aria-pressed={filters.paymentModes.includes(mode)}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                          filters.paymentModes.includes(mode)
+                            ? 'border-primary bg-primary text-primary-foreground'
+                            : 'border-input bg-background text-foreground hover:bg-muted',
+                        )}
+                      >
+                        <ModeIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        {PAYMENT_MODE_LABELS[mode]}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

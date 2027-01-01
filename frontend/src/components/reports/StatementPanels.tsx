@@ -98,7 +98,7 @@ export function TrialBalancePanel({ fy, targetUserId }: { fy: string; targetUser
       </div>
 
       {/* Trial balance table */}
-      <div data-card="" className="rounded-[18px] border border-border bg-card overflow-hidden">
+      <div data-card="" className="rounded-2xl border border-border bg-card overflow-hidden">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/50">
@@ -116,7 +116,7 @@ export function TrialBalancePanel({ fy, targetUserId }: { fy: string; targetUser
                   className={cn(
                     'border-b last:border-0 transition-colors',
                     isBalancingRow
-                      ? 'bg-muted/30 italic text-muted-foreground'
+                      ? 'bg-muted/30 font-medium text-muted-foreground'
                       : 'hover:bg-muted/20',
                   )}
                 >
@@ -157,12 +157,12 @@ export function BalanceSheetPanel({ targetUserId }: { targetUserId?: string }) {
   if (!netWorth) return <PanelState error={isError} onRetry={() => refetch()} what="balance sheet" />;
   return (
     <div className="grid md:grid-cols-3 gap-4">
-      <div className="md:col-span-1 rounded-lg border bg-card p-5 space-y-4">
-        <h3 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">Assets</h3>
+      <div data-card="" className="md:col-span-1 rounded-2xl border border-border bg-card p-5 space-y-4">
+        <h3 className="card-title">Assets</h3>
         {/* Accounts */}
         {Array.isArray(netWorth.bankAccounts) && netWorth.bankAccounts.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Accounts</p>
+            <p className="text-xs font-medium text-muted-foreground">Accounts</p>
             {netWorth.bankAccounts.map((acct: { bankName: string; accountNumberLast4: string | null; accountType: string; currentBalance: number }, i: number) => (
               <div key={i} className="flex justify-between text-sm">
                 <span className="truncate pr-2">
@@ -178,7 +178,7 @@ export function BalanceSheetPanel({ targetUserId }: { targetUserId?: string }) {
         {/* Fixed Deposits */}
         {Array.isArray(netWorth.fdItems) && netWorth.fdItems.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Fixed Deposits</p>
+            <p className="text-xs font-medium text-muted-foreground">Fixed Deposits</p>
             {netWorth.fdItems.map((fd: { bankName: string; amount: number }, i: number) => (
               <div key={i} className="flex justify-between text-sm">
                 <span className="truncate pr-2">{fd.bankName}</span>
@@ -190,7 +190,7 @@ export function BalanceSheetPanel({ targetUserId }: { targetUserId?: string }) {
         {/* Recurring Deposits */}
         {Array.isArray(netWorth.rdItems) && netWorth.rdItems.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Recurring Deposits</p>
+            <p className="text-xs font-medium text-muted-foreground">Recurring Deposits</p>
             {netWorth.rdItems.map((rd: { bankName: string; amount: number }, i: number) => (
               <div key={i} className="flex justify-between text-sm">
                 <span className="truncate pr-2">{rd.bankName}</span>
@@ -202,7 +202,7 @@ export function BalanceSheetPanel({ targetUserId }: { targetUserId?: string }) {
         {/* Investments */}
         {Array.isArray(netWorth.investmentItems) && netWorth.investmentItems.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Investments</p>
+            <p className="text-xs font-medium text-muted-foreground">Investments</p>
             {netWorth.investmentItems.map((inv: { name: string; type: string; amount: number }, i: number) => (
               <div key={i} className="flex justify-between text-sm">
                 <span className="truncate pr-2">
@@ -217,7 +217,7 @@ export function BalanceSheetPanel({ targetUserId }: { targetUserId?: string }) {
         {/* Gold */}
         {Array.isArray(netWorth.goldItems) && netWorth.goldItems.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Gold</p>
+            <p className="text-xs font-medium text-muted-foreground">Gold</p>
             {netWorth.goldItems.map((g: { type: string; description: string | null; amount: number }, i: number) => (
               <div key={i} className="flex justify-between text-sm">
                 <span className="truncate pr-2">
@@ -232,7 +232,7 @@ export function BalanceSheetPanel({ targetUserId }: { targetUserId?: string }) {
         {/* Real Estate */}
         {Array.isArray(netWorth.realEstateItems) && netWorth.realEstateItems.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Real Estate</p>
+            <p className="text-xs font-medium text-muted-foreground">Real Estate</p>
             {netWorth.realEstateItems.map((p: { propertyName: string; propertyType: string; amount: number }, i: number) => (
               <div key={i} className="flex justify-between text-sm">
                 <span className="truncate pr-2">{p.propertyName}</span>
@@ -247,7 +247,7 @@ export function BalanceSheetPanel({ targetUserId }: { targetUserId?: string }) {
             gold is excluded server-side so it is not counted twice. */}
         {Array.isArray(netWorth.otherAssetItems) && netWorth.otherAssetItems.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Other Assets</p>
+            <p className="text-xs font-medium text-muted-foreground">Other Assets</p>
             {netWorth.otherAssetItems.map((a: { name: string; assetType: string; currentValue: number }, i: number) => (
               <div key={i} className="flex justify-between text-sm">
                 <span className="truncate pr-2">{a.name}</span>
@@ -259,7 +259,7 @@ export function BalanceSheetPanel({ targetUserId }: { targetUserId?: string }) {
         {/* Fallback: no accounts and no other assets */}
         {(!Array.isArray(netWorth.bankAccounts) || netWorth.bankAccounts.length === 0) && netWorth.assets.bankBalances > 0 && (
           <div className="space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Accounts</p>
+            <p className="text-xs font-medium text-muted-foreground">Accounts</p>
             <div className="flex justify-between text-sm">
               <span>Bank Balances</span>
               <INRDisplay amount={netWorth.assets.bankBalances} />
@@ -271,15 +271,15 @@ export function BalanceSheetPanel({ targetUserId }: { targetUserId?: string }) {
           <INRDisplay amount={netWorth.totalAssets} />
         </div>
       </div>
-      <div data-card="" className="rounded-[18px] border border-border bg-card p-5 space-y-4">
-        <h3 className="font-medium text-muted-foreground text-sm uppercase tracking-wide">Liabilities</h3>
+      <div data-card="" className="rounded-2xl border border-border bg-card p-5 space-y-4">
+        <h3 className="card-title">Liabilities</h3>
         {Object.keys(netWorth.liabilities).length === 0 && !netWorth.creditCardDebt ? (
           <p className="text-sm text-muted-foreground">No active loans or card debt</p>
         ) : (
           <div className="space-y-3">
             {Object.keys(netWorth.liabilities).length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Loans</p>
+                <p className="text-xs font-medium text-muted-foreground">Loans</p>
                 {Object.entries(netWorth.liabilities).map(([type, amt]) => (
                   <div key={type} className="flex justify-between text-sm">
                     <span>{LOAN_TYPE_LABELS[type] ?? type}</span>
@@ -292,7 +292,7 @@ export function BalanceSheetPanel({ targetUserId }: { targetUserId?: string }) {
                 what you owed on them appeared under no heading at all. */}
             {netWorth.creditCardDebt > 0 && (
               <div className="space-y-1.5">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Credit Cards</p>
+                <p className="text-xs font-medium text-muted-foreground">Credit Cards</p>
                 {(netWorth.creditCardAccounts ?? [])
                   .filter((c: { currentBalance: number }) => c.currentBalance < 0)
                   .map((c: { bankName: string; accountNumberLast4: string | null; currentBalance: number }, i: number) => (
@@ -313,9 +313,9 @@ export function BalanceSheetPanel({ targetUserId }: { targetUserId?: string }) {
           <INRDisplay amount={netWorth.totalLiabilities} />
         </div>
       </div>
-      <div data-card="" className="rounded-[18px] border border-border bg-card p-5 flex flex-col items-center justify-center text-center">
+      <div data-card="" className="rounded-2xl border border-border bg-card p-5 flex flex-col items-center justify-center text-center">
         <p className="text-sm text-muted-foreground">Net Worth</p>
-        <INRDisplay amount={netWorth.netWorth} short className="text-4xl font-bold mt-2" />
+        <INRDisplay amount={netWorth.netWorth} short className="mt-2 font-display text-4xl font-semibold tracking-[-0.02em]" />
         <p className="text-sm text-muted-foreground mt-2">Assets − Liabilities</p>
       </div>
     </div>

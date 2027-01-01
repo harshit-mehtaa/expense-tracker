@@ -360,7 +360,7 @@ export default function CategoriesPage() {
   return (
     <div className="space-y-5">
       {/* Filter bar */}
-      <div data-card="" className="flex flex-col gap-2 rounded-3xl border border-border bg-card p-3 sm:flex-row sm:items-center">
+      <div data-card="" className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-3 sm:flex-row sm:items-center">
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input
@@ -503,7 +503,7 @@ export default function CategoriesPage() {
               ref={editPanelRef}
               data-card=""
               aria-labelledby={`${ids}-edit`}
-              className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-7 lg:sticky lg:top-[96px]"
+              className="min-w-0 rounded-2xl border border-border bg-card p-5 sm:p-7 lg:sticky lg:top-[96px]"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 id={`${ids}-edit`} className="card-title">
@@ -643,7 +643,7 @@ export default function CategoriesPage() {
                 Your personal rules for assigning a category to new transactions from their description.
               </p>
             </div>
-            <div data-card="" className="rounded-3xl border border-border bg-card p-5">
+            <div data-card="" className="rounded-2xl border border-border bg-card p-5">
               <CategoryRulesManager categories={categories} />
             </div>
           </section>
@@ -654,7 +654,7 @@ export default function CategoriesPage() {
                 Merchants you have categorized before, and where their imported transactions go.
               </p>
             </div>
-            <div data-card="" className="rounded-3xl border border-border bg-card p-5">
+            <div data-card="" className="rounded-2xl border border-border bg-card p-5">
               <LearnedCategories />
             </div>
           </section>
@@ -825,7 +825,7 @@ function Modal({ titleId, wide = false, onClose, children }: { titleId: string; 
           aria-modal="true"
           aria-labelledby={titleId}
           className={cn(
-            'bg-background rounded-xl shadow-xl w-full max-h-[90vh] overflow-y-auto p-6',
+            'bg-card rounded-2xl border border-border shadow-popover w-full max-h-[90vh] overflow-y-auto p-6',
             wide ? 'max-w-md space-y-5' : 'max-w-sm space-y-4',
           )}
         >

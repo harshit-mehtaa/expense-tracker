@@ -36,7 +36,7 @@ export function DailySpendStrip({ month, days, total, today, selectedDay, onDay,
   const ticks = new Set([1, 8, 15, 22, 29, thisMonth ? lastDay : 0]);
 
   return (
-    <section data-card="" aria-labelledby="daily-spend-title" className="min-w-0 rounded-[24px] border border-border bg-card p-5 sm:p-6">
+    <section data-card="" aria-labelledby="daily-spend-title" className="min-w-0 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <div>
           <h2 id="daily-spend-title" className="font-display text-[18px] font-semibold leading-tight tracking-[-0.01em]">Daily spending</h2>

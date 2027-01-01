@@ -78,7 +78,7 @@ function NavItem({ to, icon: Icon, label, exact, onNavigate }: NavEntry & { onNa
   return (
     <li>
       <NavLink to={to} end={exact} onClick={onNavigate} className={navLinkClass}>
-        <Icon className="h-[19px] w-[19px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
+        <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
         <span className="truncate">{label}</span>
       </NavLink>
     </li>
@@ -89,7 +89,7 @@ function NavItem({ to, icon: Icon, label, exact, onNavigate }: NavEntry & { onNa
 export function BrandMark({ className }: { className?: string }) {
   return (
     <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-primary shadow-sm', className)} aria-hidden="true">
-      <IndianRupee className="h-[19px] w-[19px] text-primary-foreground" strokeWidth={2.4} />
+      <IndianRupee className="h-[18px] w-[18px] text-primary-foreground" strokeWidth={2.4} />
     </span>
   );
 }
@@ -120,14 +120,14 @@ export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onCl
       <div className={cn('flex items-center gap-2 pb-3 pt-4', onClose ? 'px-4' : 'px-5')}>
         <Link to="/" onClick={onNavigate} aria-label="Family Finance, go to Home" className="mr-auto flex min-w-0 items-center gap-2.5 rounded-lg">
           <BrandMark />
-          <span className={cn('truncate font-display font-semibold tracking-[-0.03em] text-foreground', onClose ? 'text-[18px]' : 'text-[20px]')}>
+          <span className={cn('truncate font-display font-semibold tracking-[-0.015em] text-foreground', onClose ? 'text-[18px]' : 'text-[20px]')}>
             Family Finance
           </span>
         </Link>
         <HideAmountsToggle className={cn(onClose && 'h-10 w-10')} />
         {onClose && (
           <IconButton label="Close menu" onClick={onClose} className="h-10 w-10 lg:hidden">
-            <X className="h-[19px] w-[19px]" strokeWidth={1.8} aria-hidden="true" />
+            <X className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
           </IconButton>
         )}
       </div>
@@ -138,7 +138,7 @@ export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onCl
         {NAV_GROUPS.map((group) => {
           const headingId = group.label && `nav-${group.label.toLowerCase().replace(/[^a-z]+/g, '-')}`;
           return (
-            <div key={group.label ?? 'top'} className={group.label ? 'pt-3' : 'pt-1'}>
+            <div key={group.label ?? 'top'} className={group.label ? 'pt-5' : 'pt-1'}>
               {group.label && (
                 <p id={headingId} className="px-3 pb-1.5 text-[12.5px] font-medium text-muted-foreground">
                   {group.label}
@@ -159,11 +159,11 @@ export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onCl
           aria-current={onImport ? 'page' : undefined}
           className={cn(navRowClass(onImport), 'text-[14px]')}
         >
-          <Upload className="h-[19px] w-[19px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
+          <Upload className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
           Import statement
         </Link>
         <NavLink to="/settings" onClick={onNavigate} className={(a) => cn(navLinkClass(a), 'text-[14px]')}>
-          <SlidersHorizontal className="h-[19px] w-[19px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
+          <SlidersHorizontal className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
           Family settings
         </NavLink>
         <UserBlock onNavigate={onNavigate} />

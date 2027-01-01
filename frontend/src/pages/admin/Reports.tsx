@@ -264,7 +264,7 @@ export default function ReportsPage() {
       />
 
       {isPnLError ? (
-        <div role="alert" className="rounded-3xl border border-danger/30 bg-danger/5 p-8 text-center space-y-3">
+        <div role="alert" className="rounded-2xl border border-danger/30 bg-danger/5 p-8 text-center space-y-3">
           <p id={pnlErrorId} className="text-sm font-medium text-danger-ink">Failed to load this year&apos;s income and spending</p>
           <p className="text-xs text-muted-foreground">Check that the backend is running and try again.</p>
           <button type="button" onClick={() => refetchPnL()} aria-describedby={pnlErrorId} className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">

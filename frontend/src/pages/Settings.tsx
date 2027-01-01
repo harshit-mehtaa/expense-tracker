@@ -41,7 +41,7 @@ function ExchangeRateSettings() {
   });
 
   return (
-    <div data-card="" className="rounded-3xl border border-border bg-card p-5 sm:p-7 space-y-4">
+    <div data-card="" className="rounded-2xl border border-border bg-card p-5 sm:p-7 space-y-4">
       <h2 className="card-title flex items-center gap-2"><Globe className="h-4 w-4" aria-hidden="true" /> Exchange rates (₹ per 1 unit)</h2>
       <p className="text-sm text-muted-foreground">Used for foreign equity INR valuation. Update periodically for accurate portfolio values.</p>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
@@ -221,7 +221,7 @@ function DataBackupSettings({ compact = false }: { compact?: boolean }) {
 
   if (compact) {
     return (
-      <div data-card="" className="rounded-3xl border border-border bg-card p-5 sm:p-7 space-y-4">
+      <div data-card="" className="rounded-2xl border border-border bg-card p-5 sm:p-7 space-y-4">
         <h2 className="card-title">Data &amp; backup</h2>
         <div className="flex items-center gap-3">
           <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-success/[0.12] text-success-ink">
@@ -245,7 +245,7 @@ function DataBackupSettings({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <div data-card="" className="rounded-3xl border border-border bg-card p-5 sm:p-7 space-y-5">
+    <div data-card="" className="rounded-2xl border border-border bg-card p-5 sm:p-7 space-y-5">
       <h2 className="card-title">Data &amp; backup</h2>
 
       <div className="flex flex-wrap items-center justify-between gap-3">

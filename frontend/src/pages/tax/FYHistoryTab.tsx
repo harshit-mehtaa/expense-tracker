@@ -55,7 +55,7 @@ export default function FYHistoryTab() {
       controls={<MemberScopeSelect allowEveryone={false} />}
       note={familyWide && <OwnDataNote reason="tax history is per person" />}
     >
-      <section data-card="" aria-labelledby="fy-chart-title" className="rounded-3xl border border-border bg-card p-5 sm:p-7">
+      <section data-card="" aria-labelledby="fy-chart-title" className="rounded-2xl border border-border bg-card p-5 sm:p-7">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="fy-chart-title" className="card-title">Tax for each year</h2>
           {rows.some((r) => r.estimate) && <span className="text-sm text-muted-foreground">Dashed bar is this year's estimate</span>}
@@ -85,7 +85,7 @@ export default function FYHistoryTab() {
         )}
       </section>
 
-      <section data-card="" aria-labelledby="fy-returns-title" className="rounded-3xl border border-border bg-card p-5 sm:p-7">
+      <section data-card="" aria-labelledby="fy-returns-title" className="rounded-2xl border border-border bg-card p-5 sm:p-7">
         <h2 id="fy-returns-title" className="card-title">Returns</h2>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-sm">

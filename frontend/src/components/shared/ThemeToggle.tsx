@@ -9,8 +9,8 @@ export function ThemeToggle({ className }: { className?: string }) {
   return (
     <IconButton label={isDark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggle} className={className}>
       {isDark
-        ? <Sun className="h-[19px] w-[19px]" strokeWidth={1.8} aria-hidden="true" />
-        : <Moon className="h-[19px] w-[19px]" strokeWidth={1.8} aria-hidden="true" />}
+        ? <Sun className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
+        : <Moon className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />}
     </IconButton>
   );
 }

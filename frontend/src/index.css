@@ -74,7 +74,6 @@
     --chart-11: 200 85% 42%;
     --chart-12: 270 45% 66%;
 
-    --dot: 222 45% 10% / 0.07;
     color-scheme: light;
   }
 
@@ -138,7 +137,6 @@
     --chart-11: 200 85% 65%;
     --chart-12: 270 60% 80%;
 
-    --dot: 0 0% 100% / 0.05;
     color-scheme: dark;
   }
 }
@@ -345,11 +343,6 @@
   /* Large figure (net worth, totals) in the display face. */
   .figure {
     @apply font-display font-semibold tracking-[-0.02em];
-  }
-  /* Dot-grid hero surface (net-worth card). */
-  .dot-grid {
-    background-image: radial-gradient(hsl(var(--dot)) 1px, transparent 1px);
-    background-size: 18px 18px;
   }
   /* Data tables: quiet header, hairline rows. Opt in with className="data-table". */
   .data-table {

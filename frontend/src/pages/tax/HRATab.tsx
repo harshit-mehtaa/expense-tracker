@@ -75,7 +75,7 @@ export default function HRATab() {
       </>}
     >
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <section data-card="" aria-labelledby="hra-inputs-title" className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-6">
+        <section data-card="" aria-labelledby="hra-inputs-title" className="min-w-0 rounded-2xl border border-border bg-card p-5 sm:p-6">
           <CardHead id="hra-inputs-title" title="HRA exemption" sub="Monthly figures from your payslip" />
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             {fields.map((f) => (
@@ -108,7 +108,7 @@ export default function HRATab() {
           </p>
         </section>
 
-        <section data-card="" aria-labelledby="hra-exempt-title" className="min-w-0 rounded-3xl border border-border bg-muted/60 p-5 sm:p-6">
+        <section data-card="" aria-labelledby="hra-exempt-title" className="min-w-0 rounded-2xl border border-border bg-muted/60 p-5 sm:p-6">
           <h2 id="hra-exempt-title" className="text-[13px] text-muted-foreground">Exempt HRA a year</h2>
           <p className="font-display text-[32px] font-semibold tracking-[-0.02em] text-success-ink tabular-nums" aria-live="polite"><Rupees amount={result.exempt} /></p>
           <p className="mt-1 text-[13px] text-muted-foreground">The lowest of these three, for the year:</p>

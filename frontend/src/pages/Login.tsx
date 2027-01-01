@@ -92,10 +92,10 @@ export default function LoginPage() {
       <div className="w-full max-w-[420px]">
         <div className="mb-8 flex items-center justify-center gap-2.5">
           <BrandMark />
-          <span className="font-display text-[28px] font-semibold tracking-[-0.03em]">Family Finance</span>
+          <span className="font-display text-[28px] font-semibold tracking-[-0.015em]">Family Finance</span>
         </div>
 
-        <div data-card="" className="rounded-3xl border border-border bg-card p-7">
+        <div data-card="" className="rounded-2xl border border-border bg-card p-7">
           <h1 className="font-display text-[24px] font-semibold tracking-[-0.015em]">Sign in</h1>
           <p className="mt-1 text-[14px] text-muted-foreground">Family Finance at {window.location.hostname}</p>
 

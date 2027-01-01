@@ -9,7 +9,7 @@ const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElemen
       // every visual refresh, this does not.
       data-card=""
       className={cn(
-        'min-w-0 rounded-3xl border border-border bg-card text-card-foreground',
+        'min-w-0 rounded-2xl border border-border bg-card text-card-foreground',
         className,
       )}
       {...props}

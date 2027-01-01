@@ -424,7 +424,7 @@ export default function AccountsPage() {
             />
           </div>
 
-          <div role="group" aria-label="Account filters" data-card="" className="flex flex-wrap items-center gap-2 rounded-[18px] border border-border bg-card p-2.5">
+          <div role="group" aria-label="Account filters" data-card="" className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card p-2.5">
             <label className={LABELLED_SELECT}>
               <span className="text-muted-foreground" aria-hidden="true">Type</span>
               <select aria-label="Type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className={SELECT}>
@@ -476,7 +476,7 @@ export default function AccountsPage() {
       {statementAccount && (
         <ModalScope onClose={() => setStatementAccount(null)}>
           <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-            <div role="dialog" aria-modal="true" aria-labelledby="statement-balance-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
+            <div role="dialog" aria-modal="true" aria-labelledby="statement-balance-title" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
               <h2 id="statement-balance-title" className="text-xl font-semibold">Set balance from statement</h2>
               <p className="text-sm text-muted-foreground">
                 {statementAccount.bankName} {statementAccount.accountNumberLast4 ? `•••• ${statementAccount.accountNumberLast4}` : ''}
@@ -494,7 +494,7 @@ export default function AccountsPage() {
       {reconciling && (
         <ModalScope onClose={() => { setReconciling(null); setReconcileBalance(''); setReconcileNote(''); }}>
           <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-            <div role="dialog" aria-modal="true" aria-labelledby="reconcile-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
+            <div role="dialog" aria-modal="true" aria-labelledby="reconcile-title" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
               <h2 id="reconcile-title" className="text-xl font-semibold">Reconcile Balance</h2>
               <p className="text-sm text-muted-foreground">
                 {reconciling.bankName} {reconciling.accountNumberLast4 ? `•••• ${reconciling.accountNumberLast4}` : ''}
@@ -551,7 +551,7 @@ export default function AccountsPage() {
       {settingAnchor && (
         <ModalScope onClose={closeAnchorDialog}>
           <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-            <div role="dialog" aria-modal="true" aria-labelledby="opening-balance-title" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
+            <div role="dialog" aria-modal="true" aria-labelledby="opening-balance-title" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
               <h2 id="opening-balance-title" className="text-xl font-semibold">Opening Balance</h2>
               <p className="text-sm text-muted-foreground">
                 {settingAnchor.bankName} {settingAnchor.accountNumberLast4 ? `•••• ${settingAnchor.accountNumberLast4}` : ''}

@@ -99,7 +99,7 @@ export function TaxDialog({ title, subtitle, onClose, children, className }: {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={cn('max-h-[90vh] w-full max-w-3xl space-y-5 overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-popover', className)}
+        className={cn('max-h-[90vh] w-full max-w-3xl space-y-5 overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-popover', className)}
       >
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">

@@ -151,15 +151,15 @@ export default function OverviewTab() {
       )}
     >
       {isLoading && earners.length === 0 ? (
-        <div data-card="" className="rounded-3xl border border-border bg-card p-7 text-sm text-muted-foreground" aria-busy="true">
+        <div data-card="" className="rounded-2xl border border-border bg-card p-7 text-sm text-muted-foreground" aria-busy="true">
           Loading tax figures…
         </div>
       ) : !top && isError ? (
-        <p role="alert" data-card="" className="rounded-3xl border border-border bg-card p-7 text-sm text-danger-ink">
+        <p role="alert" data-card="" className="rounded-2xl border border-border bg-card p-7 text-sm text-danger-ink">
           Could not load tax figures. Try again.
         </p>
       ) : !top ? (
-        <div data-card="" className="rounded-3xl border border-border bg-card">
+        <div data-card="" className="rounded-2xl border border-border bg-card">
           <EmptyState
             icon={ReceiptText}
             title={`No salary on record for ${fyShortLabel(fy)}`}
@@ -234,7 +234,7 @@ function RegimeCard({ earner, onEdit }: { earner: Earner; onEdit: () => void }) 
   // not the cheaper one: that is only the comparison above.
   const due = Math.max((s.electedRegime === 'NEW' ? s.newRegime.tax : s.oldRegime.tax) - tds - advancePaid, 0);
   return (
-    <section data-card="" aria-label={`${person.firstName}: old and new regime`} className="flex min-w-0 flex-col rounded-3xl border border-border bg-card p-5 sm:p-6">
+    <section data-card="" aria-label={`${person.firstName}: old and new regime`} className="flex min-w-0 flex-col rounded-2xl border border-border bg-card p-5 sm:p-6">
       <div className="flex items-center gap-3">
         <MemberAvatar name={person.name} color={person.colorTag} className="h-9 w-9 text-[12px]" />
         <div className="min-w-0 flex-1">
@@ -300,7 +300,7 @@ function AdvanceTaxCard({ fy, advance, named, pending, saving, onMarkPaid, onSav
   const headingId = `tax-advance-${person.id}`;
 
   return (
-    <section data-card="" aria-labelledby={headingId} className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-6">
+    <section data-card="" aria-labelledby={headingId} className="min-w-0 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <CardHead
         id={headingId}
         title={named ? `${person.firstName}'s advance tax` : 'Advance tax'}
@@ -508,7 +508,7 @@ function DeductionsTracking({ earner, fy }: { earner: Earner; fy: string }) {
   ];
 
   return (
-    <section data-card="" aria-labelledby="tax-tracking" className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-6">
+    <section data-card="" aria-labelledby="tax-tracking" className="min-w-0 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <CardHead id="tax-tracking" title={`Tracked deductions · ${person.firstName}`} sub="These count only under the old regime" />
       <ul className="mt-5 grid gap-x-7 gap-y-5 sm:grid-cols-2">
         {items.map((it) => (
@@ -562,7 +562,7 @@ function FilingPack({ earner, named, itr2 }: { earner: Earner; named: boolean; i
   const readyCount = counted.filter((i) => i.state === 'ready').length;
 
   return (
-    <section data-card="" aria-labelledby="tax-pack" className="rounded-3xl border border-border bg-card p-5 sm:p-6">
+    <section data-card="" aria-labelledby="tax-pack" className="rounded-2xl border border-border bg-card p-5 sm:p-6">
       <CardHead
         id="tax-pack"
         title={`Filing pack for your CA${named ? ` · ${person.firstName}` : ''}`}

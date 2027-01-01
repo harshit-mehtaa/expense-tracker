@@ -36,7 +36,7 @@ export function EmptyState({ icon: Icon, tone = 'primary', title, description, a
       data-card={card ? '' : undefined}
       className={cn(
         'flex flex-col items-center justify-center px-6 py-12 text-center',
-        card && 'min-w-0 rounded-3xl border border-border bg-card',
+        card && 'min-w-0 rounded-2xl border border-border bg-card',
       )}
     >
       {Icon && (

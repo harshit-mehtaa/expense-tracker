@@ -579,7 +579,7 @@ export default function InvestmentsPage() {
                 return (
                   <li key={sip.id} className="flex items-center gap-3 py-3">
                     <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', live ? 'bg-cyan/10 text-cyan-ink' : 'bg-muted text-muted-foreground')}>
-                      <TrendingUp className="h-[19px] w-[19px]" aria-hidden="true" />
+                      <TrendingUp className="h-[18px] w-[18px]" aria-hidden="true" />
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium">{sip.fundName}</p>
@@ -715,7 +715,7 @@ export default function InvestmentsPage() {
       {showSIPManager && (
         <ModalScope onClose={() => setShowSIPManager(false)}>
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
-            <div role="dialog" aria-modal="true" aria-labelledby="sip-manager-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-popover">
+            <div role="dialog" aria-modal="true" aria-labelledby="sip-manager-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-popover">
               <div className="mb-4 flex items-center justify-between gap-3">
                 <h2 id="sip-manager-title" className="text-xl font-semibold">SIP Mandates</h2>
                 <div className="flex items-center gap-2">
@@ -765,7 +765,7 @@ export default function InvestmentsPage() {
       {showSIPForm && (
         <ModalScope onClose={closeSIPForm}>
           <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-            <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
+            <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
               <h2 className="text-xl font-semibold mb-4">{editingSIP ? 'Edit SIP' : 'Add SIP'}</h2>
               <form
                 onSubmit={sipForm.handleSubmit((data) => {
@@ -826,7 +826,7 @@ export default function InvestmentsPage() {
       {showInvForm && editingInvestment && (
         <ModalScope onClose={closeInvestmentForm}>
           <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
-            <div role="dialog" aria-modal="true" className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
+            <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
               <h2 className="text-xl font-semibold mb-4">Edit Investment</h2>
               <form
                 onSubmit={invForm.handleSubmit((data) => {

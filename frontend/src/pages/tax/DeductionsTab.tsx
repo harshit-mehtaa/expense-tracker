@@ -62,10 +62,10 @@ export default function DeductionsTab() {
       controls={<MemberScopeSelect allowEveryone />}
     >
       {isLoading && earners.length === 0 && (
-        <div data-card="" className="rounded-3xl border border-border bg-card p-7 text-sm text-muted-foreground" aria-busy="true">Loading deductions…</div>
+        <div data-card="" className="rounded-2xl border border-border bg-card p-7 text-sm text-muted-foreground" aria-busy="true">Loading deductions…</div>
       )}
       {!isLoading && earners.length === 0 && (
-        <div data-card="" className="rounded-3xl border border-border bg-card">
+        <div data-card="" className="rounded-2xl border border-border bg-card">
           <EmptyState
             icon={ReceiptText}
             title={`No salary on record for ${fyShortLabel(fy)}`}
@@ -75,7 +75,7 @@ export default function DeductionsTab() {
       )}
 
       {earners.length > 0 && (
-        <section data-card="" aria-labelledby="tax-deductions" className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-6">
+        <section data-card="" aria-labelledby="tax-deductions" className="min-w-0 rounded-2xl border border-border bg-card p-5 sm:p-6">
           <CardHead
             id="tax-deductions"
             title={`Deductions, ${fyShortLabel(fy)}`}

@@ -503,7 +503,7 @@ export default function AssetsPage() {
                   return (
                     <li key={l.key} className="flex items-center gap-3 py-3">
                       <span aria-hidden="true" className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', TONE[l.tone].tint, TONE[l.tone].ink)}>
-                        <Icon className="h-[19px] w-[19px]" />
+                        <Icon className="h-[18px] w-[18px]" />
                       </span>
                       <div className="min-w-0 flex-1">
                         <button type="button" onClick={l.open} className="max-w-full truncate text-left font-medium hover:underline">{l.name}</button>
@@ -591,7 +591,7 @@ export default function AssetsPage() {
       {showForm && editingAsset && (
         <ModalScope onClose={closeForm}>
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
-            <div role="dialog" aria-modal="true" aria-labelledby="asset-form-title" className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-popover">
+            <div role="dialog" aria-modal="true" aria-labelledby="asset-form-title" className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-popover">
               <h2 id="asset-form-title" className="mb-4 text-xl font-semibold">Edit asset</h2>
               <form
                 onSubmit={form.handleSubmit((data) => updateMutation.mutate({ id: editingAsset.id, data }))}

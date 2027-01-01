@@ -57,7 +57,7 @@ function useMyProfile() {
 
 function Section({ id, title, aside, children }: { id: string; title: string; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-heading`} data-card="" className="min-w-0 scroll-mt-24 rounded-3xl border border-border bg-card p-5 sm:p-6">
+    <section id={id} aria-labelledby={`${id}-heading`} data-card="" className="min-w-0 scroll-mt-24 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <CardHead id={`${id}-heading`} title={title} action={aside} className="mb-4" />
       {children}
     </section>

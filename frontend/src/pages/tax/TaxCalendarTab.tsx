@@ -71,7 +71,7 @@ export default function TaxCalendarTab() {
         </Button>
       }
     >
-      <section data-card="" aria-labelledby="tax-calendar" className="rounded-3xl border border-border bg-card p-5 sm:p-6">
+      <section data-card="" aria-labelledby="tax-calendar" className="rounded-2xl border border-border bg-card p-5 sm:p-6">
         <CardHead id="tax-calendar" title="Tax calendar" sub={`${fyShortLabel(fy)} and filing for ${assessmentYear(fy)}`} />
         <ol aria-label={`Tax deadlines for ${fyShortLabel(fy)}`} className="mt-4 space-y-2">
           {deadlines.map((row) => {

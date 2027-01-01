@@ -112,9 +112,9 @@ export default function InsightsTab() {
   return (
     <TaxFrame subtitle="Tax Centre · Insights" title="Tax Centre">
       {loading && insights.length === 0 ? (
-        <div data-card="" className="rounded-3xl border border-border bg-card p-7 text-sm text-muted-foreground" aria-busy="true">Analyzing this year's figures…</div>
+        <div data-card="" className="rounded-2xl border border-border bg-card p-7 text-sm text-muted-foreground" aria-busy="true">Analyzing this year's figures…</div>
       ) : insights.length === 0 ? (
-        <div data-card="" className="rounded-3xl border border-border bg-card">
+        <div data-card="" className="rounded-2xl border border-border bg-card">
           <EmptyState
             icon={Lightbulb}
             title="Nothing to flag yet"
@@ -127,7 +127,7 @@ export default function InsightsTab() {
             const Icon = ICONS[ins.icon];
             const tone = TONES[ins.tone];
             return (
-              <li key={ins.id} data-card="" className="flex min-w-0 flex-col rounded-3xl border border-border bg-card p-5 sm:p-6">
+              <li key={ins.id} data-card="" className="flex min-w-0 flex-col rounded-2xl border border-border bg-card p-5 sm:p-6">
                 <div className="flex items-center gap-3">
                   <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', tone.tile)}>
                     <Icon className="h-[18px] w-[18px]" aria-hidden="true" />

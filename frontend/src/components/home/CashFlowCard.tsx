@@ -91,7 +91,9 @@ export function CashFlowCard({ months, totalIn, totalOut, sub, loading, isError,
       </dl>
 
       {loading ? (
-        <div className="flex h-[196px] items-center justify-center"><div className="animate-pulse text-muted-foreground">Loading chart...</div></div>
+        <div className="flex h-[196px] items-center justify-center" aria-busy="true">
+          <p className="text-sm text-muted-foreground">Loading chart…</p>
+        </div>
       ) : isError ? (
         <CardError message="Unable to load cash flow." onRetry={onRetry} className="mt-6" />
       ) : months.length === 0 ? (

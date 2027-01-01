@@ -99,7 +99,7 @@ export default function RemindersPage() {
           />
 
           {groups.length === 0 ? (
-            <div className="rounded-3xl border border-border bg-card py-10 text-center">
+            <div className="rounded-2xl border border-border bg-card py-10 text-center">
               <p className="font-medium">No matching reminders.</p>
               <Button variant="outline" className="mt-3" onClick={() => setKind('all')}>Show all</Button>
             </div>

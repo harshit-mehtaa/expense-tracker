@@ -161,7 +161,7 @@ export function NomineesTab() {
       </p>
 
       {data.lines.length === 0 ? (
-        <div data-card="" className="rounded-3xl border border-border bg-card p-10 text-center">
+        <div data-card="" className="rounded-2xl border border-border bg-card p-10 text-center">
           <p className="font-medium">Nothing here takes a nominee yet.</p>
           <p className="mt-1 text-sm text-muted-foreground">
             Bank accounts, deposits, investments, life cover, property and vehicles are listed here once they are added.
@@ -230,7 +230,7 @@ function SectionTable({ title, lines, onEdit }: { title: string; lines: NomineeL
   const titleId = useId();
   const { hidden } = useHideAmounts();
   return (
-    <section data-card="" aria-labelledby={titleId} className="min-w-0 rounded-3xl border border-border bg-card p-5 sm:p-6">
+    <section data-card="" aria-labelledby={titleId} className="min-w-0 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <h2 id={titleId} className="card-title">
         {title} <span className="ml-1 text-muted-foreground">{lines.length}</span>
       </h2>
@@ -295,7 +295,7 @@ function FixFirst({ lines, onEdit }: { lines: NomineeLine[]; onEdit: (l: Nominee
     .sort((a, b) => worth(b) - worth(a));
   if (due.length === 0) return null;
   return (
-    <section data-card="" aria-labelledby={titleId} className="rounded-3xl border border-border bg-card p-5 sm:p-6">
+    <section data-card="" aria-labelledby={titleId} className="rounded-2xl border border-border bg-card p-5 sm:p-6">
       <h2 id={titleId} className="card-title">Fix these first</h2>
       <ul className="mt-3 space-y-4">
         {due.map((l) => (
@@ -322,7 +322,7 @@ function FixFirst({ lines, onEdit }: { lines: NomineeLine[]; onEdit: (l: Nominee
 function Wills({ wills, onEdit }: { wills: WillEntry[]; onEdit: (w: WillEntry) => void }) {
   const titleId = useId();
   return (
-    <section data-card="" aria-labelledby={titleId} className="rounded-3xl border border-border bg-card p-5 sm:p-6">
+    <section data-card="" aria-labelledby={titleId} className="rounded-2xl border border-border bg-card p-5 sm:p-6">
       <h2 id={titleId} className="card-title">Wills</h2>
       <ul className="mt-3 space-y-3">
         {wills.map((w) => (

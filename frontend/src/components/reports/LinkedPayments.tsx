@@ -77,7 +77,7 @@ export function LinkedPayments({ fy, fyLabel, targetUserId, viewUserId }: {
         <div className="mt-4 space-y-5">
           {groups.map((group) => (
             <section key={group.kind} aria-label={LINK_KINDS[group.kind].heading}>
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <h3 className="text-[13px] font-semibold text-muted-foreground">
                 {LINK_KINDS[group.kind].heading}
               </h3>
               <ul className="mt-1.5 divide-y divide-border">

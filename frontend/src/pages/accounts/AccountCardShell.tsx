@@ -23,7 +23,7 @@ export function AccountCardShell({ icon: Icon, tone, name, sub, owner, menu, fig
   children?: ReactNode;
 }) {
   return (
-    <article aria-label={name} data-card="" className={cn('flex min-w-0 flex-col gap-4 rounded-3xl border border-border bg-card p-[22px]', closed && 'opacity-60')}>
+    <article aria-label={name} data-card="" className={cn('flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-card p-[22px]', closed && 'opacity-60')}>
       <div className="flex items-center gap-3">
         <span data-type-tile="" aria-hidden="true" className={cn('flex h-10 w-10 flex-none items-center justify-center rounded-xl', tone)}>
           <Icon className="h-5 w-5" strokeWidth={1.8} />

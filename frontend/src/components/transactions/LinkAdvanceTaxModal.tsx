@@ -81,7 +81,7 @@ export function LinkAdvanceTaxModal({
           role="dialog"
           aria-modal="true"
           aria-label={isEditing ? 'Change advance tax financial year' : 'Mark as advance tax'}
-          className="bg-card rounded-3xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4"
+          className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4"
         >
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold">{isEditing ? 'Change Advance Tax FY' : 'Mark as Advance Tax'}</h2>

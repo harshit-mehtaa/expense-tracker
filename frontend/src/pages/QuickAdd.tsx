@@ -182,7 +182,7 @@ export default function QuickAddPage() {
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
-          <h1 className="flex-1 text-center font-display text-lg font-bold">New entry</h1>
+          <h1 className="flex-1 text-center font-display text-lg font-semibold">New entry</h1>
           <ThemeToggle />
           <label className="relative flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold focus-within:ring-2 focus-within:ring-ring">
             <CalendarDays className="h-4 w-4" aria-hidden="true" />
@@ -216,7 +216,7 @@ export default function QuickAddPage() {
           <p
             data-testid="quick-amount"
             className={cn(
-              'font-display text-[56px] font-bold leading-none tracking-[-0.03em] tabular-nums',
+              'font-display text-[56px] font-semibold leading-none tracking-[-0.02em] tabular-nums',
               !amount ? 'text-muted-foreground/60' : type === 'INCOME' ? 'text-success-ink' : 'text-foreground',
             )}
           >

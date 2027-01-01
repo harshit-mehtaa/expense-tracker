@@ -23,7 +23,7 @@ export function HideAmountsToggle({ className }: { className?: string }) {
       onClick={toggle}
       className={cn(hidden && 'border-primary/40 bg-primary/10 text-primary-text hover:bg-primary/15 hover:text-primary-text', className)}
     >
-      <Icon className="h-[19px] w-[19px]" strokeWidth={1.8} aria-hidden="true" />
+      <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
     </IconButton>
   );
 }

@@ -213,7 +213,7 @@ function ScheduleCard({ id, title, aside, onEdit, editLabel, footnote, children 
   children: ReactNode;
 }) {
   return (
-    <section id={`itr2-${id}`} data-card="" aria-labelledby={`itr2-${id}-title`} className="min-w-0 scroll-mt-6 rounded-3xl border border-border bg-card p-5 sm:p-7">
+    <section id={`itr2-${id}`} data-card="" aria-labelledby={`itr2-${id}-title`} className="min-w-0 scroll-mt-6 rounded-2xl border border-border bg-card p-5 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={`itr2-${id}-title`} className="card-title">{title}</h2>
         <div className="flex items-center gap-3 text-sm text-muted-foreground">

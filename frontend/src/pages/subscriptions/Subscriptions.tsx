@@ -366,7 +366,7 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
       {trials.filter((t) => t.trialEndDate).sort((a, b) => a.trialEndDate!.localeCompare(b.trialEndDate!)).map((t) => {
         const freq = t.recurringRule?.frequency;
         return (
-          <div key={t.id} role="note" className="flex flex-col gap-3 rounded-[20px] border border-caution/50 bg-caution/10 p-4 sm:flex-row sm:items-center">
+          <div key={t.id} role="note" className="flex flex-col gap-3 rounded-2xl border border-caution/50 bg-caution/10 p-4 sm:flex-row sm:items-center">
             <AlertTriangle className="h-5 w-5 shrink-0 text-caution-ink" aria-hidden="true" />
             <p className="flex-1 text-[14px]">
               <span className="font-semibold">{t.name}</span>'s free trial ends {shortDate(t.trialEndDate)}.
@@ -379,7 +379,7 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
         );
       })}
       {cancelledThisYear.length > 0 && (
-        <div role="note" className="flex items-center gap-3 rounded-[20px] border border-success/40 bg-success/10 p-4">
+        <div role="note" className="flex items-center gap-3 rounded-2xl border border-success/40 bg-success/10 p-4">
           <CheckCircle2 className="h-5 w-5 shrink-0 text-success-ink" aria-hidden="true" />
           <p className="flex-1 text-[14px]">
             Cancelled this year: <span className="font-semibold">{cancelledThisYear.map((c) => c.name).join(', ')}</span>, saving{' '}

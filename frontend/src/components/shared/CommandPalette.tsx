@@ -66,7 +66,7 @@ export function CommandPalette({ open, onClose }: Props) {
         className="fixed inset-0 bg-black/45 backdrop-blur-[2px] z-50 flex items-start justify-center pt-20 px-4"
         onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       >
-        <div role="dialog" aria-modal="true" aria-label="Search and quick add" className="w-full max-w-lg rounded-3xl border border-border bg-card shadow-popover overflow-hidden">
+        <div role="dialog" aria-modal="true" aria-label="Search and quick add" className="w-full max-w-lg rounded-2xl border border-border bg-card shadow-popover overflow-hidden">
           {/* Search input */}
           <div className="flex items-center gap-3 px-4 py-3 border-b border-border">
             <Search className="h-4 w-4 text-muted-foreground shrink-0" />

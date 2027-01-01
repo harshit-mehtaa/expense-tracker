@@ -90,7 +90,7 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={titleId}
         className={cn(
-          'relative flex max-h-[94vh] w-full animate-pop flex-col overflow-hidden rounded-t-3xl border border-border bg-card shadow-dialog sm:max-h-[90vh] sm:rounded-3xl',
+          'relative flex max-h-[94vh] w-full animate-pop flex-col overflow-hidden rounded-t-2xl border border-border bg-card shadow-dialog sm:max-h-[90vh] sm:rounded-2xl',
           WIDTH[size],
           className,
         )}
