@@ -87,15 +87,15 @@ export function BurnDown({ month, budget, daily, today, inProgress }: {
           <span className="absolute left-1 -translate-y-full pb-0.5 text-[11.5px] font-semibold text-danger-ink" style={{ top: pctY(budget) }} aria-hidden="true">
             Budget {rupees(budget)}
           </span>
-          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
+          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="chart-reveal-x absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
             <line x1={0} y1={yv(0)} x2={x(days)} y2={yv(budget)} stroke="hsl(var(--muted-foreground) / 0.55)" strokeWidth="1.75" strokeDasharray="5 5" vectorEffect="non-scaling-stroke" />
-            <polygon points={`0,${H} ${line} ${x(today)},${H}`} fill="hsl(var(--warning) / 0.12)" />
+            <polygon points={`0,${H} ${line} ${x(today)},${H}`} fill="hsl(var(--warning) / 0.12)" className="chart-area-fade" />
             {inProgress && (
               <line x1={x(today)} y1={yv(spent)} x2={x(days)} y2={yv(projected)} stroke="hsl(var(--warning))" strokeWidth="2" strokeDasharray="6 5" vectorEffect="non-scaling-stroke" />
             )}
             <polyline points={line} fill="none" stroke="hsl(var(--warning))" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
           </svg>
-          <span className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-warning ring-[3px] ring-card" style={{ left: pctX(today), top: pctY(spent) }} aria-hidden="true" />
+          <span className={`${inProgress ? 'chart-beacon ' : ''}absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-warning ring-[3px] ring-card`} style={{ left: pctX(today), top: pctY(spent) }} aria-hidden="true" />
           <span
             className={`absolute -translate-y-[calc(100%_+_10px)] whitespace-nowrap rounded-md bg-card px-1.5 text-[12px] font-semibold ${today > days * 0.8 ? '-translate-x-full' : '-translate-x-1/2'}`}
             style={{ left: pctX(today), top: pctY(spent) }}

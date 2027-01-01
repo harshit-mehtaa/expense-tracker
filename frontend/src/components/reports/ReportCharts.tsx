@@ -1,9 +1,18 @@
+import { useMemo } from 'react';
 import {
   ComposedChart, Bar, Line, AreaChart, Area, LineChart,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   type TooltipProps,
 } from 'recharts';
-import { CHART_PALETTE, CustomTooltip, AXIS_STYLE, GRID_STYLE } from '@/lib/chartUtils';
+import {
+  CHART_PALETTE,
+  CHART_ANIMATION,
+  shouldAnimateCharts,
+  chartDelay,
+  CustomTooltip,
+  AXIS_STYLE,
+  GRID_STYLE,
+} from '@/lib/chartUtils';
 import { formatINRShort } from '@/lib/indianFormat';
 import { FY_MONTHS, savingsRate, type CategorySeries } from '@/lib/reportMaths';
 import { compactRupees } from '@/components/investments/parts';
@@ -38,12 +47,16 @@ export function MoneyInOutChart({ months, partialLast, summary, showSaved = true
   partialLast: boolean;
   summary: string;
 }) {
-  const data = months.map((m, i) => ({
-    label: partialLast && i === months.length - 1 ? `${m.month}*` : m.month,
-    income: m.income,
-    expense: m.expense,
-    saved: m.income > 0 ? Math.max(-100, ((m.income - m.expense) / m.income) * 100) : null,
-  }));
+  const data = useMemo(
+    () => months.map((m, i) => ({
+      label: partialLast && i === months.length - 1 ? `${m.month}*` : m.month,
+      income: m.income,
+      expense: m.expense,
+      saved: m.income > 0 ? Math.max(-100, ((m.income - m.expense) / m.income) * 100) : null,
+    })),
+    [months, partialLast],
+  );
+  const animate = shouldAnimateCharts();
   return (
     <div role="img" aria-label={summary} className="min-w-0 overflow-hidden">
       <ResponsiveContainer width="100%" height={height}>
@@ -53,11 +66,11 @@ export function MoneyInOutChart({ months, partialLast, summary, showSaved = true
           <YAxis yAxisId="money" tickFormatter={(v) => formatINRShort(Number(v)).replace('.00', '')} width={64} {...AXIS_STYLE} />
           {showSaved && <YAxis yAxisId="pct" orientation="right" domain={[0, 100]} allowDataOverflow tickFormatter={pctFormatter} width={44} {...AXIS_STYLE} />}
           <Tooltip content={<MoneyTooltip />} />
-          <Bar yAxisId="money" dataKey="income" name="Money in" fill={CHART_PALETTE.income} radius={[4, 4, 0, 0]} maxBarSize={30} />
-          <Bar yAxisId="money" dataKey="expense" name="Money out" fill={CHART_PALETTE.expense} radius={[4, 4, 0, 0]} maxBarSize={30} />
+          <Bar yAxisId="money" dataKey="income" name="Money in" fill={CHART_PALETTE.income} radius={[4, 4, 0, 0]} maxBarSize={30} isAnimationActive={animate} {...CHART_ANIMATION} />
+          <Bar yAxisId="money" dataKey="expense" name="Money out" fill={CHART_PALETTE.expense} radius={[4, 4, 0, 0]} maxBarSize={30} isAnimationActive={animate} {...CHART_ANIMATION} />
           {showSaved && (
             <Line yAxisId="pct" dataKey="saved" name="Saved, % of income" stroke={CHART_PALETTE.net} strokeWidth={2.5}
-              dot={{ r: 4, strokeWidth: 2, fill: 'hsl(var(--card))' }} connectNulls={false} isAnimationActive={false} />
+              dot={{ r: 4, strokeWidth: 2, fill: 'hsl(var(--card))' }} connectNulls={false} isAnimationActive={animate} {...CHART_ANIMATION} />
           )}
         </ComposedChart>
       </ResponsiveContainer>
@@ -87,6 +100,7 @@ function MoneyTooltip({ active, payload, label }: TooltipProps<number, string>) 
 
 /** NET WORTH: the monthly snapshots inside the FY, as a soft area under a line. */
 export function NetWorthLine({ points, summary }: { points: Array<{ label: string; value: number }>; summary: string }) {
+  const animate = shouldAnimateCharts();
   return (
     <div role="img" aria-label={summary} className="min-w-0 overflow-hidden">
       <ResponsiveContainer width="100%" height={180}>
@@ -96,7 +110,7 @@ export function NetWorthLine({ points, summary }: { points: Array<{ label: strin
           <YAxis domain={['auto', 'auto']} tickFormatter={(v) => formatINRShort(Number(v))} width={72} {...AXIS_STYLE} />
           <Tooltip content={<CustomTooltip formatter={(v) => formatINRShort(Number(v))} />} />
           <Area type="monotone" dataKey="value" name="Net worth" stroke={CHART_PALETTE.net} strokeWidth={2.5}
-            fill={CHART_PALETTE.net} fillOpacity={0.1} isAnimationActive={false} />
+            fill={CHART_PALETTE.net} fillOpacity={0.1} isAnimationActive={animate} {...CHART_ANIMATION} />
         </AreaChart>
       </ResponsiveContainer>
     </div>
@@ -105,7 +119,11 @@ export function NetWorthLine({ points, summary }: { points: Array<{ label: strin
 
 /** SPENDING VS BUDGET: cumulative spending as a solid line, the budget's pace dashed. */
 export function BudgetRunningChart({ spent, pace, summary }: { spent: number[]; pace: number[]; summary: string }) {
-  const data = spent.map((s, i) => ({ label: FY_MONTHS[i], spent: s, pace: pace[i] }));
+  const data = useMemo(
+    () => spent.map((s, i) => ({ label: FY_MONTHS[i], spent: s, pace: pace[i] })),
+    [spent, pace],
+  );
+  const animate = shouldAnimateCharts();
   return (
     <div role="img" aria-label={summary} className="min-w-0 overflow-hidden">
       <ResponsiveContainer width="100%" height={220}>
@@ -114,8 +132,8 @@ export function BudgetRunningChart({ spent, pace, summary }: { spent: number[]; 
           <XAxis dataKey="label" {...AXIS_STYLE} />
           <YAxis tickFormatter={(v) => formatINRShort(Number(v)).replace('.00', '')} width={64} {...AXIS_STYLE} />
           <Tooltip content={<CustomTooltip formatter={(v) => formatINRShort(Number(v))} />} />
-          <Line dataKey="pace" name="Budget pace" stroke="hsl(var(--muted-foreground))" strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
-          <Line dataKey="spent" name="Spent" stroke={CHART_PALETTE.expense} strokeWidth={2.5} dot={false} isAnimationActive={false} />
+          <Line dataKey="pace" name="Budget pace" stroke="hsl(var(--muted-foreground))" strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={animate} {...CHART_ANIMATION} />
+          <Line dataKey="spent" name="Spent" stroke={CHART_PALETTE.expense} strokeWidth={2.5} dot={false} isAnimationActive={animate} {...CHART_ANIMATION} />
         </LineChart>
       </ResponsiveContainer>
     </div>
@@ -144,11 +162,11 @@ export function CategoryBars({ series }: { series: CategorySeries[] }) {
   const max = Math.max(...series.map((s) => s.total), 1);
   return (
     <ul className="space-y-2.5">
-      {series.map((s) => (
+      {series.map((s, i) => (
         <li key={s.id} className="grid grid-cols-[minmax(0,140px)_1fr_84px] items-center gap-3 text-[13.5px]">
           <span className="truncate" title={s.name}>{s.name}</span>
           <div aria-hidden="true" className="h-3 overflow-hidden rounded-full bg-track">
-            <div className="h-full rounded-full" style={{ width: `${Math.max((s.total / max) * 100, 1)}%`, backgroundColor: s.color }} />
+            <div className="chart-bar-x h-full rounded-full transition-[width] duration-300 ease-out" style={{ ...chartDelay(i, 40), width: `${Math.max((s.total / max) * 100, 1)}%`, backgroundColor: s.color }} />
           </div>
           <span className="text-right font-semibold tabular-nums">{compactRupees(s.total)}</span>
         </li>
@@ -175,8 +193,8 @@ export function SavingsRateBars({ months, partialLast }: { months: MoneyMonth[];
               <span className={cn('mb-1 text-[11.5px] font-semibold tabular-nums', r !== null && r < 0 && 'text-danger-ink', r === null && 'text-muted-foreground')}>{label(r)}</span>
               <div
                 aria-hidden="true"
-                className={cn('w-full max-w-[34px] rounded-t-[6px] bg-success', last && 'opacity-55')}
-                style={{ height: `${r !== null && r > 0 ? Math.min(r, 100) : 0}%` }}
+                className={cn('chart-bar-y w-full max-w-[34px] rounded-t-[6px] bg-success transition-[height] duration-300 ease-out', last && 'opacity-55')}
+                style={{ ...chartDelay(i, 40), height: `${r !== null && r > 0 ? Math.min(r, 100) : 0}%` }}
               />
             </li>
           );

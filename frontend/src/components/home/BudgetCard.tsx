@@ -1,7 +1,9 @@
+import type { CSSProperties } from 'react';
 import { AlertTriangle, Check } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Pill } from '@/components/shared/Pill';
 import type { BudgetActualItem } from '@/hooks/useBudgetsVsActuals';
+import { chartDelay } from '@/lib/chartUtils';
 import { monthName } from '@/lib/homeMetrics';
 import { firstName } from '@/lib/memberAvatar';
 import { cn } from '@/lib/utils';
@@ -85,8 +87,9 @@ function Ring({ spent, budget, pace }: { spent: number; budget: number; pace: nu
       <circle cx="70" cy="70" r={r} fill="none" strokeWidth="14" className="stroke-track" />
       <circle
         cx="70" cy="70" r={r} fill="none" strokeWidth="14" strokeLinecap="round"
-        className={over ? 'stroke-danger' : 'stroke-warning'}
+        className={cn('chart-ring-sweep transition-[stroke-dasharray] duration-500 ease-out', over ? 'stroke-danger' : 'stroke-warning')}
         strokeDasharray={`${frac * c} ${c}`} transform="rotate(-90 70 70)"
+        style={{ '--ring-sweep': `${frac * c}` } as CSSProperties}
       />
       <line x1={p1[0]} y1={p1[1]} x2={p2[0]} y2={p2[1]} strokeWidth="2.5" strokeLinecap="round" className="stroke-foreground" data-testid="pace-tick" />
     </svg>
@@ -151,7 +154,7 @@ export function BudgetCard({
 
       {top.length > 0 && (
         <ul className="mt-5 space-y-3.5" aria-label="Biggest envelopes this month">
-          {top.map((e) => {
+          {top.map((e, i) => {
             const f = e.budget > 0 ? e.spent / e.budget : 0;
             return (
               <li key={e.key}>
@@ -161,8 +164,8 @@ export function BudgetCard({
                 </div>
                 <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-track">
                   <div
-                    className={cn('h-full rounded-full', f > 1 ? 'bg-danger' : !e.color && 'bg-primary')}
-                    style={{ width: `${Math.min(Math.max(f, 0), 1) * 100}%`, ...(f <= 1 && e.color ? { backgroundColor: e.color } : {}) }}
+                    className={cn('chart-bar-x h-full rounded-full transition-[width] duration-500 ease-out', f > 1 ? 'bg-danger' : !e.color && 'bg-primary')}
+                    style={{ ...chartDelay(i, 60), width: `${Math.min(Math.max(f, 0), 1) * 100}%`, ...(f <= 1 && e.color ? { backgroundColor: e.color } : {}) }}
                   />
                 </div>
               </li>
@@ -174,10 +177,12 @@ export function BudgetCard({
       {spentBy && spentByTotal > 0 && (
         <div className="mt-5">
           <p className="text-[12.5px] text-muted-foreground">Budgeted spending by</p>
-          <div className="mt-2 flex h-2 w-full gap-[2px] overflow-hidden rounded-full" aria-hidden="true">
-            {spentBy.map((p) => (
-              <div key={p.id} className="h-full" style={{ width: `${(p.amount / spentByTotal) * 100}%`, backgroundColor: p.color }} />
-            ))}
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full" aria-hidden="true">
+            <div className="chart-bar-x flex h-full w-full gap-[2px]">
+              {spentBy.map((p) => (
+                <div key={p.id} className="h-full" style={{ width: `${(p.amount / spentByTotal) * 100}%`, backgroundColor: p.color }} />
+              ))}
+            </div>
           </div>
           <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px]">
             {spentBy.map((p) => (

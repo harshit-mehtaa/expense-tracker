@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { Card, CardHead } from '@/components/ui/card';
 import { compactRupees } from '@/components/investments/parts';
+import { chartDelay } from '@/lib/chartUtils';
 import { formatINRWhole } from '@/lib/indianFormat';
 import { fyShort, splitByFY, type AmortisationStep } from '@/lib/loanMaths';
 
@@ -61,10 +62,14 @@ export function InterestByYear({ loanName, homeLoan, base, after, dates, prepaym
           <div className="-mx-5 mt-5 overflow-x-auto px-5 sm:-mx-6 sm:px-6" aria-hidden="true">
             <div style={{ minWidth: n * 16 }}>
               <div className="flex h-[200px] items-end gap-1.5">
-                {baseYears.map((b) => {
+                {baseYears.map((b, i) => {
                   const y = shown.find((s) => s.fy === b.fy);
                   return (
-                    <div key={b.fy} className="relative flex h-full flex-1 flex-col justify-end">
+                    <div
+                      key={b.fy}
+                      className="chart-bar-y relative flex h-full flex-1 flex-col justify-end"
+                      style={chartDelay(i, 25, 380)}
+                    >
                       {after && (
                         <div
                           className="absolute inset-x-0 bottom-0 rounded-t-[4px] border border-dashed border-muted-foreground/40 bg-track/60"
@@ -73,8 +78,8 @@ export function InterestByYear({ loanName, homeLoan, base, after, dates, prepaym
                       )}
                       {y ? (
                         <>
-                          <div className="relative rounded-t-[4px] bg-warning" style={{ height: `${(y.interest / max) * 100}%` }} />
-                          <div className="relative bg-primary" style={{ height: `${(y.principal / max) * 100}%` }} />
+                          <div className="relative rounded-t-[4px] bg-warning transition-[height] duration-300 ease-out motion-reduce:transition-none" style={{ height: `${(y.interest / max) * 100}%` }} />
+                          <div className="relative bg-primary transition-[height] duration-300 ease-out motion-reduce:transition-none" style={{ height: `${(y.principal / max) * 100}%` }} />
                         </>
                       ) : (
                         labelEvery === 1 && <span className="relative mb-2 text-center text-[11px] font-semibold text-success-ink">Free</span>

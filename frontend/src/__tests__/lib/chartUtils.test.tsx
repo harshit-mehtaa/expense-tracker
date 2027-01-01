@@ -7,10 +7,13 @@
  * different fields depending on the series type, so a chart that renders correctly
  * as an Area can lose its legend swatch as a Line if only one side is covered.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, renderHook, screen } from '@testing-library/react';
 import {
   CHART_PALETTE,
+  CHART_ANIMATION,
+  shouldAnimateCharts,
+  chartDelay,
   useChartGradients,
   ChartGradDefs,
   CustomTooltip,
@@ -226,5 +229,48 @@ describe('shared chart styles', () => {
     expect(GRID_STYLE.strokeDasharray).toBe('4 4');
     expect(GRID_STYLE.vertical).toBe(false);
     expect(GRID_STYLE.stroke).toBe('hsl(var(--border))');
+  });
+});
+
+describe('chart animation helpers', () => {
+  it('exposes snappy CHART_ANIMATION timing and capped chartDelay CSS variables', () => {
+    expect(CHART_ANIMATION).toEqual({ animationDuration: 720, animationEasing: 'ease-out' });
+    expect(chartDelay(-2)).toEqual({ '--chart-delay': '0ms' });
+    expect(chartDelay(0)).toEqual({ '--chart-delay': '0ms' });
+    expect(chartDelay(3)).toEqual({ '--chart-delay': '135ms' });
+    expect(chartDelay(20, 40, 300)).toEqual({ '--chart-delay': '300ms' });
+  });
+
+  it('disables Recharts animations under jsdom, SSR, and prefers-reduced-motion, and enables in normal browsers', () => {
+    // Default jsdom environment -> false
+    expect(shouldAnimateCharts()).toBe(false);
+
+    // Real browser UA without reduced-motion -> true
+    const uaSpy = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 Chrome/130');
+    const mmSpy = vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList);
+    try {
+      expect(shouldAnimateCharts()).toBe(true);
+
+      // Browser UA with prefers-reduced-motion -> false
+      mmSpy.mockReturnValue({ matches: true } as MediaQueryList);
+      expect(shouldAnimateCharts()).toBe(false);
+
+      // Browser UA without matchMedia -> falls back safely to true
+      const origMm = window.matchMedia;
+      Object.defineProperty(window, 'matchMedia', { value: undefined, configurable: true, writable: true });
+      expect(shouldAnimateCharts()).toBe(true);
+      Object.defineProperty(window, 'matchMedia', { value: origMm, configurable: true, writable: true });
+    } finally {
+      uaSpy.mockRestore();
+      mmSpy.mockRestore();
+    }
+
+    // SSR (window undefined) -> false
+    vi.stubGlobal('window', undefined);
+    try {
+      expect(shouldAnimateCharts()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

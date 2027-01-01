@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useMemo, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { INRDisplay } from '@/components/shared/INRDisplay';
@@ -6,7 +6,7 @@ import { loansApi, type Loan, type AmortizationRow } from '@/api/loans';
 import { formatINRShort } from '@/lib/indianFormat';
 import { formatDate } from '@/lib/dateFormat';
 import { monthYear } from '@/lib/loanMaths';
-import { CHART_PALETTE, AXIS_STYLE, GRID_STYLE, CustomTooltip } from '@/lib/chartUtils';
+import { CHART_PALETTE, CHART_ANIMATION, shouldAnimateCharts, AXIS_STYLE, GRID_STYLE, CustomTooltip } from '@/lib/chartUtils';
 import { Dialog } from '@/components/shared/Dialog';
 import { RATE_CHANGE_REASONS, loanTitle, localDay } from './loanDisplay';
 
@@ -31,7 +31,10 @@ export function ScheduleDialog({ loan, schedule, dates, totalInterest, onClose }
     queryKey: ['loan-rate-changes', loan.id],
     queryFn: () => loansApi.getRateChanges(loan.id),
   });
-  const chart = schedule.map((row, i) => ({ label: dates[i] ? monthYear(dates[i]) : '', balance: Number(row.closingBalance) }));
+  const chart = useMemo(
+    () => schedule.map((row, i) => ({ label: dates[i] ? monthYear(dates[i]) : '', balance: Number(row.closingBalance) })),
+    [schedule, dates],
+  );
   const totalEmi = schedule.reduce((s, r) => s + Number(r.emi), 0);
 
   const details: Array<[string, ReactNode]> = [];
@@ -153,7 +156,7 @@ export function ScheduleDialog({ loan, schedule, dates, totalInterest, onClose }
               <XAxis dataKey="label" {...AXIS_STYLE} interval={Math.max(1, Math.floor(chart.length / 6) - 1)} />
               <YAxis {...AXIS_STYLE} tickFormatter={formatINRShort} width={56} />
               <Tooltip content={<CustomTooltip formatter={(v) => formatINRShort(Number(v))} />} />
-              <Area type="monotone" dataKey="balance" name="Balance" stroke={CHART_PALETTE.net} fill={`url(#${gradientId})`} strokeWidth={2} dot={false} />
+              <Area type="monotone" dataKey="balance" name="Balance" stroke={CHART_PALETTE.net} fill={`url(#${gradientId})`} strokeWidth={2} dot={false} isAnimationActive={shouldAnimateCharts()} {...CHART_ANIMATION} />
             </AreaChart>
           </ResponsiveContainer>
         </div>

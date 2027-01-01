@@ -153,10 +153,14 @@ export function Meter({ value, max, className, fill = 'bg-primary', segments }: 
 }) {
   const pct = (v: number) => (max > 0 ? Math.min(Math.max(v / max, 0), 1) * 100 : 0);
   return (
-    <div aria-hidden="true" className={cn('flex h-2 w-full overflow-hidden rounded-full bg-track', className)}>
-      {segments && segments.length > 0
-        ? segments.map((s, i) => <div key={i} className={cn('h-full', s.className)} style={{ width: `${pct(s.value)}%` }} />)
-        : <div className={cn('h-full rounded-full', fill)} style={{ width: `${pct(value)}%` }} />}
+    <div aria-hidden="true" className={cn('h-2 w-full overflow-hidden rounded-full bg-track', className)}>
+      {segments && segments.length > 0 ? (
+        <div className="chart-bar-x flex h-full w-full">
+          {segments.map((s, i) => <div key={i} className={cn('h-full transition-[width] duration-500 ease-out motion-reduce:transition-none', s.className)} style={{ width: `${pct(s.value)}%` }} />)}
+        </div>
+      ) : (
+        <div className={cn('chart-bar-x h-full rounded-full transition-[width] duration-500 ease-out motion-reduce:transition-none', fill)} style={{ width: `${pct(value)}%` }} />
+      )}
     </div>
   );
 }

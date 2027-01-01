@@ -253,9 +253,93 @@
     content: " *";
     @apply text-destructive;
   }
+
+  /* ── Chart & data-motion primitives ─────────────────────────────────────────
+     Exponential ease-out, backwards fill only (never `forwards` on opacity so hover
+     dimming like `opacity-30` and partial-month `opacity-55` stay intact). */
+  @keyframes chart-reveal-x {
+    from { clip-path: inset(-12px 100% -12px -12px); }
+    to   { clip-path: inset(-12px -12px -12px -12px); }
+  }
+  @keyframes chart-area-fade {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+  @keyframes chart-bar-y {
+    from { transform: scaleY(0); }
+    to   { transform: scaleY(1); }
+  }
+  @keyframes chart-bar-x {
+    from { transform: scaleX(0); }
+    to   { transform: scaleX(1); }
+  }
+  @keyframes chart-ring-sweep {
+    from { stroke-dashoffset: var(--ring-sweep, 360); }
+    to   { stroke-dashoffset: 0; }
+  }
+  @keyframes chart-donut-sweep {
+    from { stroke-dasharray: 0 var(--donut-c, 500); }
+  }
+  @keyframes chart-beacon-pulse {
+    0%   { transform: scale(1); opacity: 0.55; }
+    70%  { transform: scale(2.4); opacity: 0; }
+    100% { transform: scale(2.4); opacity: 0; }
+  }
+
+  .chart-reveal-x {
+    animation: chart-reveal-x 820ms cubic-bezier(0.16, 1, 0.3, 1) var(--chart-delay, 0ms) backwards;
+  }
+  .chart-area-fade {
+    animation: chart-area-fade 720ms cubic-bezier(0.16, 1, 0.3, 1) 140ms backwards;
+  }
+  .chart-bar-y {
+    transform-origin: bottom center;
+    animation: chart-bar-y 620ms cubic-bezier(0.16, 1, 0.3, 1) var(--chart-delay, 0ms) backwards;
+  }
+  .chart-bar-x {
+    transform-origin: left center;
+    animation: chart-bar-x 620ms cubic-bezier(0.16, 1, 0.3, 1) var(--chart-delay, 0ms) backwards;
+  }
+  .chart-ring-sweep {
+    animation: chart-ring-sweep 780ms cubic-bezier(0.16, 1, 0.3, 1) var(--chart-delay, 0ms) backwards;
+  }
+  .chart-donut-sweep {
+    animation: chart-donut-sweep 760ms cubic-bezier(0.16, 1, 0.3, 1) var(--chart-delay, 0ms) backwards;
+  }
+  .chart-beacon::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    background: inherit;
+    pointer-events: none;
+    animation: chart-beacon-pulse 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chart-reveal-x,
+    .chart-area-fade,
+    .chart-bar-y,
+    .chart-bar-x,
+    .chart-ring-sweep,
+    .chart-donut-sweep,
+    .chart-beacon::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
 }
 
 @media print {
+  .chart-reveal-x,
+  .chart-area-fade,
+  .chart-bar-y,
+  .chart-bar-x,
+  .chart-ring-sweep,
+  .chart-donut-sweep,
+  .chart-beacon::after {
+    animation: none !important;
+  }
   /* The page header prints as a plain title (PageHeader hides its controls); every other
      header, nav and aside is app chrome. */
   nav, aside, header:not([data-page-header]), footer {

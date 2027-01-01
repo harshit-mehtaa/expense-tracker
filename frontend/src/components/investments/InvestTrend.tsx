@@ -89,8 +89,8 @@ export function InvestTrend({ points }: { points: InvestedTrendPoint[] }) {
           {ticks.map((t) => (
             <div key={t} className={`absolute inset-x-0 border-t ${t ? 'border-dashed border-border' : 'border-border'}`} style={{ bottom: `${(t / top) * 100}%` }} />
           ))}
-          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
-            {band && <polygon points={band} fill="hsl(var(--primary) / 0.10)" />}
+          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="chart-reveal-x absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
+            {band && <polygon points={band} fill="hsl(var(--primary) / 0.10)" className="chart-area-fade" />}
             <polyline points={investedLine} fill="none" stroke="hsl(var(--slate))" strokeWidth="2" strokeDasharray="6 5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
             {valued.length >= 2 && (
               <polyline points={currentLine} fill="none" stroke="hsl(var(--primary))" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
@@ -98,7 +98,7 @@ export function InvestTrend({ points }: { points: InvestedTrendPoint[] }) {
           </svg>
           {last.current !== null && (
             <span
-              className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-[3px] ring-card"
+              className="chart-beacon absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-[3px] ring-card"
               style={{ left: '100%', top: `${(y(last.current) / H) * 100}%` }}
               aria-hidden="true"
             />

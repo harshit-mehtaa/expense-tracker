@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { CashflowMonth } from '@/api/dashboard';
+import { chartDelay } from '@/lib/chartUtils';
 import { amountsHidden } from '@/lib/indianFormat';
 import { monthName } from '@/lib/homeMetrics';
 import { cn } from '@/lib/utils';
@@ -118,8 +119,14 @@ export function CashFlowCard({ months, totalIn, totalOut, sub, loading, isError,
                     aria-label={`${monthName(m.monthIndex)} ${m.year}: in ${tickLabel(m.income)}, out ${tickLabel(m.expense)}`}
                     className={cn('flex flex-1 items-end justify-center gap-[3px] rounded-lg pt-2 transition-colors', sel === i ? 'bg-muted' : 'hover:bg-muted/60')}
                   >
-                    <span className="w-[32%] max-w-[15px] rounded-t-[4px] bg-success" style={{ height: `${(Math.max(0, m.income) / top) * 100}%` }} />
-                    <span className={cn('w-[32%] max-w-[15px] rounded-t-[4px] bg-warning', isCurrent(m) && 'opacity-55')} style={{ height: `${(Math.max(0, m.expense) / top) * 100}%` }} />
+                    <span
+                      className="chart-bar-y w-[32%] max-w-[15px] rounded-t-[4px] bg-success transition-[height] duration-300 ease-out"
+                      style={{ ...chartDelay(i, 35), height: `${(Math.max(0, m.income) / top) * 100}%` }}
+                    />
+                    <span
+                      className={cn('chart-bar-y w-[32%] max-w-[15px] rounded-t-[4px] bg-warning transition-[height] duration-300 ease-out', isCurrent(m) && 'opacity-55')}
+                      style={{ ...chartDelay(i + 1, 35), height: `${(Math.max(0, m.expense) / top) * 100}%` }}
+                    />
                   </button>
                 ))}
               </div>

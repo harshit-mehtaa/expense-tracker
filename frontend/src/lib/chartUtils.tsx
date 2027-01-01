@@ -136,6 +136,29 @@ export const GRID_STYLE = {
 /** Line width and area opacity used for every series, as in the mock. */
 export const SERIES_STYLE = { strokeWidth: 2.25, areaOpacity: 0.08 } as const;
 
+/** Shared Recharts timing — snappy exponential feel without sluggish 1.5s default lag. */
+export const CHART_ANIMATION = {
+  animationDuration: 720,
+  animationEasing: 'ease-out',
+} as const;
+
+/**
+ * Enable Recharts SVG animations in real browsers while keeping SSR, jsdom tests,
+ * and `prefers-reduced-motion: reduce` instant and timer-free.
+ */
+export function shouldAnimateCharts(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  if (/jsdom/i.test(navigator.userAgent)) return false;
+  return typeof window.matchMedia === 'function'
+    ? !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    : true;
+}
+
+/** Stagger delay CSS custom property for chart bars, rings, and segments. */
+export function chartDelay(index: number, stepMs = 45, maxMs = 450): React.CSSProperties {
+  return { '--chart-delay': `${Math.min(Math.max(0, index) * stepMs, maxMs)}ms` } as React.CSSProperties;
+}
+
 // ── Category-report helpers (shared by Reports.tsx and Dashboard.tsx) ─────────
 
 /** The two shapes this app's report endpoints actually return: a flat

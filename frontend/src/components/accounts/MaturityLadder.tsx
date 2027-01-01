@@ -1,4 +1,5 @@
 import { Card, CardHead } from '@/components/ui/card';
+import { chartDelay } from '@/lib/chartUtils';
 import { formatDate } from '@/lib/dateFormat';
 import { formatINRHeadline, formatINRWhole } from '@/lib/indianFormat';
 import { relativeDays } from '@/lib/homeMetrics';
@@ -54,7 +55,7 @@ export function MaturityLadder({ deposits, colorOf, now }: {
         )}
       />
       <div className="mt-6 flex h-[170px] items-end gap-2 sm:gap-4">
-        {cols.map((c) => (
+        {cols.map((c, i) => (
           <div
             key={c.yr}
             role="img"
@@ -64,7 +65,10 @@ export function MaturityLadder({ deposits, colorOf, now }: {
             {c.items.length ? (
               <>
                 <p className="mb-1.5 text-center text-[13px] font-semibold tabular-nums">{formatINRHeadline(c.total)}</p>
-                <div className="flex flex-col-reverse gap-[2px] overflow-hidden rounded-t-[8px]" style={{ height: `${(c.total / max) * 80}%` }}>
+                <div
+                  className="chart-bar-y flex flex-col-reverse gap-[2px] overflow-hidden rounded-t-[8px] transition-[height] duration-300 ease-out"
+                  style={{ ...chartDelay(i, 65), height: `${(c.total / max) * 80}%` }}
+                >
                   {c.items.map((d) => (
                     <div
                       key={d.id}

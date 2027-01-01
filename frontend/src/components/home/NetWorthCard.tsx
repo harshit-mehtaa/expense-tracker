@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from 'lucide-react';
-import { CHART_PALETTE } from '@/lib/chartUtils';
+import { CHART_PALETTE, chartDelay } from '@/lib/chartUtils';
 import type { AllocationSlice } from '@/lib/homeMetrics';
 import { LOAN_LABEL } from '@/lib/memberNetWorth';
 import type { NetWorthTrend } from '@/api/dashboard';
@@ -95,13 +95,13 @@ function NetWorthTrendLine({ trend }: { trend: NetWorthTrend }) {
         </p>
       </div>
       <div className="relative mt-3 h-[84px]" role="img" aria-label={`Net worth by month, ${points.length} months`}>
-        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
-          <polygon points={`0,${H} ${pts} ${W},${H}`} className="fill-primary/[0.08]" />
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="chart-reveal-x absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
+          <polygon points={`0,${H} ${pts} ${W},${H}`} className="chart-area-fade fill-primary/[0.08]" />
           <polyline points={pts} fill="none" className="stroke-primary" strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
         </svg>
         <span
           aria-hidden="true"
-          className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-[3px] ring-card"
+          className="chart-beacon absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-[3px] ring-card"
           style={{ left: '100%', top: `${(y(last.netWorth) / H) * 100}%` }}
         />
       </div>
@@ -165,8 +165,8 @@ export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, 
                     key={s.key}
                     onMouseEnter={() => setFocus(s.key)}
                     onMouseLeave={() => setFocus(null)}
-                    className={cn('h-full min-w-[4px] rounded-[5px] transition-opacity', focus && focus !== s.key && 'opacity-30')}
-                    style={{ width: `${s.pct}%`, backgroundColor: CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length] }}
+                    className={cn('chart-bar-x h-full min-w-[4px] rounded-[5px] transition-[opacity,width] duration-300', focus && focus !== s.key && 'opacity-30')}
+                    style={{ ...chartDelay(i, 45), width: `${s.pct}%`, backgroundColor: CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length] }}
                   />
                 ))}
               </div>
