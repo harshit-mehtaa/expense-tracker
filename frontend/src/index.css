@@ -157,6 +157,146 @@
   input::placeholder, textarea::placeholder {
     color: hsl(var(--faint));
   }
+
+  /* ── Modern dropdowns (<select>) ─────────────────────────────────────────────
+     Baseline upgrades all 131 unstyled native <select> elements with a crisp SVG
+     chevron, smooth hover/focus states, and dark-mode themed option surfaces, while
+     leaving the 5 `.appearance-none` selects (which render their own Lucide chevron)
+     free of duplicate arrows. On Chromium 135+, `@supports (appearance: base-select)`
+     progressively enhances every dropdown popup into a floating rounded popover
+     matching MemberSwitch and ActionsMenu. */
+  select:not([multiple]) {
+    cursor: pointer;
+  }
+  select:not([multiple]):disabled {
+    cursor: not-allowed;
+  }
+  @supports not (appearance: base-select) {
+    select:not([multiple]):not(.appearance-none) {
+      appearance: none;
+      -webkit-appearance: none;
+      padding-right: 2.25rem;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23525c6e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 0.7rem center;
+      background-size: 1rem 1rem;
+    }
+    .dark select:not([multiple]):not(.appearance-none) {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239aa6bc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    }
+  }
+  :where(select:not([multiple]):not(:disabled):hover) {
+    border-color: hsl(var(--border-strong));
+  }
+  select:not([multiple]) option,
+  select:not([multiple]) optgroup {
+    background-color: hsl(var(--popover));
+    color: hsl(var(--popover-foreground));
+  }
+
+  @supports (appearance: base-select) {
+    select:not([multiple]),
+    select:not([multiple])::picker(select) {
+      appearance: base-select;
+    }
+    select:not([multiple]) {
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    select:not([multiple]):not(.bg-transparent):open {
+      border-color: hsl(var(--primary));
+      box-shadow: 0 0 0 3px hsl(var(--primary) / 0.14);
+    }
+    select:not([multiple])::picker-icon {
+      color: hsl(var(--muted-foreground));
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms ease;
+    }
+    select:not([multiple]):not(:disabled):hover::picker-icon {
+      color: hsl(var(--foreground));
+    }
+    select:not([multiple]):open::picker-icon {
+      transform: rotate(180deg);
+      color: hsl(var(--primary-text));
+    }
+    /* Selects that already render an adjacent Lucide <ChevronDown> hide the native
+       picker icon and smoothly rotate their Lucide chevron on open instead. */
+    select.appearance-none::picker-icon {
+      display: none;
+    }
+    select.appearance-none:open + svg {
+      transform: rotate(180deg);
+      color: hsl(var(--primary-text));
+    }
+    select:not([multiple])::picker(select) {
+      margin-block: 6px;
+      border-radius: 1rem;
+      border: 1px solid hsl(var(--border));
+      background-color: hsl(var(--popover));
+      color: hsl(var(--popover-foreground));
+      padding: 0.375rem;
+      box-shadow: 0 16px 40px -16px hsl(var(--overlay) / 0.28), 0 2px 6px -2px hsl(var(--overlay) / 0.08);
+      max-height: min(320px, 50vh);
+      opacity: 0;
+      transform: translateY(-4px) scale(0.985);
+      transition:
+        opacity 160ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+        display 180ms allow-discrete,
+        overlay 180ms allow-discrete;
+    }
+    select:not([multiple]):open::picker(select) {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+    @starting-style {
+      select:not([multiple]):open::picker(select) {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.985);
+      }
+    }
+    select:not([multiple]) option {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      border-radius: 0.625rem;
+      padding: 0.5rem 0.625rem;
+      font-size: 0.875rem;
+      font-weight: 500;
+      line-height: 1.35;
+      color: hsl(var(--popover-foreground));
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+    select:not([multiple]) option:hover,
+    select:not([multiple]) option:focus-visible {
+      background-color: hsl(var(--muted));
+    }
+    select:not([multiple]) option:checked {
+      background-color: hsl(var(--primary) / 0.10);
+      color: hsl(var(--primary-text));
+      font-weight: 600;
+    }
+    select:not([multiple]) option::checkmark {
+      order: 1;
+      margin-left: auto;
+      color: hsl(var(--primary-text));
+      font-weight: 700;
+    }
+    select:not([multiple]) optgroup {
+      padding-top: 0.25rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: hsl(var(--muted-foreground));
+    }
+    @media (prefers-reduced-motion: reduce) {
+      select:not([multiple])::picker(select),
+      select:not([multiple])::picker-icon,
+      select.appearance-none + svg {
+        transition: none !important;
+      }
+    }
+  }
   a {
     text-underline-offset: 3px;
   }

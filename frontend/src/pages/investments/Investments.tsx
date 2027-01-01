@@ -506,7 +506,7 @@ export default function InvestmentsPage() {
       >
         {(Object.keys(SORTS) as SortId[]).map((id) => <option key={id} value={id}>{SORTS[id].label}</option>)}
       </select>
-      <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+      <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-muted-foreground transition-transform duration-150" aria-hidden="true" />
     </label>
   );
 

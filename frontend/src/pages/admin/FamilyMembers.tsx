@@ -206,7 +206,7 @@ export default function FamilyMembersPage() {
                         <option value="ADMIN">Admin</option>
                         <option value="MEMBER">Member</option>
                       </select>
-                      <ChevronDown className="pointer-events-none absolute right-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                      <ChevronDown className="pointer-events-none absolute right-2.5 h-4 w-4 text-muted-foreground transition-transform duration-150" aria-hidden="true" />
                     </label>
                   ) : (
                     <Pill tone={user.role === 'ADMIN' ? 'brand' : 'slate'}>{user.role === 'ADMIN' ? 'Admin' : 'Member'}</Pill>

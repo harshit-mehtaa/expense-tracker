@@ -186,7 +186,7 @@ export function MemberScopeSelect({ allowEveryone }: { allowEveryone: boolean })
         {allowEveryone && <option value="">Everyone</option>}
         {members.map((m) => <option key={m.id} value={m.id}>{m.name.split(/\s+/)[0]}</option>)}
       </select>
-      <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+      <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-muted-foreground transition-transform duration-150" aria-hidden="true" />
     </div>
   );
 }

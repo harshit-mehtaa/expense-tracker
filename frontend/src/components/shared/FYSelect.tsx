@@ -26,7 +26,7 @@ export function FYSelect({ prefix = 'FY', className }: { prefix?: string; classN
       >
         {fyOptions.map((fy) => <option key={fy} value={fy}>{fyShortLabel(fy, prefix)}</option>)}
       </select>
-      <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+      <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-muted-foreground transition-transform duration-150" aria-hidden="true" />
     </div>
   );
 }
