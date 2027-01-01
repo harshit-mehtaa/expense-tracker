@@ -136,9 +136,9 @@ export const GRID_STYLE = {
 /** Line width and area opacity used for every series, as in the mock. */
 export const SERIES_STYLE = { strokeWidth: 2.25, areaOpacity: 0.08 } as const;
 
-/** Shared Recharts timing — snappy exponential feel without sluggish 1.5s default lag. */
+/** Shared Recharts timing — calm, clearly visible ease-out sweep. */
 export const CHART_ANIMATION = {
-  animationDuration: 720,
+  animationDuration: 1300,
   animationEasing: 'ease-out',
 } as const;
 
@@ -155,7 +155,7 @@ export function shouldAnimateCharts(): boolean {
 }
 
 /** Stagger delay CSS custom property for chart bars, rings, and segments. */
-export function chartDelay(index: number, stepMs = 45, maxMs = 450): React.CSSProperties {
+export function chartDelay(index: number, stepMs = 70, maxMs = 700): React.CSSProperties {
   return { '--chart-delay': `${Math.min(Math.max(0, index) * stepMs, maxMs)}ms` } as React.CSSProperties;
 }
 
