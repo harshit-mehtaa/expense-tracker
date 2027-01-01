@@ -42,6 +42,20 @@ const api = axios.create({
   },
 });
 
+// Standalone static Demo Mode (used on Vercel): Vite statically eliminates this entire
+// branch when VITE_DEMO_MODE is unset, keeping normal Docker builds at 0 KB overhead.
+if (import.meta.env.VITE_DEMO_MODE === 'true') {
+  let demoAdapterPromise: Promise<typeof import('@/demo/demoAdapter')> | null = null;
+  api.defaults.adapter = async (config) => {
+    demoAdapterPromise ??= import('@/demo/demoAdapter').catch((err) => {
+      demoAdapterPromise = null;
+      throw err;
+    });
+    const { demoAdapter } = await demoAdapterPromise;
+    return demoAdapter(config);
+  };
+}
+
 // Access token storage (in memory — not localStorage to avoid XSS)
 let accessToken: string | null = null;
 
