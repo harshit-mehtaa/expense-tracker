@@ -410,7 +410,7 @@ function DepositDialog({ editing, onClose }: {
 
   return (
     <ModalScope onClose={onClose}>
-      <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4 backdrop-blur-[2px] sm:p-6 md:pt-12">
+      <div className="fixed inset-0 z-50 flex animate-fade items-start justify-center overflow-y-auto bg-overlay/35 p-4 backdrop-blur-[5px] sm:p-6 md:pt-12">
         <div role="dialog" aria-modal="true" aria-labelledby="deposit-dialog-title" className="flex w-full max-w-[640px] flex-col rounded-2xl border border-border bg-card shadow-popover">
           <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-5 sm:px-7 sm:py-6">
             <h2 id="deposit-dialog-title" className="font-display text-[26px] font-semibold tracking-[-0.02em]">

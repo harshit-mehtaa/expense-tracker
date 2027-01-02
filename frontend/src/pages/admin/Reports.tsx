@@ -289,7 +289,7 @@ export default function ReportsPage() {
               </button>
             </div>
           )}
-          <section aria-label="Year at a glance" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6 [&>*]:min-w-0">
+          <section aria-label="Year at a glance" className="sig-bento-strip grid grid-cols-2 gap-x-4 gap-y-4 md:grid-cols-3 xl:grid-cols-6 xl:gap-0 [&>*]:min-w-0">
             <StatTile
               label="Income" value={<span className="text-success-ink">{compactRupees(income)}</span>}
               note={compareNote(compareTotals?.totalIncome) ?? (topIncome && income > 0

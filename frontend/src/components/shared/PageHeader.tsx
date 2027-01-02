@@ -58,12 +58,10 @@ export function PageHeader({
         data-page-header=""
         style={{ top: 'env(safe-area-inset-top, 0px)' }}
         className={cn(
-          // Full-bleed: the page sits in a centred column, the bar spans the whole content
-          // area. The column clips sideways overflow (AppShell), so the wide backdrop
-          // never makes the page scroll sideways.
+          // Full-bleed sticky glass bar: blends into the atmospheric soft-glass canvas.
           'sticky z-30 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8',
           'before:pointer-events-none before:absolute before:inset-y-0 before:left-1/2 before:-z-10 before:w-[100vw] before:-translate-x-1/2',
-          'before:border-b before:border-border before:bg-background/90 before:backdrop-blur-md',
+          'before:border-b before:border-border/60 before:bg-background/70 before:backdrop-blur-md',
           'print:static print:mx-0 print:px-0 print:before:hidden',
           className,
         )}
@@ -72,12 +70,12 @@ export function PageHeader({
             phone the controls drop to a second line of their own (scrolling sideways if they
             must), so they never squeeze the title off the screen. DOM order is the desktop
             order, so the keyboard follows what a desktop shows. */}
-        <div className="flex min-h-[72px] flex-wrap items-center gap-x-2 gap-y-2 py-3 sm:flex-nowrap sm:gap-x-2.5">
+        <div className="flex min-h-[74px] flex-wrap items-center gap-x-2 gap-y-2 py-3 sm:flex-nowrap sm:gap-x-2.5">
           <div className="order-1 min-w-0 flex-1">
-            <h1 className="truncate font-display text-[22px] font-semibold leading-tight tracking-[-0.02em] sm:text-[26px]" aria-label={titleLabel}>
+            <h1 className="truncate font-display text-[24px] font-semibold leading-tight tracking-[-0.03em] sm:text-[29px]" aria-label={titleLabel}>
               {title}
             </h1>
-            {sub && <p className="hidden truncate text-[13px] text-muted-foreground sm:block print:block">{sub}</p>}
+            {sub && <p className="hidden truncate text-[13.5px] text-muted-foreground sm:block print:block">{sub}</p>}
           </div>
           {controls && (
             <div

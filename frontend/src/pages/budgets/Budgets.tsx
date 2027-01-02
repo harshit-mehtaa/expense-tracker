@@ -280,7 +280,7 @@ export default function BudgetsPage() {
             </Card>
           ) : (
             <>
-              <section aria-label="Budget summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <section aria-label="Budget summary" className="sig-bento-strip grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-4 lg:gap-0">
                 <StatTile label={monthOnly ? `${monthName} budget` : 'Budgeted'} value={`₹${formatINRWhole(totalBudgeted)}`} note={monthOnly ? undefined : SHOW_LABEL[show]} />
                 <StatTile
                   label={status.isCurrent && monthOnly ? 'Spent so far' : 'Spent'}

@@ -136,9 +136,9 @@ export const GRID_STYLE = {
 /** Line width and area opacity used for every series, as in the mock. */
 export const SERIES_STYLE = { strokeWidth: 2.25, areaOpacity: 0.08 } as const;
 
-/** Shared Recharts timing — calm, clearly visible ease-out sweep. */
+/** Shared Recharts timing — crisp Signature ease-out entrance (300–450ms). */
 export const CHART_ANIMATION = {
-  animationDuration: 1300,
+  animationDuration: 420,
   animationEasing: 'ease-out',
 } as const;
 

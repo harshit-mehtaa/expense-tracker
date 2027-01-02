@@ -79,10 +79,10 @@ export default function ChangePasswordPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-background p-4 sm:p-8">
+    <div className="relative flex min-h-screen items-center justify-center bg-transparent p-4 sm:p-8">
       <ThemeToggle className="absolute right-6 top-6" />
 
-      <div className="w-full max-w-[480px] rounded-2xl border border-border bg-card p-7 sm:p-9">
+      <div className="sig-arrive w-full max-w-[480px] rounded-[18px] border border-border bg-card p-7 shadow-dialog sm:p-9">
         <div className="mb-7 flex items-center gap-3">
           <BrandMark />
           <span className="font-display text-xl font-semibold tracking-tight">Family Finance</span>

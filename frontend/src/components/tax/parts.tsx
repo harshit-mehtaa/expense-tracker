@@ -91,7 +91,7 @@ export function TaxDialog({ title, subtitle, onClose, children, className }: {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
@@ -99,7 +99,7 @@ export function TaxDialog({ title, subtitle, onClose, children, className }: {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={cn('max-h-[90vh] w-full max-w-3xl space-y-5 overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-popover', className)}
+        className={cn('max-h-[90vh] w-full max-w-3xl animate-pop space-y-5 overflow-y-auto rounded-[18px] border border-border bg-card p-6 shadow-dialog', className)}
       >
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">

@@ -234,7 +234,7 @@ describe('shared chart styles', () => {
 
 describe('chart animation helpers', () => {
   it('exposes smooth CHART_ANIMATION timing and capped chartDelay CSS variables', () => {
-    expect(CHART_ANIMATION).toEqual({ animationDuration: 1300, animationEasing: 'ease-out' });
+    expect(CHART_ANIMATION).toEqual({ animationDuration: 420, animationEasing: 'ease-out' });
     expect(chartDelay(-2)).toEqual({ '--chart-delay': '0ms' });
     expect(chartDelay(0)).toEqual({ '--chart-delay': '0ms' });
     expect(chartDelay(3)).toEqual({ '--chart-delay': '210ms' });

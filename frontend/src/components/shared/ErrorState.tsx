@@ -14,7 +14,7 @@ export function ErrorState({ title, children, onRetry, secondary, onSecondary }:
   onSecondary?: () => void;
 }) {
   return (
-    <div role="alert" className="flex flex-col gap-4 rounded-2xl border border-danger/40 bg-danger/10 p-5 sm:flex-row sm:items-start sm:p-6">
+    <div role="alert" className="flex flex-col gap-4 rounded-[17px] border border-danger/35 bg-danger/[0.08] p-5 shadow-card sm:flex-row sm:items-start sm:p-6">
       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-danger/15 text-danger-ink">
         <AlertTriangle className="h-[22px] w-[22px]" aria-hidden="true" />
       </span>

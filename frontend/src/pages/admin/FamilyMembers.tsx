@@ -291,7 +291,7 @@ export default function FamilyMembersPage() {
       {/* ── Edit Member Modal ─────────────────────────────────────────────── */}
       {editUser && (
         <ModalScope onClose={() => { if (!editMutation.isPending) { setEditUser(null); setEditError(null); } }}>
-          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
             <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
               <h2 className="text-xl font-semibold mb-4">Edit Member Details</h2>
               <form onSubmit={editHandleSubmit((data) => editMutation.mutate({ ...data, id: editUser.id }))} className="space-y-4">
@@ -360,7 +360,7 @@ export default function FamilyMembersPage() {
       {/* ── Delete Confirmation Dialog ────────────────────────────────────── */}
       {deleteUser && (
         <ModalScope onClose={() => { setDeleteUser(null); setDeleteError(null); }}>
-          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
             <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6">
               <h2 className="text-xl font-semibold mb-2">Delete Member</h2>
               <p className="text-sm text-muted-foreground mb-4">
@@ -389,7 +389,7 @@ export default function FamilyMembersPage() {
       {/* ── Reset Password Dialog ─────────────────────────────────────────── */}
       {resetPwdUser && (
         <ModalScope onClose={() => { setResetPwdUser(null); setNewPwd(''); }}>
-          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
             <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6">
               <h2 className="text-xl font-semibold mb-2">Reset Password</h2>
               <p className="text-sm text-muted-foreground mb-4">Set a new temporary password for {resetPwdUser.name}</p>

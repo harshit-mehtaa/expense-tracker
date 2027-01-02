@@ -19,8 +19,8 @@ const config: Config = {
     },
     extend: {
       fontFamily: {
-        sans: ['"Instrument Sans"', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
-        display: ['"Bricolage Grotesque"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        sans: ['"Inter"', 'ui-sans-serif', 'system-ui', '-apple-system', '"Segoe UI"', 'sans-serif'],
+        display: ['"Inter"', 'ui-sans-serif', 'system-ui', '-apple-system', '"Segoe UI"', 'sans-serif'],
       },
       colors: {
         border: 'hsl(var(--border) / <alpha-value>)',
@@ -28,6 +28,16 @@ const config: Config = {
         ring: 'hsl(var(--ring) / <alpha-value>)',
         background: 'hsl(var(--background) / <alpha-value>)',
         foreground: 'hsl(var(--foreground) / <alpha-value>)',
+        wash: 'hsl(var(--wash) / <alpha-value>)',
+        navy: {
+          DEFAULT: 'hsl(var(--navy) / <alpha-value>)',
+          foreground: 'hsl(var(--navy-foreground) / <alpha-value>)',
+          muted: 'hsl(var(--navy-muted) / <alpha-value>)',
+          border: 'hsl(var(--navy-border) / <alpha-value>)',
+          positive: 'hsl(var(--navy-positive) / <alpha-value>)',
+          critical: 'hsl(var(--navy-critical) / <alpha-value>)',
+          soft: 'hsl(var(--navy-soft) / <alpha-value>)',
+        },
         primary: {
           DEFAULT: 'hsl(var(--primary) / <alpha-value>)',
           hover: 'hsl(var(--primary-hover) / <alpha-value>)',
@@ -116,12 +126,13 @@ const config: Config = {
         'india-navy': '#000080',
       },
       boxShadow: {
-        // The mock's cards are flat (border only); keep the names so call sites still work.
-        card: 'none',
-        'card-hover': '0 12px 32px -8px hsl(222 45% 10% / 0.18), 0 2px 6px -2px hsl(222 45% 10% / 0.08)',
-        pop: '0 16px 40px -16px hsl(var(--overlay) / 0.28), 0 2px 6px -2px hsl(var(--overlay) / 0.08)',
-        dialog: '0 32px 80px -24px hsl(var(--overlay) / 0.45)',
-        popover: '0 12px 32px -8px hsl(222 45% 10% / 0.18), 0 2px 6px -2px hsl(222 45% 10% / 0.08)',
+        // Signature soft-glass card elevation: subtle atmospheric blue-slate lift.
+        card: 'var(--shadow-card)',
+        glass: 'var(--shadow-glass)',
+        'card-hover': '0 10px 28px -8px hsl(221 53% 30% / 0.14), 0 2px 6px -2px hsl(221 53% 30% / 0.06)',
+        pop: '0 16px 40px -14px hsl(var(--overlay) / 0.24), 0 2px 8px -2px hsl(var(--overlay) / 0.08)',
+        dialog: '0 24px 70px -12px hsl(var(--overlay) / 0.32)',
+        popover: '0 14px 36px -10px hsl(var(--overlay) / 0.22), 0 2px 6px -2px hsl(var(--overlay) / 0.08)',
       },
       keyframes: {
         'accordion-down': {
@@ -141,7 +152,15 @@ const config: Config = {
           to: { opacity: '0' },
         },
         'slide-up-fade': {
-          from: { opacity: '0', transform: 'translateY(8px)' },
+          from: { opacity: '0', transform: 'translateY(6px)' },
+          to: { opacity: '1', transform: 'translateY(0)' },
+        },
+        arrive: {
+          from: { opacity: '0', transform: 'translateY(6px)' },
+          to: { opacity: '1', transform: 'translateY(0)' },
+        },
+        'lift-sheet': {
+          from: { opacity: '0', transform: 'translateY(22px)' },
           to: { opacity: '1', transform: 'translateY(0)' },
         },
         pop: {
@@ -149,7 +168,7 @@ const config: Config = {
           to: { opacity: '1', transform: 'none' },
         },
         slide: {
-          from: { opacity: '0', transform: 'translateX(24px)' },
+          from: { opacity: '0', transform: 'translateX(28px)' },
           to: { opacity: '1', transform: 'none' },
         },
         'scale-in': {
@@ -158,15 +177,17 @@ const config: Config = {
         },
       },
       animation: {
-        'accordion-down': 'accordion-down 0.2s ease-out',
-        'accordion-up': 'accordion-up 0.2s ease-out',
-        'fade-in': 'fade-in 0.2s ease-out',
-        'fade-out': 'fade-out 0.15s ease-in',
-        'slide-up-fade': 'slide-up-fade 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
-        pop: 'pop 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both',
-        slide: 'slide 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both',
+        'accordion-down': 'accordion-down 0.18s cubic-bezier(0.2, 0.72, 0.26, 1)',
+        'accordion-up': 'accordion-up 0.18s cubic-bezier(0.2, 0.72, 0.26, 1)',
+        'fade-in': 'fade-in 0.17s cubic-bezier(0.2, 0.72, 0.26, 1)',
+        'fade-out': 'fade-out 0.14s ease-in',
+        'slide-up-fade': 'slide-up-fade 0.21s cubic-bezier(0.2, 0.72, 0.26, 1) backwards',
+        arrive: 'arrive 0.21s cubic-bezier(0.2, 0.72, 0.26, 1) backwards',
+        'lift-sheet': 'lift-sheet 0.20s cubic-bezier(0.2, 0.72, 0.26, 1) both',
+        pop: 'pop 0.18s cubic-bezier(0.2, 0.72, 0.26, 1) both',
+        slide: 'slide 0.21s cubic-bezier(0.2, 0.72, 0.26, 1) both',
         fade: 'fade-in 0.16s ease-out both',
-        'scale-in': 'scale-in 0.15s cubic-bezier(0.16, 1, 0.3, 1)',
+        'scale-in': 'scale-in 0.15s cubic-bezier(0.2, 0.72, 0.26, 1)',
       },
     },
   },

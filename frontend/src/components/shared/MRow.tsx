@@ -46,7 +46,7 @@ export function TableWrap({ children, min = 720, list }: { children: ReactNode; 
 
 export function Th({ children, right, className }: { children?: ReactNode; right?: boolean; className?: string }) {
   return (
-    <th scope="col" className={cn('border-b border-border py-2.5 pr-4 text-[12.5px] font-medium text-muted-foreground last:pr-0', right && 'text-right', className)}>
+    <th scope="col" className={cn('border-b border-border py-2.5 pr-4 text-[12px] font-medium text-muted-foreground last:pr-0', right && 'text-right', className)}>
       {children}
     </th>
   );

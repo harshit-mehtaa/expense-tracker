@@ -606,7 +606,7 @@ export default function LoansPage() {
         />
       ) : (
         <>
-          <section aria-label="Loan summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <section aria-label="Loan summary" className="sig-bento-strip grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-4 lg:gap-0">
             <StatTile label="Outstanding" value={rupees(totalOutstanding)} note={partShare ? 'Your share of outstanding balance' : `Across ${activeLoans.length} active loan${activeLoans.length === 1 ? '' : 's'}`} />
             <StatTile label="EMIs every month" value={rupees(totalEMI)} note={nextEmis[0] ? `Next on ${formatDate(nextEmis[0])}` : 'None left to pay'} />
             <StatTile

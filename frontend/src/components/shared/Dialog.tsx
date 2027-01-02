@@ -78,10 +78,18 @@ export function Dialog({
     </>
   );
 
+  // Ordinary creation/editing forms (onSubmit without a wide side-by-side preview) open as
+  // Signature's right-side drawer on desktop and a bottom sheet on phones. Wide preview
+  // editors and confirmation dialogs stay centered.
+  const isDrawer = Boolean(onSubmit) && size !== 'wide';
+
   return createPortal(
     <div
       data-testid="dialog-backdrop"
-      className="fixed inset-0 z-50 flex animate-fade items-end justify-center bg-overlay/55 sm:items-center sm:p-6"
+      className={cn(
+        'fixed inset-0 z-50 flex animate-fade items-end bg-overlay/35 backdrop-blur-[5px]',
+        isDrawer ? 'justify-end sm:items-stretch sm:p-0' : 'justify-center sm:items-center sm:p-6',
+      )}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
@@ -90,21 +98,24 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={titleId}
         className={cn(
-          'relative flex max-h-[94vh] w-full animate-pop flex-col overflow-hidden rounded-t-2xl border border-border bg-card shadow-dialog sm:max-h-[90vh] sm:rounded-2xl',
+          'relative flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-[20px] border border-border bg-card shadow-dialog',
+          isDrawer
+            ? 'animate-lift-sheet sm:h-dvh sm:max-h-dvh sm:animate-slide sm:rounded-l-[20px] sm:rounded-r-none sm:border-y-0 sm:border-r-0'
+            : 'animate-lift-sheet sm:max-h-[90dvh] sm:animate-pop sm:rounded-[18px]',
           WIDTH[size],
           className,
         )}
       >
-        <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
+        <div className="flex items-center justify-between gap-4 border-b border-border bg-card/95 px-5 py-4 backdrop-blur-sm sm:px-6">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <h2 id={titleId} className="font-display text-[21px] font-semibold tracking-[-0.015em]">{title}</h2>
+            <h2 id={titleId} className="font-display text-[21px] font-semibold tracking-[-0.02em]">{title}</h2>
             {subtitle && <p className="text-[13px] text-muted-foreground">{subtitle}</p>}
           </div>
           <button
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="flex h-11 w-11 flex-none items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground sm:h-10 sm:w-10"
+            className="flex h-11 w-11 flex-none items-center justify-center rounded-xl text-muted-foreground hover:bg-accent hover:text-primary-text sm:h-10 sm:w-10"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>

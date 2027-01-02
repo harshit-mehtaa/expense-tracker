@@ -819,7 +819,7 @@ export default function CategoriesPage() {
 function Modal({ titleId, wide = false, onClose, children }: { titleId: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
   return (
     <ModalScope onClose={onClose}>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-[2px] p-4">
+      <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
         <div
           role="dialog"
           aria-modal="true"

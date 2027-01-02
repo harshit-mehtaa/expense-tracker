@@ -123,7 +123,7 @@ export function LinkAssetModal({
 
   return (
     <ModalScope onClose={onClose}>
-      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
         <div role="dialog" aria-modal="true" aria-label={isEditing ? 'Change investment link' : 'Link to an investment'} className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold">{isEditing ? 'Change Investment Link' : 'Link to an Investment'}</h2>

@@ -431,7 +431,7 @@ export default function InsurancePage() {
         />
       ) : (
         <>
-          <section aria-label="Cover summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <section aria-label="Cover summary" className="sig-bento-strip grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-4 lg:gap-0">
             <StatTile label="Life cover" value={life.length ? coverAmount(total(life)) : '—'} note={coverNote(life, ownerOf, manyOwners, 'Term plans and endowment')} />
             <StatTile label="Health cover" value={health.length ? coverAmount(total(health)) : '—'} note={coverNote(health, ownerOf, manyOwners, 'Floater, senior and group')} />
             <StatTile
@@ -477,7 +477,7 @@ export default function InsurancePage() {
       )}
       {showForm && editing && (
         <ModalScope onClose={closeForm}>
-          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
             <div role="dialog" aria-modal="true" aria-labelledby="policy-form-title" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
               <h2 id="policy-form-title" className="text-xl font-semibold mb-4">Edit Policy</h2>
               <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">

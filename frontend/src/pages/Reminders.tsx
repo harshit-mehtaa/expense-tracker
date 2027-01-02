@@ -84,7 +84,7 @@ export default function RemindersPage() {
         />
       ) : (
         <>
-          <section aria-label="Reminder summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4 [&>*]:min-w-0">
+          <section aria-label="Reminder summary" className="sig-bento-strip grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-4 lg:gap-0 [&>*]:min-w-0">
             <StatTile label="Open reminders" value={alerts.length} />
             <StatTile label="Due this week" value={alerts.filter((a) => a.daysUntilDue <= 7).length} />
             <StatTile label="Due in 30 days" value={<span className="text-warning-ink">{compactRupees(goingOut)}</span>} />

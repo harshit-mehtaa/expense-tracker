@@ -67,8 +67,8 @@ export function MixDonut({ segments, center, centerNote = 'total' }: {
   };
 
   return (
-    <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-center sm:gap-8">
-      <div className="relative h-[176px] w-[176px] shrink-0">
+    <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center sm:gap-5">
+      <div className="relative h-[148px] w-[148px] shrink-0">
         <svg
           viewBox="0 0 176 176"
           className="h-full w-full -rotate-90 overflow-visible"
@@ -98,22 +98,22 @@ export function MixDonut({ segments, center, centerNote = 'total' }: {
           })}
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <span className="figure text-2xl leading-none">{center}</span>
+          <span className="figure text-xl leading-none">{center}</span>
           <span className="mt-1 text-[11px] text-muted-foreground">{centerNote}</span>
         </div>
       </div>
-      <ul className="w-full min-w-0 flex-1 space-y-2.5">
+      <ul className="w-full min-w-0 flex-1 divide-y divide-border/70">
         {shown.map((s) => (
           <li
             key={s.key}
             onMouseEnter={() => setFocus(s.key)}
             onMouseLeave={() => setFocus(null)}
-            className={cn('flex items-center gap-3 text-sm transition-opacity duration-200 motion-reduce:transition-none', focus && focus !== s.key && 'opacity-45')}
+            className={cn('flex items-center gap-2 py-2 text-[13px] transition-opacity duration-200 motion-reduce:transition-none', focus && focus !== s.key && 'opacity-45')}
           >
             <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: s.color }} />
-            <span className="min-w-0 flex-1 truncate">{s.label}</span>
-            <Rupees amount={s.value} className="font-bold" />
-            <span className="w-12 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+            <span className="min-w-0 flex-1 truncate text-foreground">{s.label}</span>
+            <Rupees amount={s.value} className="shrink-0 font-semibold" />
+            <span className="w-11 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
               {total > 0 ? `${((s.value / total) * 100).toFixed(1)}%` : '—'}
             </span>
           </li>

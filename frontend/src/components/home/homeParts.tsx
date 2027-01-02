@@ -3,10 +3,14 @@ import { Link } from 'react-router-dom';
 import { formatINR, formatINRHeadline, formatINRWhole } from '@/lib/indianFormat';
 import { cn } from '@/lib/utils';
 
-/** A Home card: bordered panel. */
+/** A Home card: Signature crisp near-opaque surface with soft elevation. */
 export function HomeCard({ labelledBy, className, children }: { labelledBy: string; className?: string; children: ReactNode }) {
   return (
-    <section data-card="" aria-labelledby={labelledBy} className={cn('min-w-0 rounded-2xl border border-border bg-card p-5 sm:p-6', className)}>
+    <section
+      data-card=""
+      aria-labelledby={labelledBy}
+      className={cn('min-w-0 rounded-[17px] border border-border bg-card p-5 shadow-card sm:p-6', className)}
+    >
       {children}
     </section>
   );

@@ -402,7 +402,7 @@ export default function AccountsPage() {
             />
           </Card>
         ) : (<>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="sig-bento-strip grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-4 lg:gap-0">
             <StatTile label="Bank balances" value={money(cashInBank)} />
             <StatTile
               label="Deposits (current value)"
@@ -475,7 +475,7 @@ export default function AccountsPage() {
       {/* Set balance from statement */}
       {statementAccount && (
         <ModalScope onClose={() => setStatementAccount(null)}>
-          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
             <div role="dialog" aria-modal="true" aria-labelledby="statement-balance-title" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
               <h2 id="statement-balance-title" className="text-xl font-semibold">Set balance from statement</h2>
               <p className="text-sm text-muted-foreground">
@@ -493,7 +493,7 @@ export default function AccountsPage() {
       {/* Reconcile Modal */}
       {reconciling && (
         <ModalScope onClose={() => { setReconciling(null); setReconcileBalance(''); setReconcileNote(''); }}>
-          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
             <div role="dialog" aria-modal="true" aria-labelledby="reconcile-title" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
               <h2 id="reconcile-title" className="text-xl font-semibold">Reconcile Balance</h2>
               <p className="text-sm text-muted-foreground">
@@ -550,7 +550,7 @@ export default function AccountsPage() {
       {/* Opening Balance Modal */}
       {settingAnchor && (
         <ModalScope onClose={closeAnchorDialog}>
-          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
             <div role="dialog" aria-modal="true" aria-labelledby="opening-balance-title" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
               <h2 id="opening-balance-title" className="text-xl font-semibold">Opening Balance</h2>
               <p className="text-sm text-muted-foreground">

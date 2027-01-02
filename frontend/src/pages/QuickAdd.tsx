@@ -169,8 +169,8 @@ export default function QuickAddPage() {
     : [];
 
   return (
-    <div className="flex min-h-screen justify-center bg-background">
-      <div className="flex w-full max-w-md flex-col gap-4 px-4 pb-4 pt-3">
+    <div className="flex min-h-screen justify-center bg-transparent">
+      <div className="sig-arrive flex w-full max-w-md flex-col gap-4 px-4 pb-4 pt-3">
         <div className="flex items-center gap-2">
           <button
             type="button"

@@ -62,13 +62,13 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-/** The sidebar link look (the Kosh mock's NavLink), shared by the main nav and the foot. */
+/** The sidebar link look (Signature left accent bar + soft blue fill), shared by main nav and foot. */
 const navRowClass = (active: boolean) =>
   cn(
-    'flex h-11 items-center gap-3 rounded-xl px-3 text-[14.5px] font-medium transition-colors lg:h-9',
+    'flex h-11 items-center gap-2.5 px-3 text-[14px] transition-[background-color,color,box-shadow] duration-150 lg:h-[38px]',
     active
-      ? 'bg-primary/10 text-primary-text'
-      : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+      ? 'rounded-[4px_10px_10px_4px] bg-accent font-semibold text-primary-text shadow-[inset_3px_0_0_hsl(var(--primary))]'
+      : 'rounded-[10px] font-medium text-foreground/85 hover:bg-accent/70 hover:text-primary-text',
   );
 const navLinkClass = ({ isActive }: { isActive: boolean }) => navRowClass(isActive);
 
@@ -110,21 +110,23 @@ export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onCl
   return (
     <aside
       aria-label="Sidebar"
-      // The drawer is a little wider, so the name still fits beside the eye and the close button.
+      // Desktop: Signature floating soft-glass rail (236px). Mobile drawer: slightly wider for close control.
       className={cn(
-        'flex h-full flex-col overflow-y-auto border-r border-border bg-card',
-        onClose ? 'w-[min(320px,88vw)]' : 'w-[280px]',
+        'flex h-full flex-col overflow-y-auto',
+        onClose
+          ? 'w-[min(320px,88vw)] border-r border-border bg-card shadow-dialog'
+          : 'sig-glass w-[258px] rounded-[18px]',
       )}
       style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
-      <div className={cn('flex items-center gap-2 pb-3 pt-4', onClose ? 'px-4' : 'px-5')}>
-        <Link to="/" onClick={onNavigate} aria-label="Family Finance, go to Home" className="mr-auto flex min-w-0 items-center gap-2.5 rounded-lg">
-          <BrandMark />
-          <span className={cn('truncate font-display font-semibold tracking-[-0.015em] text-foreground', onClose ? 'text-[18px]' : 'text-[20px]')}>
+      <div className={cn('flex items-center gap-1.5 pb-3 pt-4', onClose ? 'px-4' : 'px-3.5')}>
+        <Link to="/" onClick={onNavigate} aria-label="Family Finance, go to Home" className="mr-auto flex min-w-0 items-center gap-2 rounded-lg">
+          <BrandMark className="h-[34px] w-[34px] rounded-[11px]" />
+          <span className="truncate font-display text-[16.5px] font-semibold tracking-[-0.025em] text-foreground">
             Family Finance
           </span>
         </Link>
-        <HideAmountsToggle className={cn(onClose && 'h-10 w-10')} />
+        <HideAmountsToggle className={cn('h-9 w-9 border-transparent bg-transparent hover:bg-accent/70', onClose && 'h-10 w-10')} />
         {onClose && (
           <IconButton label="Close menu" onClick={onClose} className="h-10 w-10 lg:hidden">
             <X className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
@@ -138,9 +140,9 @@ export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onCl
         {NAV_GROUPS.map((group) => {
           const headingId = group.label && `nav-${group.label.toLowerCase().replace(/[^a-z]+/g, '-')}`;
           return (
-            <div key={group.label ?? 'top'} className={group.label ? 'pt-5' : 'pt-1'}>
+            <div key={group.label ?? 'top'} className={group.label ? 'pt-4' : 'pt-1'}>
               {group.label && (
-                <p id={headingId} className="px-3 pb-1.5 text-[12.5px] font-medium text-muted-foreground">
+                <p id={headingId} className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.07em] text-muted-foreground">
                   {group.label}
                 </p>
               )}
@@ -152,17 +154,17 @@ export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onCl
         })}
       </nav>
 
-      <div className="space-y-0.5 border-t border-border px-3 py-3">
+      <div className="space-y-0.5 border-t border-border/80 px-3 py-3">
         <Link
           to="/transactions?tab=import"
           onClick={onNavigate}
           aria-current={onImport ? 'page' : undefined}
-          className={cn(navRowClass(onImport), 'text-[14px]')}
+          className={cn(navRowClass(onImport), 'text-[13.5px]')}
         >
           <Upload className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
           Import statement
         </Link>
-        <NavLink to="/settings" onClick={onNavigate} className={(a) => cn(navLinkClass(a), 'text-[14px]')}>
+        <NavLink to="/settings" onClick={onNavigate} className={(a) => cn(navLinkClass(a), 'text-[13.5px]')}>
           <SlidersHorizontal className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
           Family settings
         </NavLink>

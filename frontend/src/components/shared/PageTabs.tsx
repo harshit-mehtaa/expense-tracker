@@ -51,7 +51,7 @@ export function PageTabs<T extends string>({ tabs, value, onChange, label, panel
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className="inline-flex min-w-max gap-1 rounded-2xl border border-border bg-card p-1"
+      className="sig-glass-bar inline-flex min-w-max gap-1 rounded-2xl border border-border p-1.5 sm:flex sm:w-full"
     >
       {tabs.map((tab) => {
         const selected = value === tab.id;
@@ -67,10 +67,10 @@ export function PageTabs<T extends string>({ tabs, value, onChange, label, panel
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.id)}
             className={cn(
-              'inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-[14px] font-semibold transition-colors',
+              'inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] px-4 text-[13.5px] font-semibold transition-colors',
               selected
                 ? 'bg-primary/10 text-primary-text'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                : 'text-muted-foreground hover:bg-wash hover:text-foreground',
             )}
           >
             {Icon && <Icon className="h-4 w-4" aria-hidden="true" />}

@@ -87,7 +87,7 @@ function Ring({ spent, budget, pace }: { spent: number; budget: number; pace: nu
       <circle cx="70" cy="70" r={r} fill="none" strokeWidth="14" className="stroke-track" />
       <circle
         cx="70" cy="70" r={r} fill="none" strokeWidth="14" strokeLinecap="round"
-        className={cn('chart-ring-sweep transition-[stroke-dasharray] duration-500 ease-out', over ? 'stroke-danger' : 'stroke-warning')}
+        className={cn('chart-ring-sweep transition-[stroke-dasharray] duration-300 ease-out', over ? 'stroke-danger' : 'stroke-primary')}
         strokeDasharray={`${frac * c} ${c}`} transform="rotate(-90 70 70)"
         style={{ '--ring-sweep': `${frac * c}` } as CSSProperties}
       />
@@ -162,10 +162,10 @@ export function BudgetCard({
                   <span className="truncate font-medium">{e.name}</span>
                   <span className="whitespace-nowrap text-muted-foreground"><Amount v={e.spent} className="font-medium text-foreground" /> of <Amount v={e.budget} /></span>
                 </div>
-                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-track">
+                <div className="mt-1.5 h-[5px] overflow-hidden rounded-full bg-track">
                   <div
-                    className={cn('chart-bar-x h-full rounded-full transition-[width] duration-500 ease-out', f > 1 ? 'bg-danger' : !e.color && 'bg-primary')}
-                    style={{ ...chartDelay(i, 60), width: `${Math.min(Math.max(f, 0), 1) * 100}%`, ...(f <= 1 && e.color ? { backgroundColor: e.color } : {}) }}
+                    className={cn('chart-bar-x h-full rounded-full transition-[width] duration-300 ease-out', f > 1 ? 'bg-danger' : !e.color && 'bg-primary')}
+                    style={{ ...chartDelay(i, 45), width: `${Math.min(Math.max(f, 0), 1) * 100}%`, ...(f <= 1 && e.color ? { backgroundColor: e.color } : {}) }}
                   />
                 </div>
               </li>

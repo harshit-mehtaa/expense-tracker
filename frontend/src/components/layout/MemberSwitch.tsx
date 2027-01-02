@@ -25,7 +25,7 @@ export function MemberSwitch() {
   useOutsideDismiss(rootRef, open, () => setOpen(false));
 
   const shell =
-    'flex h-12 w-full items-center gap-2.5 rounded-2xl border border-border bg-card px-3 text-left text-[14px] text-foreground';
+    'flex h-10 w-full items-center gap-2 rounded-xl border border-border/90 bg-card/85 px-2.5 text-left text-[12.5px] text-foreground shadow-[0_1px_3px_rgba(32,62,118,0.05)]';
 
   if (!isAdmin) {
     return (

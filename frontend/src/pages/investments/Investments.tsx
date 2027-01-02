@@ -521,7 +521,7 @@ export default function InvestmentsPage() {
         action={!isViewingFamilyWide && <HeaderAction label="Add investment" onClick={openAddInvestment} />}
       />
 
-      <section aria-label="Portfolio summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <section aria-label="Portfolio summary" className="sig-bento-strip grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-4 lg:gap-0">
         <StatTile
           label="Current value"
           value={<Rupees amount={totalValue} />}
@@ -714,7 +714,7 @@ export default function InvestmentsPage() {
 
       {showSIPManager && (
         <ModalScope onClose={() => setShowSIPManager(false)}>
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
+          <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
             <div role="dialog" aria-modal="true" aria-labelledby="sip-manager-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-popover">
               <div className="mb-4 flex items-center justify-between gap-3">
                 <h2 id="sip-manager-title" className="text-xl font-semibold">SIP Mandates</h2>
@@ -764,7 +764,7 @@ export default function InvestmentsPage() {
       {/* Add/Edit SIP Form */}
       {showSIPForm && (
         <ModalScope onClose={closeSIPForm}>
-          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
             <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
               <h2 className="text-xl font-semibold mb-4">{editingSIP ? 'Edit SIP' : 'Add SIP'}</h2>
               <form
@@ -825,7 +825,7 @@ export default function InvestmentsPage() {
       {/* Edit investment form */}
       {showInvForm && editingInvestment && (
         <ModalScope onClose={closeInvestmentForm}>
-          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
             <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
               <h2 className="text-xl font-semibold mb-4">Edit Investment</h2>
               <form

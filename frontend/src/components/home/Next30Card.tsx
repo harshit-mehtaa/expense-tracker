@@ -58,9 +58,9 @@ export function Next30Card({ alerts, kind, now, days = 30, isError, onRetry }: {
                 const v = amounts[items.indexOf(a)];
                 return (
                   <li key={`${a.type}-${a.entityId}-${i}`} className="flex items-center gap-3 py-3">
-                    <div className="w-12 shrink-0 text-center" title={formatDate(a.dueDate)}>
-                      <p className="font-display text-[16px] font-semibold leading-none tabular-nums">{dm}</p>
-                      <p className="mt-1 text-[11.5px] text-muted-foreground">{weekday}</p>
+                    <div className="w-12 shrink-0 rounded-[10px] border border-border/70 bg-wash py-1.5 text-center" title={formatDate(a.dueDate)}>
+                      <p className="font-display text-[14px] font-semibold leading-none tabular-nums">{dm}</p>
+                      <p className="mt-1 text-[10.5px] font-medium text-muted-foreground">{weekday}</p>
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[14px] font-medium">{a.title}</p>

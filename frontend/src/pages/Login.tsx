@@ -85,17 +85,17 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-10">
+    <div className="relative flex min-h-screen items-center justify-center bg-transparent px-4 py-10">
       {/* The header with its toggle isn't shown before sign-in, so this page has its own. */}
       <ThemeToggle className="absolute right-6 top-6" />
 
-      <div className="w-full max-w-[420px]">
-        <div className="mb-8 flex items-center justify-center gap-2.5">
-          <BrandMark />
-          <span className="font-display text-[28px] font-semibold tracking-[-0.015em]">Family Finance</span>
+      <div className="sig-arrive w-full max-w-[440px]">
+        <div className="mb-7 flex items-center justify-center gap-2.5">
+          <BrandMark className="h-10 w-10 rounded-[12px]" />
+          <span className="font-display text-[26px] font-semibold tracking-[-0.025em]">Family Finance</span>
         </div>
 
-        <div data-card="" className="rounded-2xl border border-border bg-card p-7">
+        <div data-card="" className="rounded-[18px] border border-border bg-card p-7 shadow-dialog sm:p-8">
           <h1 className="font-display text-[24px] font-semibold tracking-[-0.015em]">Sign in</h1>
           <p className="mt-1 text-[14px] text-muted-foreground">Family Finance at {window.location.hostname}</p>
 

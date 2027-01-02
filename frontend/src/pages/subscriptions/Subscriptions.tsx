@@ -349,7 +349,7 @@ export default function SubscriptionsPage({ viewUserId, creating, onCreatingChan
         <p className="text-sm text-muted-foreground">Choose a member in the sidebar to add a subscription.</p>
       )}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <div className="sig-bento-strip grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-3 lg:gap-0">
         <StatTile label="Per month" value={<Amount v={perMonth} />} note={`${paying.length} active`} />
         <StatTile label="Per year" value={<Amount v={perYear} />} note="Annualized" />
         <StatTile

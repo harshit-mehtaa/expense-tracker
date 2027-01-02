@@ -482,7 +482,7 @@ export default function AssetsPage() {
   function renderOverview() {
     return (
       <div className="space-y-5">
-        <section aria-label="Asset summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <section aria-label="Asset summary" className="sig-bento-strip grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-4 lg:gap-0">
           <StatTile label="Physical assets" value={<Rupees amount={grandTotal} />} note={`${lines.length} asset${lines.length === 1 ? '' : 's'}`} />
           {classes.map((c) => <StatTile key={c.id} label={c.label} value={<Rupees amount={c.value} />} note={shareOf(c.value)} />)}
         </section>
@@ -590,7 +590,7 @@ export default function AssetsPage() {
 
       {showForm && editingAsset && (
         <ModalScope onClose={closeForm}>
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
+          <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
             <div role="dialog" aria-modal="true" aria-labelledby="asset-form-title" className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-popover">
               <h2 id="asset-form-title" className="mb-4 text-xl font-semibold">Edit asset</h2>
               <form

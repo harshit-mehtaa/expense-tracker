@@ -121,7 +121,7 @@ describe('ToastProvider — variants', () => {
 
       const root = container.querySelector(`[data-variant="${variant}"]`);
       expect(root).not.toBeNull();
-      expect(root?.className).toContain('bg-foreground');
+      expect(root?.className).toContain('sig-navy');
       expect(root?.querySelector(`svg.${mark}`)).not.toBeNull();
     },
   );

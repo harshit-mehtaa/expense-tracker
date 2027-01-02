@@ -11,6 +11,7 @@ import { FYSelect, fyShortLabel } from '@/components/shared/FYSelect';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { Rupees } from '@/components/investments/parts';
 import { Meter, TaxDialog, TaxFrame, useTaxTabs } from '@/components/tax/parts';
+import { SummaryStrip } from '@/components/shared/SummaryStrip';
 import { TaxProfileForm } from '@/components/tax/TaxProfileForm';
 import {
   advanceFor, effectiveAdvancePaid, num, profileKey, summaryKey, useAdvanceDueDates, usePeopleITR2, usePeopleTax, useTaxPeople,
@@ -170,8 +171,26 @@ export default function OverviewTab() {
         </div>
       ) : null}
       {!top && !isLoading && advanceCard}
-      {top && (
+      {top && (() => {
+        const totalGross = earners.reduce((sum, e) => sum + e.summary.grossSalary, 0);
+        const totalTax = earners.reduce((sum, e) => sum + (e.summary.electedRegime === 'NEW' ? e.summary.newRegime.tax : e.summary.oldRegime.tax), 0);
+        const totalPaid = earners.reduce((sum, e) => sum + num(e.profile?.taxPaidTds) + effectiveAdvancePaid(e.summary, e.profile), 0);
+        const balance = totalTax - totalPaid;
+        return (
         <>
+          <SummaryStrip
+            label="Tax overview summary"
+            items={[
+              { label: 'Annual salary', value: <Rupees amount={totalGross} /> },
+              { label: 'Tax liability', value: <Rupees amount={totalTax} /> },
+              { label: 'Tax paid (TDS + advance)', value: <Rupees amount={totalPaid} />, tone: totalPaid > 0 ? 'positive' : 'default' },
+              {
+                label: balance < 0 ? 'Estimated refund' : 'Balance remaining',
+                value: <Rupees amount={Math.abs(balance)} />,
+                tone: balance <= 0 ? 'positive' : 'critical',
+              },
+            ]}
+          />
           <div className={cn('grid gap-5', earners.length > 1 && 'md:grid-cols-2', earners.length > 2 && 'xl:grid-cols-3')}>
             {earners.map((e) => <RegimeCard key={e.person.id} earner={e} onEdit={() => setEditing(e.person)} />)}
           </div>
@@ -195,7 +214,8 @@ export default function OverviewTab() {
 
           <FilingPack earner={top} named={earners.length > 1} itr2={itr2[rows.findIndex((r) => r.person.id === top.person.id)]?.data} />
         </>
-      )}
+        );
+      })()}
 
       {paying && (
         <MarkPaidDialog

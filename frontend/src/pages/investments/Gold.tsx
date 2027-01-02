@@ -439,7 +439,7 @@ export default function GoldPage({ viewUserId, tabs }: { viewUserId?: string; ta
 
       {editingGoldHolding && (
         <ModalScope onClose={closeEditModal}>
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]">
+          <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
             <div role="dialog" aria-modal="true" aria-labelledby="gold-edit-title" className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-popover">
               <h2 id="gold-edit-title" className="mb-4 text-xl font-semibold">Edit Gold Holding</h2>
               <form onSubmit={editGoldForm.handleSubmit((data) => updateGoldMutation.mutate({ id: editingGoldHolding.id, ...data }))} className="space-y-4">

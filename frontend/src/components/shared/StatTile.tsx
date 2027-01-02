@@ -13,9 +13,9 @@ export function StatTile({ label, value, note, className }: {
   className?: string;
 }) {
   return (
-    <div data-card="" className={cn('min-w-0 rounded-2xl border border-border bg-card p-5', className)}>
-      <p className="text-[12.5px] text-muted-foreground">{label}</p>
-      <div className="mt-1 truncate font-display text-[22px] font-semibold leading-tight tracking-[-0.015em] tabular-nums">{value}</div>
+    <div data-card="" className={cn('min-w-0 rounded-[17px] border border-border bg-card p-5 shadow-card', className)}>
+      <p className="text-[12.5px] font-medium text-muted-foreground">{label}</p>
+      <div className="mt-1 truncate font-display text-[22px] font-semibold leading-tight tracking-[-0.025em] tabular-nums">{value}</div>
       {note && <div className="mt-1 text-[12.5px] leading-snug text-muted-foreground">{note}</div>}
     </div>
   );

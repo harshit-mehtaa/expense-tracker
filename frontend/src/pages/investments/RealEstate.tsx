@@ -441,7 +441,7 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
 
       {showPropertyForm && editingProperty && (
         <ModalScope onClose={closePropertyForm}>
-          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
             <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6">
               <h2 className="text-xl font-semibold mb-4">Edit Property</h2>
               <form
@@ -529,7 +529,7 @@ export default function RealEstatePage({ viewUserId, tabs }: { viewUserId?: stri
 
       {editingOwnersProperty && (
         <ModalScope onClose={() => setEditingOwnersProperty(null)}>
-          <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
             <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-xl max-h-[90vh] overflow-y-auto p-6">
               <h2 className="text-xl font-semibold mb-1">Edit Owners</h2>
               <p className="text-sm text-muted-foreground mb-4">{editingOwnersProperty.propertyName}</p>

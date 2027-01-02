@@ -74,8 +74,8 @@ function NetWorthTrendLine({ trend }: { trend: NetWorthTrend }) {
     );
   }
   const W = 600;
-  const H = 84;
-  const pad = 6;
+  const H = 108;
+  const pad = 8;
   const values = points.map((p) => p.netWorth);
   const min = Math.min(...values);
   const max = Math.max(...values);
@@ -87,17 +87,26 @@ function NetWorthTrendLine({ trend }: { trend: NetWorthTrend }) {
   return (
     <div className="mt-6 border-t border-border pt-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <p className="text-[13px] text-muted-foreground">Net worth this FY</p>
+        <p className="text-[13px] font-medium text-muted-foreground">Net worth this FY</p>
         <p className="text-[13px] text-muted-foreground">
           <Amount v={first.netWorth} short /> on {firstOf(first.month).slice(0, 5)}{' '}
           <ArrowRight className="inline h-3 w-3 align-[-1px]" aria-hidden="true" />{' '}
           <Amount v={last.netWorth} short className="font-semibold text-foreground" /> today
         </p>
       </div>
-      <div className="relative mt-3 h-[84px]" role="img" aria-label={`Net worth by month, ${points.length} months`}>
+      <div className="relative mt-3 h-[108px]" role="img" aria-label={`Net worth by month, ${points.length} months`}>
+        {[0, 33, 66, 100].map((pct) => (
+          <div key={pct} aria-hidden="true" className="absolute inset-x-0 border-t border-dashed border-border/80" style={{ bottom: `${pct}%` }} />
+        ))}
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="chart-reveal-x absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
-          <polygon points={`0,${H} ${pts} ${W},${H}`} className="chart-area-fade fill-primary/[0.08]" />
-          <polyline points={pts} fill="none" className="stroke-primary" strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          <defs>
+            <linearGradient id="sig-nw-fill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity="0.015" />
+            </linearGradient>
+          </defs>
+          <polygon points={`0,${H} ${pts} ${W},${H}`} fill="url(#sig-nw-fill)" className="chart-area-fade" />
+          <polyline points={pts} fill="none" className="stroke-primary" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
         </svg>
         <span
           aria-hidden="true"
@@ -139,7 +148,7 @@ export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, 
         <CardError message="Unable to load net worth." onRetry={onRetry} />
       ) : (
         <>
-          <p className="mt-2 font-display text-[40px] font-semibold leading-none tracking-[-0.035em] sm:text-[58px]">
+          <p className="mt-2 font-display text-[36px] font-semibold leading-none tracking-[-0.045em] sm:text-[46px]">
             <Amount v={netWorth} />
           </p>
           {trend && (trend.sinceMonthStart || trend.sinceFyStart) ? (
@@ -151,12 +160,14 @@ export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, 
             <p className="mt-3 text-[13px] text-muted-foreground">No prior month data yet.</p>
           )}
 
+          {trend && <NetWorthTrendLine trend={trend} />}
+
           {statementError ? (
             <CardError message="Unable to load asset breakdown." onRetry={onRetryStatement} className="mt-6" />
           ) : slices.length > 0 && (
-            <div className="mt-7">
+            <div className="mt-6 border-t border-border pt-5">
               <div
-                className="flex h-4 w-full gap-[3px]"
+                className="flex h-2.5 w-full gap-[3px]"
                 role="img"
                 aria-label={`Asset mix: ${slices.map((s) => `${s.label} ${Math.round(s.pct)}%`).join(', ')}`}
               >
@@ -165,26 +176,26 @@ export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, 
                     key={s.key}
                     onMouseEnter={() => setFocus(s.key)}
                     onMouseLeave={() => setFocus(null)}
-                    className={cn('chart-bar-x h-full min-w-[4px] rounded-[5px] transition-[opacity,width] duration-300', focus && focus !== s.key && 'opacity-30')}
-                    style={{ ...chartDelay(i, 45), width: `${s.pct}%`, backgroundColor: CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length] }}
+                    className={cn('chart-bar-x h-full min-w-[4px] rounded-[2px] transition-[opacity,width] duration-200', focus && focus !== s.key && 'opacity-30')}
+                    style={{ ...chartDelay(i, 35), width: `${s.pct}%`, backgroundColor: CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length] }}
                   />
                 ))}
               </div>
-              <ul className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3" aria-label="Assets by class">
+              <ul className="mt-3 divide-y divide-border" aria-label="Assets by class">
                 {slices.map((s, i) => (
                   <li
                     key={s.key}
-                    className={cn('min-w-0 transition-opacity', focus && focus !== s.key && 'opacity-45')}
+                    className={cn('flex min-w-0 items-center justify-between gap-4 py-2 transition-opacity', focus && focus !== s.key && 'opacity-45')}
                     onMouseEnter={() => setFocus(s.key)}
                     onMouseLeave={() => setFocus(null)}
                   >
-                    <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                    <div className="flex min-w-0 items-center gap-2 text-[14px] text-foreground">
                       <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" aria-hidden="true" style={{ backgroundColor: CHART_PALETTE.categorical[i % CHART_PALETTE.categorical.length] }} />
                       <span className="truncate">{s.label}</span>
                     </div>
-                    <div className="mt-1 flex items-baseline gap-2">
-                      <span className="font-display text-[19px] font-semibold tracking-[-0.01em]"><Amount v={s.value} short /></span>
-                      <span className="text-[12.5px] text-muted-foreground">{Math.round(s.pct)}%</span>
+                    <div className="flex shrink-0 items-baseline gap-3">
+                      <span className="font-display text-[15px] font-semibold tracking-[-0.01em]"><Amount v={s.value} short /></span>
+                      <span className="w-10 text-right text-[13px] text-muted-foreground">{Math.round(s.pct)}%</span>
                     </div>
                   </li>
                 ))}
@@ -192,17 +203,17 @@ export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, 
             </div>
           )}
 
-          <div className="mt-7 grid gap-5 border-t border-border pt-5 sm:grid-cols-2">
+          <div className="mt-4 grid gap-5 border-t border-foreground/75 pt-4 sm:grid-cols-2">
             <div>
-              <p className="text-[13px] text-muted-foreground">Assets</p>
-              <p className="mt-1 font-display text-[22px] font-semibold tracking-[-0.01em]"><Amount v={totalAssets} /></p>
-              <p className="mt-2 text-[13px] leading-snug text-muted-foreground">Accounts, deposits, investments, gold, and property.</p>
+              <p className="text-[12.5px] font-medium text-muted-foreground">Assets</p>
+              <p className="mt-1 font-display text-[20px] font-semibold tracking-[-0.02em]"><Amount v={totalAssets} /></p>
+              <p className="mt-1.5 text-[12.5px] leading-snug text-muted-foreground">Accounts, deposits, investments, gold, and property.</p>
             </div>
             <div>
-              <p className="text-[13px] text-muted-foreground">Liabilities</p>
-              <p className="mt-1 font-display text-[22px] font-semibold tracking-[-0.01em]"><Amount v={-totalOwed} /></p>
+              <p className="text-[12.5px] font-medium text-muted-foreground">Liabilities</p>
+              <p className="mt-1 font-display text-[20px] font-semibold tracking-[-0.02em]"><Amount v={-totalOwed} /></p>
               {owed.length > 0 && (
-                <ul className="mt-2 space-y-1.5 text-[13.5px]">
+                <ul className="mt-2 space-y-1.5 text-[13px]">
                   {owed.map((l) => (
                     <li key={l.key} className="flex items-baseline justify-between gap-3">
                       <span className="min-w-0 truncate"><span className="text-foreground">{l.name}</span> <span className="text-muted-foreground">{l.sub}</span></span>
@@ -219,8 +230,6 @@ export function NetWorthCard({ title, netWorth, slices, totalAssets, totalOwed, 
               )}
             </div>
           </div>
-
-          {trend && <NetWorthTrendLine trend={trend} />}
         </>
       )}
     </HomeCard>

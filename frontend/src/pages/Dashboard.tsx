@@ -319,8 +319,6 @@ function AdminHome() {
           )}
         </div>
 
-        <FYCard fy={selectedFY} now={now} people={taxPeople} viewUserId={viewUserId} peopleFailed={isAdmin && isMembersError} />
-
         <CashFlowCard
           months={elapsedCashflow}
           totalIn={summary?.totalIncome ?? 0}
@@ -340,6 +338,7 @@ function AdminHome() {
           isError={alertsError}
           onRetry={() => { void refetchAlerts(); }}
         />
+        <FYCard fy={selectedFY} now={now} people={taxPeople} viewUserId={viewUserId} peopleFailed={isAdmin && isMembersError} />
         <RecentCard
           rows={recent}
           isError={recentError}

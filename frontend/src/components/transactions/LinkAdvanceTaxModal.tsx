@@ -76,7 +76,7 @@ export function LinkAdvanceTaxModal({
 
   return (
     <ModalScope onClose={onClose}>
-      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
         <div
           role="dialog"
           aria-modal="true"

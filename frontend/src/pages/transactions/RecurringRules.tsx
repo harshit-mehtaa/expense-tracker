@@ -343,7 +343,7 @@ export default function RecurringRulesPage({ viewUserId, creating, onCreatingCha
         </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <div className="sig-bento-strip grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-3 lg:gap-0">
         <StatTile label="Regular money in, monthly" value={<Amount v={incoming.total} tone="in" />} note={monthlyNote(incoming)} />
         <StatTile label="Regular money out, monthly" value={<Amount v={outgoing.total} tone="out" />} note={monthlyNote(outgoing)} />
         <StatTile

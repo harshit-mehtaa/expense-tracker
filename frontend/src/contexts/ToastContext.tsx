@@ -84,7 +84,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             // Errors stay up longer: they usually need reading.
             duration={t.variant === 'error' ? 6000 : undefined}
             data-variant={t.variant}
-            className="pointer-events-auto flex w-full max-w-[520px] animate-pop items-start gap-2.5 rounded-xl bg-foreground px-4 py-3 text-[14px] font-medium text-background shadow-pop"
+            className="sig-navy pointer-events-auto flex w-full max-w-[520px] animate-pop items-start gap-2.5 rounded-[12px] border border-navy-border px-4 py-3 text-[14px] font-medium shadow-pop"
             onOpenChange={(open) => {
               if (!open) dispatch({ type: 'REMOVE', id: t.id });
             }}

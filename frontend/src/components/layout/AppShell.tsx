@@ -9,8 +9,8 @@ import { useHideAmounts } from '@/contexts/HideAmountsContext';
 import { ModalScope } from '@/hooks/useModal';
 import { cn } from '@/lib/utils';
 
-/** The sidebar's width on desktop; the content column starts after it. */
-const SIDEBAR = 'lg:pl-[280px]';
+/** The floating sidebar's width + left/right breathing room on desktop. */
+const SIDEBAR = 'lg:pl-[290px]';
 
 /**
  * The app frame, as the Kosh mock draws it: a fixed sidebar and a content column that
@@ -48,15 +48,15 @@ export function AppShell() {
 
   return (
     <CommandPaletteContext.Provider value={palette}>
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-transparent">
       <a
         href="#main"
         onClick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-lg focus:bg-card focus:px-3 focus:py-2 focus:text-[14px] focus:font-semibold"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-lg focus:bg-card focus:px-3 focus:py-2 focus:text-[14px] focus:font-semibold focus:shadow-pop"
       >
         Skip to content
       </a>
-      <div className="fixed inset-y-0 left-0 z-40 hidden lg:flex print:hidden">
+      <div className="fixed inset-y-4 left-4 z-40 hidden lg:flex print:hidden">
         <Sidebar />
       </div>
       {showNav && (
@@ -68,7 +68,7 @@ export function AppShell() {
               type="button"
               tabIndex={-1}
               aria-label="Close navigation"
-              className="absolute inset-0 h-full w-full bg-overlay/50"
+              className="absolute inset-0 h-full w-full animate-fade bg-overlay/35 backdrop-blur-[5px]"
               onClick={() => setShowNav(false)}
             />
             <div role="dialog" aria-modal="true" aria-label="Navigation" className="relative h-full w-fit animate-slide-up-fade">
@@ -85,9 +85,9 @@ export function AppShell() {
           id="main"
           tabIndex={-1}
           // Bottom room for the phone tab bar (72px + its floating Quick add + the safe area).
-          className="mx-auto min-w-0 max-w-[1240px] px-4 pb-[calc(96px+env(safe-area-inset-bottom,0px))] outline-none sm:px-6 lg:px-8 lg:pb-14"
+          className="mx-auto min-w-0 max-w-[1360px] px-4 pb-[calc(96px+env(safe-area-inset-bottom,0px))] outline-none sm:px-6 lg:px-8 lg:pb-14"
         >
-          <div>
+          <div key={location.pathname} className="sig-arrive">
             {/*
               Wraps only the routed page, so a crash inside one page shows the fallback
               while the sidebar, header and navigation stay usable — rather than React

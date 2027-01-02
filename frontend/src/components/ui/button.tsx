@@ -9,15 +9,15 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          'bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/85',
+          'bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(23,47,99,0.18)] hover:bg-primary-hover active:translate-y-[0.5px]',
         destructive:
-          'bg-destructive text-destructive-foreground hover:bg-destructive/90 active:bg-destructive/85',
+          'bg-destructive text-destructive-foreground hover:bg-destructive/90 active:translate-y-[0.5px]',
         outline:
-          'border border-border bg-card text-foreground hover:bg-muted',
+          'border border-border bg-card text-foreground hover:border-primary/40 hover:bg-accent/60',
         secondary:
-          'border border-border bg-card text-foreground hover:bg-muted',
+          'border border-border bg-card text-foreground hover:border-primary/40 hover:bg-accent/60',
         ghost:
-          'text-muted-foreground hover:bg-muted hover:text-foreground',
+          'text-muted-foreground hover:bg-accent/70 hover:text-foreground',
         link:
           'text-primary-text underline-offset-4 hover:text-primary-hover hover:underline p-0 h-auto',
       },
@@ -60,7 +60,7 @@ const IconButton = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttribute
       aria-label={label}
       title={label}
       className={cn(
-        'relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-45 sm:h-10 sm:w-10',
+        'relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card/90 text-muted-foreground shadow-[0_1px_2px_rgba(32,62,118,0.04)] transition-colors hover:border-primary/30 hover:bg-accent hover:text-primary-text disabled:pointer-events-none disabled:opacity-45 sm:h-10 sm:w-10',
         className,
       )}
       {...props}

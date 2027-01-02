@@ -57,7 +57,7 @@ export function TransactionStats({ fy, viewUserId, month }: {
   const value = (v: number | undefined, tone?: 'in' | 'out') => (v === undefined ? '…' : <Amount v={v} tone={tone} />);
 
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label={`${name} at a glance`} role="group">
+    <div className="sig-bento-strip grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-4 lg:gap-0" aria-label={`${name} at a glance`} role="group">
       <StatTile label={`Money in, ${name}`} value={value(income, 'in')} />
       <StatTile label={`Spent, ${name}`} value={value(daily?.total, 'out')} />
       <StatTile label={`EMIs, ${name}`} value={value(flow?.emi)} />

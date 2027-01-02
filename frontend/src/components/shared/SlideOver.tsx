@@ -20,11 +20,11 @@ export function SlideOver({ title, sub, onClose, children, footer }: {
   const panel = useModal<HTMLElement>(onClose);
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <div className="fixed inset-0 z-50 flex items-end justify-end sm:items-stretch">
       <div
         data-testid="slideover-backdrop"
         aria-hidden="true"
-        className="absolute inset-0 animate-fade bg-overlay/45"
+        className="absolute inset-0 animate-fade bg-overlay/35 backdrop-blur-[5px]"
         onClick={onClose}
       />
       <aside
@@ -32,19 +32,19 @@ export function SlideOver({ title, sub, onClose, children, footer }: {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative flex h-full w-full max-w-[520px] animate-slide flex-col border-l border-border bg-card shadow-dialog"
+        className="relative flex max-h-[94dvh] w-full animate-lift-sheet flex-col overflow-hidden rounded-t-[20px] border-t border-border bg-card shadow-dialog sm:h-dvh sm:max-h-dvh sm:max-w-[540px] sm:animate-slide sm:rounded-l-[20px] sm:rounded-tr-none sm:border-l sm:border-t-0"
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
+        <div className="flex items-start justify-between gap-4 border-b border-border bg-card/95 px-5 py-4 backdrop-blur-sm sm:px-6">
           <div className="min-w-0">
-            <h2 id={titleId} className="truncate font-display text-[21px] font-semibold tracking-[-0.015em]">{title}</h2>
+            <h2 id={titleId} className="truncate font-display text-[21px] font-semibold tracking-[-0.02em]">{title}</h2>
             {sub && <p className="mt-0.5 text-[13px] text-muted-foreground">{sub}</p>}
           </div>
           <button
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="flex h-11 w-11 flex-none items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground sm:h-10 sm:w-10"
+            className="flex h-11 w-11 flex-none items-center justify-center rounded-xl text-muted-foreground hover:bg-accent hover:text-primary-text sm:h-10 sm:w-10"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -52,7 +52,7 @@ export function SlideOver({ title, sub, onClose, children, footer }: {
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">{children}</div>
         {footer && (
           <div
-            className="flex justify-end gap-2 border-t border-border px-5 pt-4 sm:px-6"
+            className="flex justify-end gap-2 border-t border-border bg-card/95 px-5 pt-4 backdrop-blur-sm sm:px-6"
             style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom, 0px))' }}
           >
             {footer}

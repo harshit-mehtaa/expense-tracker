@@ -116,7 +116,7 @@ export function RecentCard({ rows, isError, onRetry, sub }: { rows: RecentTransa
               </thead>
               <tbody className="divide-y divide-border">
                 {rows.map((tx) => (
-                  <tr key={tx.id} className="transition-colors hover:bg-muted/60">
+                  <tr key={tx.id} className="transition-colors hover:bg-wash">
                     <td className="whitespace-nowrap py-3 pr-4 tabular-nums text-muted-foreground">{formatDate(tx.date)}</td>
                     <td className="py-3 pr-4">
                       {/* Capped: an imported bank narration would otherwise push every other column off the card. */}

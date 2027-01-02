@@ -484,7 +484,7 @@ function EditTransactionModal({ tx, onClose }: { tx: Transaction; onClose: () =>
 
   return (
     <ModalScope onClose={onClose}>
-      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
         <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-semibold">Edit Transaction</h2>
@@ -589,7 +589,7 @@ function DeleteConfirmModal({ tx, onClose }: { tx: Transaction; onClose: () => v
 
   return (
     <ModalScope onClose={onClose}>
-      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
         <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-sm max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <h2 className="text-lg font-semibold">Delete Transaction</h2>
           <p className="text-sm text-muted-foreground">
@@ -794,7 +794,7 @@ function ConvertToTransferModal({ tx, onClose }: { tx: Transaction; onClose: () 
 
   return (
     <ModalScope onClose={onClose}>
-      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
         <div role="dialog" aria-modal="true" aria-labelledby="convert-transfer-title" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 id="convert-transfer-title" className="text-xl font-semibold">
@@ -1058,7 +1058,7 @@ function ConvertToSIPModal({ tx, onClose }: { tx: Transaction; onClose: () => vo
 
   return (
     <ModalScope onClose={onClose}>
-      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
         <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold">{isEditing ? 'Change SIP Link' : 'Mark as SIP'}</h2>
@@ -1221,7 +1221,7 @@ function LinkPolicyModal({ tx, onClose }: { tx: Transaction; onClose: () => void
 
   return (
     <ModalScope onClose={onClose}>
-      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
         <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold">{isEditing ? 'Change Policy Link' : 'Link Policy'}</h2>
@@ -1336,7 +1336,7 @@ function LinkLoanModal({ tx, onClose }: { tx: Transaction; onClose: () => void }
 
   return (
     <ModalScope onClose={onClose}>
-      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
         <div role="dialog" aria-modal="true" aria-label={isEditing ? 'Change loan link' : 'Link to loan'} className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold">{isEditing ? 'Change Loan Link' : 'Link to Loan'}</h2>
@@ -1486,7 +1486,7 @@ function LinkRefundModal({ tx, onClose }: { tx: Transaction; onClose: () => void
 
   return (
     <ModalScope onClose={onClose}>
-      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
         <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold">
@@ -1711,7 +1711,7 @@ function TransactionDocumentsModal({ tx, onClose }: { tx: Transaction; onClose: 
 
   return (
     <ModalScope onClose={onClose}>
-      <div className="fixed inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
+      <div className="fixed inset-0 z-50 flex animate-fade items-center justify-center bg-overlay/35 p-4 backdrop-blur-[5px]">
         <div role="dialog" aria-modal="true" className="bg-card rounded-2xl border border-border shadow-popover w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div>
@@ -2519,9 +2519,7 @@ export default function TransactionsPage() {
 
       {activeTab === 'transactions' && (
         <>
-          <div className="hidden md:block">
-            <TransactionStats fy={selectedFY} viewUserId={viewUserId} month={focusMonth} />
-          </div>
+          <TransactionStats fy={selectedFY} viewUserId={viewUserId} month={focusMonth} />
           {daily && (
             <DailySpendStrip
               month={focusMonth}

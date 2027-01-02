@@ -113,7 +113,7 @@ export default function ITR2Summary() {
       note={familyWide && <OwnDataNote reason="a tax return is per person" className="print:hidden" />}
     >
       <h2 className="hidden text-xl font-bold print:block">ITR-2 summary · {name} · FY {fy}</h2>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="sig-bento-strip grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-2 xl:grid-cols-4 xl:gap-0">
         <StatTile label="Gross total income" value={<Rupees amount={gross} />} note="Salary, other sources, property and gains" />
         <StatTile label="Tax on salary" value={<Rupees amount={elected?.tax ?? 0} />} note={`${regimeWord} regime · gains and other income not included`} />
         <StatTile label="Paid so far" value={<Rupees amount={summary?.taxPaid ?? 0} />}
