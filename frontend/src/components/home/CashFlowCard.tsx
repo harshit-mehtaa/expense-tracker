@@ -51,10 +51,10 @@ export function CashFlowCard({ months, totalIn, totalOut, sub, loading, isError,
   const label = d ? (isCurrent(d) ? `${monthName(d.monthIndex)} so far` : `${monthName(d.monthIndex)} ${d.year}`) : '';
 
   return (
-    <HomeCard labelledBy="home-cash" className="sig-navy border-transparent bg-navy text-navy-foreground xl:col-span-7">
+    <HomeCard labelledBy="home-cash" className="sig-navy border-transparent bg-navy text-navy-foreground dark:border-navy-border xl:col-span-7">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h2 id="home-cash" className="font-display text-[18px] font-semibold leading-tight tracking-[-0.015em] text-navy-foreground">Cash flow</h2>
+          <h2 id="home-cash" className="font-display text-[17px] font-semibold leading-tight tracking-[-0.015em] text-navy-foreground">Cash flow</h2>
           <p className="mt-1 text-[13px] leading-snug text-navy-muted">{sub}</p>
         </div>
         <div className="flex items-center gap-3 text-[12.5px] text-navy-muted">
@@ -62,22 +62,22 @@ export function CashFlowCard({ months, totalIn, totalOut, sub, loading, isError,
           <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-navy-critical" />Out</span>
         </div>
       </div>
-      <dl className="mt-4 grid grid-cols-3 gap-3 sm:gap-0">
+      <dl className="mt-4 grid grid-cols-3 gap-3 border-t border-navy-border/80 pt-4 sm:gap-0">
         <div className="sm:pr-5">
           <dt className="text-[12.5px] text-navy-muted">In this FY</dt>
-          <dd className="mt-0.5 font-display text-[18px] font-semibold tracking-[-0.025em] sm:text-[22px]">
+          <dd className="mt-0.5 font-display text-[18px] font-semibold tracking-[-0.025em] sm:text-[21px]">
             {summaryError ? <span className="text-navy-muted">—</span> : <Amount v={totalIn} short tone="in" />}
           </dd>
         </div>
         <div className="sm:border-l sm:border-navy-border sm:px-5">
           <dt className="text-[12.5px] text-navy-muted">Out this FY</dt>
-          <dd className="mt-0.5 font-display text-[18px] font-semibold tracking-[-0.025em] sm:text-[22px]">
+          <dd className="mt-0.5 font-display text-[18px] font-semibold tracking-[-0.025em] sm:text-[21px]">
             {summaryError ? <span className="text-navy-muted">—</span> : <Amount v={totalOut} short tone="out" />}
           </dd>
         </div>
         <div className="sm:border-l sm:border-navy-border sm:pl-5">
           <dt className="text-[12.5px] text-navy-muted">Kept</dt>
-          <dd className="mt-0.5 font-display text-[18px] font-semibold tracking-[-0.025em] sm:text-[22px]">
+          <dd className="mt-0.5 font-display text-[18px] font-semibold tracking-[-0.025em] sm:text-[21px]">
             {summaryError ? (
               <span className="text-navy-muted">—</span>
             ) : (
@@ -95,7 +95,7 @@ export function CashFlowCard({ months, totalIn, totalOut, sub, loading, isError,
           <p className="text-sm text-navy-muted">Loading chart…</p>
         </div>
       ) : isError ? (
-        <CardError message="Unable to load cash flow." onRetry={onRetry} className="mt-6 border-navy-critical/40 bg-navy-soft/80" />
+        <CardError message="Unable to load cash flow." onRetry={onRetry} className="mt-6 border-navy-critical/40 bg-navy-soft/80 [&_button]:ring-1 [&_button]:ring-white/25" />
       ) : months.length === 0 ? (
         <p className="mt-6 text-sm text-navy-muted">No income or expenses recorded in this FY.</p>
       ) : (
@@ -141,7 +141,7 @@ export function CashFlowCard({ months, totalIn, totalOut, sub, loading, isError,
           </div>
 
           {d && (
-            <div className="mt-5 grid grid-cols-3 gap-3 rounded-[12px] border border-navy-border/70 bg-navy-soft/75 px-4 py-3.5" aria-live="polite">
+            <div className="mt-5 grid grid-cols-3 gap-3 rounded-[12px] border border-navy-border/75 bg-navy-soft/80 px-4 py-3.5" aria-live="polite">
               <div className="col-span-3 flex items-baseline justify-between gap-3">
                 <span className="text-[13px] font-semibold text-navy-foreground">{label}</span>
                 <button type="button" onClick={() => onShowMonth(d)} className="text-[12.5px] font-semibold text-primary-text underline-offset-4 hover:underline">

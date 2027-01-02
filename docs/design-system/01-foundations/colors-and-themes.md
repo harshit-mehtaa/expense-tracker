@@ -6,14 +6,12 @@ All colors are defined as HSL channel triples (`H S% L%`) in CSS custom properti
 
 ---
 
-## 1. Atmospheric Canvas
+## 1. Viewport Canvas & Shell Surfaces
 
-Applied to `html` (`background-attachment: fixed`) while `body` and `AppShell` stay `bg-transparent`:
-
-| Theme | Base Fallback | Gradient |
-|---|---|---|
-| **Light** | `#f4f7fd` | `linear-gradient(125deg, #dce8ff 0%, #f4f7fd 42%, #e0f1fb 90%)` |
-| **Dark** | `#111829` | `linear-gradient(125deg, #0d1527 0%, #111829 48%, #101b30 100%)` |
+| Theme | Viewport Canvas (`html`) | Sidebar Rail (`.sig-glass`) | Card Surface (`--card`) |
+|---|---|---|---|
+| **Light** | `linear-gradient(125deg, #e5edfc, #f6f8fc 46%, #ebf4fd) fixed` | `rgb(255 255 255 / 0.66)` + `blur(24px) saturate(130%)` (`border: #ffffffdb`) | `#ffffff` (`border: #dfe7f2`, `shadow-card`) |
+| **Dark** | `#111829` (`background: #111829`, no gradient) | `rgb(27 36 57 / 0.72)` + `blur(24px) saturate(130%)` (`border: #33405c`) | `#1b2439` (`border: #33405c`, `shadow: none`) |
 
 ---
 
@@ -21,36 +19,35 @@ Applied to `html` (`background-attachment: fixed`) while `body` and `AppShell` s
 
 | Token | Tailwind Utility | Light Value | Light Hex | Dark Value | Dark Hex | Usage |
 |---|---|---|---|---|---|---|
-| `--foreground` | `text-foreground` | `219 58% 17%` | `#122343` | `229 100% 98%` | `#f4f6ff` | Primary headings, body, tabular values |
-| `--muted-foreground` | `text-muted-foreground` | `220 19% 41%` | `#54617c` | `220 31% 79%` | `#b9c4da` | Subtitles, labels, metadata |
+| `--foreground` | `text-foreground` | `212 44% 16%` | `#17283b` | `229 100% 98%` | `#f4f6ff` | Primary headings, body, tabular values |
+| `--muted-foreground` | `text-muted-foreground` | `212 19% 40%` | `#53657a` | `220 31% 79%` | `#b9c4da` | Subtitles, labels, metadata |
 | `--card` | `bg-card` | `0 0% 100%` | `#ffffff` | `222 36% 16%` | `#1b2439` | Primary content cards, drawers, dialogs |
-| `--primary` | `bg-primary` | `225 70% 45%` | `#234dc5` | `224 58% 50%` | `#365ec9` | Primary CTAs, BrandMark, active accent bar |
+| `--primary` | `bg-primary` | `223 71% 44%` | `#214dc1` | `224 58% 50%` | `#365ec9` | Primary CTAs, `BrandMark` tile, active rings, trend line |
 | `--primary-hover` | `hover:bg-primary-hover` | `225 74% 38%` | `#193da8` | `224 64% 56%` | `#446fd9` | Primary button hover |
-| `--primary-text` | `text-primary-text` | `224 68% 48%` | `#2854ce` | `223 100% 79%` | `#96b3ff` | Text links, active nav/tab labels |
-| `--accent` | `bg-accent` | `224 79% 95%` | `#e6ecfc` | `222 33% 26%` | `#2c3957` | Active sidebar item, soft blue tint |
-| `--wash` | `bg-wash` | `223 64% 97%` | `#f2f5fc` | `222 34% 20%` | `#222c44` | Subtle table row hover, date tiles, empty inner states |
-| `--border` | `border-border` | `216 40% 90%` | `#dce4f0` | `221 29% 28%` | `#33405c` | Hairline card borders & row dividers |
-| `--border-strong` | `border-border-strong` | `218 28% 82%` | `#c5cedd` | `221 24% 36%` | `#455372` | Hovered selects, emphasized controls |
-| `--track` | `bg-track` | `224 66% 93%` | `#e0e8fa` | `222 33% 24%` | `#293550` | Progress bar tracks, chart ring tracks |
-| `--overlay` | `bg-overlay/35` | `222 67% 15%` | `#0c1b3e` | `223 58% 4%` | `#040710` | Dialog, drawer, and command palette backdrops |
+| `--primary-text` | `text-primary-text` | `221 68% 47%` | `#275bc9` | `223 100% 79%` | `#96b3ff` | Text links, active nav/tab text, 4th Transaction KPI |
+| `--secondary` | `bg-secondary` | `220 100% 95%` | `#e7efff` | `222 33% 26%` | `#2c3957` | Soft secondary fills & avatar backing |
+| `--accent` | `bg-accent` | `219 100% 93%` | `#dce8ff` | `222 33% 26%` | `#2c3957` | Active sidebar pill, dark active tab pill |
+| `--wash` | `bg-wash` | `217 68% 96%` | `#eff4fc` | `222 34% 20%` | `#212c44` | KPI summary strips (`SummaryStrip`, `.sig-bento-strip`), row hover, date tiles |
+| `--border` | `border-border` | `215 41% 91%` | `#dfe7f2` | `221 29% 28%` | `#33405c` | Hairline card borders & row/column dividers |
+| `--border-strong` | `border-border-strong` | `214 26% 81%` | `#c4cedb` | `221 24% 36%` | `#455372` | Hovered selects, emphasized controls |
+| `--track` | `bg-track` | `220 66% 93%` | `#e1e9f9` | `222 33% 24%` | `#293550` | Progress bar tracks, chart ring tracks |
+| `--overlay` | `bg-overlay/35` | `218 64% 14%` | `#0d1e3b` | `223 58% 4%` | `#040710` | Dialog, drawer, and command palette backdrops |
 
 ---
 
-## 3. Navy Bento Summary Tokens (`.sig-navy`)
+## 3. Signature Bento Deep Navy Tokens (`.sig-navy`)
 
-Used exclusively on `SummaryStrip`, `.sig-bento-strip`, Dashboard `CashFlowCard`, and `ToastProvider`.
+Powers Home's Deep Navy `CashFlowCard` anchor and floating `ToastProvider` pills. `.sig-navy` remaps `--card`, `--wash`, `--muted-foreground`, `--border`, `--primary-text`, `--success-ink`, `--warning-ink`, `--danger-ink`, `--chart-2`, and `--chart-4` locally so all nested components render at AA/AAA contrast automatically:
 
-| Token | Tailwind Utility | Light Hex | Dark Hex | Usage |
-|---|---|---|---|---|
-| `--navy` | `bg-navy` | `#172f63` | `#162a57` | Bento summary surface |
-| `--navy-foreground` | `text-navy-foreground` | `#ffffff` | `#f4f6ff` | Primary figures & titles on navy |
-| `--navy-muted` | `text-navy-muted` | `#d0defb` | `#b6cbf5` | Metric labels & footnotes on navy |
-| `--navy-border` | `border-navy-border` | `#405986` | `#354f85` | Vertical column dividers & toast border |
-| `--navy-positive` | `text-navy-positive` | `#91f1d2` | `#91f1d2` | Income, surplus, positive gain highlights on navy |
-| `--navy-critical` | `text-navy-critical` | `#ffccbd` | `#ffccbd` | Spending, deficit, over-budget, error highlights on navy |
-| `--navy-soft` | `bg-navy-soft` | `#263f70` | `#253c6a` | Inner nested pills & active chart bar highlight on navy |
-
-> **Automatic token remapping:** Inside any `.sig-navy` container, `--foreground`, `--muted-foreground`, `--border`, `--success-ink`, `--warning-ink`, and `--danger-ink` are locally remapped to the `--navy-*` tokens so shared components (`StatTile`, `Amount`, `INRDisplay`) automatically achieve AA/AAA contrast on navy without special-case props.
+| Token | Light Hex | Dark Hex | Usage |
+|---|---|---|---|
+| `--navy` | `#152f60` | `#15284c` | `CashFlowCard` & toast background |
+| `--navy-foreground` | `#ffffff` | `#f4f6ff` | Primary headings & figures |
+| `--navy-muted` | `#c6d9f6` | `#b8cdf0` | Labels, subtitles, axis ticks |
+| `--navy-border` | `#405982` | `#334d7a` | Hairline vertical & grid dividers |
+| `--navy-positive` | `#8feac5` | `#8feac5` | Inflow bars, surplus figure, toast success |
+| `--navy-critical` | `#ffc4b6` | `#ffc4b6` | Outflow bars, deficit figure, toast error |
+| `--navy-soft` | `#294575` | `#253c63` | Selected bar column & active month summary box |
 
 ---
 
@@ -58,29 +55,30 @@ Used exclusively on `SummaryStrip`, `.sig-bento-strip`, Dashboard `CashFlowCard`
 
 Every semantic color ships in two roles:
 - **Base (`bg-success`, `stroke-danger`)** for fills, dots, icons, and chart series.
-- **Ink (`text-success-ink`, `text-danger-ink`)** calibrated for ≥ 4.5:1 text contrast on `bg-card`.
+- **Ink (`text-success-ink`, `text-warning-ink`, `text-violet-ink`, `text-danger-ink`)** calibrated for ≥ 4.5:1 text contrast on `bg-card` and `bg-wash`.
 
 | Meaning | Base Token | Ink Token | Financial Semantics |
 |---|---|---|---|
-| **Success** | `--success` (`#087855` light / `#43cf9f` dark) | `--success-ink` | Income, investment gains, paid instalments, on-pace budgets |
-| **Warning** | `--warning` | `--warning-ink` | Normal spending / outflows (spending is not a loss) |
-| **Danger** | `--danger` (`#ac3932` light / `#f26d63` dark) | `--danger-ink` | Losses, over-budget, overdue items, liabilities, destructive actions |
+| **Success** | `--success` (`#087357` / `#55dbac`) | `--success-ink` (`#087357` / `#91f1d2`) | Income, Money in KPI, surplus, gains, on-pace budgets |
+| **Warning** | `--warning` | `--warning-ink` (`#a7471f` / `#ffb08c`) | Normal spending / Spent KPI (warm terracotta, distinct from danger red) |
+| **Violet** | `--violet` | `--violet-ink` (`#6945a5` / `#cbb5ff`) | EMIs / Invested KPI, loan/advance-tax links |
+| **Danger** | `--danger` (`#ac3932` / `#f26d63`) | `--danger-ink` (`#ac3932` / `#ffa9a0`) | Losses, over-budget, overdue items, liabilities, destructive actions |
 | **Caution** | `--caution` | `--caution-ink` | Due soon (≤ 3 days), free trials ending, Old tax regime pill |
-| **Info / Brand** | `--info` (`#2854ce` light / `#96b3ff` dark) | `--info-ink` | Informational banners (`HiddenAmountsNote`), New tax regime pill |
-| **Categorical Accents** | `--cyan`, `--violet`, `--pink`, `--slate` | `*-ink` | Disjoint badge & holding category tints |
+| **Info / Brand** | `--info` (`#275bc9` / `#96b3ff`) | `--info-ink` | Informational banners, Transfers & investments KPI, New tax regime pill |
+| **Budget Bar Blue** | `#527bd4` light / `#6c93e8` dark | — | On-budget envelope track fill (`BudgetCard`); `bg-danger` when over |
 
 ---
 
-## 5. Chart Series Palette
+## 5. Signature Categorical Chart Palette
 
 Defined as `--chart-1` through `--chart-12` and exposed via `CHART_PALETTE.categorical` in `frontend/src/lib/chartUtils.tsx`:
 
-1. `--chart-1`: `#2854ce` (Signature Blue)
-2. `--chart-2`: `#16a798` (Signature Teal)
-3. `--chart-3`: `#8867d8` (Signature Violet)
-4. `--chart-4`: `#f0a737` (Signature Amber)
-5. `--chart-5`: `#db7095` (Signature Rose)
-6. `--chart-6`–`--chart-12`: Extended emerald, sky, coral, teal, lime, azure, and lavender series for dense categorical charts.
+1. `--chart-1`: `#275bc9` (Signature Blue)
+2. `--chart-2`: `#59938b` (Muted Sage-Teal)
+3. `--chart-3`: `#7992b9` (Slate Blue)
+4. `--chart-4`: `#b69560` (Warm Muted Ochre)
+5. `--chart-5`: `#817591` (Muted Dusty Plum)
+6. `--chart-6`–`--chart-12`: Extended forest, steel, muted coral, sage, olive, cerulean, and lavender series for dense categorical charts.
 
 ---
 
@@ -88,11 +86,11 @@ Defined as `--chart-1` through `--chart-12` and exposed via `CHART_PALETTE.categ
 
 Centralized in `frontend/src/lib/chipColors.ts`:
 - Standard tint pattern: `bg-{token}/[0.12] text-{token}-ink` (or via `TONE[tone]` used by `<Pill>` and `<CatChip>`).
-- **Disjoint co-rendered maps:** On vehicle asset cards where `ASSET_TYPE_COLORS`, `VEHICLE_TYPE_COLORS`, and `FUEL_TYPE_COLORS` render side-by-side, hue families are kept strictly disjoint so no two adjacent chips share the same hue.
+- Plain transaction categories on `Transactions` and `RecentCard` render as clean **colored 7px dot + colored ink text** (no pill fill), keeping structural link badges (Transfer, SIP, EMI, Policy, Refund, Advance tax) visually distinct.
 
 ---
 
 ## 7. Theme Switching & Flash Prevention
 
 - Managed by `ThemeContext` (`light` | `dark` | `system`, stored in `localStorage` under `'theme'`).
-- An inline blocking `<script>` in `frontend/index.html` applies `.dark` to `<html>` before first paint so dark mode never flashes white on reload.
+- An inline blocking `<script>` in `frontend/index.html` applies `.dark` to `<html>` before first paint so dark mode never flashes light on reload.

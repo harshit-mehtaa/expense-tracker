@@ -6,9 +6,10 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
+import { TopUtilityBar } from '@/components/layout/TopUtilityBar';
 import { FYSelect } from '@/components/shared/FYSelect';
 import { useFY } from '@/contexts/FYContext';
 import { listFYOptions } from '@/lib/financialYear';
@@ -52,6 +53,23 @@ describe('PageHeader', () => {
     expect(within(row).getByText('Summary')).toHaveClass('hidden', 'sm:block', 'print:block');
   });
 
+  it('floats transparently at rest and activates its frosted glass backdrop once scrolled past the utility bar', async () => {
+    Object.defineProperty(window, 'scrollY', { value: 0, writable: true, configurable: true });
+    renderPage(<PageHeader title="Home" />);
+    const row = await findRow();
+    expect(row).not.toHaveAttribute('data-scrolled');
+    expect(row.className).toContain('before:bg-transparent');
+
+    Object.defineProperty(window, 'scrollY', { value: 64, writable: true, configurable: true });
+    fireEvent.scroll(window);
+    await waitFor(() => expect(row).toHaveAttribute('data-scrolled'));
+    expect(row.className).toContain('before:backdrop-blur-md');
+
+    Object.defineProperty(window, 'scrollY', { value: 0, writable: true, configurable: true });
+    fireEvent.scroll(window);
+    await waitFor(() => expect(row).not.toHaveAttribute('data-scrolled'));
+  });
+
   it('names the browser tab after the page', async () => {
     renderPage(<PageHeader title="Accounts" />);
     await findRow();
@@ -66,26 +84,29 @@ describe('PageHeader', () => {
     expect(row.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('renders a level-1 title with the summary line under it, then the tools and the action', async () => {
+  it('renders a level-1 title with the summary line under it, then MemberSwitch and the action', async () => {
     renderPage(<PageHeader subtitle="9 accounts across 3 family members" title="Accounts" action={<button type="button">Add account</button>} />);
     const banner = await findRow();
     const heading = within(banner).getByRole('heading', { level: 1, name: 'Accounts' });
     const sub = within(banner).getByText('9 accounts across 3 family members');
     expect(heading.compareDocumentPosition(sub) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    const buttons = within(banner).getAllByRole('button');
-    // The bell, the theme toggle, then the page's action. The eye is in the sidebar.
-    expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
-      expect.stringMatching(/^Reminders/), 'Switch to dark mode', 'Add account',
-    ]);
+    await waitFor(() => {
+      const buttons = within(banner).getAllByRole('button');
+      expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
+        'Whose money to show', 'Add account',
+      ]);
+    });
   });
 
-  it('puts page controls before the shared tools', async () => {
+  it('puts MemberSwitch before page controls and the action', async () => {
     renderPage(<PageHeader title="Reports" controls={<button type="button">FY</button>} action={<button type="button">Export</button>} />);
     const banner = await findRow();
-    expect(within(banner).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
-      'FY', expect.stringMatching(/^Reminders/), 'Switch to dark mode', 'Export',
-    ]);
+    await waitFor(() => {
+      expect(within(banner).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
+        'Whose money to show', 'FY', 'Export',
+      ]);
+    });
   });
 
   it('gives page controls a line of their own on a phone, and none when there are none', async () => {
@@ -93,8 +114,8 @@ describe('PageHeader', () => {
     await findRow();
     const box = container.querySelector('[data-header-controls]') as HTMLElement;
     expect(box).toContainElement(screen.getByRole('button', { name: 'Record prepayment' }));
-    // Second line (order-3, full width) on a phone; inline before the tools from sm up.
-    expect(box).toHaveClass('order-3', 'sm:order-2', 'overflow-x-auto', 'print:hidden');
+    // Second line (order-4, full width) on a phone; inline before the action from sm up.
+    expect(box).toHaveClass('order-4', 'sm:order-3', 'overflow-x-auto', 'print:hidden');
     unmount();
     const again = renderPage(<PageHeader title="Reminders" />);
     await findRow();
@@ -130,10 +151,17 @@ describe('PageHeader', () => {
     expect(screen.getByText('chips')).toBeInTheDocument();
   });
 
-  it('the theme toggle flips the theme and relabels itself', async () => {
+  it('the theme toggle in TopUtilityBar flips the theme and relabels itself, and shows the eye and My settings avatar', async () => {
     const user = userEvent.setup();
-    renderPage(<PageHeader title="Home" />);
-    await user.click(await screen.findByRole('button', { name: 'Switch to dark mode' }));
+    renderPage(<TopUtilityBar />);
+    const eye = await screen.findByRole('button', { name: 'Hide amounts' });
+    expect(screen.getByRole('link', { name: 'My settings' })).toHaveAttribute('href', '/me');
+    await user.click(eye);
+    expect(eye).toHaveAttribute('aria-pressed', 'true');
+    expect(eye.className).toContain('bg-primary/10');
+    await user.click(eye);
+    expect(eye).toHaveAttribute('aria-pressed', 'false');
+    await user.click(screen.getByRole('button', { name: 'Switch to dark mode' }));
     expect(document.documentElement).toHaveClass('dark');
     await user.click(screen.getByRole('button', { name: 'Switch to light mode' }));
     expect(document.documentElement).not.toHaveClass('dark');
@@ -163,7 +191,7 @@ describe('header controls', () => {
 
     it('counts what is overdue or due within 7 days, and lists them soonest first in a popover', async () => {
       const user = userEvent.setup();
-      renderPage(<PageHeader title="Home" />, {
+      renderPage(<TopUtilityBar />, {
         handlers: [http.get(url('/dashboard/upcoming-alerts'), () =>
           HttpResponse.json({ data: [alert(3), alert(-2), alert(0), alert(7), alert(8), alert(30)] }))],
       });
@@ -187,7 +215,7 @@ describe('header controls', () => {
     });
 
     it('does not count money coming in (a maturity, recurring income)', async () => {
-      renderPage(<PageHeader title="Home" />, {
+      renderPage(<TopUtilityBar />, {
         handlers: [http.get(url('/dashboard/upcoming-alerts'), () => HttpResponse.json({ data: [
           alert(1),
           { ...alert(2), type: 'FD_MATURITY', entityId: 'fd' },
@@ -204,7 +232,7 @@ describe('header controls', () => {
 
     it('closes on Escape, giving focus back to the bell, and on a press outside', async () => {
       const user = userEvent.setup();
-      renderPage(<><PageHeader title="Home" /><p>elsewhere</p></>, {
+      renderPage(<><TopUtilityBar /><p>elsewhere</p></>, {
         handlers: [http.get(url('/dashboard/upcoming-alerts'), () => HttpResponse.json({ data: [alert(2)] }))],
       });
       const bell = await screen.findByRole('button', { name: 'Reminders, 1 due this week' });
@@ -221,7 +249,7 @@ describe('header controls', () => {
 
     it('closes when a row is followed', async () => {
       const user = userEvent.setup();
-      renderPage(<PageHeader title="Home" />, {
+      renderPage(<TopUtilityBar />, {
         handlers: [http.get(url('/dashboard/upcoming-alerts'), () => HttpResponse.json({ data: [alert(2)] }))],
       });
       await user.click(await screen.findByRole('button', { name: 'Reminders, 1 due this week' }));
@@ -231,7 +259,7 @@ describe('header controls', () => {
 
     it('shows no count, and says so in the popover, when nothing is due this week', async () => {
       const user = userEvent.setup();
-      renderPage(<PageHeader title="Home" />, {
+      renderPage(<TopUtilityBar />, {
         handlers: [http.get(url('/dashboard/upcoming-alerts'), () => HttpResponse.json({ data: [alert(12)] }))],
       });
       const bell = await screen.findByRole('button', { name: 'Reminders' });
@@ -248,7 +276,8 @@ describe('header controls', () => {
         return (
           <>
             <button type="button" onClick={() => setPage((p) => p + 1)}>next page</button>
-            <PageHeader key={page} title={`Page ${page}`} />
+            <TopUtilityBar key={page} />
+            <PageHeader key={`h-${page}`} title={`Page ${page}`} />
           </>
         );
       }
@@ -271,7 +300,7 @@ describe('header controls', () => {
 
     it('still leads to Reminders when the alerts cannot load', async () => {
       const user = userEvent.setup();
-      renderPage(<PageHeader title="Home" />, {
+      renderPage(<TopUtilityBar />, {
         handlers: [http.get(url('/dashboard/upcoming-alerts'), () => HttpResponse.json({ message: 'down' }, { status: 500 }))],
       });
       await user.click(await screen.findByRole('button', { name: 'Reminders' }));

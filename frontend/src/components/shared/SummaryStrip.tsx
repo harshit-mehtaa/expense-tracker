@@ -5,20 +5,19 @@ export interface SummaryMetric {
   label: ReactNode;
   value: ReactNode;
   note?: ReactNode;
-  /** Highlights positive (#91f1d2) or critical (#ffccbd) figures on the navy Bento surface. */
+  /** Semantic tone for positive (profit/inflow) or critical (deficit/over-budget) figures. */
   tone?: 'default' | 'positive' | 'critical';
 }
 
 const VALUE_TONE: Record<NonNullable<SummaryMetric['tone']>, string> = {
-  default: 'text-navy-foreground',
-  positive: 'text-navy-positive',
-  critical: 'text-navy-critical',
+  default: 'text-foreground',
+  positive: 'text-success-ink',
+  critical: 'text-danger-ink',
 };
 
 /**
- * Signature's distinctive Bento navy financial summary panel (#172f63 in light, elevated
- * #162a57 in dark). Displays 2–4 key financial metrics with subtle hairline dividers on
- * desktop and a responsive 2-column grid on mobile.
+ * Unslopped Signature summary panel: calm tinted wash surface (#f0f4f9 light / #212c44 dark)
+ * with hairline vertical dividers on desktop and a responsive 2-column grid on mobile.
  */
 export function SummaryStrip({
   items,
@@ -29,7 +28,7 @@ export function SummaryStrip({
   items: readonly SummaryMetric[];
   /** Accessible group label, e.g. "January at a glance". */
   label?: string;
-  /** Optional top bar inside the navy panel (title + view-all link). */
+  /** Optional top bar inside the panel (title + view-all link). */
   header?: ReactNode;
   className?: string;
 }) {
@@ -45,7 +44,7 @@ export function SummaryStrip({
       data-summary-strip=""
       aria-label={label}
       className={cn(
-        'sig-navy sig-arrive rounded-[14px] px-4 py-4 sm:px-6 sm:py-5',
+        'rounded-[12px] border border-border bg-wash px-4 py-4 sm:px-5 sm:py-4',
         className,
       )}
     >
@@ -56,21 +55,21 @@ export function SummaryStrip({
             key={i}
             className={cn(
               'min-w-0',
-              i > 0 && 'sm:border-l sm:border-navy-border sm:pl-5',
+              i > 0 && 'sm:border-l sm:border-border sm:pl-5',
               i < items.length - 1 && 'sm:pr-5',
               items.length === 3 && i === 2 && 'col-span-2 sm:col-span-1',
             )}
           >
-            <p className="text-[12px] font-medium text-navy-muted sm:text-[12.5px]">{item.label}</p>
+            <p className="text-[12px] font-medium text-muted-foreground sm:text-[12.5px]">{item.label}</p>
             <div
               className={cn(
-                'mt-1 truncate font-display text-[18px] font-semibold leading-tight tracking-[-0.03em] tabular-nums sm:text-[22px]',
+                'mt-1 truncate font-display text-[18px] font-semibold leading-tight tracking-[-0.025em] tabular-nums sm:text-[21px]',
                 VALUE_TONE[item.tone ?? 'default'],
               )}
             >
               {item.value}
             </div>
-            {item.note && <div className="mt-1 text-[11.5px] leading-snug text-navy-muted/90">{item.note}</div>}
+            {item.note && <div className="mt-1 text-[11.5px] leading-snug text-muted-foreground">{item.note}</div>}
           </div>
         ))}
       </div>

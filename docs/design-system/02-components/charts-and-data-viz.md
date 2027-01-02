@@ -2,7 +2,7 @@
 
 **Source of truth:** `frontend/src/lib/chartUtils.tsx`, `frontend/src/components/home/{NetWorthCard,CashFlowCard,BudgetCard}.tsx`, `frontend/src/components/investments/{MixDonut,InvestTrend}.tsx`, `frontend/src/components/budgets/BurnDown.tsx`, `frontend/src/components/reports/ReportCharts.tsx`
 
-Financial charts follow Swiss Flat clarity: quiet dashed gridlines, zero heavy axis lines, semantic tokens that adapt automatically to Light and Dark themes, and strict privacy compliance.
+Charts follow Signature (`blend`) discipline: smooth bezier trends, calm categorical palettes, Deep Navy high-contrast cash-flow bars, static endpoints (zero pulsing beacons), quiet dashed horizontal gridlines, and strict privacy masking.
 
 ---
 
@@ -10,12 +10,12 @@ Financial charts follow Swiss Flat clarity: quiet dashed gridlines, zero heavy a
 
 | Export | Purpose |
 |---|---|
-| `CHART_PALETTE` | Token-resolved series colors (`income`, `expense`, `net`, `neutral`, `categorical[0..11]`) using `hsl(var(--chart-*))` |
+| `CHART_PALETTE` | Token-resolved series colors (`#275bc9`, `#59938b`, `#7992b9`, `#b69560`, `#817591`…) using `hsl(var(--chart-*))` |
 | `AXIS_STYLE` | `axisLine: false`, `tickLine: false`, `11.5px` `hsl(var(--muted-foreground))` ticks |
 | `GRID_STYLE` | Horizontal-only dashed hairline (`strokeDasharray: '4 4'`, `hsl(var(--border))`, `vertical: false`) |
 | `SERIES_STYLE` | `strokeWidth: 2.25`, `areaOpacity: 0.08` |
 | `useChartGradients()` | Generates collision-free SVG `<linearGradient>` IDs when multiple Recharts instances share a page |
-| `<CustomTooltip />` | Signature elevated tooltip (`bg-card border-border rounded-xl shadow-xl`), tabular values, honors `amountsHidden()` |
+| `<CustomTooltip />` | Elevated tooltip (`bg-card border-border rounded-xl shadow-xl`), tabular values, honors `amountsHidden()` |
 | `CHART_ANIMATION` | `{ animationDuration: 420, animationEasing: 'ease-out' }` |
 | `shouldAnimateCharts()` | Enables Recharts animation in browsers; disables in SSR, jsdom tests, and `prefers-reduced-motion: reduce` |
 | `chartDelay(i, stepMs, maxMs)` | Returns `{ '--chart-delay': '...ms' }` for subtle staggered CSS SVG entrances |
@@ -24,38 +24,38 @@ Financial charts follow Swiss Flat clarity: quiet dashed gridlines, zero heavy a
 
 ## 2. Core Chart Patterns
 
-### Net Worth Trend Line (`NetWorthCard.tsx`)
-- Custom responsive SVG (`viewBox="0 0 600 108"`, `preserveAspectRatio="none"`, `vectorEffect="non-scaling-stroke"`).
-- Horizontal dashed gridlines at `0% / 33% / 66% / 100%`.
-- Signature blue gradient fill (`hsl(var(--primary))` from `24%` top to `1.5%` bottom) with `2.5px` stroke, `chart-reveal-x` (`400ms`), and end beacon dot (`ring-[3px] ring-card`).
-- Always shows at least 2 real monthly snapshots; never fabricates historical points.
+### Smooth Cubic Bezier Net Worth Trend (`NetWorthCard.tsx`)
+- Responsive SVG (`viewBox="0 0 600 160"`, `preserveAspectRatio="none"`, `vectorEffect="non-scaling-stroke"`).
+- `computeTrendAxis()` computes 5 clean rounded Y-axis ticks (handling empty, flat, zero, and negative ranges safely) alongside dashed horizontal gridlines.
+- Smooth cubic bezier `<path>` with `3px` stroke (`#214dc1` light / `#365ec9` dark), rich blue area gradient (`stopOpacity="0.25"` → `0.015`, collision-free `useId()`), and `chart-reveal-x` applied strictly on `<svg>` (never SVG child `<path>`).
+- Vertical dashed **`Apr · FY YY–YY`** marker whenever an April boundary appears after the first point.
+- Sibling keyboard-focusable / hoverable point buttons (outside `<svg role="img">`) move the indicator dot and show a high-contrast `bg-foreground text-background` tooltip. Masks completely (`"Amounts hidden"`) when `HideAmountsContext` is active.
 
 ### Segmented Allocation Bar + Swiss Legend (`NetWorthCard.tsx`)
-- `10px` (`h-2.5`) multi-segment bar (`gap-[3px]`, `rounded-[2px]`) using `CHART_PALETTE.categorical` (`#2854ce`, `#16a798`, `#8867d8`, `#f0a737`, `#db7095`).
-- Paired with hairline-divided horizontal rows (`divide-y divide-border`): color swatch + class name left, tabular value + right-aligned integer percentage right.
-- Hovering either a bar segment or a row dims siblings (`opacity-30` / `opacity-45`) for effortless cross-highlighting.
+- `10px` (`h-2.5`) multi-segment bar (`gap-[3px]`, `rounded-[2px]`) in the 5-color Signature palette (`#275bc9`, `#59938b`, `#7992b9`, `#b69560`, `#817591`).
+- Hairline-divided horizontal rows (`divide-y divide-border`): color swatch + class name left, tabular value + right-aligned integer percentage right.
+- Hover cross-highlighting dims siblings (`opacity-30` / `opacity-45`).
 
-### Navy Bento Cash Flow Bars (`CashFlowCard.tsx`)
-- Rendered inside `.sig-navy bg-navy`.
-- Paired vertical bars per FY month: mint (`bg-navy-positive`) for Income, coral (`bg-navy-critical`) for Outflow (`opacity-65` for current month-to-date).
-- Each month column is a keyboard-focusable `<button aria-pressed>` with full `aria-label`; selecting a month updates the frosted navy summary pill (`aria-live="polite"`) with a `View transactions` drilldown.
+### Deep Navy Bento Cash Flow Bars (`CashFlowCard.tsx`)
+- Deep Navy `.sig-navy` anchor panel (`#152f60` light / `#15284c` dark with `#405982` hairline dividers on `In this FY` | `Out this FY` | `Kept`).
+- Paired vertical bars per FY month using high-contrast mint (`bg-navy-positive`, `#8feac5`) for Income and soft coral-peach (`bg-navy-critical`, `#ffc4b6`) for Outflow (`opacity-65` for current month-to-date).
+- Keyboard-focusable month columns (`aria-pressed`) updating a `bg-navy-soft/80` month-detail panel (`aria-live="polite"`) with a `View transactions` drilldown.
 
-### Monthly Budget Ring (`BudgetCard.tsx`)
-- `136×136px` SVG ring (`strokeWidth="14"`, `strokeLinecap="round"`, `stroke-track` background).
-- Uses `stroke-primary` when on pace and `stroke-danger` when over budget, plus a radial `pace-tick` line (`data-testid="pace-tick"`) marking even daily pace (`day / daysInMonth`).
-- Category progress tracks below use crisp `5px` (`h-[5px]`) rounded-full bars (`chart-bar-x`).
+### Monthly Budget Ring & Signature Blue Bars (`BudgetCard.tsx`)
+- `136×136px` SVG ring (`strokeWidth="14"`, `strokeLinecap="round"`, `stroke-primary` on pace, `stroke-danger` when over budget) plus radial `pace-tick` line.
+- Category progress tracks use `5px` (`h-[5px]`) rounded-full bars filled in Signature blue (**`#527bd4` light / `#6c93e8` dark**) for on-budget envelopes and **`bg-danger` (`#ac3932`)** when over budget.
 
 ### Allocation Donut (`MixDonut.tsx`)
-- `148×148px` interactive SVG ring with geometric pointer hit-testing (`onSvgMouseMove`), `compactRupees()` center figure, and compact hairline-divided legend (`divide-y divide-border/70`) so asset class names remain legible without single-letter truncation.
+- `148×148px` interactive SVG ring with geometric pointer hit-testing (`onSvgMouseMove`), `compactRupees()` center figure, and compact hairline-divided legend (`divide-y divide-border/70`) so asset class labels stay readable without truncation.
 
 ### Burn-Down & Daily Spend (`BurnDown.tsx`, `DailySpendStrip.tsx`)
-- `BurnDown`: cumulative spending line against budget cap line (`border-danger/70`), dashed even-pace reference, and month-end projection.
+- `BurnDown`: cumulative spending line against budget cap (`border-danger/70`), dashed even-pace reference, and month-end projection.
 - `DailySpendStrip`: interactive 1-bar-per-day spending strip with dashed even-pace budget marker; clicking a day filters the transaction ledger below to that date.
 
 ---
 
 ## 3. Chart Accessibility & Privacy Rules
 
-- Every SVG chart provides a meaningful `role="img"` + descriptive `aria-label` (or marks purely decorative SVGs `aria-hidden="true"` when an adjacent HTML list/table holds every exact figure).
-- **Zero data distortion:** Animations only reveal the true scale (`scaleY(0→1)`, `scaleX(0→1)`, horizontal clip); never overshoot/bounce beyond true values.
-- **Privacy compliance:** Axis tick labels (`tickLabel`), donut hole figures (`compactRupees`), and tooltips (`CustomTooltip`) must all check `amountsHidden()` and render `'••'` or `'₹ ••••'` when hidden.
+- Every SVG chart provides a meaningful `role="img"` + descriptive `aria-label` on `<svg>` (never wrapping interactive `<button>` controls inside `role="img"`).
+- **Zero data distortion:** Animations reveal only the true scale (`scaleY(0→1)`, `scaleX(0→1)`, horizontal clip on `<svg>`); never overshoot/bounce.
+- **Privacy compliance:** Axis tick labels (`tickLabel`), `NetWorthTrendLine`, donut hole figures (`compactRupees`), and tooltips (`CustomTooltip`) honor `HideAmountsContext` / `amountsHidden()` so zero real digits survive in DOM text or `innerHTML`.

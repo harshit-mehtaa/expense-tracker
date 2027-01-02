@@ -95,7 +95,7 @@ export default function LoginPage() {
           <span className="font-display text-[26px] font-semibold tracking-[-0.025em]">Family Finance</span>
         </div>
 
-        <div data-card="" className="rounded-[18px] border border-border bg-card p-7 shadow-dialog sm:p-8">
+        <div data-card="" className="rounded-[17px] border border-border bg-card p-7 shadow-card sm:p-8">
           <h1 className="font-display text-[24px] font-semibold tracking-[-0.015em]">Sign in</h1>
           <p className="mt-1 text-[14px] text-muted-foreground">Family Finance at {window.location.hostname}</p>
 

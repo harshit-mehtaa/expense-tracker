@@ -26,12 +26,11 @@ function relDays(d: number): string {
 }
 
 /**
- * The page header's bell, as the Kosh mock draws it: a count of reminders due this week,
- * and a "Due soon" popover listing them with a way through to the Reminders page. Same
- * query key as that page and Home, so they share one fetch. Desktop only: a phone has
- * Reminders in its tab bar.
+ * TopUtilityBar's reminders bell: shows a count of reminders due this week and a
+ * "Due soon" popover listing them with a way through to the Reminders page. Same
+ * query key as that page and Home, so they share one fetch.
  */
-export function RemindersBell() {
+export function RemindersBell({ className }: { className?: string } = {}) {
   // Only whose money is showing, not useMemberSelector: that also subscribes to the member
   // list, and one more observer on a failed list refetches it on every page.
   const viewUserId = useViewMember()?.viewUserId;
@@ -61,7 +60,7 @@ export function RemindersBell() {
   return (
     <div
       ref={rootRef}
-      className="relative hidden lg:block"
+      className="relative"
       onKeyDown={(e) => {
         if (e.key === 'Escape' && open) {
           e.stopPropagation();
@@ -77,7 +76,7 @@ export function RemindersBell() {
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((o) => !o)}
-        className={cn(open && 'bg-muted text-foreground')}
+        className={cn(className, open && 'bg-muted text-foreground')}
       >
         <Bell className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
         {due.length > 0 && (
@@ -95,7 +94,7 @@ export function RemindersBell() {
           id={panelId}
           role="dialog"
           aria-label="Due soon"
-          className="absolute right-0 top-[calc(100%+8px)] z-50 w-[380px] animate-pop rounded-[17px] border border-border bg-card p-2 shadow-pop"
+          className="fixed inset-x-4 top-[56px] z-50 animate-pop rounded-[17px] border border-border bg-card p-2 shadow-pop sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+8px)] sm:w-[380px]"
         >
           <div className="flex items-center justify-between px-3 pb-1 pt-2">
             <p className="font-display text-[16px] font-semibold">Due soon</p>

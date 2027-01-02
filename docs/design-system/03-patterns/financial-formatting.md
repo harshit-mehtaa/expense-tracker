@@ -40,7 +40,7 @@ Never call raw `.toLocaleString()` in JSX components. Always use the shared form
 
 ## 3. Hide Amounts Privacy Contract (`HideAmountsContext`)
 
-Toggled from the `Sidebar` eye button (`HideAmountsToggle`):
+Toggled from `TopUtilityBar`'s eye button (`HideAmountsToggle`):
 1. Sets the module switch in `lib/indianFormat.ts` (`setAmountsHidden(true)`) and persists to `localStorage`.
 2. `AppShell` keys `<Outlet key={hidden ? 'amounts-hidden' : 'amounts-shown'} />` so every visible figure redraws as `₹ ••••` (or `••` on chart ticks) immediately while keyboard focus remains on the eye button.
 3. **Percentages and labels stay visible** so the UI remains structural and scannable during screen-sharing.

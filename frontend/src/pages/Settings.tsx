@@ -128,6 +128,7 @@ export default function SettingsPage() {
         // category routes have no admin guard). Members and backups are admin-only.
         subtitle={isAdmin ? 'Shared by the whole family · members and backups are admin-only' : 'Shared by the whole family'}
         title="Family settings"
+        hideMemberSwitch={activeTab !== 'nominees'}
         // The CSV export on Data & backup is per financial year.
         controls={activeTab === 'data' && <FYSelect />}
       />

@@ -2,48 +2,48 @@
 
 **Source of truth:** `frontend/src/pages/`
 
-Every screen in Family Finance follows one of five Signature compositions so primary and secondary views feel like a single cohesive product.
+Every screen in Family Finance follows one of five Signature (`blend`) compositions so primary and secondary views feel like one cohesive product.
 
 ---
 
-## 1. Bento Dashboard (`pages/Dashboard.tsx`)
+## 1. Dashboard (`pages/Dashboard.tsx`)
 
 Role- and state-aware router (`AdminHome`, `MemberHome`, `WelcomeHome`):
 
 ### Admin Home Grid (`space-y-5` → `grid-cols-1 xl:grid-cols-12 gap-5`)
 1. **Top Row (`xl:col-span-12 xl:grid-cols-12`, carries `aria-busy` & `opacity-50` while FY switches):**
-   - Left (`xl:col-span-8`): `NetWorthCard` — hero figure, month/FY deltas, blue gradient FY trend line, segmented bar + Swiss horizontal asset allocation list, top-ruled Assets & Liabilities breakdown.
-   - Right (`xl:col-span-4`): `BudgetCard` — monthly ring with pace tick, remaining daily allowance, 5px category bars, family member spend split, last-month overspend link.
+   - Left (`xl:col-span-8`): `NetWorthCard` — subtle light-mode white→`#f3f8ff` hero surface, headline figure, month/FY deltas, smooth cubic bezier FY trend chart with Y-axis ticks, `Apr · FY` boundary marker, and hover/focus tooltip, segmented asset bar + Swiss horizontal allocation list, top-ruled Assets & Liabilities breakdown.
+   - Right (`xl:col-span-4`): `BudgetCard` — monthly ring with pace tick, remaining daily allowance, `#527bd4` `5px` category bars (red when over budget), family member spend split, last-month overspend link.
 2. **Second Row:**
-   - Left (`xl:col-span-7`): `CashFlowCard` — Signature **Navy Bento** (`sig-navy bg-navy`) FY Income / Out / Kept strip + interactive monthly paired bar chart + month detail pill.
-   - Right (`xl:col-span-5`): `Next30Card` — Coming in / Going out summary + date-badge upcoming alerts list.
+   - Left (`xl:col-span-7`): `CashFlowCard` — Deep Navy `#152f60` Bento anchor panel with hairline-divided FY Income / Out / Kept totals, mint & coral-peach monthly paired bar chart, and interactive month detail panel.
+   - Right (`xl:col-span-5`): `Next30Card` — Coming in / Going out summary + date-badge upcoming alerts list with inline high-res brand marks.
 3. **Third Row (`xl:col-span-12`):** `FYCard` — 12-month April–March progress track, Q1–Q4 advance tax cards, ITR deadline, and annual insurance renewals.
-4. **Fourth Row (`xl:col-span-12`):** `RecentCard` — 8 newest transactions (Swiss table on `md+`, compact rows on mobile).
+4. **Fourth Row (`xl:col-span-12`):** `RecentCard` — 8 newest transactions with high-res merchant/bank brand logos and clean colored dot+text categories (Swiss table on `md+`, compact rows on mobile).
 
 ### Member Home (`components/home/MemberHome.tsx`)
-- Personal & co-owned scope banner (`bg-primary/[0.08]`), 2-column grid (`My net worth` + `This month`), followed by `Upcoming` and `Admin-only actions` transparency card.
+- Personal & co-owned scope banner (`bg-primary/[0.08]`), 2-column grid (`My net worth` + `This month`), followed by `Upcoming` and `Admin-only actions`.
 
 ### Welcome Onboarding (`components/home/WelcomeHome.tsx`)
 - Triggered automatically for an admin with only the default Cash wallet and zero transactions (`isNewFamily`).
-- Progress bar (`N of 5 done`), interactive 5-step setup checklist (`aria-current="step"` highlighted in brand blue), and dashboard preview card.
+- Progress bar (`N of 5 done`), interactive 5-step setup checklist (`aria-current="step"`), and dashboard preview card.
 
 ---
 
 ## 2. Standard Module / Ledger Page (`Transactions`, `Accounts`, `Budgets`, `Loans`, `Insurance`, `Investments`, `Reports`, `Reminders`)
 
 Vertical rhythm (`space-y-5`):
-1. `<PageHeader title="..." subtitle="..." controls={...} action={<HeaderAction ... />} />`
-2. *(If tabbed)* `<PageTabs tabs={...} value={tab} onChange={setTab} label="..." panelId={panelId} />`
-3. **Signature Navy Bento Summary Strip** (`<SummaryStrip />` or `.sig-bento-strip` with 3–6 `<StatTile>`s) — **one per page**.
-4. *(Optional)* Contextual filter/search toolbar card (`[data-card] p-2.5` or integrated into the ledger card) + bulk-action bar when rows are selected.
-5. **Primary Swiss Flat Content Cards** (`<Card>` / `[data-card]`): charts, `TableWrap` + `MRow` ledgers, grouped card grids, or interactive calculators.
+1. `<PageHeader title="..." subtitle="..." controls={...} action={<HeaderAction ... />} />` (floats cleanly at rest; frosted when scrolled)
+2. *(If tabbed)* Frosted pill `<PageTabs tabs={...} value={tab} onChange={setTab} label="..." panelId={panelId} />`
+3. **Soft Wash KPI Summary Strip** (`<SummaryStrip />` or `.sig-bento-strip` with 3–6 `<StatTile>`s on `#eff4fc` `bg-wash border border-border rounded-[12px]`) — **one per page**.
+4. *(Optional)* Contextual filter/search toolbar card + bulk-action bar when rows are selected.
+5. **Primary Signature Content Cards** (`<Card>` / `[data-card]` `rounded-[17px] shadow-card`): charts, `TableWrap` + `MRow` ledgers, grouped card grids, or interactive calculators.
 
 ---
 
-## 3. Tabbed Multi-Workflow Module (`Transactions`, `Assets`, `Tax Centre`, `Settings`)
+## 3. Tabbed Multi-Workflow Module (`Transactions`, `Accounts`, `Investments`, `Assets`, `Settings`)
 
 - Active tab is persisted in URL search params (`?tab=…`) so browser Back/Forward, deep links, and legacy redirects (`/deposits`, `/recurring`, `/subscriptions`, `/import`, `/gold`, `/real-estate`, `/family`, `/categories`) work reliably.
-- `ErrorBoundary` receives `resetKey={`${pathname}:${tab}`}` so switching away from a crashed tab recovers immediately without a full page reload.
+- `ErrorBoundary` receives `resetKey={`${pathname}:${tab}`}` so switching away from a crashed tab recovers immediately.
 - Admin-only tabs (e.g., `Settings → Members`) are omitted from `visibleTabs` for `MEMBER` users rather than shown disabled.
 
 ---
@@ -59,6 +59,6 @@ Vertical rhythm (`space-y-5`):
 
 ## 5. Full-Screen Auth & Utility Flows (`Login`, `ChangePassword`, `QuickAdd`)
 
-- Rendered outside `AppShell` with `bg-transparent` so the Signature atmospheric blue gradient canvas frames the viewport.
-- Centered `rounded-[18px] shadow-dialog` card (`max-w-[440px]` for Login, `max-w-[480px]` for Change Password) with standalone top-right `<ThemeToggle />`.
+- Rendered outside `AppShell` on the Signature atmospheric gradient (light) / `#111829` (dark) canvas.
+- Centered `rounded-[17px] border border-border bg-card shadow-card` card (`data-card=""`, `max-w-[440px]` Login, `max-w-[480px]` Change Password) with standalone top-right `<ThemeToggle />`.
 - `QuickAdd` (`/quick-add`) provides a phone-optimized keypad-first entry screen reachable in one tap from `PhoneTabBar`'s raised `+` button.

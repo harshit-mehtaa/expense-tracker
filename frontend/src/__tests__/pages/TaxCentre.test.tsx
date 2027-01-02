@@ -16,6 +16,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import TaxCentrePage, { resolveTaxTab } from '@/pages/tax/TaxCentre';
 import { TaxProfileForm } from '@/components/tax/TaxProfileForm';
+import { MemberSwitch } from '@/components/layout/MemberSwitch';
 import { useMemberSelector } from '@/hooks/useMemberSelector';
 import { saveBlob } from '@/lib/download';
 import { renderPage, failOnConsoleError, pickMember, SearchParamsProbe } from '../support/renderPage';
@@ -634,7 +635,7 @@ describe('TaxProfileForm — profile editing', () => {
     // with both profiles already cached, hence the production-like gcTime/staleTime.
     function Harness() {
       const { viewUserId } = useMemberSelector();
-      return <TaxProfileForm fy={FY} target={viewUserId} />;
+      return <><MemberSwitch /><TaxProfileForm fy={FY} target={viewUserId} /></>;
     }
     const user = userEvent.setup();
     const calls: any[] = [];

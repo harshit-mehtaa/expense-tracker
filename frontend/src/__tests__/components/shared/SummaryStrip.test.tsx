@@ -20,7 +20,7 @@ describe('SummaryStrip', () => {
     expect(region).toHaveTextContent('Income');
     expect(region).toHaveTextContent('₹1,84,000');
     expect(region).toHaveTextContent('Excludes transfers');
-    expect(screen.getByText('₹1,31,095')).toHaveClass('text-navy-positive');
+    expect(screen.getByText('₹1,31,095')).toHaveClass('text-success-ink');
   });
 
   it('supports 2-item, 4-item, and critical tone layouts', () => {
@@ -33,7 +33,7 @@ describe('SummaryStrip', () => {
         ]}
       />,
     );
-    expect(screen.getByText('−₹20')).toHaveClass('text-navy-critical');
+    expect(screen.getByText('−₹20')).toHaveClass('text-danger-ink');
 
     rerender(
       <SummaryStrip

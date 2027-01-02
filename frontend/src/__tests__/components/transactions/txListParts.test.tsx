@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DailySpendStrip } from '@/components/transactions/DailySpendStrip';
+import { MerchantTile, merchantColor } from '@/components/transactions/MerchantTile';
 import { TxAmount } from '@/components/transactions/TxAmount';
 import { dayKeyLabel } from '@/lib/txDays';
 import { setAmountsHidden } from '@/lib/indianFormat';
@@ -95,5 +96,27 @@ describe('TxAmount', () => {
     expect(screen.getAllByRole('img', { name: 'Transfer' })).toHaveLength(2);
     expect(screen.getByText('₹5,000')).toHaveClass('text-muted-foreground');
     expect(screen.queryByText(/−₹5,000/)).toBeNull();
+  });
+});
+
+describe('MerchantTile', () => {
+  it('renders high-res SVG brand logos and falls back to category-toned Lucide icons on image error or miss', () => {
+    const { container, rerender } = render(<MerchantTile name="Netflix Standard" type="EXPENSE" categoryName="Subscriptions" />);
+    expect(container.querySelector('svg')).not.toBeNull();
+    expect(container.textContent).toBe('');
+
+    rerender(<MerchantTile name="HDFC Home Loan EMI" type="EXPENSE" categoryName="Housing" />);
+    const img = container.querySelector('img') as HTMLImageElement;
+    expect(img).toHaveAttribute('src', '/brands/hdfc.svg');
+    fireEvent.error(img);
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('svg')).not.toBeNull();
+
+    rerender(<MerchantTile name="Corner Kirana" type="EXPENSE" categoryName="Groceries" size="sm" />);
+    expect(container.querySelector('svg')).not.toBeNull();
+
+    rerender(<MerchantTile name="Own account move" type="TRANSFER" />);
+    expect(container.firstElementChild).toHaveClass('bg-muted');
+    expect(merchantColor('Corner Kirana')).toBe(merchantColor('  corner kirana '));
   });
 });

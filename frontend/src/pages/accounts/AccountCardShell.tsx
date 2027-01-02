@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
+import { BrandLogoBadge } from '@/components/shared/BrandLogoBadge';
+import { resolveBrandLogo } from '@/lib/brandLogos';
 import { cn } from '@/lib/utils';
 
 /**
@@ -26,7 +28,12 @@ export function AccountCardShell({ icon: Icon, tone, name, sub, owner, menu, fig
     <article aria-label={name} data-card="" className={cn('flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-card p-[22px]', closed && 'opacity-60')}>
       <div className="flex items-center gap-3">
         <span data-type-tile="" aria-hidden="true" className={cn('flex h-10 w-10 flex-none items-center justify-center rounded-xl', tone)}>
-          <Icon className="h-5 w-5" strokeWidth={1.8} />
+          <BrandLogoBadge
+            logo={resolveBrandLogo(name, 'bank') ?? resolveBrandLogo(sub, 'bank')}
+            size="tile"
+            className="h-full w-full"
+            fallback={<Icon className="h-5 w-5" strokeWidth={1.8} />}
+          />
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate font-bold">{name}</span>

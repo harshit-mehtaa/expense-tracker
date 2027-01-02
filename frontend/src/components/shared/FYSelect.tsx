@@ -20,7 +20,7 @@ export function FYSelect({ prefix = 'FY', className }: { prefix?: string; classN
         onChange={(e) => setSelectedFY(e.target.value)}
         aria-label="Financial year"
         className={cn(
-          'h-11 cursor-pointer appearance-none rounded-xl border border-border bg-card pl-3.5 pr-9 text-sm font-semibold text-foreground',
+          'h-11 cursor-pointer appearance-none rounded-xl border border-border bg-card pl-3.5 pr-9 text-sm font-semibold text-foreground sm:h-10',
           'transition-colors hover:border-border-strong focus:outline-none focus:ring-2 focus:ring-ring',
         )}
       >

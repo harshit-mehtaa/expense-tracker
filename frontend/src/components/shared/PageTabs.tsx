@@ -51,7 +51,7 @@ export function PageTabs<T extends string>({ tabs, value, onChange, label, panel
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className="sig-glass-bar inline-flex min-w-max gap-1 rounded-2xl border border-border p-1.5 sm:flex sm:w-full"
+      className="inline-flex min-w-max items-center gap-1 rounded-[12px] border border-white/85 bg-white/55 p-1 shadow-card backdrop-blur-md dark:border-border dark:bg-card/80 dark:shadow-none sm:flex sm:w-full"
     >
       {tabs.map((tab) => {
         const selected = value === tab.id;
@@ -67,10 +67,10 @@ export function PageTabs<T extends string>({ tabs, value, onChange, label, panel
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.id)}
             className={cn(
-              'inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] px-4 text-[13.5px] font-semibold transition-colors',
+              'inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[8px] px-3.5 text-[13.5px] font-semibold transition-colors',
               selected
-                ? 'bg-primary/10 text-primary-text'
-                : 'text-muted-foreground hover:bg-wash hover:text-foreground',
+                ? 'bg-card text-primary-text shadow-[0_2px_6px_rgba(35,72,119,0.08)] dark:bg-accent dark:shadow-none'
+                : 'text-muted-foreground hover:bg-wash/80 hover:text-foreground',
             )}
           >
             {Icon && <Icon className="h-4 w-4" aria-hidden="true" />}
@@ -78,7 +78,7 @@ export function PageTabs<T extends string>({ tabs, value, onChange, label, panel
             {tab.count != null && (
               <>
                 {' '}
-                <span className={cn('rounded-full px-1.5 text-[12px]', selected ? 'bg-primary/15' : 'bg-muted')}>{tab.count}</span>
+                <span className={cn('rounded-full px-1.5 text-[12px]', selected ? 'bg-primary/10 text-primary-text' : 'bg-muted text-muted-foreground')}>{tab.count}</span>
               </>
             )}
           </button>

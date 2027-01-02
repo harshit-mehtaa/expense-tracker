@@ -25,7 +25,7 @@ export function MemberSwitch() {
   useOutsideDismiss(rootRef, open, () => setOpen(false));
 
   const shell =
-    'flex h-10 w-full items-center gap-2 rounded-xl border border-border/90 bg-card/85 px-2.5 text-left text-[12.5px] text-foreground shadow-[0_1px_3px_rgba(32,62,118,0.05)]';
+    'flex h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 text-left text-[13px] text-foreground sm:h-10';
 
   if (!isAdmin) {
     return (
@@ -84,7 +84,7 @@ export function MemberSwitch() {
           role="listbox"
           aria-label="Whose money to show"
           onKeyDown={onListKey}
-          className="absolute inset-x-0 top-[calc(100%+6px)] z-50 animate-pop rounded-2xl border border-border bg-card p-1.5 shadow-pop"
+          className="absolute right-0 top-[calc(100%+6px)] z-50 w-max min-w-[220px] animate-pop rounded-[12px] border border-border bg-card p-1.5 shadow-pop"
         >
           {isMembersError && <li className="px-3 py-2 text-xs text-destructive">Could not load members</li>}
           {options.map((o) => {

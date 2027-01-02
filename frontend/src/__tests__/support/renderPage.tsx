@@ -11,7 +11,6 @@ import { FYProvider } from '@/contexts/FYContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { ViewMemberProvider } from '@/contexts/ViewMemberContext';
 import { HideAmountsProvider } from '@/contexts/HideAmountsContext';
-import { MemberSwitch } from '@/components/layout/MemberSwitch';
 import { baseHandlers } from './handlers';
 import type { TestUser } from './fixtures';
 
@@ -47,7 +46,7 @@ export function renderPage(
     memberSwitch?: boolean;
   } = {},
 ): RenderResult & { queryClient: QueryClient } {
-  const { route = '/', handlers = [], user, gcTime = 0, staleTime = 0, memberSwitch = false } = opts;
+  const { route = '/', handlers = [], user, gcTime = 0, staleTime = 0 } = opts;
 
   // Page-specific handlers first so they win over baseHandlers (MSW matches in order).
   server.use(...handlers, ...baseHandlers(user));
@@ -77,7 +76,6 @@ export function renderPage(
               <AuthProvider>
                 <ViewMemberProvider>
                   <FYProvider>
-                    {memberSwitch && <MemberSwitch />}
                     {ui}
                   </FYProvider>
                 </ViewMemberProvider>

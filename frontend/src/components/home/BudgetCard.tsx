@@ -164,8 +164,8 @@ export function BudgetCard({
                 </div>
                 <div className="mt-1.5 h-[5px] overflow-hidden rounded-full bg-track">
                   <div
-                    className={cn('chart-bar-x h-full rounded-full transition-[width] duration-300 ease-out', f > 1 ? 'bg-danger' : !e.color && 'bg-primary')}
-                    style={{ ...chartDelay(i, 45), width: `${Math.min(Math.max(f, 0), 1) * 100}%`, ...(f <= 1 && e.color ? { backgroundColor: e.color } : {}) }}
+                    className={cn('chart-bar-x h-full rounded-full transition-[width] duration-300 ease-out', f > 1 ? 'bg-danger' : 'bg-[#527bd4] dark:bg-[#6c93e8]')}
+                    style={{ ...chartDelay(i, 45), width: `${Math.min(Math.max(f, 0), 1) * 100}%` }}
                   />
                 </div>
               </li>

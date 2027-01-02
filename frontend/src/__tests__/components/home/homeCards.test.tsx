@@ -1,8 +1,9 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { axisTicks, tickLabel } from '@/components/home/CashFlowCard';
-import { owedLines } from '@/components/home/NetWorthCard';
+import { CashFlowCard, axisTicks, tickLabel } from '@/components/home/CashFlowCard';
+import { NetWorthCard, computeTrendAxis, owedLines } from '@/components/home/NetWorthCard';
+import { HideAmountsProvider } from '@/contexts/HideAmountsContext';
 import { monthlyEnvelopes, envelopeTotals, budgetedSpendBy, joinAnd } from '@/components/home/BudgetCard';
 import { signedAmount } from '@/lib/alertMeta';
 import { Amount } from '@/components/home/homeParts';
@@ -190,5 +191,91 @@ describe('Amount / TxnAmount', () => {
     expect(screen.queryByText(/318/)).toBeNull();
     expect(tickLabel(200000)).toBe('••');
     expect(tickLabel(0)).toBe('0');
+  });
+});
+
+describe('computeTrendAxis & NetWorthTrendLine', () => {
+  afterEach(() => setAmountsHidden(false));
+
+  it('produces finite non-zero bounds for empty, flat, zero, and negative series', () => {
+    expect(computeTrendAxis([]).ticks).toEqual([0, 1, 2, 3, 4]);
+    const flat = computeTrendAxis([500000, 500000, 500000]);
+    expect(flat.top).toBeGreaterThan(flat.base);
+    expect(flat.ticks).toHaveLength(5);
+    const neg = computeTrendAxis([-250000, -100000, 50000]);
+    expect(neg.base).toBeLessThanOrEqual(-250000);
+    expect(neg.top).toBeGreaterThanOrEqual(50000);
+    const croreSmallDelta = computeTrendAxis([12000000, 12040000]);
+    expect(croreSmallDelta.step).toBeGreaterThanOrEqual(1e5);
+  });
+
+  it('renders smooth bezier path, Apr FY crossing marker, hover/focus tooltips, and masks when hidden', () => {
+    const trend = {
+      fy: '2026-27',
+      today: 5200000,
+      points: [
+        { month: '2026-03', netWorth: 4500000, complete: true },
+        { month: '2026-04', netWorth: 4950000, complete: true },
+        { month: '2026-05', netWorth: 5200000, complete: true },
+        { month: '2026-06', netWorth: -12000, complete: true },
+      ],
+      sinceMonthStart: { change: 50000, complete: true },
+      sinceFyStart: { change: 250000, complete: true },
+    };
+    const { rerender } = render(
+      <MemoryRouter>
+        <HideAmountsProvider>
+          <NetWorthCard title="Family net worth" netWorth={5200000} slices={[]} totalAssets={5200000} totalOwed={0} owed={[]} trend={trend} />
+        </HideAmountsProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('img', { name: 'Net worth by month, 4 months' })).toBeInTheDocument();
+    expect(screen.getByText('Apr · FY 26–27')).toBeInTheDocument();
+
+    const marBtn = screen.getByRole('button', { name: 'Mar 2026: ₹45,00,000' });
+    fireEvent.focus(marBtn);
+    expect(screen.getByText('Mar 2026 · ₹45,00,000')).toBeInTheDocument();
+    fireEvent.keyDown(marBtn, { key: 'Escape' });
+    expect(screen.queryByText('Mar 2026 · ₹45,00,000')).toBeNull();
+    fireEvent.focus(marBtn);
+    fireEvent.blur(marBtn);
+    expect(screen.queryByText('Mar 2026 · ₹45,00,000')).toBeNull();
+
+    const junBtn = screen.getByRole('button', { name: 'Jun 2026: −₹12,000' });
+    fireEvent.mouseEnter(junBtn);
+    expect(screen.getByText('Jun 2026 · −₹12,000')).toBeInTheDocument();
+
+    setAmountsHidden(true);
+    rerender(
+      <MemoryRouter>
+        <HideAmountsProvider>
+          <NetWorthCard title="Family net worth" netWorth={5200000} slices={[]} totalAssets={5200000} totalOwed={0} owed={[]} trend={trend} />
+        </HideAmountsProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Amounts hidden')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /45,00,000/ })).toBeNull();
+  });
+});
+
+describe('CashFlowCard Deep Navy surface', () => {
+  it('renders sig-navy styling and handles loading, error retry, and empty states', () => {
+    const onRetry = vi.fn();
+    const { container, rerender } = render(
+      <CashFlowCard months={[]} totalIn={100000} totalOut={40000} sub="FY 2026-27" loading={true} currentKey={null} onShowMonth={() => {}} />,
+    );
+    expect(container.querySelector('section.sig-navy')).not.toBeNull();
+    expect(screen.getByText('Loading chart…')).toBeInTheDocument();
+
+    rerender(
+      <CashFlowCard months={[]} totalIn={100000} totalOut={40000} sub="FY 2026-27" loading={false} isError={true} onRetry={onRetry} currentKey={null} onShowMonth={() => {}} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <CashFlowCard months={[]} totalIn={0} totalOut={0} sub="FY 2026-27" loading={false} currentKey={null} onShowMonth={() => {}} />,
+    );
+    expect(screen.getByText('No income or expenses recorded in this FY.')).toBeInTheDocument();
   });
 });

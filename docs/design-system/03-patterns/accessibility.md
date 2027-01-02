@@ -28,7 +28,7 @@ Accessibility is enforced as a baseline product invariant, not an afterthought.
 
 ## 3. Color Contrast & Non-Color Semantics
 
-- **Contrast targets:** All primary text (`#122343` on `#ffffff`, `#f4f6ff` on `#1b2439`, `#ffffff` / `#91f1d2` / `#ffccbd` on `#172f63`) and `-ink` semantic shades meet or exceed WCAG 2.2 AA (`≥ 4.5:1` normal text, `≥ 3:1` large text & UI borders).
+- **Contrast targets:** All primary text (`#17283b` on `#ffffff`, `#f4f6ff` on `#1b2439`, `#ffffff` / `#8feac5` / `#ffc4b6` on `#152f60`) and `-ink` semantic shades meet or exceed WCAG 2.2 AA (`≥ 4.5:1` normal text, `≥ 3:1` large text & UI borders).
 - **Never color-only:**
   - Income vs expense vs loss: paired with `+` / `−` signs, `ArrowUpRight` / `ArrowDownRight` icons, or explicit labels.
   - Transfers: paired with `<ArrowLeftRight aria-label="Transfer" />`.

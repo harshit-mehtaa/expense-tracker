@@ -65,7 +65,7 @@ export class ErrorBoundary extends Component<Props, State> {
       if (!this.props.pageHeader) return body;
       return (
         <div className="space-y-6">
-          <PageHeader title="Something went wrong" />
+          <PageHeader title="Something went wrong" hideMemberSwitch />
           {body}
         </div>
       );

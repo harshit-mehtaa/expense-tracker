@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { formatINR, formatINRHeadline, formatINRWhole } from '@/lib/indianFormat';
 import { cn } from '@/lib/utils';
 
-/** A Home card: Signature crisp near-opaque surface with soft elevation. */
+/** A Home card: Signature crisp surface with 17px radius and soft blue elevation. */
 export function HomeCard({ labelledBy, className, children }: { labelledBy: string; className?: string; children: ReactNode }) {
   return (
     <section

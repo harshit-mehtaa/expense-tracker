@@ -94,7 +94,7 @@ export function MemberHome() {
         </p>
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <section data-card="" aria-labelledby="member-net-worth" className="min-w-0 rounded-[17px] border border-border bg-card p-6 shadow-card md:p-7">
           <div className="flex items-center justify-between gap-3">
             <h2 id="member-net-worth" className="card-title">My net worth</h2>
@@ -169,7 +169,7 @@ export function MemberHome() {
         </section>
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <section data-card="" aria-labelledby="member-upcoming" className="min-w-0 rounded-[17px] border border-border bg-card p-6 shadow-card md:p-7">
           <div className="flex items-center justify-between gap-3">
             <h2 id="member-upcoming" className="card-title">Upcoming</h2>

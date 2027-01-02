@@ -174,7 +174,11 @@ export function TransactionDetailPane({
       ) : undefined}
     >
       <div className="flex items-start gap-4">
-        <MerchantTile name={tx.description} type={tx.type} />
+        <MerchantTile
+          name={tx.description}
+          type={tx.type}
+          categoryName={categories.find((c) => c.id === tx.categoryId)?.name}
+        />
         <div className="min-w-0 flex-1">
           <p className="font-display text-[30px] font-semibold leading-none tracking-[-0.02em]">
             <TxAmount amount={tx.amount} type={tx.type} transfer={isTransfer} />

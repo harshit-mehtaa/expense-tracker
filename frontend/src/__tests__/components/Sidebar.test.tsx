@@ -76,40 +76,23 @@ describe('Sidebar', () => {
     expect(await screen.findByRole('link', { name: /import statement/i })).toHaveAttribute('href', '/transactions?tab=import');
   });
 
-  it('ends with Import statement, then Family settings, then the user block (My settings)', async () => {
+  it('ends with Import statement, then Family settings, then app version (utility controls live in TopUtilityBar & PageHeader)', async () => {
     renderPage(<Sidebar />, { user: ADMIN_USER });
-    const userBlock = await screen.findByRole('link', { name: /asha/i });
-    const importLink = screen.getByRole('link', { name: /import statement/i });
+    const importLink = await screen.findByRole('link', { name: /import statement/i });
     const family = screen.getByRole('link', { name: /^family settings$/i });
     expect(family).toHaveAttribute('href', '/settings');
-    expect(userBlock).toHaveAttribute('href', '/me');
     expect(importLink.compareDocumentPosition(family) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(family.compareDocumentPosition(userBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The sidebar's buttons are the eye beside the name and the "Showing" switch; the foot
-    // has none, and the drawer's close button only comes with onClose.
-    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Hide amounts', 'Whose money to show']);
+    // Desktop sidebar holds navigation links only; close button appears only with onClose.
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
 
-  it('gives an ADMIN the "Whose money to show" switch under the brand', async () => {
-    renderPage(<Sidebar />, { user: ADMIN_USER });
-    const sw = await screen.findByRole('button', { name: 'Whose money to show' });
-    expect(sw).toHaveAttribute('aria-haspopup', 'listbox');
-    expect(sw).toHaveAttribute('aria-expanded', 'false');
-    expect(sw).toHaveTextContent(/Showing:\s*Everyone/);
-    expect(screen.getByText('Family Finance').compareDocumentPosition(sw) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('gives a MEMBER the Family settings link (their Activity, Categories and Data live there) and a plain "Mine + shared" label, not a switch', async () => {
+  it('gives a MEMBER the Family settings link (their Activity, Categories and Data live there)', async () => {
     renderPage(<Sidebar />, { user: MEMBER_USER });
-    const userBlock = await screen.findByRole('link', { name: /ravi/i });
-    const importLink = screen.getByRole('link', { name: /import statement/i });
+    const importLink = await screen.findByRole('link', { name: /import statement/i });
     const settings = screen.getByRole('link', { name: /^family settings$/i });
     expect(settings).toHaveAttribute('href', '/settings');
     expect(importLink.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(settings.compareDocumentPosition(userBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText('Mine + shared')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Whose money to show' })).toBeNull();
-    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Hide amounts']);
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
 
   it('highlights Family settings on any of its tabs', async () => {

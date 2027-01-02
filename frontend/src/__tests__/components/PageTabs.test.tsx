@@ -27,18 +27,18 @@ function Harness() {
 }
 
 describe('PageTabs', () => {
-  // Pill tabs as in the mock: the strip itself is a bordered pill, and the sideways
-  // scrolling lives on a wrapper so a narrow screen scrolls the strip, never the tabs
-  // out of it. The selected tab is tinted, not underlined.
-  it('draws a pill strip that scrolls inside a wrapper, with the selected tab tinted', () => {
+  // Signature blend frosted pill tabs: a rounded translucent container inside a horizontally
+  // scrolling wrapper, with an elevated white active pill on the selected tab.
+  it('draws a frosted pill tab bar that scrolls inside a wrapper, with the selected tab elevated', () => {
     render(<Harness />);
     const list = screen.getByRole('tablist');
-    expect(list.className).toMatch(/rounded-2xl/);
+    expect(list.className).toMatch(/rounded-\[12px\]/);
+    expect(list.className).toMatch(/backdrop-blur-md/);
     expect(list.className).not.toMatch(/overflow-x-auto/);
     expect(list.parentElement?.className).toMatch(/overflow-x-auto/);
     const selected = screen.getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true');
-    expect(selected?.className).toMatch(/bg-primary\/10/);
-    for (const tab of screen.getAllByRole('tab')) expect(tab.className).not.toMatch(/border-b-2/);
+    expect(selected?.className).toMatch(/bg-card/);
+    expect(selected?.className).toMatch(/text-primary-text/);
   });
 
   it('puts only the selected tab in the Tab order and wires it to the panel', () => {

@@ -321,6 +321,7 @@ export default function MySettingsPage() {
       <PageHeader
         subtitle="Only you see these. Family-wide options are in Family settings."
         title="My settings"
+        hideMemberSwitch
         // Saves the profile: the only part of this page with a save of its own to do
         // (password and theme apply at once). A Member's profile is read-only.
         action={user?.role === 'ADMIN' && <HeaderAction label="Save changes" icon={null} type="submit" form={PROFILE_FORM_ID} />}

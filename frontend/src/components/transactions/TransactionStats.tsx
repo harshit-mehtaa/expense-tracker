@@ -54,16 +54,17 @@ export function TransactionStats({ fy, viewUserId, month }: {
   const [year, monthIndex] = month.split('-').map(Number);
   const name = monthName(monthIndex);
   const income = cashflow?.find((m) => m.year === year && m.monthIndex === monthIndex)?.income ?? (cashflow ? 0 : undefined);
-  const value = (v: number | undefined, tone?: 'in' | 'out') => (v === undefined ? '…' : <Amount v={v} tone={tone} />);
+  const value = (v: number | undefined, tone?: 'in' | 'out', className?: string) =>
+    (v === undefined ? '…' : <Amount v={v} tone={tone} className={className} />);
 
   return (
     <div className="sig-bento-strip grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-4 lg:gap-0" aria-label={`${name} at a glance`} role="group">
       <StatTile label={`Money in, ${name}`} value={value(income, 'in')} />
       <StatTile label={`Spent, ${name}`} value={value(daily?.total, 'out')} />
-      <StatTile label={`EMIs, ${name}`} value={value(flow?.emi)} />
+      <StatTile label={`EMIs, ${name}`} value={value(flow?.emi, undefined, 'text-violet-ink')} />
       <StatTile
         label="Transfers and investments"
-        value={value(flow ? flow.transfersOut + flow.sipInvested + flow.assetInvested : undefined)}
+        value={value(flow ? flow.transfersOut + flow.sipInvested + flow.assetInvested : undefined, undefined, 'text-primary-text')}
         note="Not counted as spending"
       />
     </div>

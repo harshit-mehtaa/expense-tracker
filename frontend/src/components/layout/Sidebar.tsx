@@ -18,9 +18,6 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { BUILD_INFO, builtAtLabel, versionLabel } from '@/lib/appVersion';
-import { UserBlock } from './UserBlock';
-import { MemberSwitch } from './MemberSwitch';
-import { HideAmountsToggle } from '@/components/shared/HideAmountsToggle';
 import { IconButton } from '@/components/ui/button';
 
 interface NavEntry { to: string; icon: ElementType; label: string; exact?: boolean }
@@ -62,13 +59,13 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-/** The sidebar link look (Signature left accent bar + soft blue fill), shared by main nav and foot. */
+/** Signature blend sidebar link: soft blue active pill (#dce8ff), zero left stripe. */
 const navRowClass = (active: boolean) =>
   cn(
-    'flex h-11 items-center gap-2.5 px-3 text-[14px] transition-[background-color,color,box-shadow] duration-150 lg:h-[38px]',
+    'flex h-11 items-center gap-2.5 rounded-[10px] px-3 text-[14px] transition-colors duration-150 lg:h-[38px]',
     active
-      ? 'rounded-[4px_10px_10px_4px] bg-accent font-semibold text-primary-text shadow-[inset_3px_0_0_hsl(var(--primary))]'
-      : 'rounded-[10px] font-medium text-foreground/85 hover:bg-accent/70 hover:text-primary-text',
+      ? 'bg-accent font-semibold text-primary-text'
+      : 'font-medium text-foreground/85 hover:bg-accent/65 hover:text-primary-text',
   );
 const navLinkClass = ({ isActive }: { isActive: boolean }) => navRowClass(isActive);
 
@@ -85,11 +82,11 @@ function NavItem({ to, icon: Icon, label, exact, onNavigate }: NavEntry & { onNa
   );
 }
 
-/** The app's mark: rupee glyph on the accent tile. */
+/** The app's mark: Signature 32px rounded brand tile with crisp white rupee glyph. */
 export function BrandMark({ className }: { className?: string }) {
   return (
-    <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-primary shadow-sm', className)} aria-hidden="true">
-      <IndianRupee className="h-[18px] w-[18px] text-primary-foreground" strokeWidth={2.4} />
+    <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground', className)} aria-hidden="true">
+      <IndianRupee className="h-[18px] w-[18px]" strokeWidth={2.4} />
     </span>
   );
 }
@@ -115,18 +112,17 @@ export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onCl
         'flex h-full flex-col overflow-y-auto',
         onClose
           ? 'w-[min(320px,88vw)] border-r border-border bg-card shadow-dialog'
-          : 'sig-glass w-[258px] rounded-[18px]',
+          : 'sig-glass w-[252px] rounded-[17px]',
       )}
       style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
-      <div className={cn('flex items-center gap-1.5 pb-3 pt-4', onClose ? 'px-4' : 'px-3.5')}>
-        <Link to="/" onClick={onNavigate} aria-label="Family Finance, go to Home" className="mr-auto flex min-w-0 items-center gap-2 rounded-lg">
-          <BrandMark className="h-[34px] w-[34px] rounded-[11px]" />
-          <span className="truncate font-display text-[16.5px] font-semibold tracking-[-0.025em] text-foreground">
+      <div className={cn('flex items-center gap-1.5 pb-4 pt-4', onClose ? 'px-4' : 'px-3.5')}>
+        <Link to="/" onClick={onNavigate} aria-label="Family Finance, go to Home" className="mr-auto flex min-w-0 items-center gap-2.5 rounded-lg">
+          <BrandMark />
+          <span className="truncate font-display text-[17px] font-semibold tracking-[-0.025em] text-foreground">
             Family Finance
           </span>
         </Link>
-        <HideAmountsToggle className={cn('h-9 w-9 border-transparent bg-transparent hover:bg-accent/70', onClose && 'h-10 w-10')} />
         {onClose && (
           <IconButton label="Close menu" onClick={onClose} className="h-10 w-10 lg:hidden">
             <X className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
@@ -134,15 +130,13 @@ export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onCl
         )}
       </div>
 
-      <div className="px-3 pb-2"><MemberSwitch /></div>
-
       <nav aria-label="Main" className="flex-1 px-3 pb-4">
         {NAV_GROUPS.map((group) => {
           const headingId = group.label && `nav-${group.label.toLowerCase().replace(/[^a-z]+/g, '-')}`;
           return (
             <div key={group.label ?? 'top'} className={group.label ? 'pt-4' : 'pt-1'}>
               {group.label && (
-                <p id={headingId} className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.07em] text-muted-foreground">
+                <p id={headingId} className="px-3 pb-1.5 text-[12px] font-medium text-muted-foreground">
                   {group.label}
                 </p>
               )}
@@ -168,8 +162,7 @@ export function Sidebar({ onNavigate, onClose }: { onNavigate?: () => void; onCl
           <SlidersHorizontal className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
           Family settings
         </NavLink>
-        <UserBlock onNavigate={onNavigate} />
-        <p className="px-3 pt-1 text-[11px] text-muted-foreground tabular-nums" title={builtAtLabel(BUILD_INFO)}>
+        <p className="px-3 pt-2 text-[11px] text-muted-foreground tabular-nums" title={builtAtLabel(BUILD_INFO)}>
           <span className="sr-only">App version</span>{' '}
           {versionLabel(BUILD_INFO)}
         </p>

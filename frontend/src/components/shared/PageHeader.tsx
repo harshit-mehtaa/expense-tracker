@@ -1,29 +1,18 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { ThemeToggle } from './ThemeToggle';
-import { RemindersBell } from './RemindersBell';
+import { MemberSwitch } from '@/components/layout/MemberSwitch';
 
 /** The app's name in the browser tab, after the page's title ("Loans & EMIs | Family Finance"). */
 export const APP_NAME = 'Family Finance';
 
 /**
- * A page's header, as the Kosh mock draws it: a sticky 72px bar across the top of the
- * content column (blurred page colour, hairline under it) with the page's title in the
- * display face and a short summary line under it, then on the right the page's own
- * controls (FY select, month), the shared tools (reminders bell, theme toggle) and the
- * page's primary action. The hide-amounts eye lives in the sidebar.
- *
- * Each page renders its own header (it knows its title, its live summary and the dialog
- * its action opens), so there is no app-wide slot to fill or leave blank. It is a real
- * <header>: print keeps it, as a plain title, and drops only its controls.
- *
- * It renders as the page's first child (a fragment, not a wrapper), so it stays stuck for
- * the whole page; the page's own gap spaces it from what follows. `children` render after
- * it, in the page body, for things that belong with the header but should scroll away
- * (the member chips). It also names the browser tab.
+ * A page's heading row, matching the Signature reference: title and subtitle on the left,
+ * and the app-wide MemberSwitch, page controls (FYSelect, month), and primary CTA on the
+ * right. Global utility icons (Eye, Theme, Reminders bell, Profile avatar) sit directly
+ * above in AppShell's TopUtilityBar so toggling Hide amounts keeps focus intact.
  */
 export function PageHeader({
   subtitle,
@@ -31,6 +20,7 @@ export function PageHeader({
   titleLabel,
   controls,
   action,
+  hideMemberSwitch,
   children,
   className,
 }: {
@@ -39,57 +29,74 @@ export function PageHeader({
   title: ReactNode;
   /** The title's accessible name, and the browser tab's, when the visible title is not plain text. */
   titleLabel?: string;
-  /** The page's compact controls (FY select, month select), before the shared tools. */
+  /** The page's compact controls (FY select, month select), placed beside MemberSwitch. */
   controls?: ReactNode;
   /** The page's primary action, last on the right. */
   action?: ReactNode;
+  /** Omit MemberSwitch on single-user / non-scoped pages (e.g., error fallback). */
+  hideMemberSwitch?: boolean;
   children?: ReactNode;
   className?: string;
 }) {
   const sub = subtitle;
   const name = titleLabel ?? (typeof title === 'string' ? title : undefined);
+  const [scrolled, setScrolled] = useState(() => typeof window !== 'undefined' && window.scrollY > 40);
+
   useEffect(() => {
     if (name) document.title = `${name} | ${APP_NAME}`;
   }, [name]);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 40);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   return (
     <>
       <header
         data-page-header=""
+        data-scrolled={scrolled ? '' : undefined}
         style={{ top: 'env(safe-area-inset-top, 0px)' }}
         className={cn(
-          // Full-bleed sticky glass bar: blends into the atmospheric soft-glass canvas.
+          // Floats cleanly over the atmospheric canvas at rest; activates frosted glass once stuck.
           'sticky z-30 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8',
-          'before:pointer-events-none before:absolute before:inset-y-0 before:left-1/2 before:-z-10 before:w-[100vw] before:-translate-x-1/2',
-          'before:border-b before:border-border/60 before:bg-background/70 before:backdrop-blur-md',
+          'before:pointer-events-none before:absolute before:inset-y-0 before:left-1/2 before:-z-10 before:w-[100vw] before:-translate-x-1/2 before:transition-colors before:duration-150',
+          scrolled
+            ? 'before:border-b before:border-white/80 before:bg-white/75 before:backdrop-blur-md dark:before:border-border/70 dark:before:bg-background/85'
+            : 'before:border-b before:border-transparent before:bg-transparent',
           'print:static print:mx-0 print:px-0 print:before:hidden',
           className,
         )}
       >
-        {/* One row from sm up: title, the page's controls, the shared tools, the action. On a
-            phone the controls drop to a second line of their own (scrolling sideways if they
-            must), so they never squeeze the title off the screen. DOM order is the desktop
-            order, so the keyboard follows what a desktop shows. */}
-        <div className="flex min-h-[74px] flex-wrap items-center gap-x-2 gap-y-2 py-3 sm:flex-nowrap sm:gap-x-2.5">
+        {/* One row from sm up: title left; MemberSwitch, page controls, and primary action right.
+            DOM order matches desktop visual order so Tab order follows left-to-right. */}
+        <div className="flex min-h-[68px] flex-wrap items-center gap-x-2 gap-y-2 py-2.5 sm:flex-nowrap sm:gap-x-2.5">
           <div className="order-1 min-w-0 flex-1">
-            <h1 className="truncate font-display text-[24px] font-semibold leading-tight tracking-[-0.03em] sm:text-[29px]" aria-label={titleLabel}>
+            <h1 className="font-display text-[23px] font-semibold leading-tight tracking-[-0.03em] sm:text-[28px]" aria-label={titleLabel}>
               {title}
             </h1>
             {sub && <p className="hidden truncate text-[13.5px] text-muted-foreground sm:block print:block">{sub}</p>}
           </div>
+          {!hideMemberSwitch && (
+            <div className="order-2 shrink-0 print:hidden">
+              <MemberSwitch />
+            </div>
+          )}
           {controls && (
             <div
               data-header-controls=""
-              className="order-3 -mx-4 flex w-[calc(100%+2rem)] items-center gap-2 overflow-x-auto px-4 pb-0.5 sm:order-2 sm:mx-0 sm:w-auto sm:shrink-0 sm:overflow-visible sm:px-0 sm:pb-0 sm:gap-2.5 print:hidden [&>*]:shrink-0"
+              className="order-4 -mx-4 flex w-[calc(100%+2rem)] items-center gap-2 overflow-x-auto px-4 pb-0.5 sm:order-3 sm:mx-0 sm:w-auto sm:shrink-0 sm:overflow-visible sm:px-0 sm:pb-0 sm:gap-2.5 print:hidden [&>*]:shrink-0"
             >
               {controls}
             </div>
           )}
-          <div className="order-2 flex shrink-0 items-center gap-2 sm:order-3 sm:gap-2.5 print:hidden">
-            <RemindersBell />
-            <ThemeToggle />
-            {action}
-          </div>
+          {action && (
+            <div className="order-3 flex shrink-0 items-center gap-2 sm:order-4 print:hidden">
+              {action}
+            </div>
+          )}
         </div>
       </header>
       {children}

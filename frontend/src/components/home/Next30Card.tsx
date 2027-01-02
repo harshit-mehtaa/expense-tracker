@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { UpcomingAlert } from '@/api/dashboard';
+import { BrandLogoBadge } from '@/components/shared/BrandLogoBadge';
+import { resolveBrandLogo } from '@/lib/brandLogos';
 import { formatDate } from '@/lib/dateFormat';
 import { signedAmount } from '@/lib/alertMeta';
 import { istDayMonth, relativeDays } from '@/lib/homeMetrics';
@@ -63,7 +65,10 @@ export function Next30Card({ alerts, kind, now, days = 30, isError, onRetry }: {
                       <p className="mt-1 text-[10.5px] font-medium text-muted-foreground">{weekday}</p>
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[14px] font-medium">{a.title}</p>
+                      <p className="flex min-w-0 items-center gap-2 text-[14px] font-medium">
+                        <BrandLogoBadge logo={resolveBrandLogo(a.title, 'merchant')} size="sm" />
+                        <span className="truncate">{a.title}</span>
+                      </p>
                       <p className="truncate text-[12.5px] text-muted-foreground">{kind[a.type]}</p>
                     </div>
                     <div className="shrink-0 text-right">

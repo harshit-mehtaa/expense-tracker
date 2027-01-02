@@ -59,6 +59,8 @@ import { draftFromParams, type QuickAddDraft } from '@/lib/quickAdd';
 import { formatTagInput, parseTagInput } from '@/lib/tags';
 import { HeaderAction, PageHeader } from '@/components/shared/PageHeader';
 import { MerchantTile } from '@/components/transactions/MerchantTile';
+import { BrandLogoBadge } from '@/components/shared/BrandLogoBadge';
+import { resolveBrandLogo } from '@/lib/brandLogos';
 import { TxAmount } from '@/components/transactions/TxAmount';
 import { dayKeyLabel, groupByDay } from '@/lib/txDays';
 import { ImportPanel, STATEMENT_IMPORT_KEY } from '@/components/transactions/ImportPanel';
@@ -2352,11 +2354,14 @@ export default function TransactionsPage() {
     const soft = softAvatarStyle(tx.categoryId ? categoryColorById.get(tx.categoryId) : null);
     return (
       <span
-        className={cn(pill, soft ? 'bg-[var(--avatar-bg)] text-[color:var(--avatar-ink)] dark:bg-[var(--avatar-bg-dark)] dark:text-[color:var(--avatar-ink-dark)]' : 'bg-muted text-muted-foreground')}
+        className={cn(
+          'inline-flex max-w-full items-center gap-2 truncate text-[13px] font-medium',
+          soft ? 'text-[color:var(--avatar-ink)] dark:text-[color:var(--avatar-ink-dark)]' : 'text-muted-foreground',
+        )}
         style={(soft ?? undefined) as React.CSSProperties | undefined}
         title={tx.categoryName}
       >
-        <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+        <span aria-hidden="true" className="h-[7px] w-[7px] shrink-0 rounded-full bg-current" />
         <span className="truncate">{tx.categoryName}</span>
       </span>
     );
@@ -2548,7 +2553,7 @@ export default function TransactionsPage() {
       )}
 
       {activeTab === 'transactions' && (
-        <section aria-label="Transactions list" data-card="" className="min-w-0 md:rounded-2xl md:border md:border-border md:bg-card md:p-6">
+        <section aria-label="Transactions list" data-card="" data-card-md="" className="min-w-0 md:rounded-[17px] md:border md:border-border md:bg-card md:p-6 md:shadow-card">
           <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
             <div className="relative md:col-span-2 lg:col-span-1">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -2973,7 +2978,7 @@ export default function TransactionsPage() {
                                 aria-label={`Select ${tx.description}`}
                               />
                             )}
-                            <MerchantTile name={tx.description} type={tx.type} />
+                            <MerchantTile name={tx.description} type={tx.type} categoryName={tx.categoryName} />
                             <span className="min-w-0">
                               {/* The whole row opens the details. */}
                               <button
@@ -3001,7 +3006,10 @@ export default function TransactionsPage() {
                               </span>
                             )}
                             <span className="hidden min-w-0 md:block">
-                              <span className="block truncate text-[13.5px]" title={tx.bankAccountName}>{accountLabel(tx.bankAccountName) ?? 'No account'}</span>
+                              <span className="flex min-w-0 items-center gap-1.5 text-[13.5px]" title={tx.bankAccountName}>
+                                <BrandLogoBadge logo={resolveBrandLogo(tx.bankAccountName, 'bank')} size="xs" />
+                                <span className="truncate">{accountLabel(tx.bankAccountName) ?? 'No account'}</span>
+                              </span>
                               {tx.paymentMode && <span className="block text-[12px] text-muted-foreground">{paymentModeLabel(tx.paymentMode)}</span>}
                             </span>
                             <span className="text-right text-[14px] font-semibold">

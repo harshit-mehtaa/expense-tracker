@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom';
 import { ArrowLeftRight } from 'lucide-react';
 import type { RecentBadge, RecentTransaction } from '@/api/transactions';
 import { MerchantTile } from '@/components/transactions/MerchantTile';
+import { BrandLogoBadge } from '@/components/shared/BrandLogoBadge';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
+import { resolveBrandLogo } from '@/lib/brandLogos';
 import { formatDate } from '@/lib/dateFormat';
 import { istDayKey } from '@/lib/homeMetrics';
 import { firstName, softAvatarStyle } from '@/lib/memberAvatar';
@@ -59,12 +61,12 @@ function CategoryChip({ tx }: { tx: RecentTransaction }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[12.5px] font-medium',
-        soft ? 'bg-[var(--avatar-bg)] text-[color:var(--avatar-ink)] dark:bg-[var(--avatar-bg-dark)] dark:text-[color:var(--avatar-ink-dark)]' : 'bg-muted text-muted-foreground',
+        'inline-flex items-center gap-2 whitespace-nowrap text-[13px] font-medium',
+        soft ? 'text-[color:var(--avatar-ink)] dark:text-[color:var(--avatar-ink-dark)]' : 'text-muted-foreground',
       )}
       style={(soft ?? undefined) as CSSProperties | undefined}
     >
-      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />
+      <span aria-hidden="true" className="h-[7px] w-[7px] shrink-0 rounded-full bg-current" />
       {tx.categoryName}
     </span>
   );
@@ -90,7 +92,7 @@ export function RecentCard({ rows, isError, onRetry, sub }: { rows: RecentTransa
             {rows.map((tx) => (
               <li key={tx.id}>
                 <Link to={dayLink(tx.date)} className="flex items-center gap-3 py-3">
-                  <MerchantTile name={tx.description} type={tx.type} />
+                  <MerchantTile name={tx.description} type={tx.type} categoryName={tx.categoryName} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[14px] font-medium">{tx.description}</span>
                     <span className="block truncate text-[12.5px] text-muted-foreground">
@@ -121,7 +123,7 @@ export function RecentCard({ rows, isError, onRetry, sub }: { rows: RecentTransa
                     <td className="py-3 pr-4">
                       {/* Capped: an imported bank narration would otherwise push every other column off the card. */}
                       <Link to={dayLink(tx.date)} title={tx.description} className="flex max-w-[320px] items-center gap-3 font-medium underline-offset-4 hover:underline">
-                        <span className="shrink-0"><MerchantTile name={tx.description} type={tx.type} /></span>
+                        <span className="shrink-0"><MerchantTile name={tx.description} type={tx.type} categoryName={tx.categoryName} /></span>
                         <span className="min-w-0 truncate">{tx.description}</span>
                       </Link>
                     </td>
@@ -135,7 +137,10 @@ export function RecentCard({ rows, isError, onRetry, sub }: { rows: RecentTransa
                       ) : <span className="text-muted-foreground">—</span>}
                     </td>
                     <td className="py-3 pr-4">
-                      <span className="block whitespace-nowrap">{tx.accountLabel ?? 'Cash'}</span>
+                      <span className="flex items-center gap-1.5 whitespace-nowrap">
+                        <BrandLogoBadge logo={resolveBrandLogo(tx.accountLabel, 'bank')} size="xs" />
+                        <span>{tx.accountLabel ?? 'Cash'}</span>
+                      </span>
                       {tx.paymentMode && <span className="block text-[12px] text-muted-foreground">{paymentModeLabel(tx.paymentMode)}</span>}
                     </td>
                     <td className="whitespace-nowrap py-3 pl-4 text-right font-semibold"><TxnAmount tx={tx} /></td>

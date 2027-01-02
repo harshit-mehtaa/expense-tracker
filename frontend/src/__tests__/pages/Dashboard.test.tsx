@@ -235,8 +235,8 @@ describe('Dashboard page — smoke', () => {
     expect(screen.getByRole('option', { name: 'Everyone' })).toHaveAttribute('aria-selected', 'true');
     await user.click(screen.getByRole('option', { name: 'Ravi' }));
 
-    await waitFor(() => expect(sw).toHaveTextContent(/Showing:\s*Ravi/));
-    await user.click(sw);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Whose money to show' })).toHaveTextContent(/Showing:\s*Ravi/));
+    await user.click(screen.getByRole('button', { name: 'Whose money to show' }));
     expect(screen.getByRole('option', { name: 'Ravi' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('option', { name: 'Everyone' })).toHaveAttribute('aria-selected', 'false');
     expect(await screen.findByRole('heading', { level: 2, name: 'Net worth' })).toBeInTheDocument();

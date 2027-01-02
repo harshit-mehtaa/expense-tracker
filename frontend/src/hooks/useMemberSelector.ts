@@ -40,6 +40,9 @@ export function useMemberSelector() {
   const { data, isLoading: isMembersLoading, isError: isMembersError } = useQuery<Member[]>({
     queryKey: ['family-members'],
     queryFn: () => api.get<{ data: Member[] }>('/users/members').then((r) => r.data.data),
+    // Prevent mounting MemberSwitch inside PageHeader from endlessly refetching a failed
+    // member list and bouncing pages like AdminHome back into their loader.
+    retryOnMount: false,
   });
   // The endpoint already filters to active users; the guard stays for any caller that
   // seeds this from a richer payload. Memoised so `members` keeps its identity between

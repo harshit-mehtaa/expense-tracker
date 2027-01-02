@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { PhoneTabBar } from './PhoneTabBar';
+import { TopUtilityBar } from './TopUtilityBar';
 import { CommandPalette } from '@/components/shared/CommandPalette';
 import { ErrorBoundary } from '@/components/shared/ErrorBoundary';
 import { CommandPaletteContext } from '@/contexts/CommandPaletteContext';
@@ -9,8 +10,8 @@ import { useHideAmounts } from '@/contexts/HideAmountsContext';
 import { ModalScope } from '@/hooks/useModal';
 import { cn } from '@/lib/utils';
 
-/** The floating sidebar's width + left/right breathing room on desktop. */
-const SIDEBAR = 'lg:pl-[290px]';
+/** The sidebar rail's width + left/right breathing room on desktop. */
+const SIDEBAR = 'lg:pl-[284px]';
 
 /**
  * The app frame, as the Kosh mock draws it: a fixed sidebar and a content column that
@@ -87,6 +88,7 @@ export function AppShell() {
           // Bottom room for the phone tab bar (72px + its floating Quick add + the safe area).
           className="mx-auto min-w-0 max-w-[1360px] px-4 pb-[calc(96px+env(safe-area-inset-bottom,0px))] outline-none sm:px-6 lg:px-8 lg:pb-14"
         >
+          <TopUtilityBar />
           <div key={location.pathname} className="sig-arrive">
             {/*
               Wraps only the routed page, so a crash inside one page shows the fallback

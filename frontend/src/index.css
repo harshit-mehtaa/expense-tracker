@@ -11,82 +11,82 @@
     `navy-*` powers Signature's distinctive Bento summary strips.
   */
   :root {
-    --background: 222 50% 96%;
-    --foreground: 219 58% 17%;       /* #122343 */
+    --background: 218 46% 97%;       /* #f6f8fc atmospheric canvas base */
+    --foreground: 212 44% 16%;       /* #17283b */
     --card: 0 0% 100%;               /* #ffffff */
-    --card-foreground: 219 58% 17%;
+    --card-foreground: 212 44% 16%;
     --popover: 0 0% 100%;
-    --popover-foreground: 219 58% 17%;
-    --primary: 225 70% 45%;          /* #234dc5 */
+    --popover-foreground: 212 44% 16%;
+    --primary: 223 71% 44%;          /* #214dc1 Signature blend brand */
     --primary-hover: 225 74% 38%;    /* #193da8 */
     --primary-foreground: 0 0% 100%;
-    --primary-text: 224 68% 48%;     /* #2854ce */
-    --secondary: 224 79% 95%;        /* #e6ecfc */
-    --secondary-foreground: 219 58% 17%;
-    --muted: 223 56% 95%;            /* soft cool tint */
-    --muted-foreground: 220 19% 41%; /* #54617c */
-    --faint: 220 16% 50%;
-    --subtle-foreground: 219 32% 26%;
-    --accent: 224 79% 95%;           /* #e6ecfc */
-    --accent-foreground: 224 68% 48%;
-    --wash: 223 64% 97%;             /* subtle row hover wash */
+    --primary-text: 221 68% 47%;     /* #275bc9 */
+    --secondary: 220 100% 95%;       /* #e7efff */
+    --secondary-foreground: 212 44% 16%;
+    --muted: 216 38% 95%;            /* #eef2f8 */
+    --muted-foreground: 212 19% 40%; /* #53657a */
+    --faint: 212 16% 50%;
+    --subtle-foreground: 212 30% 26%;
+    --accent: 219 100% 93%;          /* #dce8ff active nav pill */
+    --accent-foreground: 221 68% 47%;
+    --wash: 217 68% 96%;             /* #eff4fc record/statement summary & hover wash */
     --destructive: 4 55% 44%;        /* #ac3932 */
     --destructive-foreground: 0 0% 100%;
-    --border: 216 40% 90%;           /* #dce4f0 */
-    --border-strong: 218 28% 82%;
-    --input: 216 34% 86%;
-    --track: 224 66% 93%;
-    --ring: 224 68% 48%;
-    --radius: 0.75rem;
+    --border: 215 41% 91%;           /* #dfe7f2 */
+    --border-strong: 214 26% 81%;
+    --input: 214 30% 86%;
+    --track: 220 66% 93%;
+    --ring: 221 68% 47%;
+    --radius: 1.0625rem;             /* 17px Signature blend card radius */
 
-    /* Navy Bento summary surface */
-    --navy: 221 62% 24%;             /* #172f63 */
+    /* Signature Bento Deep Navy surface (#152f60 CashFlowCard + floating Toasts) */
+    --navy: 219 64% 23%;             /* #152f60 */
     --navy-foreground: 0 0% 100%;
-    --navy-muted: 220 84% 90%;       /* #d0defb */
-    --navy-border: 219 35% 39%;      /* #405986 */
-    --navy-positive: 161 78% 76%;    /* #91f1d2 */
-    --navy-critical: 14 100% 87%;    /* #ffccbd */
-    --navy-soft: 220 49% 29%;        /* #263f70 */
+    --navy-muted: 216 74% 87%;       /* #c6d9f6 */
+    --navy-border: 217 34% 38%;      /* #405982 */
+    --navy-positive: 156 69% 74%;    /* #8feac5 */
+    --navy-critical: 12 100% 86%;    /* #ffc4b6 */
+    --navy-soft: 218 48% 31%;        /* #294575 */
 
-    /* Signature elevation & motion */
-    --shadow-card: 0 4px 16px rgba(36, 61, 117, 0.06);
-    --shadow-glass: 0 8px 28px rgba(32, 62, 118, 0.08);
+    /* Signature soft-glass card elevation (light mode; reset to none in .dark) */
+    --shadow-card: 0 5px 18px rgb(37 75 136 / 0.063);
+    --shadow-glass: 0 5px 18px rgb(37 75 136 / 0.063);
     --sig-ease: cubic-bezier(0.2, 0.72, 0.26, 1);
 
-    --success: 161 88% 25%;          /* #087855 */
-    --success-ink: 161 88% 25%;
+    --success: 164 87% 24%;          /* #087357 */
+    --success-ink: 164 87% 24%;
     --danger: 4 55% 44%;             /* #ac3932 */
     --danger-ink: 4 55% 44%;
-    --warning: 28 82% 48%;
-    --warning-ink: 25 84% 36%;
-    --caution: 38 86% 48%;
-    --caution-ink: 36 86% 30%;
-    --info: 224 68% 48%;
-    --info-ink: 224 68% 48%;
-    --violet: 258 59% 63%;           /* #8867d8 */
-    --violet-ink: 258 52% 48%;
-    --pink: 339 60% 65%;             /* #db7095 */
-    --pink-ink: 339 58% 44%;
-    --cyan: 174 77% 37%;             /* #16a798 */
-    --cyan-ink: 174 82% 27%;
+    --warning: 22 72% 48%;
+    --warning-ink: 18 68% 39%;       /* #a7471f warm terracotta */
+    --caution: 38 72% 45%;
+    --caution-ink: 36 78% 30%;
+    --info: 221 68% 47%;
+    --info-ink: 221 68% 47%;
+    --violet: 263 41% 52%;
+    --violet-ink: 263 41% 46%;       /* #6945a5 */
+    --pink: 342 36% 56%;
+    --pink-ink: 342 42% 42%;
+    --cyan: 172 25% 46%;             /* #59938b muted sage-teal */
+    --cyan-ink: 172 38% 31%;
 
-    --overlay: 222 67% 15%;          /* #0c1b3e */
-    --slate: 220 14% 56%;
-    --slate-ink: 220 19% 41%;
+    --overlay: 218 64% 14%;
+    --slate: 212 16% 56%;
+    --slate-ink: 212 19% 40%;
 
-    /* Signature categorical chart palette */
-    --chart-1: 224 68% 48%;          /* #2854ce Signature blue */
-    --chart-2: 174 77% 37%;          /* #16a798 Signature teal */
-    --chart-3: 258 59% 63%;          /* #8867d8 Signature violet */
-    --chart-4: 36 86% 58%;           /* #f0a737 Signature amber */
-    --chart-5: 339 60% 65%;          /* #db7095 Signature rose */
-    --chart-6: 161 88% 25%;          /* #087855 Signature emerald */
-    --chart-7: 204 82% 46%;
+    /* Signature blend categorical chart palette */
+    --chart-1: 221 68% 47%;          /* #275bc9 Signature blue */
+    --chart-2: 172 25% 46%;          /* #59938b muted sage-teal */
+    --chart-3: 217 31% 60%;          /* #7992b9 slate blue */
+    --chart-4: 37 37% 55%;           /* #b69560 warm ochre */
+    --chart-5: 266 13% 51%;          /* #817591 dusty plum */
+    --chart-6: 164 87% 24%;          /* #087357 forest green */
+    --chart-7: 204 48% 46%;
     --chart-8: 4 55% 44%;
-    --chart-9: 174 72% 33%;
-    --chart-10: 84 65% 36%;
-    --chart-11: 200 85% 42%;
-    --chart-12: 270 45% 66%;
+    --chart-9: 174 42% 36%;
+    --chart-10: 84 35% 40%;
+    --chart-11: 200 45% 44%;
+    --chart-12: 270 25% 58%;
 
     color-scheme: light;
   }
@@ -110,7 +110,7 @@
     --subtle-foreground: 220 35% 86%;
     --accent: 222 33% 26%;           /* #2c3957 */
     --accent-foreground: 223 100% 79%;
-    --wash: 222 34% 20%;
+    --wash: 222 34% 20%;             /* #212c44 */
     --destructive: 6 100% 81%;       /* #ffa9a0 */
     --destructive-foreground: 223 41% 11%;
     --border: 221 29% 28%;           /* #33405c */
@@ -119,52 +119,51 @@
     --track: 222 33% 24%;
     --ring: 223 100% 79%;
 
-    /* Elevated Navy Bento panel in dark mode */
-    --navy: 221 59% 21%;             /* #162a57 */
+    --navy: 219 57% 19%;             /* #15284c elevated dark navy */
     --navy-foreground: 229 100% 98%;
-    --navy-muted: 220 68% 85%;
-    --navy-border: 220 43% 36%;
-    --navy-positive: 161 78% 76%;    /* #91f1d2 */
-    --navy-critical: 14 100% 87%;    /* #ffccbd */
-    --navy-soft: 220 48% 28%;
+    --navy-muted: 216 62% 84%;
+    --navy-border: 218 41% 34%;
+    --navy-positive: 156 69% 74%;    /* #8feac5 */
+    --navy-critical: 12 100% 86%;    /* #ffc4b6 */
+    --navy-soft: 218 44% 26%;
 
-    --shadow-card: 0 4px 20px rgba(4, 10, 24, 0.34);
-    --shadow-glass: 0 10px 32px rgba(4, 10, 24, 0.45);
+    --shadow-card: none;
+    --shadow-glass: none;
     --sig-ease: cubic-bezier(0.2, 0.72, 0.26, 1);
 
-    --success: 158 62% 54%;
-    --success-ink: 158 63% 69%;      /* #80e1be */
+    --success: 161 65% 60%;
+    --success-ink: 161 78% 76%;      /* #91f1d2 */
     --danger: 6 84% 68%;
     --danger-ink: 6 100% 81%;        /* #ffa9a0 */
-    --warning: 32 90% 62%;
-    --warning-ink: 32 96% 74%;
-    --caution: 42 88% 58%;
-    --caution-ink: 42 92% 72%;
+    --warning: 24 76% 64%;
+    --warning-ink: 18 96% 77%;       /* #ffb08c warm peach-terracotta */
+    --caution: 42 74% 60%;
+    --caution-ink: 42 84% 74%;
     --info: 223 100% 79%;
     --info-ink: 223 100% 79%;
-    --violet: 258 76% 74%;
-    --violet-ink: 258 92% 84%;
-    --pink: 339 74% 72%;
-    --pink-ink: 339 86% 80%;
-    --cyan: 174 68% 52%;
-    --cyan-ink: 174 74% 68%;
+    --violet: 258 68% 74%;
+    --violet-ink: 258 100% 85%;      /* #cbb5ff */
+    --pink: 342 54% 72%;
+    --pink-ink: 342 68% 82%;
+    --cyan: 172 38% 58%;
+    --cyan-ink: 172 48% 72%;
 
     --overlay: 223 58% 4%;
     --slate: 220 18% 58%;
     --slate-ink: 220 26% 76%;
 
     --chart-1: 223 100% 79%;
-    --chart-2: 174 68% 52%;
-    --chart-3: 258 76% 74%;
-    --chart-4: 36 90% 64%;
-    --chart-5: 339 74% 72%;
-    --chart-6: 158 62% 54%;
-    --chart-7: 204 82% 62%;
+    --chart-2: 172 38% 58%;
+    --chart-3: 217 44% 72%;
+    --chart-4: 37 52% 66%;
+    --chart-5: 266 32% 70%;
+    --chart-6: 161 65% 60%;
+    --chart-7: 204 60% 64%;
     --chart-8: 6 84% 68%;
-    --chart-9: 174 60% 52%;
-    --chart-10: 84 60% 55%;
-    --chart-11: 200 85% 65%;
-    --chart-12: 270 60% 80%;
+    --chart-9: 174 48% 54%;
+    --chart-10: 84 44% 56%;
+    --chart-11: 200 62% 66%;
+    --chart-12: 270 40% 76%;
 
     color-scheme: dark;
   }
@@ -175,15 +174,12 @@
     @apply border-border;
   }
   html {
-    /* Soft-glass atmospheric gradient behind the entire viewport */
-    background-color: #f4f7fd;
-    background-image: linear-gradient(125deg, #dce8ff 0%, #f4f7fd 42%, #e0f1fb 90%);
+    background-color: #f6f8fc;
+    background-image: linear-gradient(125deg, #e5edfc, #f6f8fc 46%, #ebf4fd);
     background-attachment: fixed;
   }
   html.dark {
-    background-color: #111829;
-    background-image: linear-gradient(125deg, #0d1527 0%, #111829 48%, #101b30 100%);
-    background-attachment: fixed;
+    background: #111829;
   }
   body {
     @apply bg-transparent font-sans text-foreground antialiased;
@@ -371,52 +367,59 @@
 
   /* ── Signature Soft-Glass surfaces (with opaque fallback when blur is unavailable) ── */
   .sig-glass {
-    background-color: hsl(var(--card) / 0.94);
-    border: 1px solid hsl(var(--card) / 0.9);
+    background-color: rgb(255 255 255 / 0.92);
+    border: 1px solid rgb(255 255 255 / 0.86);
     box-shadow: var(--shadow-glass);
   }
   .dark .sig-glass {
-    background-color: hsl(var(--card) / 0.92);
-    border-color: hsl(var(--border) / 0.85);
+    background-color: rgb(27 36 57 / 0.94);
+    border-color: hsl(var(--border));
+    box-shadow: none;
   }
   @supports (backdrop-filter: blur(1px)) {
     .sig-glass {
-      background-color: hsl(var(--card) / 0.64);
+      background-color: rgb(255 255 255 / 0.66);
       backdrop-filter: blur(24px) saturate(130%);
       -webkit-backdrop-filter: blur(24px) saturate(130%);
     }
     .dark .sig-glass {
-      background-color: hsl(var(--card) / 0.72);
+      background-color: rgb(27 36 57 / 0.72);
     }
   }
 
   .sig-glass-bar {
-    background-color: hsl(var(--card) / 0.94);
+    background-color: rgb(255 255 255 / 0.92);
     box-shadow: var(--shadow-card);
+  }
+  .dark .sig-glass-bar {
+    background-color: rgb(27 36 57 / 0.94);
+    box-shadow: none;
   }
   @supports (backdrop-filter: blur(1px)) {
     .sig-glass-bar {
-      background-color: hsl(var(--card) / 0.82);
-      backdrop-filter: blur(16px) saturate(120%);
-      -webkit-backdrop-filter: blur(16px) saturate(120%);
+      background-color: rgb(255 255 255 / 0.56);
+      backdrop-filter: blur(16px) saturate(125%);
+      -webkit-backdrop-filter: blur(16px) saturate(125%);
     }
     .dark .sig-glass-bar {
-      background-color: hsl(var(--card) / 0.8);
+      background-color: rgb(27 36 57 / 0.82);
     }
   }
 
-  /* ── Signature Bento Navy summary surface ───────────────────────────────────────
-     Overrides semantic ink tokens locally so text-success-ink (#91f1d2),
-     text-warning-ink (#ffccbd), text-danger-ink (#ffccbd), and text-muted-foreground
-     (#d0defb) render at high AA/AAA contrast on the deep #172f63 navy panel. */
+  /* ── Signature Bento Deep Navy surface (#152f60 CashFlowCard + floating Toasts) ──
+     Overrides --card, --wash, --chart-2, --chart-4 and semantic ink tokens locally so
+     every child (Amount, ticks, bars, active month summary, CardError) achieves AA/AAA
+     contrast automatically on the deep navy panel. */
   .sig-navy {
     background-color: hsl(var(--navy));
     color: hsl(var(--navy-foreground));
+    --card: var(--navy);
+    --wash: var(--navy-soft);
     --foreground: var(--navy-foreground);
     --card-foreground: var(--navy-foreground);
     --muted-foreground: var(--navy-muted);
     --border: var(--navy-border);
-    --primary-text: 214 100% 90%;
+    --primary-text: 215 100% 92%;
     --success: var(--navy-positive);
     --success-ink: var(--navy-positive);
     --warning: var(--navy-critical);
@@ -427,24 +430,20 @@
     --danger-ink: var(--navy-critical);
     --muted: var(--navy-soft);
     --track: var(--navy-soft);
+    --chart-2: var(--navy-positive);
+    --chart-4: var(--navy-critical);
     box-shadow: var(--shadow-card);
   }
   .dark .sig-navy {
-    border: 1px solid hsl(var(--navy-border) / 0.75);
+    border: 1px solid hsl(var(--navy-border) / 0.85);
+    box-shadow: none;
   }
 
-  /* Signature card elevation across every [data-card] surface in the app */
-  [data-card] {
-    border-radius: 17px;
-    box-shadow: var(--shadow-card);
-  }
-
-  /* ── Signature Bento Navy summary strip (wraps a row of StatTiles) ──────────────
-     Transforms each page's top KPI strip into Signature's deep-navy #172f63 Bento
-     panel with subtle #405986 vertical dividers, while keeping every StatTile's
-     accessible DOM structure and semantic classes intact. */
+  /* ── Signature blend KPI summary strip (wraps a page's top row of StatTiles) ─────
+     Soft cool blue wash (#eff4fc light / #212c44 dark) with 12px radius and hairline
+     vertical dividers on desktop. */
   .sig-bento-strip {
-    @apply sig-navy rounded-[14px] px-4 py-4 sm:px-6 sm:py-5;
+    @apply rounded-[12px] border border-border bg-wash px-4 py-4 sm:px-5 sm:py-4;
   }
   .sig-bento-strip > [data-card] {
     border-radius: 0;
@@ -457,7 +456,7 @@
     .sig-bento-strip.lg\:grid-cols-4 > [data-card] + [data-card],
     .sig-bento-strip.lg\:grid-cols-3 > [data-card] + [data-card],
     .sig-bento-strip.xl\:grid-cols-4 > [data-card] + [data-card] {
-      border-left: 1px solid hsl(var(--navy-border));
+      border-left: 1px solid hsl(var(--border));
       padding-left: 1.25rem;
     }
     .sig-bento-strip.lg\:grid-cols-4 > [data-card]:not(:last-child),
@@ -468,7 +467,7 @@
   }
   @media (min-width: 1280px) {
     .sig-bento-strip.xl\:grid-cols-6 > [data-card] + [data-card] {
-      border-left: 1px solid hsl(var(--navy-border));
+      border-left: 1px solid hsl(var(--border));
       padding-left: 1rem;
     }
     .sig-bento-strip.xl\:grid-cols-6 > [data-card]:not(:last-child) {
@@ -598,13 +597,7 @@
     animation: chart-donut-sweep 380ms var(--sig-ease) var(--chart-delay, 0ms) backwards;
   }
   .chart-beacon::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: 9999px;
-    background: inherit;
-    pointer-events: none;
-    animation: chart-beacon-pulse 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    content: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -627,6 +620,21 @@
   }
 }
 
+/* Unlayered Signature card geometry: beats @layer utilities (rounded-2xl / rounded-[12px])
+   so every [data-card] surface across all pages consistently gets 17px radius + soft elevation
+   in light mode and flat border-defined geometry in dark mode. Excludes KPI tiles inside
+   .sig-bento-strip and mobile-borderless [data-card-md] wrappers. */
+[data-card]:not(.sig-bento-strip > [data-card]):not([data-card-md]) {
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+}
+@media (min-width: 768px) {
+  [data-card-md] {
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-card);
+  }
+}
+
 @media print {
   .chart-reveal-x,
   .chart-area-fade,
@@ -642,7 +650,7 @@
   nav, aside, header:not([data-page-header]), footer {
     display: none !important;
   }
-  body {
+  html, body {
     background: white !important;
     color: black !important;
   }

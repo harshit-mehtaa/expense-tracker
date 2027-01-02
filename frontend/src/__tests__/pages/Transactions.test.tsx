@@ -240,7 +240,7 @@ describe('Transactions page — category pill color (desktop) and the Refunded c
     return names[0].parentElement as HTMLElement;
   };
 
-  it("colors the category pill from the category's own color, not a flat gray", async () => {
+  it("colors the category label from the category's own color, not a flat gray", async () => {
     renderPage(<TransactionsPage />, {
       route: '/transactions',
       handlers: [
@@ -254,13 +254,12 @@ describe('Transactions page — category pill color (desktop) and the Refunded c
 
     const pill = await pillOf();
     const expected = softAvatarStyle('#ff0000')!;
-    await waitFor(() => expect(pill.style.getPropertyValue('--avatar-bg')).toBe(expected['--avatar-bg']));
-    expect(pill.style.getPropertyValue('--avatar-ink')).toBe(expected['--avatar-ink']);
-    expect(pill.className).toMatch(/bg-\[var\(--avatar-bg\)\]/);
-    expect(pill.className).not.toMatch(/bg-muted/);
+    await waitFor(() => expect(pill.style.getPropertyValue('--avatar-ink')).toBe(expected['--avatar-ink']));
+    expect(pill.className).toMatch(/text-\[color:var\(--avatar-ink\)\]/);
+    expect(pill.className).not.toMatch(/text-muted-foreground/);
   });
 
-  it('falls back to flat gray when the category has no color set', async () => {
+  it('falls back to muted ink when the category has no color set', async () => {
     renderPage(<TransactionsPage />, {
       route: '/transactions',
       handlers: [
@@ -273,8 +272,8 @@ describe('Transactions page — category pill color (desktop) and the Refunded c
     await screen.findByRole('heading', { level: 1, name: 'Transactions' });
 
     const pill = await pillOf();
-    expect(pill.className).toMatch(/bg-muted/);
-    expect(pill.style.getPropertyValue('--avatar-bg')).toBe('');
+    expect(pill.className).toMatch(/text-muted-foreground/);
+    expect(pill.style.getPropertyValue('--avatar-ink')).toBe('');
   });
 
   it('shows "Refunded ₹X" as a caution chip in the detail pane, not on the row', async () => {
@@ -3999,8 +3998,8 @@ describe('Transactions page — stat tiles', () => {
       await within(tiles).findByText('₹3,18,000');
       expect(within(tiles).getByText('₹3,18,000')).toHaveClass('text-success-ink');
       expect(await within(tiles).findByText('₹41,360')).toHaveClass('text-warning-ink');
-      expect(await within(tiles).findByText('₹61,810')).toBeInTheDocument();
-      expect(within(tiles).getByText('₹1,55,000')).toBeInTheDocument();
+      expect(await within(tiles).findByText('₹61,810')).toHaveClass('text-violet-ink');
+      expect(within(tiles).getByText('₹1,55,000')).toHaveClass('text-primary-text');
       expect(within(tiles).getByText('Not counted as spending')).toBeInTheDocument();
       expect(asked).toEqual(expect.arrayContaining(['daily:2026-12', 'flow:2026-12']));
       expect(await screen.findByRole('button', { name: 'Needs a category 6' })).toBeInTheDocument();

@@ -76,6 +76,7 @@ export function WelcomeHome({ accounts }: { accounts: WelcomeAccount[] }) {
         subtitle={setUp ? `Set up ${setUp}` : formatLongDate(new Date())}
         title={<>Welcome to Family Finance{firstName && <span className="hidden sm:inline">, {firstName}</span>}.</>}
         titleLabel={`Welcome to Family Finance${firstName ? `, ${firstName}` : ''}.`}
+        hideMemberSwitch
       >
         <div className="-mt-2 max-w-[520px] space-y-5">
           <p className="text-[15px] text-muted-foreground">Complete these steps to set up your dashboard.</p>

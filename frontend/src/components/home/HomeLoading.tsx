@@ -9,7 +9,7 @@ import { formatLongDate } from '@/lib/homeMetrics';
 export function HomeLoading() {
   return (
     <div className="space-y-5">
-      <PageHeader subtitle={formatLongDate(new Date())} title="Home" />
+      <PageHeader subtitle={formatLongDate(new Date())} title="Home" hideMemberSwitch />
       <PageLoader />
     </div>
   );
