@@ -4,6 +4,169 @@ Family Finance Tracker is a self-hosted family finance manager built for Indian 
 
 ---
 
+## Master Diagrams
+
+### 1. System & Deployment Topology
+
+```mermaid
+flowchart TB
+  User["Household Browser (Desktop / Mobile)"]
+
+  subgraph Docker["Self-Hosted Stack (Docker Compose)"]
+    Nginx["Nginx Reverse Proxy (:8080)<br/>20 MB upload cap · unbuffered backup stream"]
+    FE["Frontend Container<br/>React 18 · Vite 6 · Signature (blend) UI<br/>Local SVG/PNG Brand Logos"]
+    BE["Backend API (:3000)<br/>Express 4 · 23 Routers · 33 Services"]
+    Sched["Hourly Scheduler (recurringScheduler)<br/>Recurring catch-up · Due loan rate changes"]
+    Mig["One-Shot Migrate Gate<br/>prisma migrate deploy · seed · deploy-demo"]
+    Tenant{"Tenant Proxy<br/>AsyncLocalStorage<br/>(fail-closed, one-way)"}
+    RealDB[("PostgreSQL 16<br/>familyfinance (real)")]
+    DemoDB[("PostgreSQL 16<br/>familyfinance_demo (optional)")]
+    Uploads[("Docker Volume<br/>uploads_data")]
+  end
+
+  subgraph Vercel["Standalone Static Demo (Vercel)"]
+    Edge["Vercel Edge (vercel.json)<br/>/assets/* · /brands/* · /_vercel/* · SPA rewrite"]
+    DemoSPA["Static React SPA<br/>VITE_DEMO_MODE=true"]
+    DemoAdp["In-Browser demoAdapter<br/>Typed fixtures · 0 KB in Docker"]
+  end
+
+  User -->|"Self-hosted HTTPS/HTTP"| Nginx
+  Nginx -->|"/*"| FE
+  Nginx -->|"/api/* & /api/admin/backup"| BE
+  Mig -.->|"exits 0 before backend starts"| BE
+  Mig --> RealDB
+  Mig -.-> DemoDB
+  BE --> Tenant
+  Sched --> Tenant
+  Tenant -->|"runAsTenant('real')"| RealDB
+  Tenant -->|"runAsTenant('demo')"| DemoDB
+  BE --> Uploads
+
+  User -.->|"Public Demo"| Edge
+  Edge --> DemoSPA
+  DemoSPA --> DemoAdp
+```
+
+### 2. Backend Request, Auth & Multi-Tenant Isolation Pipeline
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor Client as Browser / SPA
+  participant MW as Express Middleware (app.ts)
+  participant Auth as requireAuth & Tenant Bind
+  participant Route as Thin Route (Zod)
+  participant Svc as Domain Service
+  participant Proxy as Prisma Tenant Proxy
+  participant DB as PostgreSQL (real / _demo)
+
+  Client->>MW: HTTP Request (Bearer JWT / HttpOnly Refresh Cookie)
+  Note over MW: trust proxy → simpleQueryParser → helmet + cors<br/>→ morgan → apiRateLimit (identity-keyed)<br/>→ json (4kb auth / 10mb api) → rejectAmbiguousQuery → requestContext
+  MW->>Auth: Verified route entry
+  Auth->>Auth: Verify JWT & bind AsyncLocalStorage tenant ('real' | 'demo')
+  alt Demo tenant write attempt
+    Auth-->>Client: 403 DEMO_READ_ONLY (normalized URL check)
+  else Authorized
+    Auth->>Route: req.user + active tenant
+    Route->>Route: Validate body/params with Zod (422 on error)
+    Route->>Svc: Delegate business logic (asyncHandler)
+    Svc->>Proxy: Prisma query / $transaction (FOR KEY SHARE locks)
+    Proxy->>Proxy: Assert currentTenant() set (fail-closed)
+    Proxy->>DB: Parameterized SQL on bound tenant DB
+    DB-->>Svc: Decimal rows / result
+    Svc-->>Route: Domain payload (or throw AppError)
+    Route-->>Client: { success, data, message?, pagination? } (or errorHandler)
+  end
+```
+
+### 3. Core Financial Domain Model (39 Prisma Models)
+
+```mermaid
+erDiagram
+  Family ||--o{ User : has
+  User ||--o{ BankAccount : owns
+  User ||--o{ Transaction : records
+  User ||--o{ Budget : sets
+  User ||--o{ CategoryRule : defines
+  User ||--o{ RecurringRule : schedules
+  User ||--o{ Subscription : tracks
+  User ||--o{ BankStatementImport : imports
+  User ||--o{ NetWorthSnapshot : snapshots
+
+  BankAccount ||--o{ Transaction : "debited/credited (CASH auto-resolved)"
+  Category ||--o{ Transaction : categorizes
+  Category ||--o{ Budget : paces
+  Category ||--o{ CategoryRule : assigns
+  BankStatementImport ||--o{ Transaction : "deduped via importHash"
+  Transaction ||--o| Transaction : "transferPairId / refundFor"
+
+  User ||--o{ Investment : holds
+  User ||--o{ SIP : invests
+  User ||--o{ FixedDeposit : deposits
+  User ||--o{ RecurringDeposit : deposits
+  User ||--o{ GoldHolding : holds
+  User ||--o{ RealEstate : "co-owns (RealEstateOwner)"
+  User ||--o{ Asset : tracks
+  User ||--o{ Loan : "co-borrows (LoanOwner)"
+  User ||--o{ InsurancePolicy : insures
+
+  Loan ||--o{ LoanPrepayment : prepays
+  Loan ||--o{ LoanRateChange : "rate history"
+  Loan ||--o{ Transaction : "linked EMI (one-link CHECK)"
+  SIP ||--o{ Transaction : "linked SIP (one-link CHECK)"
+  InsurancePolicy ||--o{ Transaction : "linked premium (one-link CHECK)"
+  Investment ||--o{ Transaction : "linked holding (one-link CHECK)"
+  FixedDeposit ||--o{ Transaction : "linked holding (one-link CHECK)"
+  RealEstate ||--o| Asset : links
+  GoldHolding ||--o| Asset : links
+  User ||--o{ Nomination : declares
+  Nomination ||--o{ Nominee : splits
+
+  User ||--o{ TaxProfile : "per Indian FY (Apr-Mar)"
+  TaxProfile ||--o{ TaxEntry : deductions
+  TaxProfile ||--o{ AdvanceTaxEvent : "Q1-Q4 instalments"
+  User ||--o{ CapitalGainEntry : "ITR-2 CG / HP / OS / FA"
+  User ||--o{ Document : attaches
+  User ||--o{ AuditLog : "mutation & recovery trail"
+```
+
+### 4. Frontend Shell, Contexts & Transport Architecture
+
+```mermaid
+flowchart LR
+  subgraph Shell["AppShell & Signature (blend) Chrome"]
+    SB["Frosted Sidebar<br/>NAV_GROUPS (5 groups)"]
+    TUB["TopUtilityBar<br/>Eye · Theme · Bell · Profile"]
+    PH["Floating PageHeader<br/>MemberSwitch · FYSelect · CTA"]
+    PT["Frosted Pill PageTabs<br/>URL-synced ?tab="]
+    EB["Route/Tab ErrorBoundary<br/>resetKey isolation"]
+    CP["CommandPalette (⌘K)"]
+  end
+
+  subgraph State["Contexts & Server Cache"]
+    CTX["Auth · FY · ViewMember<br/>HideAmounts · Theme · Toast"]
+    TQ["TanStack Query Cache<br/>lib/queryInvalidation.ts"]
+    BL["Local Brand Logos<br/>lib/brandLogos.ts + public/brands/<br/>(0 external CDN requests)"]
+    FMT["Indian Formatting<br/>lib/indianFormat.ts · dateFormat.ts"]
+  end
+
+  subgraph Transport["API Transport (lib/api.ts)"]
+    SW{"VITE_DEMO_MODE?"}
+    HTTP["Axios HTTP → /api/*<br/>(Docker / Self-hosted)"]
+    MOCK["demoAdapter.ts<br/>(Vercel Static Demo)"]
+  end
+
+  Shell --> CTX
+  Shell --> TQ
+  Shell --> BL
+  Shell --> FMT
+  TQ --> SW
+  SW -->|"false"| HTTP
+  SW -->|"true"| MOCK
+```
+
+---
+
 ## 1. Deployment Topologies
 
 ### Self-hosted (Docker Compose)
