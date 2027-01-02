@@ -5,13 +5,19 @@
   "buildCommand": "VITE_DEMO_MODE=true npm run build --prefix frontend",
   "outputDirectory": "frontend/dist",
   "rewrites": [
-    { "source": "/((?!assets/|api/|_vercel/).*)", "destination": "/index.html" }
+    { "source": "/((?!assets/|brands/|api/|_vercel/|favicon|apple-touch-icon).*)", "destination": "/index.html" }
   ],
   "headers": [
     {
       "source": "/assets/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/brands/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }
       ]
     }
   ]
