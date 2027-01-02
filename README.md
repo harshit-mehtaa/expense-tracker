@@ -1,10 +1,10 @@
+![Family Finance Tracker Demo](docs/assets/demo.gif)
+
 # Family Finance Tracker — India Edition
 
 A production-grade, Docker-based, locally-hosted Family Finance Management System designed for Indian families. Deployable with `docker compose up` on any local machine or home server.
 
-![Family Finance Tracker Demo](docs/assets/demo.gif)
-
-*Walkthrough in Demo Mode: Home (Net Worth, Budget & Deep Navy Cash Flow), Transactions, Accounts & deposits, Loans & EMIs, Tax Centre, Dark Mode, and Hide Amounts privacy toggle.*
+*Walkthrough above in Demo Mode: Home (Net Worth, Budget & Deep Navy Cash Flow), Transactions, Accounts & deposits, Loans & EMIs, Tax Centre, Dark Mode, and Hide Amounts privacy toggle.*
 
 ---
 
