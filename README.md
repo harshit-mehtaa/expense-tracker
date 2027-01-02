@@ -23,7 +23,7 @@ A production-grade, Docker-based, locally-hosted Family Finance Management Syste
   via "Mark as… → Advance tax" for an FY (for uncategorized rows or cross-FY overrides); all
   paths reconcile per member via `max(manual, linked)` with no double-counting, and Home's
   FY timeline, Tax Centre, Reports, and upcoming reminders all reflect the reconciled total.
-- **Bank Statement Import** — CSV import for HDFC, SBI, ICICI, Axis, Kotak with duplicate detection
+- **Bank Statement Import** — CSV & PDF statement import for HDFC, SBI, ICICI, Axis, and Kotak with bank auto-detection, dry-run preview, duplicate detection (`importHash`), and bulk undo
 - **Transfers (tracked & untracked accounts)** — Record transfers between two tracked accounts
   (double-entry) or one-sided transfers to/from an untracked external account (e.g. brokerage,
   foreign bank, or spouse's account) with an optional external account name. Existing expenses
@@ -34,7 +34,7 @@ A production-grade, Docker-based, locally-hosted Family Finance Management Syste
 - **FD/RD Management** — Fixed and Recurring Deposits with maturity calculators
 - **SIP Tracker** — Mutual Fund SIPs with XIRR calculation
 - **Foreign Equity** — Track US/UK stocks with live INR conversion
-- **Loan Amortization** — Full schedule with prepayment simulator. Link any expense to a
+- **Loan Amortization & Simulators** — Full schedule with prepayment planner and interactive interest rate-change simulator comparing EMI adjustment vs tenure adjustment. Link any expense to a
   loan as its EMI, one at a time ("Mark as for… → Loan EMI") or in bulk from the
   Transactions selection bar, including imported rows and closed loans. A link only
   records the payment: it never changes the loan's outstanding balance. The Loans page
@@ -78,7 +78,8 @@ A production-grade, Docker-based, locally-hosted Family Finance Management Syste
   take.
 - **Insurance Calendar** — Premium dues with 80C/80D eligibility badges
 - **Role-based access** — Admin sees all family data; Members see only their own
-- **Dark mode** — Toggle in the header
+- **Dark mode & privacy mask** — Instant light/dark theme toggle and one-click **Hide amounts** screen-sharing privacy toggle in the top utility bar
+- **Documentation** — See [ARCHITECTURE.md](ARCHITECTURE.md), [DEPLOY.md](DEPLOY.md), [SECURITY.md](SECURITY.md), and the [Signature Design System](docs/design-system/README.md)
 - **Fully containerized** — PostgreSQL + Express API + React + Nginx, all in Docker Compose
 
 ---
@@ -485,9 +486,10 @@ cd frontend && npm run lint && npx tsc --noEmit && npm run typecheck:tests && np
 via `DATABASE_URL=... npm run prisma:check-drift`), and always removes the container afterwards
 — it never touches the Compose `db` service or the family/demo databases.
 
-Frontend lint is not cosmetic here — `react-hooks/rules-of-hooks` has already caught a
-conditional hook that `tsc` and a green test suite both missed, and which would have
-crashed a page at runtime. Unit tests in this repo do not render components.
+Frontend lint (`--max-warnings 0`) is not cosmetic here — `react-hooks/rules-of-hooks`
+has caught a conditional hook that `tsc` alone missed. Frontend tests run with Vitest,
+React Testing Library, and MSW under CI-enforced per-directory and per-page coverage floors
+(`frontend/vite.config.ts`).
 
 > Backend coverage is 100% (statements, branches, functions, lines) and CI enforces it:
 > the backend test step runs `npm run test:coverage`, so any uncovered line fails the build.

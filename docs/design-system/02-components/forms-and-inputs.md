@@ -10,7 +10,7 @@ All form controls follow a `44px` (`h-11`) touch-friendly height on mobile (`40p
 
 | Component / Variant | Visual Treatment | Usage |
 |---|---|---|
-| `<Button variant="default">` | Solid `#234dc5` (`bg-primary`), hover `#193da8`, subtle shadow, `active:translate-y-[0.5px]` | Single primary CTA per header, dialog footer, or empty state |
+| `<Button variant="default">` | Solid `#214dc1` (`bg-primary`), hover `#193da8`, subtle shadow, `active:translate-y-[0.5px]` | Single primary CTA per header, dialog footer, or empty state |
 | `<Button variant="outline">` / `"secondary"` | Crisp `bg-card border-border`, hover `border-primary/40 bg-accent/60` | Cancel, Export, secondary toolbar actions |
 | `<Button variant="destructive">` | Solid `#ac3932` (`bg-destructive`) | Confirmed delete / irreversible actions |
 | `<Button variant="ghost">` | Transparent, hover `bg-accent/70` | Row actions, close icons, subtle inline controls |

@@ -53,7 +53,7 @@ Dedicated right-hand detail & quick-edit drawer (e.g., `TransactionDetailPane`):
 ## 4. Popovers & Command Palette
 
 - **`CommandPalette` (`⌘K` / `Ctrl+K`):** Centered `max-w-lg rounded-[18px] shadow-dialog` quick search across transactions plus natural-language quick-add parser (e.g., `"450 swiggy dinner"`, `"+45000 freelance"`).
-- **`RemindersBell`:** Desktop header icon button with `#234dc5` count badge for overdue + next-7-day outflows; opens a `380px` `rounded-[17px] shadow-pop` popover listing up to 6 items + `Open Reminders` link.
+- **`RemindersBell`:** `TopUtilityBar` icon button (`h-11 w-11 sm:h-9 sm:w-9`) with `#214dc1` (`bg-primary`) count badge for overdue + next-7-day outflows; opens a responsive `rounded-[17px] shadow-pop` popover (`fixed inset-x-4 top-[56px]` on mobile, `sm:absolute sm:right-0 sm:w-[380px]` on desktop) listing up to 6 items + `Open Reminders` link.
 
 ---
 

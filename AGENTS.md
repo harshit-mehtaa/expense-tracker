@@ -55,7 +55,9 @@ breaks the pipeline on every machine that does not run that model.
 - **Async route handlers are wrapped in `asyncHandler()`.**
 - **Financial records are soft-deleted** (`deletedAt`), never hard-deleted. Queries must
   filter it out.
-- **Shared DTOs live in `shared/types/`** so frontend and backend cannot drift.
+- **Shared DTOs are mirrored across backend and frontend** with explicit `"Mirrors…"`
+  comments (the production frontend Docker image builds from `./frontend` alone and
+  cannot import `../shared`).
 - **Indian financial year** is Apr 1 – Mar 31 across all tax and reporting logic.
 - **Statement imports are idempotent** via `importHash`.
 
@@ -64,16 +66,16 @@ breaks the pipeline on every machine that does not run that model.
 Run these before claiming a change works — CI runs the same set:
 
 ```sh
-cd backend  && npx tsc --noEmit && npm run test      # 1226 tests
-cd frontend && npm run lint && npx tsc --noEmit && npm run test
+cd backend  && npx tsc --noEmit && npm run typecheck:scripts && npm run typecheck:dbtest && npm run test:coverage
+cd frontend && npm run lint && npx tsc --noEmit && npm run typecheck:tests && npm run test:coverage
 ```
 
 `make start` brings the stack up at http://localhost:8080; `make restart` recreates it.
 
 Two lessons this project learned the hard way:
 
-- **Unit tests do not render React components.** A conditional hook shipped past `tsc` and
-  a green suite and would have crashed a page. `react-hooks/rules-of-hooks` caught it —
-  frontend lint is load-bearing, not cosmetic.
+- **Frontend lint (`--max-warnings 0`) is load-bearing, not cosmetic.** A conditional hook
+  once shipped past `tsc` and a green suite; `react-hooks/rules-of-hooks` caught it.
 - **Backend coverage is 100% and CI enforces it** (`npm run test:coverage`), so any
-  uncovered line fails the build — new backend code must ship with tests.
+  uncovered line fails the build — new backend code must ship with tests. Frontend
+  enforces per-directory and per-page coverage thresholds in `frontend/vite.config.ts`.

@@ -31,6 +31,7 @@ Startup gate: db (healthy) ──► migrate (one-shot, exits 0) ──► backe
 Browser ──► Vercel Edge (vercel.json)
               ├── /_vercel/*  ──► Vercel Web Analytics & Speed Insights
               ├── /assets/*   ──► Immutable static bundles
+              ├── /brands/*   ──► Local high-res institution & merchant logos
               └── /*          ──► /index.html (React SPA + in-browser demoAdapter)
 ```
 
@@ -60,14 +61,16 @@ When built with `VITE_DEMO_MODE=true`, `frontend/src/lib/api.ts` swaps Axios's t
 │       ├── services/    # 33 domain services (business logic + Prisma access)
 │       └── utils/       # AppError, asyncHandler, response, financialYear, safeRegex, etc.
 ├── frontend/
+│   ├── public/brands/   # Local high-res SVG/PNG institution & merchant logos
 │   └── src/
 │       ├── api/         # Typed HTTP client wrappers
 │       ├── components/  # layout/, shared/, ui/, and domain component folders
 │       ├── contexts/    # Auth, FY, ViewMember, HideAmounts, Theme, Toast
 │       ├── demo/        # Tree-shaken static Vercel Demo Mode adapter & fixtures
 │       ├── hooks/       # Reusable query & UI hooks
-│       ├── lib/         # indianFormat, financialYear, chartUtils, paymentModes, api
+│       ├── lib/         # indianFormat, financialYear, chartUtils, brandLogos, paymentModes, api
 │       └── pages/       # Route-level views (accounts, budgets, investments, loans, tax, etc.)
+├── docs/design-system/  # Modular Signature (blend) design system documentation
 ├── nginx/               # Dev reverse-proxy config (nginx.conf)
 ├── vercel.json          # Vercel frontend build, SPA rewrites, and cache headers
 └── .github/workflows/   # CI quality gates & multi-arch GHCR image publishing
@@ -145,8 +148,8 @@ When `make seed-demo` is run, a completely separate PostgreSQL database (`<POSTG
 ## 6. Frontend Architecture
 
 - **State & Data:** TanStack Query manages all server state with centralized cache invalidation (`frontend/src/lib/queryInvalidation.ts`). Global UI state is split into focused contexts (`AuthContext`, `FYContext`, `ViewMemberContext`, `HideAmountsContext`, `ThemeContext`, `ToastContext`).
-- **Navigation & URL State:** `AppShell` renders a grouped `Sidebar` (`Home`, `Money`, `Wealth`, `Protection & debt`, `Planning`) with a global `MemberSwitch` (admin switches between `Everyone` and individual members) and URL-backed sub-tabs (`?tab=`) via `PageTabs`.
-- **Formatting & Privacy:** All currency displays format in the Indian numbering system (`₹1,23,456` / lakhs / crores via `lib/indianFormat.ts`) with tabular figures and honor the global **Hide amounts** mask.
+- **Navigation & URL State:** `AppShell` renders a floating frosted-glass `Sidebar` (`Home`, `Money`, `Wealth`, `Protection & debt`, `Planning`) and a top-right `TopUtilityBar` (`HideAmountsToggle`, `ThemeToggle`, `RemindersBell`, profile avatar). Each page mounts a scroll-aware floating `PageHeader` with the global `MemberSwitch` (admin switches between `Everyone` and individual members), page controls, and primary CTA, plus URL-backed frosted pill sub-tabs (`?tab=`) via `PageTabs`. Visual tokens and component contracts live in `docs/design-system/README.md`.
+- **Local Brand Logos & Privacy:** All currency displays format in the Indian numbering system (`₹1,23,456` / lakhs / crores via `lib/indianFormat.ts`) with tabular figures and honor the global **Hide amounts** mask. Institution and merchant logos (`lib/brandLogos.ts`, `public/brands/`) are 100% bundled locally as vector SVGs and HiDPI PNGs with zero third-party image requests.
 - **Error Isolation:** `ErrorBoundary` wraps routed views (and resets cleanly on `resetKey` tab switches) while keeping the app shell interactive.
 
 ---

@@ -77,6 +77,7 @@ Family Finance Tracker handles sensitive household financial records (bank balan
 ### 6. Privacy & Zero Self-Hosted Telemetry
 
 - Self-hosted Docker builds ship **zero telemetry or third-party analytics**: `@vercel/analytics` and `@vercel/speed-insights` are gated on `import.meta.env.VITE_DEMO_MODE === 'true' && import.meta.env.PROD` and are dead-code eliminated by Vite (`0 KB` in Docker builds).
+- **Zero external logo or favicon requests:** All institution and merchant logos (`frontend/src/lib/brandLogos.ts`, `frontend/src/lib/brandIcons.ts`, `frontend/public/brands/`) are bundled locally as vector SVGs or HiDPI PNGs so the browser never leaks which banks or services a household uses to third-party CDNs.
 - The UI provides a global **Hide amounts** toggle to mask financial figures during screen-sharing.
 
 ---
